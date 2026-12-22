@@ -8,11 +8,11 @@
 use eyeball_im::VectorDiff;
 use gpui::{
     Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
-    TestAppContext, VisualTestContext, point, px,
+    TestAppContext, VisualTestContext, point, px, size,
 };
 use gpui_component::Root;
 use kyubi_core::layout::OpenKind;
-use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, Shield, TimelineRow};
 use kyubi_settings::groups::KeymapPreset;
 
 use super::Workspace;
@@ -20,6 +20,7 @@ use super::people::tests::person;
 use super::preset_tests::account_one;
 use super::view_tests::message_row;
 use super::view_tests::rich::html_row;
+use super::view_tests::row_notes::shielded;
 use crate::a11y::Pressables;
 
 const NONE: Modifiers = Modifiers {
@@ -468,4 +469,54 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     settle(cx);
     assert!(found(cx, &card).is_none());
     assert_eq!(selected(cx), Some(RowKey(3)), "the selection stays");
+}
+
+/// B216: a message's buttons stand beside its marks, whether it is pointed
+/// at or selected, in a wide panel and a narrow one, and the shield's
+/// tooltip opens under the pointer.
+#[gpui::test]
+fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
+    let marked = |key, notes: bool| {
+        let mut row = message_row(key, false);
+        row.time = Some(1_765_000_000_000);
+        if notes {
+            row.source = Some(shielded(Shield::Red("unsigned device")));
+            (row.edited, row.pinned) = (true, true);
+        }
+        row
+    };
+    let rows = vec![marked(6, true), marked(7, false), marked(8, true)];
+    let (ws, cx, p) = room(cx, rows);
+    for width in [1400., 700., 420.] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        settle(cx);
+        for row in [6, 7, 8] {
+            for selected in [false, true] {
+                ws.update(cx, |ws, cx| {
+                    ws.timeline_ui.entry(p).or_default().selected = selected.then_some(RowKey(row));
+                    ws.list_keys = Some(p);
+                    cx.notify();
+                });
+                let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+                point_at(cx, frame.center());
+                let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+                for other in [6, 7, 8] {
+                    let marks = bounds(cx, &format!("row-{p}-{other}-marks"));
+                    assert!(
+                        !buttons.intersects(&marks),
+                        "{width}, row {row}, marks of {other}: {buttons:?} {marks:?}"
+                    );
+                }
+                assert!(buttons.left() >= frame.left(), "inside the panel");
+            }
+        }
+    }
+    let shield = bounds(cx, &format!("row-{p}-8-shield")).center();
+    point_at(cx, shield);
+    assert!(found(cx, "tip").is_none(), "no tooltip yet");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    settle(cx);
+    assert_eq!(with_buttons(cx, p), [8], "its buttons are there too");
+    assert!(found(cx, "tip").is_some(), "the shield's tooltip");
 }

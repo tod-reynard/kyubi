@@ -3509,12 +3509,14 @@ names the subject by its per-process key and `at` a place in the window.
 **Decided** ([D206](architecture.md#decision-records)), built on
 2026-12-22.
 
-- **Buttons.** The message under the pointer shows its buttons at its
-  top right corner, as icons, each with its name and key in the tooltip.
-  Nothing is selected by pointing. A press on one acts on its message
-  and selects it. The selected message keeps its own, with their names
-  and keys drawn. After a key press the message pointed at shows none
-  until the pointer moves.
+- **Buttons.** The message under the pointer shows its buttons on the
+  line of its sender's name, before its notes and its time, as icons,
+  each with its name and key in the tooltip. They cover no note and take
+  the pointer from none, so that a shield's reason opens under it (`g n`
+  says it by key). Nothing is selected by pointing. A press on one acts
+  on its message and selects it. The selected message keeps its own,
+  with their names and keys drawn. After a key press the message pointed
+  at shows none until the pointer moves.
 - **Scroll bars.** The timeline, a thread, an event panel, the thread
   list, the member list, the navigator's rooms, its rail and its
   *On screen* list, the log and a record's details, the settings, the

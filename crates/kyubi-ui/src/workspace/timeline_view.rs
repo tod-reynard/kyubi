@@ -44,7 +44,8 @@ use super::navigator_view::{id_tip, id_wrap};
 use super::row_actions::PointedAt;
 use super::row_readers::{self, Group};
 use super::{
-    DrawnRows, Workspace, labels, row_actions, send_as, thread_rows, trust_mark, who_reacted,
+    DrawnRows, Workspace, labels, row_actions, row_notes, send_as, thread_rows, trust_mark,
+    who_reacted,
 };
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
@@ -55,6 +56,7 @@ use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_TEXT};
 use crate::module_rows;
 use crate::scroll::list_scroll_bar;
 use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
+use row_notes::MARK_GAP;
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
 pub(super) const ROW_ABOUT: f32 = 44.;
@@ -80,7 +82,8 @@ const ROW_GAP: f32 = 3.;
 /// and its bottom on the first body line's.
 pub(super) const SENDER_AVATAR: f32 = head_line::LINE + ROW_GAP + TEXT * BODY_LINE;
 /// The width below which a selected message's buttons are icons alone.
-const ROW_BUTTONS: gpui::Rems = scaled(420.);
+/// The row's marks beside them included.
+const ROW_BUTTONS: gpui::Rems = scaled(500.);
 /// The action that opens a room's thread list, which the threads module
 /// registers.
 const OPEN_THREADS: &str = "threads::OpenList";
@@ -1452,7 +1455,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .items_start()
-                    .gap_x(scaled(8.))
+                    .gap_x(scaled(MARK_GAP))
                     .debug_selector(|| format!("row-{p}-{key}-marks"))
                     // D138: the row's notes as icons, and the time last, so
                     // every row's time ends at the head's right edge.
@@ -1707,8 +1710,9 @@ impl Workspace {
     }
 
     /// What can be done with a message, selected or pointed at. The buttons
-    /// float over the row's top right corner, so neither changes the row's
-    /// height. Where they are `named` each has its key and its name; in a
+    /// float over the row's head, before its notes and its time, which they
+    /// neither cover nor take the pointer from (B216), so neither changes
+    /// the row's height. Where they are `named` each has its key and its name; in a
     /// narrow panel, and otherwise, they are icons alone.
     fn render_row_buttons(
         &self,
@@ -1725,35 +1729,48 @@ impl Workspace {
         let narrow = self.row_buttons(p, account, r, false);
         let back = t.overlay;
         let edge = t.divider;
+        // As wide as the marks the head draws there, and drawn nowhere.
+        let marks = row_notes::marks_apart(
+            self.row_notes(Reader::Eye, r).len(),
+            r.time.and_then(labels::clock),
+        );
         container_query(move |size, window, _| {
             let buttons = if size.width < ROW_BUTTONS.to_pixels(window.rem_size()) {
                 narrow
             } else {
                 wide
             };
-            div().w_full().flex().flex_row().justify_end().child(
-                div()
-                    .id(SharedString::from(format!("row-buttons-{p}-{row}")))
-                    .debug_selector(|| format!("row-buttons-{p}-{row}"))
-                    .occlude()
-                    .on_hover(pointed)
-                    .flex()
-                    .flex_row()
-                    .p(scaled(1.))
-                    .rounded(RADIUS_CONTROL)
-                    .border_1()
-                    .border_color(edge)
-                    .bg(back)
-                    .relative()
-                    .child(crate::paint::overlay_mark())
-                    .children(buttons),
-            )
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap(scaled(MARK_GAP))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("row-buttons-{p}-{row}")))
+                        .debug_selector(|| format!("row-buttons-{p}-{row}"))
+                        .occlude()
+                        .on_hover(pointed)
+                        .flex()
+                        .flex_row()
+                        .p(scaled(1.))
+                        .rounded(RADIUS_CONTROL)
+                        .border_1()
+                        .border_color(edge)
+                        .bg(back)
+                        .relative()
+                        .child(crate::paint::overlay_mark())
+                        .children(buttons),
+                )
+                .child(marks)
         })
         .absolute()
-        // Beside the sender's name, clear of the message's first line.
-        .top(scaled(1.))
+        // On the line of the sender's name, clear of the message's first
+        // line. Its right edge is the head's.
+        .top(scaled(5.))
         .left(scaled(16.))
-        .right(scaled(16.))
+        .right(scaled(20.))
         .w_auto()
         .h(scaled(26.))
         .into_any_element()

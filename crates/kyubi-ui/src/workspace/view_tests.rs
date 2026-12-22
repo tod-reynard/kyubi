@@ -1946,7 +1946,7 @@ mod timeline_look;
 
 /// A timeline row's notes as icons before its time, the time last in
 /// every row kind (D138) (`view_tests/row_notes.rs`).
-mod row_notes;
+pub(super) mod row_notes;
 
 /// The people who have read up to a row, under its time (D185), and those
 /// who type, above the composer (D186) (`view_tests/readers.rs`).
