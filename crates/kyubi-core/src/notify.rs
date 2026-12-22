@@ -1387,6 +1387,35 @@ pub proof fn lemma_nt1_shown_only_when_allowed(
 {
 }
 
+/// NT-1, NT-4. An event the push rules let through, which is no thread
+/// reply, not one of an own account that is held back, and named by no
+/// notification shown, is silent for the first of the settings that silences
+/// it, and is shown as a new notification when none does. Component 101
+/// rests on it (QT-9).
+pub proof fn lemma_nt1_an_event_that_is_no_exception(
+    ev: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+)
+    requires
+        ev.push_notify,
+        ev.thread is None,
+        !own.contains(ev.sender) || s.from_own_accounts,
+        forall|i: int| 0 <= i < already.len() ==> (#[trigger] already[i]).event != ev.event,
+    ensures
+        spec_notify(ev, s, own, already) == if !s.enabled {
+            AnswerModel::Silent(Silence::Disabled)
+        } else if s.muted {
+            AnswerModel::Silent(Silence::Muted)
+        } else if s.do_not_disturb {
+            AnswerModel::Silent(Silence::DoNotDisturb)
+        } else {
+            AnswerModel::Show(spec_notification(ev, s, already))
+        },
+{
+}
+
 /// NT-2. Content: a notification's fields are no more revealing than the
 /// resolved `notifications.content` of the event's context allows. At
 /// `generic` it carries the fixed text "New message", no sender and no

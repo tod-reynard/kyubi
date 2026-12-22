@@ -5569,9 +5569,12 @@ Proposed with [D340](#decision-records), on the same day.
   span whose end is not after its start runs over midnight. A span
   belongs to the day it begins on, and `notifications.quiet_days` says
   on which days one begins. On a day of `notifications.quiet_whole_days`
-  it is quiet from midnight to midnight. So "quiet from 17:00 to 09:00
-  on workdays, and all weekend" is one set of values. Equal times give
-  no span. The max scope is `room` (D145).
+  it is quiet from midnight to midnight. So quiet from 17:00 to 09:00 on
+  workdays and all weekend is a span on every day, with Saturday and
+  Sunday quiet as whole days. A span only on Monday to Friday would
+  leave Monday before 09:00 not quiet, because that morning belongs to
+  the span that begins on Sunday. Equal times give no span. The max
+  scope is `room` (D145).
 - **What they do.** The same as "do not disturb" while they hold: no
   desktop notification. The total in the window title stays, because
   nobody muted anything.

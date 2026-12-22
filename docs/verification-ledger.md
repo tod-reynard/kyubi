@@ -42974,37 +42974,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: the ten bodies and the four lemmas named under
   *Effort*, the verus-prover's. One of them,
   `lemma_qt9_the_outlook_agrees_with_the_decision`, needs a public lemma
-  of component 10 that does not exist: its specification functions are
-  closed, and its public lemmas say neither which reason comes first nor
-  that an event nothing silences and no record names is shown. The
-  specifier was not to change that component's files. The lemma verifies
-  in `notify.rs` with an empty body and changes nothing else there:
-
-  ```rust
-  pub proof fn lemma_nt1_an_event_that_is_no_exception(
-      ev: EventModel,
-      s: NotifySettings,
-      own: Seq<u64>,
-      already: Seq<Shown>,
-  )
-      requires
-          ev.push_notify,
-          ev.thread is None,
-          !own.contains(ev.sender) || s.from_own_accounts,
-          forall|i: int| 0 <= i < already.len() ==> (#[trigger] already[i]).event != ev.event,
-      ensures
-          spec_notify(ev, s, own, already) == if !s.enabled {
-              AnswerModel::Silent(Silence::Disabled)
-          } else if s.muted {
-              AnswerModel::Silent(Silence::Muted)
-          } else if s.do_not_disturb {
-              AnswerModel::Silent(Silence::DoNotDisturb)
-          } else {
-              AnswerModel::Show(spec_notification(ev, s, already))
-          },
-  {
-  }
-  ```
+  of component 10: its specification functions are closed, and its
+  public lemmas say neither which reason comes first nor that an event
+  nothing silences and no record names is shown. The lemma,
+  `lemma_nt1_an_event_that_is_no_exception`, has been in `notify.rs`
+  since the commit after the frozen spec. It has an empty body and
+  changes nothing else there.
 
 - **Notes**: for the prover. `lemma_qt9_the_push_rules_come_first` needs
   only a call of `lemma_nt1_shown_only_when_allowed`. The two lemmas of
