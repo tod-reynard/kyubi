@@ -434,6 +434,39 @@ def test_batch() -> None:
             (0, ["Land four", "Land three", "Land two"]))
 
 
+def test_place() -> None:
+    """A request that is replaced while it waits keeps its place."""
+    with sandbox() as box:
+        def line() -> list[str]:
+            land.ROOT = box.clone
+            land_together.fetch()
+            return [r.ref.removeprefix(land_together.REQUESTS) for r in land_together.requests()]
+
+        def again(branch: str) -> None:
+            box.git("checkout", "-q", branch)
+            box.commit("a fix", fix=f"{box.clock}\n")
+            with contextlib.redirect_stdout(io.StringIO()), box.second():
+                land_together.request(argparse.Namespace(message=str(box.tmp / "message"), first=None), branch,
+                                      box.git("rev-parse", "HEAD"))
+
+        first = box.ask("one", c="c\n")
+        box.ask("two", d="d\n")
+        again("t3/one")
+        expect("a request that is replaced is another one", box.remote("refs/heads/land/t3/one") != first, True)
+        expect("and keeps its place in the line", line(), ["t3/one", "t3/two"])
+        land.ROOT = box.clone
+        land_together.withdraw(land_together.requests()[0])
+        again("t3/one")
+        expect("one that was withdrawn goes to the end", line(), ["t3/two", "t3/one"])
+        # The request of a landed feature may stay behind; what the branch
+        # asks for next is a new feature.
+        landed = land_together.requests()[0]
+        box.git("push", "-q", "origin", f"{land_together.put_on(land.MASTER, landed)}:refs/heads/master")
+        land_together.fetch()
+        again("t3/two")
+        expect("and so does the next feature of a branch that landed one", line(), ["t3/one", "t3/two"])
+
+
 def test_batch_of_others() -> None:
     """What a script does about requests whose scripts are not here."""
     # What failed alone is not taken along, though its script is gone.
@@ -958,8 +991,8 @@ def test_local_master() -> None:
 
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
-TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_batch_of_others, test_leases, test_last_day,
-                                   test_additions, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
+TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_batch_of_others, test_leases,
+                                   test_last_day, test_additions, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:
