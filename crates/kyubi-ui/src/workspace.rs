@@ -109,6 +109,8 @@ pub(crate) mod layouts;
 mod layouts_tests;
 mod link_opener;
 mod log_view;
+mod media;
+mod media_viewer;
 mod members;
 #[cfg(test)]
 mod membership_tests;
@@ -178,6 +180,7 @@ mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
 #[cfg(test)]
 mod verification_tests;
+mod view_place;
 #[cfg(test)]
 mod view_tests;
 #[cfg(test)]
@@ -201,6 +204,9 @@ pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
 pub use link_opener::actions as link_actions;
 pub use log_view::actions as log_actions;
+pub use media::SaveFolder;
+pub use media::actions as media_actions;
+pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
@@ -378,6 +384,10 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// The files being saved (`media.rs`).
+    media: media::MediaUi,
+    /// The open media viewer (`media_viewer.rs`).
+    viewer: Option<Entity<media_viewer::MediaViewer>>,
     /// The window's size in text units in this frame (`window_units`).
     window_units: (u32, u32),
     /// Each timeline panel's composer, by `PanelId`.
@@ -567,6 +577,8 @@ impl Workspace {
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
+            media: media::MediaUi::default(),
+            viewer: None,
             window_units: window_units(window),
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
@@ -1720,9 +1732,11 @@ impl Workspace {
         // A new-tab panel that an edit made or brought back (undo, redo,
         // `ReopenClosed`, a layout) gets its filter before focus is given.
         self.reconcile_new_tabs(window, cx);
-        if self.palette.is_some() || self.menu.is_some() {
+        if self.palette.is_some() || self.menu.is_some() || self.viewer_stays(cx) {
             return;
         }
+        // An edit moved the focus to another panel than the viewer's.
+        self.viewer = None;
         let panel = self.layout.focused_panel();
         // What `log::FilterFocusedAccount` filters by (D108).
         if let Some(account) = self.panel_account(panel) {
@@ -2046,6 +2060,7 @@ impl Workspace {
             }
         }
         self.menu = None;
+        self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
         self.palette_back = window.focused(cx);
         let offer = self.palette_offer(query, listing, cx);
@@ -2140,6 +2155,7 @@ impl Workspace {
                 .collect(),
             hints: self.hints.snap(),
             announcement: self.announcer.said(),
+            viewer: self.viewer_snap(cx),
             notifications: {
                 let (delivery, posted, withheld) = crate::notify::counts(cx);
                 crate::snapshot::NotificationsSnap {
@@ -3070,6 +3086,7 @@ impl Render for Workspace {
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
         self.settle_drag(cx);
+        self.reconcile_viewer(window, cx);
         self.reconcile_navigator(window, cx);
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);
@@ -3893,6 +3910,12 @@ impl Render for Workspace {
                     this.show_image(a, cx);
                 }),
             )
+            .on_action(cx.listener(|this, a: &media::actions::Open, w, cx| {
+                this.open_media(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &media::actions::Save, w, cx| {
+                this.save_media(a, w, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &link_opener::actions::Confirm, w, cx| {
                     this.link_confirm(w, cx);
@@ -4328,6 +4351,7 @@ impl Render for Workspace {
             .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())
+            .children(self.viewer.clone())
             .children(self.menu.clone())
             .children(self.room_picker.clone())
     }

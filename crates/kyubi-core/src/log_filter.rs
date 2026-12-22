@@ -3742,7 +3742,64 @@ proof fn lemma_runs_extend(t: Seq<u8>, b: u8, w0: Seq<Seq<u8>>, s0: Seq<int>)
     assert(w.last() == w0[last].push(b));
 }
 
-/// `spec_runs` after a byte that starts a new term.
+/// The last run of a text that ends in whitespace ends before the text does.
+proof fn lemma_last_run_ended(t: Seq<u8>, w0: Seq<Seq<u8>>, s0: Seq<int>)
+    requires
+        spec_runs(t, w0, s0),
+        s0.len() > 0,
+        t.len() > 0 ==> spec_is_space(t.last()),
+    ensures
+        t.len() > 0,
+        s0.last() + w0.last().len() < t.len(),
+{
+    let at = s0[s0.len() - 1];
+    let w = w0[s0.len() - 1];
+    assert(spec_run_at(t, w, at));
+    assert(spec_good_word(w));
+    if at + w.len() == t.len() {
+        assert(t.subrange(at, at + w.len())[w.len() - 1] == t[t.len() - 1]);
+        assert(w[w.len() - 1] == t.last());
+    }
+}
+
+/// A byte appended after whitespace, or to nothing, is a run of its own.
+proof fn lemma_run_new(t: Seq<u8>, b: u8)
+    requires
+        t.len() > 0 ==> spec_is_space(t.last()),
+    ensures
+        spec_run_at(t.push(b), seq![b], t.len() as int),
+{
+    let text = t.push(b);
+    assert(text.subrange(t.len() as int, (t.len() + 1) as int) =~= seq![b]);
+    if t.len() > 0 {
+        assert(text[t.len() - 1] == t.last());
+    }
+}
+
+/// Whether the term at `i` ends before the next one begins.
+spec fn spec_apart(ws: Seq<Seq<u8>>, starts: Seq<int>, i: int) -> bool {
+    starts[i] + ws[i].len() < starts[i + 1]
+}
+
+/// What `spec_runs` says of one term.
+proof fn lemma_runs_at(t: Seq<u8>, w0: Seq<Seq<u8>>, s0: Seq<int>, i: int)
+    requires
+        spec_runs(t, w0, s0),
+        0 <= i < s0.len(),
+    ensures
+        spec_run_at(t, w0[i], s0[i]),
+        spec_good_word(w0[i]),
+        s0[i] + w0[i].len() <= t.len(),
+        i < s0.len() - 1 ==> spec_apart(w0, s0, i) && s0[i + 1] <= t.len(),
+{
+    if i < s0.len() - 1 {
+        assert(spec_run_at(t, w0[i + 1], s0[i + 1]));
+    }
+}
+
+/// `spec_runs` after a byte that starts a new term. `spec_runs` stays hidden
+/// until its parts are proved: its clause on neighbouring terms leads from
+/// each place to the next without end.
 proof fn lemma_runs_new(t: Seq<u8>, b: u8, w0: Seq<Seq<u8>>, s0: Seq<int>)
     requires
         spec_runs(t, w0, s0),
@@ -3751,65 +3808,55 @@ proof fn lemma_runs_new(t: Seq<u8>, b: u8, w0: Seq<Seq<u8>>, s0: Seq<int>)
     ensures
         spec_runs(t.push(b), w0.push(seq![b]), s0.push(t.len() as int)),
 {
+    hide(spec_runs);
+    hide(spec_run_at);
+    hide(spec_good_word);
     let text = t.push(b);
     let n = s0.len();
     let w = w0.push(seq![b]);
     let s = s0.push(t.len() as int);
-    assert(n > 0 ==> s0[n - 1] + w0[n - 1].len() < t.len()) by {
-        if n > 0 {
-            assert(spec_run_at(t, w0[0], s0[0]));
-            assert(spec_good_word(w0[0]));
-            assert(t.len() >= 1);
-            assert(spec_is_space(t.last()));
-            let l = n - 1;
-            assert(spec_run_at(t, w0[l], s0[l]));
-            assert(spec_good_word(w0[l]));
-            let e = s0[l] + w0[l].len();
-            if e == t.len() {
-                assert(t.subrange(s0[l], e)[w0[l].len() - 1] == t[e - 1]);
-                assert(w0[l][w0[l].len() - 1] == t.last());
-            }
-        }
+    assert(w0.len() == n && (t.len() > 0 && n == 0 ==> spec_is_space(t.last()))) by {
+        reveal(spec_runs);
     }
-    assert forall|i: int| 0 <= i < s.len() implies spec_run_at(text, w[i], #[trigger] s[i]) by {
+    if n > 0 {
+        lemma_runs_at(t, w0, s0, 0);
+        assert(t.len() > 0) by {
+            reveal(spec_run_at);
+            reveal(spec_good_word);
+        }
+        lemma_last_run_ended(t, w0, s0);
+    }
+    lemma_run_new(t, b);
+    assert(spec_good_word(seq![b])) by {
+        reveal(spec_good_word);
+    }
+    assert forall|i: int| 0 <= i < n + 1 implies spec_run_at(text, w[i], #[trigger] s[i])
+        && spec_good_word(w[i]) && (i < n ==> spec_apart(w, s, i)) by {
         if i < n {
-            assert(s[i] == s0[i]);
-            assert(w[i] == w0[i]);
-            if i < n - 1 {
-                assert(spec_run_at(t, w0[i + 1], s0[i + 1]));
-                assert(s0[i] + w0[i].len() < s0[i + 1]);
-            }
+            lemma_runs_at(t, w0, s0, i);
             lemma_run_kept(t, b, w0[i], s0[i]);
-        } else {
-            assert(s[i] == t.len());
-            assert(w[i] == seq![b]);
-            assert(text.subrange(t.len() as int, (t.len() + 1) as int) =~= seq![b]);
-            if t.len() > 0 {
-                assert(text[t.len() - 1] == t.last());
-            }
         }
     }
-    assert forall|i: int| 0 <= i < w.len() implies spec_good_word(#[trigger] w[i]) by {
-        if i < n {
-            assert(w[i] == w0[i]);
-        } else {
-            assert(w[i] == seq![b]);
-        }
+    assert(spec_runs(text, w, s)) by {
+        lemma_runs_of(text, w, s);
     }
-    assert forall|i: int| #![trigger s[i]] 0 <= i < s.len() - 1 implies s[i] + w[i].len() < s[i
-        + 1] by {
-        assert(s[i] == s0[i]);
-        assert(w[i] == w0[i]);
-        if i < n - 1 {
-            assert(s[i + 1] == s0[i + 1]);
-            assert(s0[i] + w0[i].len() < s0[i + 1]);
-        } else {
-            assert(s[i + 1] == t.len());
-        }
+}
+
+/// `spec_runs` from its parts, for a text whose last term ends it.
+proof fn lemma_runs_of(text: Seq<u8>, ws: Seq<Seq<u8>>, starts: Seq<int>)
+    requires
+        starts.len() == ws.len(),
+        starts.len() > 0,
+        forall|i: int|
+            0 <= i < starts.len() ==> spec_run_at(text, ws[i], #[trigger] starts[i])
+                && spec_good_word(ws[i]) && (i < starts.len() - 1 ==> spec_apart(ws, starts, i)),
+        starts.last() + ws.last().len() == text.len(),
+    ensures
+        spec_runs(text, ws, starts),
+{
+    assert forall|i: int| 0 <= i < ws.len() implies spec_good_word(#[trigger] ws[i]) by {
+        assert(spec_run_at(text, ws[i], starts[i]));
     }
-    assert(text.last() == b);
-    assert(s.last() == t.len());
-    assert(w.last() == seq![b]);
 }
 
 /// Where each term of a text stands in it.

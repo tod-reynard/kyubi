@@ -40,6 +40,7 @@ use matrix_sdk_ui::timeline::{
 };
 
 use super::avatars::{AvatarKey, Face, seed};
+use super::downloads::{FileKey, SentFile};
 use super::latest::{Latest, latest};
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
@@ -496,6 +497,9 @@ pub struct RowSource {
     /// The image of an image message (`m.image`), as its preview is asked
     /// for and drawn (`previews.rs`).
     pub image: Option<RowImage>,
+    /// The file of a media message (audio, file, image, video), as it is
+    /// asked for to be saved or viewed (`downloads.rs`).
+    pub file: Option<RowFile>,
     /// Why the account's own client could not decrypt it, for an
     /// undecryptable event; `None` for any other.
     pub utd: Option<Utd>,
@@ -514,6 +518,45 @@ pub struct RowImage {
     pub bytes: Option<u64>,
     /// Whether the message's body is a caption, and not the file's name.
     pub captioned: bool,
+}
+
+/// A media message's file, by what the event declares of it. The sender sets
+/// it all, so it is a label, never trusted.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RowFile {
+    /// Which file, for asking for it.
+    pub file: FileKey,
+    /// What the message says it is.
+    pub kind: FileKind,
+    /// Its name: the user's content.
+    pub name: Arc<str>,
+    /// Its declared size in bytes.
+    pub bytes: Option<u64>,
+    /// Whether the message's body is a caption, and not the file's name.
+    pub captioned: bool,
+}
+
+impl std::fmt::Debug for RowFile {
+    /// Without the name.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RowFile")
+            .field("file", &self.file)
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a media message says its file is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    /// `m.image`.
+    Image,
+    /// `m.video`.
+    Video,
+    /// `m.audio`.
+    Audio,
+    /// `m.file`.
+    File,
 }
 
 /// Why an event could not be decrypted, as matrix-sdk-ui's `UtdCause`
@@ -908,6 +951,9 @@ struct KeysInner {
     /// name one file with other keys or sizes are two previews.
     previews: HashMap<String, PreviewKey>,
     preview_files: HashMap<PreviewKey, Arc<PreviewFiles>>,
+    /// By everything the event says of the file, as `previews` is.
+    files: HashMap<String, FileKey>,
+    sent_files: HashMap<FileKey, Arc<SentFile>>,
     /// The account's own user, whose reactions are marked.
     own: Option<OwnedUserId>,
     /// Per room: a timeline item's unique ID is unique within its
@@ -994,6 +1040,24 @@ impl Keys {
     /// The files of the preview a key names, if it was made here.
     pub(crate) fn preview_files(&self, key: PreviewKey) -> Option<Arc<PreviewFiles>> {
         self.inner.lock().unwrap().preview_files.get(&key).cloned()
+    }
+
+    /// The key of a message's `file`, made on first sight.
+    pub fn file(&self, file: SentFile) -> FileKey {
+        let named = file.named();
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(key) = inner.files.get(&named) {
+            return *key;
+        }
+        let key = FileKey(inner.fresh());
+        inner.files.insert(named, key);
+        inner.sent_files.insert(key, Arc::new(file));
+        key
+    }
+
+    /// The file a key names, if it was made here.
+    pub(crate) fn sent_file(&self, key: FileKey) -> Option<Arc<SentFile>> {
+        self.inner.lock().unwrap().sent_files.get(&key).cloned()
     }
 
     /// Names the account's own user.
@@ -1174,6 +1238,7 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         html: html_body(event),
         caption_html: caption_html(event),
         image: image(keys, event),
+        file: file(keys, event),
         shield: shield_of(event.get_shield(false)),
         utd: event.content().as_unable_to_decrypt().map(utd_of),
     }
@@ -1246,6 +1311,55 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
         size: info.and_then(|info| side(info.width).zip(side(info.height))),
         bytes,
         captioned: content.caption().is_some(),
+    })
+}
+
+/// The file of a media message.
+fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
+    let message = event.content().as_message()?;
+    let (kind, source, name, bytes, captioned) = match message.msgtype() {
+        MessageType::Image(content) => (
+            FileKind::Image,
+            &content.source,
+            content.filename(),
+            content.info.as_deref().and_then(|info| info.size),
+            content.caption().is_some(),
+        ),
+        MessageType::Video(content) => (
+            FileKind::Video,
+            &content.source,
+            content.filename(),
+            content.info.as_deref().and_then(|info| info.size),
+            content.caption().is_some(),
+        ),
+        MessageType::Audio(content) => (
+            FileKind::Audio,
+            &content.source,
+            content.filename(),
+            content.info.as_deref().and_then(|info| info.size),
+            content.caption().is_some(),
+        ),
+        MessageType::File(content) => (
+            FileKind::File,
+            &content.source,
+            content.filename(),
+            content.info.as_deref().and_then(|info| info.size),
+            content.caption().is_some(),
+        ),
+        _ => return None,
+    };
+    let bytes = bytes.map(u64::from);
+    Some(RowFile {
+        file: keys.file(SentFile {
+            source: source.clone(),
+            name: name.to_owned(),
+            bytes,
+            pending: event.is_local_echo() && unsent(source),
+        }),
+        kind,
+        name: Arc::from(name),
+        bytes,
+        captioned,
     })
 }
 

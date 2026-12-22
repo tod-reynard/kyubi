@@ -1390,6 +1390,41 @@ impl fmt::Debug for crate::egress::PreviewFetch {
     }
 }
 
+// What opening a message does and the viewer's zoom (RF-7 to RF-11): a kind
+// and a scale, which name nothing.
+debug_variants!(crate::received::MessageFile { None, Image, Other });
+debug_variants!(crate::received::Opens {
+    Viewer,
+    Save,
+    Link,
+    Nothing
+});
+
+impl fmt::Debug for crate::received::ViewZoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fit => f.write_str("Fit"),
+            Self::Scale(scale) => f.debug_tuple("Scale").field(scale).finish(),
+        }
+    }
+}
+
+// An image opened in the viewer (RF-1 to RF-5): a size, which names nothing.
+debug_variants!(crate::received::WholeFetch {
+    Stored,
+    Fetch,
+    TooLarge
+});
+
+impl fmt::Debug for crate::received::ReceivedImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReceivedImage")
+            .field("pending", &self.pending)
+            .field("size", &self.size)
+            .finish()
+    }
+}
+
 // A URL's scheme and host are a homeserver's or a proxy's, so neither is
 // written: these two impls name the type and nothing else (D30).
 impl fmt::Debug for crate::network::UrlParts {

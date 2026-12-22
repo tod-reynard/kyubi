@@ -27,6 +27,8 @@ mod identity_colours;
 mod interface_zoom;
 #[path = "layout/profiles.rs"]
 mod profiles;
+#[path = "core/received.rs"]
+mod received;
 #[path = "core/room_tree.rs"]
 mod room_tree;
 #[path = "core/unread_wait.rs"]

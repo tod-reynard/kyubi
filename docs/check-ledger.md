@@ -3720,6 +3720,20 @@ Backfilled on 2026-12-19 (issue 2).
   that opens the switcher as a walk's step.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the workspace walk on the switcher's landing commit, bug
+
+- **Check**: `cargo test -p kyubi-ui --lib`, 717 of 718 passed, on the
+  commit that landed the switcher together with three other features.
+- **Change under test**: that batch; the switcher's own branch passed.
+- **What failed**: `the_workspace_holds_under_a_random_walk`, "stale
+  frame".
+- **Cause**: the code. The palette read its rows' keys in a frame that
+  still had a panel closed since.
+- **Bug**: B315.
+- **Follow-up**: the keys are read once more when they are drawn, as the
+  switcher's are since B313; a test with the walk's steps.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, compiling the sealed room settings, slip
 
 - **Check**: `cargo clippy --workspace --all-targets --locked`, in the
@@ -3776,6 +3790,37 @@ Backfilled on 2026-12-19 (issue 2).
   checks both.
 - **Follow-up**: compile the merge with what is landing before asking to
   land.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a proof of the log viewer's query, broken by unrelated code
+
+- **Check**: the gate, `cargo verus verify -p kyubi-core`, run in the
+  cloud container.
+- **Change under test**: the proofs of the saved names (AT-33 to AT-39)
+  and of received files (component 97).
+- **What failed**: `log_filter`'s `lemma_runs_new`, in a module the
+  change does not touch, ran out of rlimit.
+- **Cause**: `spec_runs`'s clause on neighbouring terms leads from one
+  term to the next without end, so whether the solver finished depended
+  on what else was in the crate.
+- **Bug**: none; the lemma is true.
+- **Follow-up**: `spec_runs` is hidden there and its facts are taken one
+  term at a time, at a twentieth of the limit
+  ([verification-ledger.md](verification-ledger.md), *Effort* of the
+  entry on AT-33 to AT-39).
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the media viewer's view tests
+
+- **Check**: `kyubi-ui`'s `view_tests/media.rs`, run in the cloud
+  container.
+- **Change under test**: saving and the media viewer (D300, D301).
+- **What failed**: a message with a link alone was opened, and the
+  status line still said that the message before it had nothing to open.
+- **Cause**: `open_media` set the status line on a refusal and did not
+  clear it when it did something.
+- **Bug**: none on master; fixed before the first commit of the code.
+- **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the tests of a room's settings editor, slips

@@ -1827,7 +1827,7 @@ is open.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery, and the server facts read again on each account's own timer (`/capabilities` only for a key a module's gate names, none in this release; [Q235](open-questions.md#for-the-user)) | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: matrix-rust-sdk` (D23) in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
 | 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`). After a password login the onboarding client also gives the account a cross-signing identity if it has none, before the account's client starts (since 2026-12-02): device and one-time keys, a key query for the user, the cross-signing keys with the server's password challenge answered, and their signatures. The first key backup version is created by the account's client (row 1, since 2026-12-17) ([Cross-signing bootstrap](accounts-and-crypto.md#cross-signing-bootstrap)). A login that gave another user than the one typed is logged out again, before any of that is sent (since 2026-12-17, D96) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
-| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn | account slot | account slot | proxy | direct | `privacy.media.autoload = joined` | D6 |
+| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301) | account slot | account slot | proxy | direct | `privacy.media.autoload = joined` | D6 |
 | 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
 | 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)) | never opened: copy, QR code, paste back | never opened: copy, QR code, paste back | opened in the browser after a warning that it bypasses the proxy | opened in the browser | at login | P |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
@@ -1849,7 +1849,7 @@ is open.
 | 22 | Update checks | none | none | Nothing: kyubi has none. Updates come from OS package managers, outside kyubi | none | none | none | none | fixed | P |
 | 23 | Crash reports and analytics | none from kyubi; the OS's crash reporter may upload | none from kyubi; the OS's reporter is outside kyubi | kyubi's own reports stay local ([Crash dumps](#crash-dumps)). The OS's reporter may send a report, with redacted panic text, to its vendor: Windows Error Reporting is excluded for the current user ([Q38](open-questions.md#settled-by-a-test-or-prototype) for administrator dumps); macOS crash sharing and Linux reporters such as apport or ABRT upload when the user's OS settings allow (inferred) | none; OS reporter outside kyubi | same | same | same | fixed | P |
 | 24 | IME and on-screen keyboard cloud suggestions | the operating system, possibly its vendor's servers | outside kyubi | Possibly the text typed in the composer | outside kyubi | outside kyubi | outside kyubi | outside kyubi | unknown | [Q78](open-questions.md#settled-by-a-test-or-prototype) |
-| 25 | OS side channels: notification history (desktop notifications through GPUI's `SystemNotification`, D62: Windows' toast database, a Linux notification daemon over the D-Bus session bus, macOS' Notification Center), notifications forwarded to a phone (KDE Connect, GSConnect and similar; inferred), Recall snapshots, recent-documents lists, search indexing and thumbnails of saved files, Mark-of-the-Web data, clipboard history and cloud clipboard (Windows) or Universal Clipboard (macOS; inferred) | the operating system (local; cloud features may sync it) | local, or the OS vendor's sync | Message content, file names, media URLs. Copied message text is eligible for clipboard history and cloud sync unless marked, and `privacy.clipboard.mark_messages` defaults to `false` ([Clipboard](#clipboard)) | same for every policy | same | same | same | `generic` notifications; saved files get no recent-documents entry (`FOS_DONTADDTORECENT`) and a Mark-of-the-Web without `HostUrl` ([Saved files](#saved-files)); secrets always marked on the clipboard; Recall below | P |
+| 25 | OS side channels: notification history (desktop notifications through GPUI's `SystemNotification`, D62: Windows' toast database, a Linux notification daemon over the D-Bus session bus, macOS' Notification Center), notifications forwarded to a phone (KDE Connect, GSConnect and similar; inferred), Recall snapshots, recent-documents lists, search indexing and thumbnails of saved files, Mark-of-the-Web data, clipboard history and cloud clipboard (Windows) or Universal Clipboard (macOS; inferred) | the operating system (local; cloud features may sync it) | local, or the OS vendor's sync | Message content, file names, media URLs. Copied message text is eligible for clipboard history and cloud sync unless marked, and `privacy.clipboard.mark_messages` defaults to `false` ([Clipboard](#clipboard)) | same for every policy | same | same | same | `generic` notifications; saved files get a Mark-of-the-Web without `HostUrl`; keeping them out of the recent documents (`FOS_DONTADDTORECENT`) is not built, since GPUI's dialog has no switch for it (D300) ([Saved files](#saved-files)); secrets always marked on the clipboard; Recall below | P |
 | 26 | OS network traffic: connectivity checks, time sync, OS updates, and launch-time reputation checks (macOS Gatekeeper's Developer ID and notarization lookups, Windows SmartScreen) | the operating system | outside kyubi | The real address, and that the machine is online. Launch-time checks can tell the OS vendor, from the real address, that kyubi and `kyubi-tor` are run, even when every account uses Tor (inferred) | not prevented | not prevented | not prevented | not prevented | n/a | out of scope |
 | 27 | A saved file processed by the OS or opened by another program: Explorer parsing a file's contents or icon, antivirus cloud lookups and sample submission (Microsoft Defender; inferred), a document that fetches remote content when opened (inferred) | the operating system, or another program contacting a third party | outside kyubi | The real address and the file, to whoever the file or the scanner contacts. On Windows, files such as `.library-ms` or `.url` with a UNC path can make Explorer authenticate to an attacker's SMB host over NTLM without being opened (CVE-2025-24054, patched; search snippets only) | outside kyubi; names sanitized, and opening warns that the program runs outside Tor | same | same | outside kyubi; names sanitized | names sanitized on save ([Saved files](#saved-files)) | P |
 | 28 | Data directories copied off the machine (inferred): Windows roaming profiles, backups (File History, Time Machine), folders synced to a cloud | the operating system or another program | outside kyubi | Whatever the copied files show at rest ([What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)): room IDs in settings files and the sizes of the sealed `accounts.enc` and `session/windows.enc` (D32), arti state, encrypted stores. With `directories` 6.0.0, `ProjectDirs::data_dir` and `config_dir` are under the roaming AppData folder on Windows | same for every policy | same | same | same | `<data>` on Windows uses `data_local_dir`, which does not roam; `<config>` roams ([Saved files](#saved-files)). Keyring entries use `Local` persistence, so Credential Manager does not roam them ([Store encryption and the keyring](#store-encryption-and-the-keyring)) | P |
@@ -1973,28 +1973,37 @@ content won't show up in Recall or any other screenshot application"
 of Recall snapshots ([Screen capture](#screen-capture)); a user who
 turns it off is in them.
 
-<a id="saved-files"></a>**Saved files and data directories (proposed).**
-The sender chooses an inbound file's name and extension, so "Save as"
-never takes them as given:
+<a id="saved-files"></a>**Saved files and data directories (proposed;
+saving is built since 2026-12-22,
+[D300](architecture.md#decision-records)).** The sender chooses an
+inbound file's name and extension, so the save dialog never takes them
+as given:
 
-- The save dialog pre-fills a name whose extension comes from the same
-  allow-list keyed by the sniffed MIME type that
-  [neutral names](#file-names-bodies-and-generated-text) use. A file
-  whose type the shell interprets (`.lnk`, `.url`, `.library-ms`,
-  `.searchConnector-ms`, and, inferred, `.scf`, `.desktop` and the like)
-  is saved with `.bin` appended. The allow-list and the renaming rule
-  are a `kyubi-core` function of the sniffed type and the offered name
-  (D15): `kyubi_core::attachment::saved_name`
-  ([AT-18 and AT-19](verification.md#17-attachment-decisions), specified
-  2026-12-07). It appends the sniffed type's extension where the offered
-  name does not end in it, reads an extension behind the dots and spaces
-  Windows drops, and takes the six extensions named here as the list;
-  which further ones belong on it is
-  [Q162](open-questions.md#for-the-user). No "Save as" exists yet.
+- The save dialog pre-fills the name
+  `kyubi_core::attachment::saved_name` answers for the type sniffed from
+  the file's bytes and the offered name (D15,
+  [AT-33 to AT-39](verification.md#17-attachment-decisions)). An
+  extension the type is known by stays, and any other name gets the
+  type's own after it. A type kyubi does not know keeps only an
+  extension from a list of data that opening does not run, and gets
+  `.bin` otherwise. So no name ends in one that a system runs or
+  interprets (`.exe`, `.lnk`, `.url`, `.desktop`), nor one a browser
+  runs the scripts of (`.html`, `.svg`). A name that begins with a full
+  stop always gets one more extension, since a program reads such a file
+  by its name when it starts. The user may type another name. Which
+  extensions the lists hold is [Q335](open-questions.md#for-the-user).
 - On Windows, saved files get a `Zone.Identifier` stream with `ZoneId=3`
-  and no `HostUrl`, so SmartScreen and Office Protected View still treat
-  them as downloaded, while the media URL is not written to disk
-  (inferred).
+  and no `HostUrl`, and on macOS the quarantine attribute with no
+  address, so SmartScreen, Office Protected View and Gatekeeper still
+  treat them as downloaded, while the media URL is not written to disk
+  (inferred; that the marks are written is tested on each system). Linux
+  has no such mark. A disk that cannot hold it still gets the file, and
+  the status line says so.
+- The file is written beside the chosen place and takes its name last. A
+  save that fails leaves no part of it and an earlier file as it was.
+- What was fetched to be saved is not added to the media cache. kyubi
+  keeps no saved path but the last folder, in memory, and logs none. The
+  system's own dialog and its recent documents do (row 25).
 - If kyubi offers to open a saved file with its default program, a Tor
   account's confirmation says that the program runs outside Tor and may
   fetch remote content.
@@ -2033,7 +2042,7 @@ it.
 |---|---|
 | 1 | `kyubi_matrix::account::build_client` and the private `kyubi_matrix::account::build_client_telling` it shares with `login_password`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination) |
 | 2 | `kyubi_matrix::account::login_password`, `kyubi_matrix::account::build_client` |
-| 3 | `kyubi_matrix::account::build_client` (media travels on the account's client) |
+| 3 | `kyubi_matrix::account::build_client` (media travels on the account's client); since 2026-12-22 also `kyubi_matrix::account::downloads::fetch` (a file the user saves, D300) and `kyubi_matrix::account::downloads::view` (the image the media viewer shows, D301) |
 | 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question, or presses "Join" for an address in the navigator's dialog, D177), on the account's own client |
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
@@ -2052,6 +2061,7 @@ it.
 | 50 | `kyubi_matrix::account::membership::join` (the one call of the SDK's `join_room_by_id`), from `kyubi_matrix::account::membership::accept` for the actor's command to change a membership, and from its command to join a room, which nothing in the window sends, on the account's own client |
 | 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership and, for the rooms the user ticked in a space's leave question, from `kyubi_matrix::account::membership::leave_listed`, on the account's own client |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
+| 27 | `kyubi_platform::received::write_received` (since 2026-12-22: writes a saved file and its mark from the internet, D300; kyubi opens no saved file) |
 
 **Row 6 against the
 [third-party egress review](#third-party-egress-review)** (M4,

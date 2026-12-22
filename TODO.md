@@ -4472,19 +4472,6 @@ What M6 built is under Done. What is left of the rules in
       a relay that is not over TLS or TCP left out of what libwebrtc is
       given.
 
-- [ ] The saved-file name in a "Save as" dialog (from "The
-      privacy-and-security batch", now under Done).
-      `kyubi_core::attachment::saved::saved_name` is verified
-      ([verification.md §17](docs/verification.md#17-attachment-decisions),
-      AT-18 and AT-19), and nothing calls it: no "Save as" exists, and
-      M6 builds none. When one exists, its dialog pre-fills what
-      `saved_name` answers for the type sniffed from the file's bytes
-      and the name the event carries, and the shell compares no
-      extension itself. Which further extensions the shell interprets,
-      and whether the rest of the name is cleaned, are
-      [Q162](docs/open-questions.md#for-the-user). Done when the dialog
-      exists and a view test shows it pre-filled with the core's answer.
-
 - [ ] Onboarding asks `env_in_force` (from "The privacy-and-security
       batch", now under Done). The core's `env_in_force` is verified
       (NP-9,
@@ -5699,16 +5686,14 @@ What M6 built is under Done. What is left of the rules in
       further extensions, and the eight lemmas; the private `safe_tail`
       that `lemma_tail_not_interpreted` reads now compares three bytes
       (ledger entry "Attachment decisions (the saved-file name
-      cleaned)"). Open for the shell:
-      nothing calls `saved_name`, since no "Save as" exists; a call
-      builds in the readings of
+      cleaned)"). Since
+      2026-12-22 saving calls `saved_name` (D300), and so builds in the
+      readings of
       [Q296](docs/open-questions.md#for-the-user), which the owner has
       not confirmed (`_` as the replacement, the colon, the embeddings,
       `_` before a device name, the cut at 240 bytes with an extension
       of at most 16), while the seven extensions and that the name is
-      cleaned at all rest on the owner's answer. `kyubi-media`'s
-      `tests/saved.rs` holds the old rule's cases, none of which has a
-      character the cleaning changes. Written by neither Verus role
+      cleaned at all rest on the owner's answer.  Written by neither Verus role
       (D77), 2026-12-13 (plan task 5T2), in `kyubi-media`'s
       `tests/cleaned.rs`, from the design, the owner's answer to Q162
       and Microsoft's page on naming files:
@@ -10719,11 +10704,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       image message shows its thumbnail, or a tile that says why not,
       with `privacy.media.autoload` and Q160 asked through
       `media_loads`; tested by `kyubi-ui`'s `view_tests/previews.rs` and
-      `kyubi-matrix`'s `tests/previews.rs`. Left: opening an image in
-      the media viewer (`timeline::OpenPrimary`), images in rows only
-      the key pool could decrypt (their rows carry no source), a click
-      on the tile in thread and event panels, and animation. Done when
-      the viewer opens a test image and each of the others is built or
+      `kyubi-matrix`'s `tests/previews.rs`. The media viewer opens them
+      since the same day (D301). Left: images in rows only the key pool
+      could decrypt (their rows carry no source), a click on the tile in
+      thread and event panels, and animation. Done when each is built or
       ruled out.
 
 - [ ] Write the media design (the owner, 2026-12-18) as a design
@@ -10780,18 +10764,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the proof passes and a view test of five consecutive images finds
       one gallery row with five item IDs inside the panel's bounds.
 
-- [ ] The media viewer and saving media ([plan](docs/plans/media.md),
-      [Q353](docs/open-questions.md#for-the-user)). *Problem:* `enter`
-      on a media row is meant to open the media viewer, which does not
-      exist, and nothing saves an attachment. *Intended outcome:* the
-      viewer overlay with `media::Next`, `Previous`, `Zoom`, `Fit`,
-      `Save` and `Close` (keys, palette entries, `kyubi-ctl do`), the
-      full file fetched as a click under `media_loads`; saving through
-      the OS dialog with a file name the core cleans, shown as a
-      transfer in the background tasks view, and its inventory row.
-      *Done when:* a view test opens an image, steps to the next, and
-      saves it under a cleaned name, and the core's file-name cleaning
-      is proved.
+- [ ] A space before a saved name's first full stop (the audit of AT-36,
+      2026-12-22; [D300](docs/architecture.md#decision-records)).
+      *Problem:* `saved_name` keeps `.yarnrc.yml` and `NUL.txt`, whose
+      first character is a space, and Windows is documented to drop it,
+      which would leave a dotfile or a device's name.
+      *Intended outcome:* AT-27's cleaning drops spaces at a name's
+      start, or AT-28 and AT-36 look past them. A spec change, for the
+      verus-specifier. *Done when* it is proved, and a test on Windows
+      says what a file written with a leading space is called.
+
+- [ ] What the media viewer and saving leave out
+      ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
+      [plan](docs/plans/media.md)). *Problem:* a video, a sound and an
+      animation can be saved but not played; the viewer steps only
+      through the images its panel has loaded; the image or file of a
+      message that only the key pool could decrypt can be neither opened
+      nor saved; a save shows no progress; and on Windows a saved file
+      enters the recent documents, since GPUI's dialog has no switch for
+      `FOS_DONTADDTORECENT`. *Intended outcome:* each built, or ruled
+      out with a reason: progress in the
+      [background tasks view](docs/plans/background-tasks-view.md),
+      older images through the media browser's list (Q352), playback
+      with Q354. *Done when* each of the five is one or the other.
 
 - [ ] Video posters ([plan](docs/plans/media.md),
       [Q354](docs/open-questions.md#for-the-user)). *Problem:* a video
@@ -10901,6 +10896,24 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] Saving received files, and the media viewer
+      ([D300, D301](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#files-in-messages)).
+      Done 2026-12-22: `media::Save` fetches a message's file, offers
+      the name `kyubi_core::attachment::saved_name` answers in the
+      system's save dialog, and writes it whole and marked as coming
+      from the internet; `media::Open` shows an image in an overlay that
+      steps, zooms, moves and saves, by keys and by the mouse. This
+      closes the items "The saved-file name in a 'Save as' dialog" and
+      "The media viewer and saving media", but for a save's progress in
+      the background tasks view, which has an item of its own ("What the
+      media viewer and saving leave out"). Proved: AT-33 to AT-39 and
+      RF-1 to RF-11. Tested: `kyubi-ui`'s `view_tests/media.rs` (a view
+      test opens an image, steps to the next, and saves one),
+      `view_place.rs` and `tests/core/received.rs`; `kyubi-matrix`'s
+      `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
+      `tests/saved.rs`.
 
 - [x] Invitations are answered, and rooms left, by mouse and by keyboard
       ([D280 and D281](docs/architecture.md#decision-records),

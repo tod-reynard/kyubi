@@ -261,6 +261,9 @@ impl Workspace {
         );
 
         needs(self.image_waits(), &["timeline::ShowImage"]);
+        let (file, opens) = self.media_offered();
+        needs(file, &["media::Save"]);
+        needs(opens, &["media::Open"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);
         // Refused in a dock (D160), which its own entry hides.
