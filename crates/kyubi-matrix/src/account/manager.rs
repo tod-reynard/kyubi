@@ -36,262 +36,36 @@ use kyubi_core::storage::{
 };
 use kyubi_core::timing::{Draw, startup_schedule};
 use kyubi_net::SocksSlots;
-use matrix_sdk::ClientBuildError;
 use matrix_sdk::ruma::UserId;
-use matrix_sdk::ruma::api::error::ErrorKind;
 use tokio::sync::{mpsc, oneshot};
 use tracing::Instrument as _;
 use zeroize::Zeroizing;
 
 use super::actor::{
-    self, AccountEvent, AccountState, ActorHandle, FactsTimer, Pending, SessionWriter, StartError,
-    StateCell, Waited,
+    self, AccountEvent, AccountState, ActorHandle, FactsTimer, Pending, SessionWriter, StateCell,
+    Waited,
+};
+use super::adding::tor_required;
+pub use super::adding::{
+    AddControl, AddError, AddFailed, AddFailure, AddNews, AddRun, LoginBy, NewLogin, PasswordLogin,
+    Started, left_name,
 };
 use super::layouts::{Op, WindowsWriter};
 use super::notify::ProfileInterners;
 use super::own_users::OwnUsers;
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
 use super::room_settings::RoomSettingsLookups;
+use super::tor_service::{AccountTor, TorService};
 use super::{
     AccountDirs, BackupDownload, BuildError, ClientSpec, LoginError, ReceiveFrom, SendTo,
-    Threading, Versions, login_password,
+    Threading, Versions,
 };
 use crate::key_pool::KeyPool;
 use crate::log_events;
 use crate::storage::{
-    AccountBook, AcctId, Added, BookError, NetworkPolicy, RegistryEntry, SecretStore, SessionError,
-    StoreError, StoreKey, StoredSession,
+    AccountBook, AcctId, Added, NetworkPolicy, RegistryEntry, SecretStore, StoreError, StoreKey,
+    StoredSession,
 };
-
-/// A password login to run.
-pub struct PasswordLogin {
-    /// The server name or homeserver URL as the user typed it; the login
-    /// resolves it (`.well-known` discovery).
-    pub homeserver: String,
-    /// The user name or full user ID. A login that gives another user than
-    /// a full user ID names adds no account.
-    pub user: String,
-    /// The password; dropped once the login and the SDK's encryption setup,
-    /// which answers the server's challenge with it, are over and the
-    /// account's client is built.
-    pub password: String,
-    /// The profile of the window the login was started from, which the
-    /// account joins (D37).
-    pub profile: String,
-}
-
-impl std::fmt::Debug for PasswordLogin {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PasswordLogin").finish_non_exhaustive()
-    }
-}
-
-/// A newly added account, running.
-pub struct Started {
-    /// The account's `acct-id`.
-    pub acct: AcctId,
-    /// Its user ID, for the window to draw and nothing else (D92).
-    pub user_id: Option<String>,
-    /// The actor's handle.
-    pub handle: ActorHandle,
-    /// The actor's events, for the UI to drain.
-    pub events: mpsc::UnboundedReceiver<AccountEvent>,
-    /// The homeserver the account is on, as the registry records it (the
-    /// URL resolved at login), for the automation endpoint's
-    /// fixture-session check.
-    pub homeserver: String,
-    /// The label and order the registry gave it.
-    pub added: Added,
-    /// The profile it belongs to.
-    pub profile: String,
-    /// Its network policy, as the registry records it.
-    pub network: NetworkPolicy,
-}
-
-/// Why an account was not added. Messages name the step only.
-#[derive(Debug, thiserror::Error)]
-pub enum AddError {
-    /// The store key could not be made.
-    #[error("the store key could not be created")]
-    Key(#[source] StoreError),
-    /// Login failed, or the core refused the homeserver.
-    #[error("the login failed")]
-    Login(#[source] LoginError),
-    /// The core refused the account because `network.require_tor` is on and
-    /// it would not use Tor (NP-4). Nothing was sent.
-    #[error("network.require_tor is on, and the new account would not use Tor")]
-    TorRequired,
-    /// The session could not be stored.
-    #[error("the session could not be stored")]
-    Session(#[source] SessionError),
-    /// The account could not be recorded in the registry.
-    #[error("the account could not be recorded in the registry")]
-    Registry(#[source] BookError),
-    /// The actor did not start.
-    #[error("the account actor did not start")]
-    Start(#[source] StartError),
-    /// The runtime dropped the task.
-    #[error("the login task ended without an answer")]
-    Dropped,
-    /// No seed could be drawn for the account's server-facts timer.
-    #[error("no random seed for the account's timer")]
-    Seed(#[source] StoreError),
-}
-
-/// Why an account was not added, as far as a person can act on it: what the
-/// add-account form says. It names no server and no user.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AddFailure {
-    /// The homeserver is neither a server name nor a URL.
-    Address,
-    /// The core refused the homeserver (NP-1, NP-2): not `https`, or an
-    /// onion service without Tor.
-    NotAllowed,
-    /// No Matrix homeserver answered at that address.
-    NoServer,
-    /// The server offers no simplified sliding sync (D13).
-    NoSlidingSync,
-    /// `network.require_tor` is on (NP-4).
-    TorRequired,
-    /// The server refused the user name or the password.
-    Credentials,
-    /// The server asks to wait before another try.
-    TooManyTries,
-    /// The server takes no password login.
-    NoPasswordLogin,
-    /// The server closed or locked the user's account.
-    Closed,
-    /// The server answered that it did not complete the login, for another
-    /// reason.
-    Login,
-    /// No answer to the login was read, so the server may have accepted it
-    /// and hold a new device of the user's.
-    Unclear,
-    /// The server logged in another user than the one typed, and signed the
-    /// new device out again.
-    OtherUser,
-    /// The server logged in another user than the one typed, and did not
-    /// take the logout, so it holds a new device of that other user's.
-    OtherUserSignedIn,
-    /// The server accepted the login, so it holds a new device of the
-    /// user's, and the account could not be kept here.
-    SignedIn,
-    /// This computer could not set the account up, and no login was sent.
-    Local,
-}
-
-impl AddFailure {
-    /// The failure's name, for the semantic snapshot.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Address => "address",
-            Self::NotAllowed => "not_allowed",
-            Self::NoServer => "no_server",
-            Self::NoSlidingSync => "no_sliding_sync",
-            Self::TorRequired => "tor_required",
-            Self::Credentials => "credentials",
-            Self::TooManyTries => "too_many_tries",
-            Self::NoPasswordLogin => "no_password_login",
-            Self::Closed => "closed",
-            Self::Login => "login",
-            Self::Unclear => "unclear",
-            Self::OtherUser => "other_user",
-            Self::OtherUserSignedIn => "other_user_signed_in",
-            Self::SignedIn => "signed_in",
-            Self::Local => "local",
-        }
-    }
-
-    /// Converts the server's error code for a refused login (Client-Server
-    /// API, `POST /_matrix/client/v3/login`). `broken` says the server
-    /// answered with its own fault (a 5xx status), whatever its code.
-    fn from_code(kind: Option<&ErrorKind>, broken: bool) -> Self {
-        match kind {
-            _ if broken => Self::Login,
-            Some(ErrorKind::Forbidden) => Self::Credentials,
-            Some(ErrorKind::LimitExceeded(_)) => Self::TooManyTries,
-            Some(ErrorKind::Unrecognized | ErrorKind::Unknown) => Self::NoPasswordLogin,
-            Some(ErrorKind::UserDeactivated | ErrorKind::UserLocked) => Self::Closed,
-            _ => Self::Login,
-        }
-    }
-}
-
-impl AddError {
-    /// What the failure comes to, for the form.
-    #[must_use]
-    pub fn failure(&self) -> AddFailure {
-        match self {
-            Self::TorRequired => AddFailure::TorRequired,
-            Self::Login(LoginError::Build(error)) => match error {
-                BuildError::BadUrl(_) => AddFailure::Address,
-                BuildError::Refused(_) | BuildError::Denied => AddFailure::NotAllowed,
-                BuildError::Unsupported => AddFailure::NoSlidingSync,
-                // The stores are opened before the server is asked.
-                BuildError::Http(_)
-                | BuildError::Tor(_)
-                | BuildError::Build(ClientBuildError::SqliteStore(_)) => AddFailure::Local,
-                BuildError::Versions(_) | BuildError::Build(_) => AddFailure::NoServer,
-            },
-            Self::Login(LoginError::Rejected(error)) => {
-                error
-                    .as_client_api_error()
-                    .map_or(AddFailure::Unclear, |answer| {
-                        AddFailure::from_code(
-                            answer.error_kind(),
-                            answer.status_code.is_server_error(),
-                        )
-                    })
-            }
-            // A dropped task may have been past the login or not.
-            Self::Dropped => AddFailure::Unclear,
-            Self::Login(LoginError::OtherUser { signed_out: true }) => AddFailure::OtherUser,
-            Self::Login(LoginError::OtherUser { signed_out: false }) => {
-                AddFailure::OtherUserSignedIn
-            }
-            Self::Login(
-                LoginError::Accepted(_) | LoginError::NoSession | LoginError::Restore(_),
-            )
-            | Self::Session(_)
-            | Self::Registry(_)
-            | Self::Start(_) => AddFailure::SignedIn,
-            Self::Key(_) | Self::Seed(_) => AddFailure::Local,
-        }
-    }
-
-    /// The step that failed, for the log.
-    fn step(&self) -> &'static str {
-        match self {
-            Self::Key(_) => "key",
-            Self::Login(LoginError::Build(_)) => "client",
-            Self::Login(LoginError::Rejected(_)) => "login",
-            Self::Login(LoginError::OtherUser { .. }) => "user",
-            Self::Login(_) => "account_client",
-            Self::TorRequired => "require_tor",
-            Self::Session(_) => "session",
-            Self::Registry(_) => "registry",
-            Self::Start(_) => "actor",
-            Self::Dropped => "task",
-            Self::Seed(_) => "seed",
-        }
-    }
-}
-
-impl From<LoginError> for AddError {
-    fn from(error: LoginError) -> Self {
-        if tor_required(&error) {
-            Self::TorRequired
-        } else {
-            Self::Login(error)
-        }
-    }
-}
-
-/// Whether the core refused the account by `network.require_tor` (NP-4).
-fn tor_required(error: &LoginError) -> bool {
-    matches!(error, LoginError::Build(BuildError::Refused(r)) if r.require_tor)
-}
 
 /// Told each server name an account brings, for the log redactor's known
 /// names (D33): the homeserver's host and the server part of the user ID.
@@ -458,7 +232,7 @@ pub type Seeds = Box<dyn FnMut() -> Result<u64, StoreError> + Send>;
 /// the process's removals.
 pub struct Manager {
     runtime: tokio::runtime::Handle,
-    shared: Shared,
+    pub(super) shared: Shared,
     /// `<config>`, where an account's settings are.
     config: PathBuf,
     /// The one removal run of the process (ST-13).
@@ -471,29 +245,34 @@ pub struct Manager {
 
 /// What every login the manager runs is given.
 #[derive(Clone)]
-struct Shared {
-    store: Arc<dyn SecretStore>,
-    data: PathBuf,
-    cache: PathBuf,
-    harness: Arc<[UrlParts]>,
-    env: Environment,
-    book: Arc<AccountBook>,
-    known_servers: Option<KnownServerHook>,
-    profiles: HashMap<String, ClientSettings>,
-    detect_environment: bool,
-    key_pool: KeyPool,
-    room_settings: Option<RoomSettingsLookups>,
-    notify: ProfileInterners,
+pub(super) struct Shared {
+    pub(super) store: Arc<dyn SecretStore>,
+    pub(super) data: PathBuf,
+    pub(super) cache: PathBuf,
+    pub(super) harness: Arc<[UrlParts]>,
+    pub(super) env: Environment,
+    pub(super) book: Arc<AccountBook>,
+    pub(super) known_servers: Option<KnownServerHook>,
+    pub(super) profiles: HashMap<String, ClientSettings>,
+    pub(super) detect_environment: bool,
+    pub(super) key_pool: KeyPool,
+    pub(super) room_settings: Option<RoomSettingsLookups>,
+    pub(super) notify: ProfileInterners,
     /// The user IDs of the accounts whose session was read in this run, by
     /// profile (KV-13 to KV-16).
-    own_users: OwnUsers,
+    pub(super) own_users: OwnUsers,
+    /// The Tor helper of the `tor` accounts, when kyubi has one.
+    pub(super) tor: Option<TorService>,
+    /// How long a server may take over the browser's answer:
+    /// [`super::adding::ANSWER_LIMIT`], or less in a test.
+    pub(super) answer_limit: Duration,
 }
 
 impl Shared {
     /// The client settings of an account of `profile` that has none of its
     /// own: the profile's, or the defaults, which refuse an account without
     /// Tor, for a profile the manager was not told of.
-    fn profile_settings(&self, profile: &str) -> ClientSettings {
+    pub(super) fn profile_settings(&self, profile: &str) -> ClientSettings {
         self.profiles.get(profile).copied().unwrap_or_default()
     }
 }
@@ -544,6 +323,8 @@ impl Manager {
                 room_settings: None,
                 notify: ProfileInterners::default(),
                 own_users: OwnUsers::new(),
+                tor: None,
+                answer_limit: super::adding::ANSWER_LIMIT,
             },
         }
     }
@@ -857,28 +638,44 @@ impl Manager {
         rx
     }
 
-    /// Adds a `direct` account by password login (accounts-and-crypto.md,
-    /// Adding an account): a fresh `acct-id` and store key, the login
-    /// through kyubi's constructors, the session persisted, the actor
-    /// started. The answer arrives on the returned channel.
+    /// Adds an account (accounts-and-crypto.md, Adding an account): the
+    /// login over the account's own route, the session persisted, the actor
+    /// started. See [`super::adding`].
+    pub fn add(&self, login: NewLogin) -> AddRun {
+        super::adding::start(&self.runtime, login, self.shared.clone())
+    }
+
+    /// [`Self::add`] for a password login of a `direct` account that nobody
+    /// stops.
     pub fn add_password(
         &self,
         login: PasswordLogin,
-    ) -> oneshot::Receiver<Result<Started, AddError>> {
-        let (tx, rx) = oneshot::channel();
-        let shared = self.shared.clone();
-        self.runtime.spawn(async move {
-            let result = add(login, shared).await;
-            if let Err(error) = &result {
-                tracing::warn!(
-                    name: log_events::ACCOUNT_ADD_FAILED,
-                    step = error.step(),
-                    failure = error.failure().name(),
-                );
-            }
-            let _answered = tx.send(result);
-        });
-        rx
+    ) -> oneshot::Receiver<Result<Started, AddFailed>> {
+        self.add(login.into()).outcome
+    }
+
+    /// Gives the manager the helper its `tor` accounts reach their servers
+    /// through. Without one, a `tor` account waits for Tor, and a login
+    /// over it is refused.
+    #[must_use]
+    pub fn with_tor(mut self, tor: TorService) -> Self {
+        self.shared.tor = Some(tor);
+        self
+    }
+
+    /// Has a login through the browser wait `limit` for the server's answer,
+    /// for a test of a server that gives none.
+    #[must_use]
+    pub fn with_answer_limit(mut self, limit: Duration) -> Self {
+        self.shared.answer_limit = limit;
+        self
+    }
+
+    /// The application's Tor helper, for the window to show its status and
+    /// to restart it.
+    #[must_use]
+    pub fn tor(&self) -> Option<&TorService> {
+        self.shared.tor.as_ref()
     }
 }
 
@@ -1084,16 +881,6 @@ async fn start_restored(
     if pending.hold(&state, tokio::time::sleep_until(at)).await.0 == Waited::Stopped {
         return;
     }
-    // AS-11, before anything is built. No account holds a lease from the
-    // `kyubi-tor` supervisor, which the app does not start yet (TODO.md, the
-    // `kyubi-tor` helper), so the gate reports `Down`: a `tor` account waits
-    // for Tor, and the core leaves every other policy's account as it was.
-    let bridged = state.bridge_reported(entry.network.kind(), BridgeReport::Down);
-    if bridged.next != AccountState::Starting {
-        return;
-    }
-    let key = Arc::new(key);
-    let dirs = AccountDirs::new(&shared.data, &shared.cache, entry.acct);
     // A `tor-external` account's slots are made for it here and kept in
     // memory only; build_client reads them for that policy alone.
     let Ok(slots) = SocksSlots::random() else {
@@ -1101,9 +888,66 @@ async fn start_restored(
         let _stepped = state.stopped();
         return;
     };
+    launch(
+        &shared,
+        settings,
+        Launch {
+            acct: entry.acct,
+            homeserver: entry.homeserver,
+            network: entry.network,
+            profile: entry.profile,
+            key: Arc::new(key),
+            slots,
+            tor: None,
+            session,
+            pending,
+            state,
+            facts_timer,
+        },
+    )
+    .await;
+}
+
+/// An account of the registry whose session is stored: what it is started
+/// with, at application start and after its login.
+pub(super) struct Launch {
+    pub acct: AcctId,
+    pub homeserver: String,
+    pub network: NetworkPolicy,
+    pub profile: String,
+    pub key: Arc<StoreKey>,
+    /// A `tor-external` account's slots.
+    pub slots: SocksSlots,
+    /// A `tor` account's lease, when its login already has one.
+    pub tor: Option<AccountTor>,
+    pub session: StoredSession,
+    /// Where the account's commands wait and its events go.
+    pub pending: Pending,
+    /// The account's state, `Starting`.
+    pub state: StateCell,
+    pub facts_timer: FactsTimer,
+}
+
+/// Builds the account's client, restores its session and starts its actor.
+/// A failure is the account's state, and told as an event.
+pub(super) async fn launch(shared: &Shared, settings: ClientSettings, start: Launch) {
+    let Launch {
+        acct,
+        homeserver,
+        network,
+        profile,
+        key,
+        slots,
+        tor,
+        session,
+        mut pending,
+        state,
+        facts_timer,
+    } = start;
+    let dirs = AccountDirs::new(&shared.data, &shared.cache, acct);
     let spec = ClientSpec {
-        homeserver: &entry.homeserver,
-        network: &entry.network,
+        homeserver: &homeserver,
+        network: &network,
         stage: Stage::Account,
         env: shared.env,
         harness: &shared.harness,
@@ -1120,39 +964,65 @@ async fn start_restored(
         threading: settings.threading,
         versions: Versions::Stored,
     };
-    let (_waited, built) = Box::pin(pending.hold(&state, super::restore(&spec, session))).await;
-    let Some(built) = built else {
+    // Before a helper is started for the account (NP-5).
+    if let Err(refused) = super::may_start(&spec) {
+        not_started(&LoginError::Build(refused), &pending, &state);
         return;
-    };
-    let client = match built {
-        Ok(client) => client,
-        Err(LoginError::Build(BuildError::Unsupported)) => {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "build");
-            // The server's answer lacks simplified sliding sync (AS-13).
-            let _stepped = state.server_checked(false);
+    }
+    // Declared after `pending`, so dropped before it: a `Stop` is answered
+    // once the helper has the account's slots no more.
+    let mut tor = tor;
+    if network == NetworkPolicy::Tor && tor.is_none() {
+        // AS-11: without a helper a `tor` account waits for Tor.
+        let Some(service) = &shared.tor else {
+            let _waits = state.bridge_reported(network.kind(), BridgeReport::Down);
             return;
-        }
-        Err(e) => {
-            let refused_for_tor = tor_required(&e);
-            let step = match e {
-                _ if refused_for_tor => "require_tor",
-                LoginError::Build(_) => "build",
-                _ => "session",
-            };
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
-            if refused_for_tor {
-                // The window says why; a closed window has no reader.
-                let _told = pending.events().send(AccountEvent::TorRequired);
-            }
-            // The actor ends before it ran (Q227).
+        };
+        let Ok(lease) = service.lease(false) else {
+            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
             let _stepped = state.stopped();
             return;
+        };
+        tor = Some(lease);
+    }
+    let client = loop {
+        if let Some(tor) = &tor
+            && tor.lease().access().is_none()
+        {
+            // AS-11, before anything is built.
+            let _waits = state.bridge_reported(network.kind(), BridgeReport::Down);
+            match pending.hold(&state, tor.lease().opened()).await {
+                (Waited::Stopped, _) => return,
+                (Waited::Done, Some(true)) => {}
+                (Waited::Done, _) => {
+                    // The supervisor is gone, which ends every account's.
+                    let _stepped = state.stopped();
+                    return;
+                }
+            }
+            let _starts = state.bridge_reported(network.kind(), BridgeReport::Ready);
+        }
+        let spec = ClientSpec {
+            tor: tor.as_ref().map(AccountTor::lease),
+            ..spec
+        };
+        let restoring = super::restore(&spec, session.clone());
+        let (_waited, built) = Box::pin(pending.hold(&state, restoring)).await;
+        match built {
+            None => return,
+            Some(Ok(client)) => break client,
+            // Tor went away between the gate's opening and the build.
+            Some(Err(LoginError::Build(BuildError::Tor(_)))) if tor.is_some() => {}
+            Some(Err(e)) => {
+                not_started(&e, &pending, &state);
+                return;
+            }
         }
     };
     let writer = SessionWriter {
         store: Arc::clone(&shared.store),
         data: shared.data.clone(),
-        acct: entry.acct,
+        acct,
         key,
     };
     let options = actor::Options {
@@ -1161,10 +1031,11 @@ async fn start_restored(
         // reads it), so the pool and the client cannot differ.
         receive_from: built_receive_from(&client),
         room_settings: shared.room_settings.clone(),
-        notify: Some(shared.notify.profile(&entry.profile)),
+        notify: Some(shared.notify.profile(&profile)),
         facts_timer: Some(facts_timer),
-        own_users: Some(shared.own_users.profile(&entry.profile)),
+        own_users: Some(shared.own_users.profile(&profile)),
         restart_bounds: None,
+        tor,
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)
         .await
@@ -1175,189 +1046,32 @@ async fn start_restored(
     }
 }
 
+/// Reports an account whose client was not built or whose session was not
+/// restored.
+fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
+    if matches!(error, LoginError::Build(BuildError::Unsupported)) {
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "build");
+        // The server's answer lacks simplified sliding sync (AS-13).
+        let _stepped = state.server_checked(false);
+        return;
+    }
+    let refused_for_tor = tor_required(error);
+    let step = match error {
+        _ if refused_for_tor => "require_tor",
+        LoginError::Build(_) => "build",
+        _ => "session",
+    };
+    tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
+    if refused_for_tor {
+        // The window says why; a closed window has no reader.
+        let _told = pending.events().send(AccountEvent::TorRequired);
+    }
+    // The actor ends before it ran (Q227).
+    let _stepped = state.stopped();
+}
+
 /// The `encryption.receive_from` `client` was built with, from its
 /// decryption settings.
 fn built_receive_from(client: &matrix_sdk::Client) -> ReceiveFrom {
     ReceiveFrom::of_requirement(client.decryption_settings().sender_device_trust_requirement)
-}
-
-async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> {
-    let settings = shared.profile_settings(&login.profile);
-    let Shared {
-        store,
-        data,
-        cache,
-        harness,
-        env,
-        book,
-        known_servers: known,
-        profiles: _,
-        detect_environment,
-        key_pool,
-        room_settings,
-        notify,
-        own_users,
-    } = shared;
-    let harness: &[UrlParts] = &harness;
-    // Drawn first, so a failed draw leaves nothing behind.
-    let facts_timer = FactsTimer::draw().map_err(AddError::Seed)?;
-    let acct = AcctId::new_random();
-    let key_store = Arc::clone(&store);
-    let key = tokio::task::spawn_blocking(move || StoreKey::create(key_store.as_ref(), acct))
-        .await
-        .map_err(|_join| AddError::Dropped)?
-        .map_err(AddError::Key)?;
-    let key = Arc::new(key);
-    let dirs = AccountDirs::new(&data, &cache, acct);
-    let network = NetworkPolicy::Direct;
-    let spec = ClientSpec {
-        homeserver: &login.homeserver,
-        network: &network,
-        stage: Stage::Account,
-        env,
-        harness,
-        dirs: &dirs,
-        store_key: &key,
-        socks: None,
-        tor: None,
-        ipv4_only: settings.ipv4_only,
-        require_tor: settings.require_tor,
-        detect_environment,
-        backup_download: settings.backup_download,
-        receive_from: settings.receive_from,
-        send_to: settings.send_to,
-        threading: settings.threading,
-        versions: Versions::Discover,
-    };
-    let tell = |host: &str| {
-        if let Some(hook) = &known {
-            hook(host);
-        }
-    };
-    let (client, session) = login_password(&spec, &login.user, &login.password, &tell)
-        .await
-        .map_err(AddError::from)?;
-    drop(login.password);
-    // The homeserver the typed server name or URL resolved to, which the
-    // core admitted: the registry records it and every later start uses it.
-    let resolved = super::resolved_homeserver(&login.homeserver, &client);
-    let persist_store = Arc::clone(&store);
-    let persist_key = Arc::clone(&key);
-    let persist_data = data.clone();
-    tokio::task::spawn_blocking(move || {
-        crate::storage::session::persist(
-            persist_store.as_ref(),
-            &persist_data,
-            acct,
-            &persist_key,
-            &session,
-        )
-    })
-    .await
-    .map_err(|_join| AddError::Dropped)?
-    .map_err(AddError::Session)?;
-    // The registry entry, once the session is stored: an entry without its
-    // session would be a locked account (accounts-and-crypto.md, States).
-    let profile = login.profile.clone();
-    let homeserver = resolved.clone();
-    let recorded = network.clone();
-    let book_after = Arc::clone(&book);
-    let added =
-        tokio::task::spawn_blocking(move || book.add(acct, &homeserver, recorded, &profile))
-            .await
-            .map_err(|_join| AddError::Dropped)?
-            .map_err(AddError::Registry)?;
-    let writer = SessionWriter {
-        store,
-        data,
-        acct,
-        key,
-    };
-    key_pool.register(acct, &login.profile, added.order);
-    let user_id = client.user_id().map(ToString::to_string);
-    if let Some(user) = client.user_id() {
-        own_users.record(acct, &login.profile, user);
-    }
-    let pool_after = key_pool.clone();
-    let own_after = own_users.clone();
-    let options = actor::Options {
-        pool: Some(key_pool),
-        receive_from: built_receive_from(&client),
-        room_settings,
-        notify: Some(notify.profile(&login.profile)),
-        facts_timer: Some(facts_timer),
-        own_users: Some(own_users.profile(&login.profile)),
-        restart_bounds: None,
-    };
-    let (handle, events) = match actor::start_with(acct, client, writer, options).await {
-        Ok(started) => started,
-        Err(e) => {
-            // The entry was written before the start; an account that never
-            // ran must not stay listed. Its secrets and directories stay
-            // (TODO.md, Removing an account).
-            let entry_removed = tokio::task::spawn_blocking(move || book_after.remove(acct))
-                .await
-                .is_ok_and(|removed| removed.is_ok());
-            pool_after.forget(acct);
-            own_after.forget(acct);
-            tracing::warn!(name: log_events::ACCOUNT_START_FAILED, entry_removed);
-            return Err(AddError::Start(e));
-        }
-    };
-    Ok(Started {
-        acct,
-        user_id,
-        handle,
-        events,
-        homeserver: resolved,
-        added,
-        profile: login.profile,
-        network,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{AddError, AddFailure, BuildError, ErrorKind, LoginError};
-
-    /// A refused login is told by the server's code: the form must not say
-    /// "wrong password" of a server that answered something else.
-    #[test]
-    fn a_refused_login_is_told_by_the_servers_code() {
-        for (kind, wanted) in [
-            (Some(ErrorKind::Forbidden), AddFailure::Credentials),
-            (Some(ErrorKind::UserDeactivated), AddFailure::Closed),
-            (Some(ErrorKind::Unrecognized), AddFailure::NoPasswordLogin),
-            (Some(ErrorKind::NotFound), AddFailure::Login),
-            (None, AddFailure::Login),
-        ] {
-            assert_eq!(
-                AddFailure::from_code(kind.as_ref(), false),
-                wanted,
-                "{kind:?}"
-            );
-        }
-        // A server's own fault says nothing of what it offers.
-        assert_eq!(
-            AddFailure::from_code(Some(&ErrorKind::Unknown), true),
-            AddFailure::Login
-        );
-    }
-
-    /// What went wrong before any login says which part of the form to
-    /// look at.
-    #[test]
-    fn a_client_that_was_not_built_says_why() {
-        let failure = |error| AddError::from(LoginError::Build(error)).failure();
-        assert_eq!(
-            failure(BuildError::BadUrl("homeserver")),
-            AddFailure::Address
-        );
-        assert_eq!(failure(BuildError::Unsupported), AddFailure::NoSlidingSync);
-        assert_eq!(AddError::TorRequired.failure(), AddFailure::TorRequired);
-        assert_eq!(AddError::Dropped.failure(), AddFailure::Unclear);
-        // The same failure once the server had accepted the login.
-        let after = LoginError::Accepted(Box::new(LoginError::Build(BuildError::Unsupported)));
-        assert_eq!(AddError::from(after).failure(), AddFailure::SignedIn);
-    }
 }

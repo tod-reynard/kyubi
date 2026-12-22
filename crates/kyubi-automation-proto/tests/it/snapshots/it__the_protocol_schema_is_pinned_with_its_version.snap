@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 40,
+  "protocol_version": 41,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3356,12 +3356,68 @@ expression: schema
             "description": "Whether the password field holds anything.",
             "type": "boolean"
           },
+          "connection": {
+            "description": "How the account will connect: `direct`, `tor`, `tor_external` or\n`proxy`.",
+            "type": "string"
+          },
+          "connections": {
+            "description": "The connections it may have.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "endpoint_chars": {
+            "description": "How many characters the address it connects through holds; `null`\nwhile that field is hidden.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          },
+          "warnings": {
+            "description": "What the form warns of about that address: `resolves_name` (the\nsystem resolver learns it) and `clear_hop` (the way there is not\nencrypted).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "signed_in": {
+            "description": "`here` when an account here is the user typed, `unknown` when that\ncannot be told.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sending": {
             "description": "Whether the login is out.",
             "type": "boolean"
           },
+          "stopping": {
+            "description": "Whether the user has stopped it.",
+            "type": "boolean"
+          },
+          "page": {
+            "description": "What may be done with the server's login page, while the login waits\nfor the browser: `open`, `ask_first` (the browser misses the proxy),\n`show_only` (copy the link) or `refuse`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_an_answer": {
+            "description": "Whether the address pasted last was no answer to this login.",
+            "type": "boolean"
+          },
           "problem": {
-            "description": "Why the last try added no account: `empty`, `username`, `address`,\n`not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,\n`credentials`, `too_many_tries`, `no_password_login`, `closed`,\n`login`, `unclear`, `other_user`, `signed_in` or `local`.",
+            "description": "Why the last try added no account: `empty`, `username`, `server`,\n`endpoint`, `address`, `proxy_address`, `not_allowed`, `tor_down`,\n`no_server`, `not_through` (nothing answered through the proxy or\nthe own Tor), `no_sliding_sync`, `tor_required`, `credentials`,\n`too_many_tries`, `no_password_login`, `no_browser_login`,\n`needs_oauth` (the question waits), `browser_refused`,\n`answer_refused`, `closed`, `login`, `no_answer`, `other_user`,\n`not_kept` or `local`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "left": {
+            "description": "What the last try left on the server: `device`, or `unknown` when it\nmay have.",
             "type": [
               "string",
               "null"
@@ -3371,7 +3427,12 @@ expression: schema
         "required": [
           "user_chars",
           "password",
-          "sending"
+          "connection",
+          "connections",
+          "warnings",
+          "sending",
+          "stopping",
+          "not_an_answer"
         ]
       },
       "FlowSnapshot": {

@@ -67,6 +67,7 @@ fn the_os_checks_revocation_only_with_the_cores_permit() {
             tor: None,
             os_revocation: Some(revocation(NetworkPolicy::Direct).expect("allowed")),
             gate: None,
+            proxy: None,
         },
     )
     .expect("a direct client builds");
@@ -101,6 +102,7 @@ fn a_mismatched_revocation_permit_is_refused() {
             }),
             os_revocation: Some(revocation(NetworkPolicy::Direct).expect("allowed")),
             gate: None,
+            proxy: None,
         },
     );
     assert!(matches!(result, Err(ClientError::MismatchedPermit)));
@@ -110,6 +112,7 @@ fn a_mismatched_revocation_permit_is_refused() {
             tor: None,
             os_revocation: Some(permit(NetworkPolicy::Direct)),
             gate: None,
+            proxy: None,
         },
     );
     assert!(matches!(result, Err(ClientError::MismatchedPermit)));
@@ -128,10 +131,20 @@ fn unwired_and_incomplete_routes_are_refused() {
         );
     }
     let result = make_http_client(permit(NetworkPolicy::Proxy), ClientInputs::default());
-    assert!(matches!(
-        result,
-        Err(ClientError::RouteNotWired("user proxy"))
-    ));
+    assert!(
+        matches!(result, Err(ClientError::NoProxy)),
+        "a proxy permit without its proxy is refused, not served directly"
+    );
+    let result = make_http_client(
+        permit(NetworkPolicy::Proxy),
+        ClientInputs {
+            proxy: Some("not a proxy: hs.test"),
+            ..ClientInputs::default()
+        },
+    );
+    let error = result.expect_err("text that is no URL builds no client");
+    assert!(matches!(error, ClientError::NoProxy));
+    assert!(!format!("{error:?} {error}").contains("hs.test"));
     let third = permit_at(NetworkPolicy::Tor, Destination::ThirdParty, Stage::Account);
     assert_eq!(third.facts().route, Route::Tor(Slot::PerDestination));
     let endpoint = SocksEndpoint::helper(9);
@@ -145,6 +158,7 @@ fn unwired_and_incomplete_routes_are_refused() {
             }),
             os_revocation: None,
             gate: None,
+            proxy: None,
         },
     );
     assert!(matches!(
@@ -238,6 +252,7 @@ async fn tor_clients_send_names_to_the_proxy_with_their_slots_credentials() {
                 }),
                 os_revocation: None,
                 gate: None,
+                proxy: None,
             },
         )
         .expect("a Tor client builds");
@@ -267,4 +282,115 @@ async fn tor_clients_send_names_to_the_proxy_with_their_slots_credentials() {
     assert_eq!((onboarding.atyp, onboarding.host.as_str()), (3, "hs.test"));
     assert_ne!(account.user, onboarding.user, "one slot per stage");
     assert_eq!(account.user.len(), 32, "128 bits as hex");
+}
+
+/// Reads one request's head from the proxy's side and answers it with
+/// `503`.
+async fn http_proxy_once(listener: &TcpListener) -> String {
+    let (mut s, _) = listener.accept().await.expect("a connection arrives");
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        s.read_exact(&mut byte).await.expect("request head");
+        head.extend_from_slice(&byte);
+    }
+    let _answered = s
+        .write_all(
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+    String::from_utf8(head).expect("ASCII head")
+}
+
+/// A `proxy` client sends every request through the URL the user entered,
+/// on both stages, and leaves the server's name to the proxy: an `https`
+/// request as a `CONNECT`, an `http` one in absolute form, with the
+/// credentials the URL holds. The server's name does not resolve, so a
+/// direct request would fail without reaching the listener (D6, D20).
+#[tokio::test]
+async fn proxy_clients_send_everything_through_the_users_proxy() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let proxy = format!("http://sample:words@127.0.0.1:{port}");
+    let server = tokio::spawn(async move {
+        let mut heads = Vec::new();
+        for _ in 0..4 {
+            heads.push(http_proxy_once(&listener).await);
+        }
+        heads
+    });
+    for stage in [Stage::Account, Stage::Onboarding] {
+        let client = make_http_client(
+            permit_at(NetworkPolicy::Proxy, Destination::Homeserver, stage),
+            ClientInputs {
+                proxy: Some(&proxy),
+                ..ClientInputs::default()
+            },
+        )
+        .expect("a proxy client builds");
+        assert_eq!(client.route(), Route::UserProxy);
+        assert_eq!(client.verifier(), Verifier::BundledRoots);
+        let client = client.into_reqwest();
+        for url in ["https://hs.test/versions", "http://hs.test/versions"] {
+            let _refused = client
+                .get(url)
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await;
+        }
+    }
+    let heads = tokio::time::timeout(Duration::from_secs(20), server)
+        .await
+        .expect("every request reached the proxy")
+        .expect("the proxy task ends");
+    for (at, head) in heads.iter().enumerate() {
+        let first = head.lines().next().expect("a request line");
+        let wanted = if at % 2 == 0 {
+            "CONNECT hs.test:443 HTTP/1.1"
+        } else {
+            "GET http://hs.test/versions HTTP/1.1"
+        };
+        assert_eq!(first, wanted);
+        // `sample:words`, in Base64.
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("proxy-authorization: basic c2ftcgxlondvcmrz"),
+            "{head}"
+        );
+    }
+}
+
+/// A `socks5h` proxy of a `proxy` account gets the server's name, not an
+/// address (address type 3), with the credentials the URL holds.
+#[tokio::test]
+async fn a_socks_proxy_resolves_the_name() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let proxy = format!("socks5h://sample:words@127.0.0.1:{port}");
+    let server = tokio::spawn(async move { socks_once(&listener).await });
+    let client = make_http_client(
+        permit(NetworkPolicy::Proxy),
+        ClientInputs {
+            proxy: Some(&proxy),
+            ..ClientInputs::default()
+        },
+    )
+    .expect("a proxy client builds")
+    .into_reqwest();
+    let result = client
+        .get("http://hs.test/versions")
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await;
+    assert!(result.is_err(), "the proxy refused the CONNECT");
+    let connect = server.await.expect("the SOCKS task ends");
+    assert_eq!(
+        connect,
+        Connect {
+            user: "sample".to_owned(),
+            atyp: 3,
+            host: "hs.test".to_owned(),
+            port: 80,
+        }
+    );
 }
