@@ -163,9 +163,100 @@ pub fn readers_end(places: &[Option<usize>], at: usize) -> (end: usize)
             &&& end < places@.len() ==> places@[end as int] is Some
         },
 {
-    // A stub (D71): the verus-prover writes the body. Nobody stands anywhere,
-    // which RD-2 refuses for a drawn row.
-    let _ = places;
+    if at >= places.len() || places[at].is_none() {
+        return at;
+    }
+    let mut end: usize = at + 1;
+    while end < places.len() && places[end].is_none()
+        invariant
+            at < end <= places@.len(),
+            forall|i: int| at < i < end ==> (#[trigger] places@[i]) is None,
+            spec_next_drawn(places@, at + 1) == spec_next_drawn(places@, end as int),
+        decreases places.len() - end,
+    {
+        end += 1;
+    }
+    end
+}
+
+/// RD-4 and RD-5. Whether `order` lists the readers among the first `n`
+/// receipts as they are drawn.
+spec fn spec_drawn_so_far(
+    receipts: Seq<Receipt>,
+    sender: Option<u64>,
+    order: Seq<usize>,
+    n: int,
+) -> bool {
+    &&& order.len() <= n
+    &&& sender is None ==> order.len() == n
+    &&& forall|k: int|
+        0 <= k < order.len() ==> (#[trigger] order[k]) < n && spec_is_reader(
+            receipts[order[k] as int],
+            sender,
+        )
+    &&& forall|i: int|
+        0 <= i < n && spec_is_reader(#[trigger] receipts[i], sender) ==> spec_lists(order, i)
+    &&& forall|j: int, k: int|
+        0 <= j < k < order.len() ==> spec_drawn_before(
+            receipts,
+            #[trigger] order[j] as int,
+            #[trigger] order[k] as int,
+        )
+}
+
+/// RD-4. Whether a receipt makes its user a reader of a message by `sender`.
+fn is_reader(receipt: Receipt, sender: Option<u64>) -> (reader: bool)
+    ensures
+        reader == spec_is_reader(receipt, sender),
+{
+    match sender {
+        Some(user) => user != receipt.user,
+        None => true,
+    }
+}
+
+/// RD-5. Whether the first receipt is later than the second; one without a
+/// time never is.
+fn is_later(first: Receipt, second: Receipt) -> (later: bool)
+    ensures
+        later == (spec_lateness(first) > spec_lateness(second)),
+{
+    match (first.at, second.at) {
+        (Some(one), Some(other)) => one > other,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
+/// RD-5. Where in `order` the receipt `new`, given after all of them, is
+/// drawn: before the first one it is later than. The search starts at the
+/// front, so it is short when the receipts are given oldest first.
+fn place_among(receipts: &[Receipt], order: &[usize], new: usize) -> (at: usize)
+    requires
+        new < receipts@.len(),
+        forall|k: int| 0 <= k < order@.len() ==> (#[trigger] order@[k]) < receipts@.len(),
+    ensures
+        at <= order@.len(),
+        forall|j: int|
+            0 <= j < at ==> spec_lateness(receipts@[(#[trigger] order@[j]) as int])
+                >= spec_lateness(receipts@[new as int]),
+        at < order@.len() ==> spec_lateness(receipts@[new as int]) > spec_lateness(
+            receipts@[order@[at as int] as int],
+        ),
+{
+    let mut at: usize = 0;
+    while at < order.len() && !is_later(receipts[new], receipts[order[at]])
+        invariant
+            new < receipts@.len(),
+            forall|k: int| 0 <= k < order@.len() ==> (#[trigger] order@[k]) < receipts@.len(),
+            at <= order@.len(),
+            forall|j: int|
+                0 <= j < at ==> spec_lateness(receipts@[(#[trigger] order@[j]) as int])
+                    >= spec_lateness(receipts@[new as int]),
+        decreases order.len() - at,
+    {
+        at += 1;
+    }
     at
 }
 
@@ -223,11 +314,29 @@ pub fn row_readers(receipts: &[Receipt], sender: Option<u64>) -> (readers: Reade
         readers.order@.len() >= 4 ==> readers.faces == 2,
         readers.order@.len() != readers.faces + 1,
 {
-    // A stub (D71): the verus-prover writes the body. It gives no readers,
-    // which RD-4 refuses for a receipt that is not the sender's.
-    let _ = receipts;
-    let _ = sender;
-    Readers { order: Vec::new(), faces: 0 }
+    let mut order: Vec<usize> = Vec::new();
+    let mut place: usize = 0;
+    while place < receipts.len()
+        invariant
+            place <= receipts@.len(),
+            spec_drawn_so_far(receipts@, sender, order@, place as int),
+        decreases receipts.len() - place,
+    {
+        if is_reader(receipts[place], sender) {
+            let at = place_among(receipts, order.as_slice(), place);
+            proof {
+                lemma_put_in(receipts@, sender, order@, place, at as int);
+            }
+            order.insert(at, place);
+        }
+        place += 1;
+    }
+    let faces = if order.len() <= 3 {
+        order.len()
+    } else {
+        2
+    };
+    Readers { order, faces }
 }
 
 /// RD-2, in values: a drawn row, two undrawn ones, a drawn one and an undrawn
@@ -248,6 +357,7 @@ pub proof fn lemma_rd2_ranges_in_values()
         spec_readers_end(seq![Some(7), Some(7)], 1) == 2,
         spec_readers_end(Seq::<Option<usize>>::empty(), 0) == 0,
 {
+    reveal_with_fuel(spec_next_drawn, 4);
 }
 
 /// RD-3. Each row's readers stand once, at the nearest drawn row at or before
@@ -275,6 +385,19 @@ pub proof fn lemma_rd3_readers_stand_at_the_nearest_drawn_row_before(
             },
         places[row] is Some ==> spec_stands_at(places, row, row),
 {
+    assert forall|at: int|
+        #![trigger spec_stands_at(places, at, row)]
+        spec_stands_at(places, at, row) implies {
+        &&& 0 <= at <= row
+        &&& places[at] is Some
+        &&& forall|i: int| at < i <= row ==> (#[trigger] places[i]) is None
+    } by {
+        lemma_stands_at_a_drawn_row(places, at, row);
+    }
+    if exists|d: int| 0 <= d <= row && (#[trigger] places[d]) is Some {
+        let d = choose|d: int| 0 <= d <= row && (#[trigger] places[d]) is Some;
+        lemma_stands_somewhere(places, d, row);
+    }
 }
 
 /// RD-4 and RD-5, in values: five readers with the times 10, none, 20, 10 and
@@ -317,6 +440,153 @@ pub proof fn lemma_rd5_the_order_is_the_only_one(
     ensures
         one == other,
 {
+    lemma_one_list(receipts, one, other);
+}
+
+/// The first drawn row from `from` on: no row before it from `from` on is
+/// drawn, and it is drawn unless it is the end of the list.
+proof fn lemma_next_drawn(places: Seq<Option<usize>>, from: int)
+    requires
+        0 <= from <= places.len(),
+    ensures
+        from <= spec_next_drawn(places, from) <= places.len(),
+        forall|i: int| from <= i < spec_next_drawn(places, from) ==> (#[trigger] places[i]) is None,
+        spec_next_drawn(places, from) < places.len() ==> places[spec_next_drawn(
+            places,
+            from,
+        )] is Some,
+    decreases places.len() - from,
+{
+    if from < places.len() && places[from] is None {
+        lemma_next_drawn(places, from + 1);
+    }
+}
+
+/// Where the readers of a row stand is a drawn row at or before it, with no
+/// drawn row between the two.
+proof fn lemma_stands_at_a_drawn_row(places: Seq<Option<usize>>, at: int, row: int)
+    requires
+        spec_stands_at(places, at, row),
+    ensures
+        0 <= at <= row,
+        at < places.len(),
+        places[at] is Some,
+        forall|i: int| at < i <= row ==> (#[trigger] places[i]) is None,
+{
+    lemma_next_drawn(places, at + 1);
+}
+
+/// The readers of a row stand somewhere when a row up to it is drawn: at `d`,
+/// or where the search from the next drawn row leads.
+proof fn lemma_stands_somewhere(places: Seq<Option<usize>>, d: int, row: int)
+    requires
+        0 <= d <= row < places.len(),
+        places[d] is Some,
+    ensures
+        exists|at: int| #[trigger] spec_stands_at(places, at, row),
+    decreases row - d,
+{
+    lemma_next_drawn(places, d + 1);
+    let next = spec_next_drawn(places, d + 1);
+    if next <= row {
+        lemma_stands_somewhere(places, next, row);
+    } else {
+        assert(spec_stands_at(places, d, row));
+    }
+}
+
+/// A list with the receipt `place`, given after all of its own, put in before
+/// the first one it is later than lists one receipt more as they are drawn.
+proof fn lemma_put_in(
+    receipts: Seq<Receipt>,
+    sender: Option<u64>,
+    order: Seq<usize>,
+    place: usize,
+    at: int,
+)
+    requires
+        spec_drawn_so_far(receipts, sender, order, place as int),
+        place < receipts.len(),
+        spec_is_reader(receipts[place as int], sender),
+        0 <= at <= order.len(),
+        forall|j: int|
+            0 <= j < at ==> spec_lateness(receipts[(#[trigger] order[j]) as int]) >= spec_lateness(
+                receipts[place as int],
+            ),
+        at < order.len() ==> spec_lateness(receipts[place as int]) > spec_lateness(
+            receipts[order[at] as int],
+        ),
+    ensures
+        spec_drawn_so_far(receipts, sender, order.insert(at, place), place + 1),
+{
+    let next = order.insert(at, place);
+    assert forall|i: int|
+        0 <= i < place + 1 && spec_is_reader(#[trigger] receipts[i], sender) implies spec_lists(
+        next,
+        i,
+    ) by {
+        if i == place {
+            assert(next[at] == i);
+        } else {
+            let k = choose|k: int| 0 <= k < order.len() && (#[trigger] order[k]) == i;
+            if k < at {
+                assert(next[k] == i);
+            } else {
+                assert(next[k + 1] == i);
+            }
+        }
+    }
+}
+
+/// Two lists of the same places, each in the order of `spec_drawn_before`,
+/// are one list.
+proof fn lemma_one_list(receipts: Seq<Receipt>, one: Seq<usize>, other: Seq<usize>)
+    requires
+        forall|j: int, k: int|
+            0 <= j < k < one.len() ==> spec_drawn_before(
+                receipts,
+                #[trigger] one[j] as int,
+                #[trigger] one[k] as int,
+            ),
+        forall|j: int, k: int|
+            0 <= j < k < other.len() ==> spec_drawn_before(
+                receipts,
+                #[trigger] other[j] as int,
+                #[trigger] other[k] as int,
+            ),
+        forall|place: usize|
+            #![trigger one.contains(place)]
+            #![trigger other.contains(place)]
+            one.contains(place) <==> other.contains(place),
+    ensures
+        one == other,
+    decreases one.len(),
+{
+    if one.len() == 0 {
+        if other.len() > 0 {
+            assert(other.contains(other[0]));
+        }
+    } else {
+        assert(one.contains(one[0]));
+        assert(other.contains(other[0]));
+        let first = one[0];
+        let rest = one.drop_first();
+        let others = other.drop_first();
+        assert forall|place: usize| #[trigger] rest.contains(place) <==> others.contains(place) by {
+            if rest.contains(place) {
+                assert(one.contains(place));
+                let k = choose|k: int| 0 <= k < other.len() && other[k] == place;
+                assert(others[k - 1] == place);
+            }
+            if others.contains(place) {
+                assert(other.contains(place));
+                let k = choose|k: int| 0 <= k < one.len() && one[k] == place;
+                assert(rest[k - 1] == place);
+            }
+        }
+        lemma_one_list(receipts, rest, others);
+        assert(other =~= seq![first] + others);
+    }
 }
 
 } // verus!

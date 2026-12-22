@@ -153,6 +153,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
         timelines: std::collections::HashMap::new(),
+        typing: std::collections::HashMap::new(),
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
@@ -574,6 +575,7 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 
@@ -1922,6 +1924,10 @@ mod timeline_look;
 /// A timeline row's notes as icons before its time, the time last in
 /// every row kind (D138) (`view_tests/row_notes.rs`).
 mod row_notes;
+
+/// The people who have read up to a row, under its time (D185), and those
+/// who type, above the composer (D186) (`view_tests/readers.rs`).
+mod readers;
 
 /// The rows on screen as the timeline's list drew them, and when the
 /// panels step the paging watch (`view_tests/paging.rs`).

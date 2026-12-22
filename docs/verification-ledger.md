@@ -42635,7 +42635,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   to four receipts with the times none, 0, 1 and 2 and every sender
   (1,934 inputs): each leaves one order, that of a stable sort. Second
   freeze: RD-1's parts cut and nothing else of the module's code
-  changed; not run on CI when it was committed.
+  changed; its commit, `57675bb`, was run on CI as it stands: `check`
+  50921787516 passed (clippy, and `just lint` with verusfmt);
+  `check-verus` 50921787360, well formed, 5,223 verified and 5 errors,
+  every one in `readers.rs`: the two stubs, each failing its first
+  clause and a literal one, and the same three lemmas.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -42734,3 +42738,100 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_rd5_the_order_is_the_only_one` needs.
   `lemma_rd2_ranges_in_values` needs `spec_next_drawn` unfolded with
   fuel.
+
+### 2026-12-21, Row readers, verified
+
+- **Component and properties**:
+  [78. Row readers](verification.md#78-row-readers), RD-2 to RD-7,
+  against the spec frozen in `57675bb`. Proved: the whole contracts of
+  `readers_end` and `row_readers`, and the three lemmas the stubs left
+  failing, `lemma_rd2_ranges_in_values`,
+  `lemma_rd3_readers_stand_at_the_nearest_drawn_row_before` and
+  `lemma_rd5_the_order_is_the_only_one`; `lemma_rd5_an_order_in_values`
+  verified before with its empty body and is unchanged. Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D185 (Claude Code harness); the agent definition
+    names Opus 5.5 at `high`, and the task is not shown its effort
+    setting. No switch of model; no subagent was started; no escalation
+    to the specifier.
+
+- **Size**: `readers.rs` grows from 322 to 593 lines; the diff against
+  `57675bb` removes only the stubs' lines. Counted by a script as the
+  non-blank, non-comment lines the diff adds, 251: exec, 49 (the two
+  bodies, and the private helpers `is_reader`, `is_later` and
+  `place_among` without their contracts); proof, 202: one private
+  specification function (22), five private lemmas (132), the bodies of
+  the three public lemmas, and the helpers' contracts, invariants and
+  one proof block. Ratio of proof to exec about 4 to 1.
+
+- **Effort**: one session, under an hour, with CI's queue. The proof
+  went through at the first Verus run; no run of Verus failed. On
+  `8e7c1d1`: `check-verus` 50928128577, `kyubi-core` with
+  `--no-cheating` and `--check-toolchain`, 5,241 verified, 0 errors; the
+  module alone, `on-ci.yml` run 50928125718, 21 verified, 0 errors, 0.5
+  s in the solver and 3.3 million rlimit units; `check` 50928128624
+  passed clippy and failed `verusfmt --check` on the layout of one
+  clause, taken from the tool's diff in the commit after it, on which
+  `check-verus` 50929873786 gave the same count and `check` 50929873915
+  passed. Then a scripted trim, `on-ci.yml` run 50929870608: the `verus`
+  binary on `readers.rs` alone, each hint taken out in turn and left out
+  where the module still verified, two rounds in 148 s, 29 hints out.
+  Two lemmas nothing called any more went with them. The crate's compile
+  and verification took 4 min 7 s in `check-verus` 50928128577.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above. `kyubi-ui`'s eight
+  tests matching `readers` (a drawn row with the undrawn ones after it,
+  many readers counted, and the column's layout and label) pass on the
+  proved bodies, with Verus erased; they are examples and not the
+  property test the component is owed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. vstd's specifications of
+  `Vec::new`, `Vec::insert`, `Vec::as_slice`, `Option::is_none`, `len`
+  and indexing at the pinned release carry the exec side.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. No slip or misreading was noticed that the spec
+  lets through.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's conversion
+  of the receipts and what is assumed of the SDK, as section 78's
+  *Not proved* says.
+
+- **Notes**: the plan of the proof. `readers_end` walks to the next
+  drawn row, with the invariant that the search from there gives the
+  same answer as from the start. `row_readers` puts each receipt in
+  before the first one it is later than (`Vec::insert`); its loop keeps
+  one predicate, `spec_drawn_so_far`, over the first `n` receipts, and
+  `lemma_put_in` carries it over a step. RD-3 rests on
+  `lemma_next_drawn`, the induction over the search, and
+  `lemma_stands_somewhere`, which walks from a drawn row to the last one
+  at or before the reader's. RD-5's one order is `members`'
+  `lemma_one_list` over `spec_drawn_before`; since that relation is a
+  comparison of numbers, the lemmas on ranks and strictness that
+  `members` needs fall away. Cost: `row_readers` compares each receipt
+  with those later than or as late as it, so receipts given oldest first
+  take one comparison each, and a list given newest first a quadratic
+  number.

@@ -39,6 +39,7 @@ use super::id_words::id_halves;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::{id_tip, id_wrap};
+use super::row_readers::{self, Group};
 use super::{DrawnRows, Workspace, labels, row_actions, send_as, thread_rows, trust_mark};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
@@ -169,6 +170,9 @@ pub(super) struct RowFrame<'a> {
     pub(super) shown: bool,
     /// What a screen reader says.
     pub(super) label: String,
+    /// The people who have read up to it (D185); none in a panel that
+    /// draws no readers, whose rows keep no column for them.
+    pub(super) readers: Option<Group<'a>>,
     /// The absolute action that selects the row.
     pub(super) select: Box<dyn Action>,
 }
@@ -290,6 +294,7 @@ impl Workspace {
                                     .children(self.render_poll_dialog(p))
                                     .children(self.render_review(p, model, cx)),
                             )
+                            .child(self.render_typing(p, account, room))
                             .children(
                                 self.composers
                                     .get(&p)
@@ -992,7 +997,7 @@ impl Workspace {
     /// (`account`, `room`), from 0, and how many it draws: the rows the
     /// core's selection rests on (KS-35), a module's and the fallback's
     /// included (D55).
-    fn drawn_positions(
+    pub(super) fn drawn_positions(
         &self,
         account: usize,
         room: RoomKey,
@@ -1034,12 +1039,14 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let empty = || div().into_any_element();
-        let Some(r) = self
+        let Some(rows) = self
             .accounts
             .get(account)
             .and_then(|m| m.timelines.get(&room))
-            .and_then(|rows| rows.get(ix))
         else {
+            return empty();
+        };
+        let Some(r) = rows.get(ix) else {
             return empty();
         };
         if let RowContent::Virtual(divider) = r.content {
@@ -1125,6 +1132,7 @@ impl Workspace {
             selected,
             shown,
             label,
+            readers: Some(row_readers::at_row(rows, places, ix)),
             select: Box::new(accounts::SelectRow { row: r.key.0 }),
         };
         let mut below = vec![body];
@@ -1317,6 +1325,7 @@ impl Workspace {
             selected,
             shown,
             label,
+            readers,
             select,
         } = frame;
         let key = r.key.0;
@@ -1447,8 +1456,37 @@ impl Workspace {
                             .gap(scaled(3.))
                             .line_height(relative(1.48))
                             .child(head)
-                            .children(r.reply.as_deref().map(|reply| self.render_quote(reply)))
-                            .children(below),
+                            .map(|content| {
+                                let quote = r.reply.as_deref().map(|r| self.render_quote(r));
+                                let Some(readers) = &readers else {
+                                    return content.children(quote).children(below);
+                                };
+                                // D185: under the time, a column as wide on
+                                // every row, whoever stands in it.
+                                content.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_start()
+                                        .gap(scaled(8.))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_col()
+                                                .gap(scaled(3.))
+                                                .children(quote)
+                                                .children(below),
+                                        )
+                                        .child(self.readers_column(
+                                            view,
+                                            (p, key),
+                                            (account, room),
+                                            readers,
+                                        )),
+                                )
+                            }),
                     ),
             )
     }
@@ -1676,9 +1714,10 @@ impl Workspace {
         buttons
     }
 
-    /// A rule between rows: a day's start, where the account had read to,
-    /// or the start of the room. It is no message, so the selection passes
-    /// over it.
+    /// A rule between rows: a day's start or the start of the room. It is
+    /// no message, so the selection passes over it. Where another client
+    /// left the account's read marker is not drawn: kyubi never moves the
+    /// marker (D185, Q470).
     fn render_divider_row(&self, divider: Divider) -> AnyElement {
         let t = &self.tokens;
         let (text, colour, line) = match divider {
@@ -1686,7 +1725,7 @@ impl Workspace {
                 Some(day) => (day, t.text_muted, t.divider),
                 None => return div().into_any_element(),
             },
-            Divider::ReadMarker => ("New messages".to_owned(), t.accent, t.accent),
+            Divider::ReadMarker => return div().into_any_element(),
             Divider::Start => ("The start of this room".to_owned(), t.text_muted, t.divider),
         };
         let rule = || div().flex_1().h(px(1.)).bg(line);

@@ -130,6 +130,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 

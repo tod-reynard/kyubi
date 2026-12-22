@@ -44,6 +44,7 @@ fn row(key: u64, content: RowContent, time: Option<u64>) -> TimelineRow {
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 

@@ -36,6 +36,7 @@ PanelSnap {
                             image: None,
                         },
                     ),
+                    readers: 0,
                 },
                 RowSnap {
                     key: 2,
@@ -59,8 +60,10 @@ PanelSnap {
                             image: None,
                         },
                     ),
+                    readers: 0,
                 },
             ],
+            typing: 0,
             draft_chars: 0,
             selected: None,
             selection_shown: true,

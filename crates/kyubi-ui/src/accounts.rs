@@ -27,7 +27,7 @@ use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
 use kyubi_matrix::account::avatars::Profile;
 use kyubi_matrix::account::manager::Manager;
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
+use kyubi_matrix::account::rows::{Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -486,6 +486,9 @@ pub struct AccountModel {
     pub rooms: Vector<RoomEntry>,
     /// The rows of each open timeline.
     pub timelines: HashMap<RoomKey, Vector<TimelineRow>>,
+    /// The other people typing in each room whose timeline is open (D186),
+    /// while the account syncs.
+    pub typing: HashMap<RoomKey, Vec<Person>>,
     /// Its top-level joined spaces, as the actor's batches leave them:
     /// what the core's `kept_tab_after` reads.
     pub spaces: Vector<SpaceTab>,
@@ -542,7 +545,13 @@ impl AccountModel {
     /// Applies one event from the actor.
     pub fn apply(&mut self, event: AccountEvent) {
         match event {
-            AccountEvent::State(state) => self.state = state,
+            AccountEvent::State(state) => {
+                self.state = state;
+                // Without a sync nobody says when somebody stops typing.
+                if state != AccountState::Syncing {
+                    self.typing.clear();
+                }
+            }
             AccountEvent::Rooms(diffs) => {
                 for diff in diffs {
                     diff.apply(&mut self.rooms);
@@ -585,6 +594,15 @@ impl AccountModel {
                 carried,
             } => {
                 let _batch = self.apply_timeline(room, diffs, &carried);
+            }
+            AccountEvent::Typing { room, people } => {
+                // A list on its way when the sync stopped would stand until
+                // it is back: nobody says then when somebody stops.
+                if people.is_empty() || self.state != AccountState::Syncing {
+                    self.typing.remove(&room);
+                } else {
+                    self.typing.insert(room, people);
+                }
             }
             // The workspace hands the verifications and the device, recovery
             // and backup states to the account's verification panel before

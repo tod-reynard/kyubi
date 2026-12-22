@@ -126,6 +126,7 @@ fn linked_row(key: u64, href: &str) -> TimelineRow {
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 
