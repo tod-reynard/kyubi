@@ -657,6 +657,78 @@ pub struct TimelineRow {
     pub reply: Option<Arc<ReplyPreview>>,
     /// The reactions to it, in the order their keys were first used.
     pub reactions: Vec<Reaction>,
+    /// The other users whose latest read receipt stands at the event, in a
+    /// room's live timeline and in a thread's (D185, `account::readers`);
+    /// empty elsewhere. A sender's receipt at their own message is among
+    /// them.
+    pub readers: Vec<RowReader>,
+}
+
+/// A person of a room, as the account's store has them: a reader of a row,
+/// or somebody typing.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Person {
+    /// Who.
+    pub user: UserKey,
+    /// Their display name, or the user ID when there is none.
+    pub name: String,
+    /// Their user ID, drawn after a display name (D123); `None` where
+    /// `name` is the user ID itself. Text to draw only (D92).
+    pub id: Option<String>,
+    /// Their avatar and colour seed.
+    pub face: Face,
+}
+
+impl Person {
+    /// `user` with the display name and the avatar their room profile
+    /// gives, if it gives them.
+    pub fn new(keys: &Keys, user: &UserId, name: Option<String>, avatar: Option<&MxcUri>) -> Self {
+        let (name, id) = match name {
+            Some(name) => (name, Some(user.to_string())),
+            None => (user.to_string(), None),
+        };
+        Self {
+            user: keys.user(user),
+            name,
+            id,
+            face: keys.user_face(user, avatar),
+        }
+    }
+
+    /// Their display name, for a label: `None` where `name` is their user
+    /// ID, which no label carries (D92, D25).
+    pub fn display_name(&self) -> Option<&str> {
+        self.id.is_some().then_some(self.name.as_str())
+    }
+}
+
+impl std::fmt::Debug for Person {
+    /// Without the name and the user ID.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Person")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Somebody who has read up to a row.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RowReader {
+    /// Who.
+    pub person: Person,
+    /// When their receipt says they read it, in milliseconds since the
+    /// Unix epoch, if it says so. Another server sets it.
+    pub at: Option<u64>,
+}
+
+impl std::fmt::Debug for RowReader {
+    /// Without the time: when somebody read a message says something of
+    /// them.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RowReader")
+            .field("person", &self.person)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A main-timeline row's place in a thread
@@ -1216,6 +1288,7 @@ pub fn row(
             edited: false,
             reply: None,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
     };
     let (sender_name, sender_id, face) = person(keys, event.sender(), event.sender_profile());
@@ -1296,6 +1369,7 @@ pub fn row(
         edited: edited(event.content()),
         reply: reply(keys, event.content()).map(Arc::new),
         reactions: reactions(keys, event),
+        readers: Vec::new(),
     }
 }
 

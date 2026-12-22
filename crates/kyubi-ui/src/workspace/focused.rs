@@ -789,6 +789,8 @@ impl Workspace {
             selected,
             shown: self.selection_shown(p),
             label,
+            // It follows nothing live (D185).
+            readers: None,
             select: Box::new(actions::SelectRow { row: key }),
         };
         // A message's formatted body is drawn as the timeline draws it, read
@@ -833,6 +835,7 @@ impl Workspace {
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
                 rich: None,
+                readers: 0,
                 time: r.time,
             })
             .collect();

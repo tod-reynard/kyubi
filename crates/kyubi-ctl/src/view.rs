@@ -252,6 +252,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             room,
             room_name: _,
             rows,
+            typing,
             draft_chars,
             selected,
             selection_shown,
@@ -271,6 +272,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("account", account.clone())
                 .attr("room", room.clone())
                 .attr("draft", format!("{draft_chars} chars"))
+                .attr_opt("typing", (*typing > 0).then(|| typing.to_string()))
                 .attr_opt("selected", selected.clone())
                 .flag("selection-shown", *selection_shown)
                 .attr_opt("reply-to", reply_to.clone());
@@ -282,7 +284,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .attr("state", row.state.clone())
                     .attr_opt("failure", row.failure.clone())
                     .flag("undecryptable", row.undecryptable)
-                    .flag("pinned", row.pinned);
+                    .flag("pinned", row.pinned)
+                    .attr_opt(
+                        "readers",
+                        (row.readers > 0).then(|| row.readers.to_string()),
+                    );
                 if let Some(rich) = &row.rich {
                     article = article
                         .flag("shortened", rich.shortened)

@@ -69,6 +69,12 @@ pub(super) fn row_head(sender: &str, time: Option<u64>, text: &str) -> String {
     row_head_in(sender, time, text, &system_zone())
 }
 
+/// When somebody read a message, to its minute in this machine's zone, for
+/// a tooltip: `YYYY-MM-DD HH:MM`.
+pub(super) fn moment(ms: u64) -> Option<String> {
+    time_text(ms, &system_zone())
+}
+
 /// The minute a row draws beside its sender, `HH:MM` in this machine's
 /// zone: the day is on the rule above it.
 pub(super) fn clock(ms: u64) -> Option<String> {

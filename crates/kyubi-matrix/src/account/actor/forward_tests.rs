@@ -17,8 +17,10 @@ use tokio::sync::mpsc;
 use super::Forward;
 use crate::account::ReceiveFrom;
 use crate::account::polls::Polls;
+use crate::account::readers::ReadBy;
 use crate::account::rows::Keys;
 use crate::account::threads::Threads;
+use crate::account::typing::Typists;
 use crate::key_pool::KeyPool;
 use crate::key_pool::live_tests::{QUIET, first_sight, sights, undecryptable};
 use crate::storage::{AcctId, FileStore, StoreKey};
@@ -44,15 +46,18 @@ async fn the_room_timeline_reports_its_rows_again_when_asked() {
     let (events, _rows) = mpsc::unbounded_channel();
     let threads = Threads::new(fixture.client.clone(), keys.clone(), events.clone(), key);
     let polls = Polls::new(fixture.client.clone(), keys.clone());
+    let room = keys.room(fixture.room.room_id());
     let forward = Forward {
-        room: keys.room(fixture.room.room_id()),
+        room,
+        typists: Arc::new(Typists::new(room, events.clone())),
         room_id: fixture.room.room_id().to_owned(),
         generation: 0,
-        keys,
         events,
         seat: Some(seat.clone()),
         polls: polls.watch(),
         roots: threads.roots(),
+        read_by: ReadBy::new(keys.clone()),
+        keys,
         pinned: Mutex::new(Vec::new()),
         sdk_room: fixture.room.clone(),
         timeline: Arc::downgrade(&fixture.timeline),

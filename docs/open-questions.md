@@ -4436,6 +4436,21 @@ document in brackets at the end of an entry is the one that raised it.
   as it is and is the shell's to draw; (c) needs a new input to
   `preview_fetch`.
 
+- **Q470. A line above the unread messages.** matrix-sdk-ui can put a
+  read marker among a timeline's rows, and since D185 it does, because
+  one switch turns on both it and the receipts. It stands after the
+  event `m.fully_read` names, or, where the account has none, after the
+  account's own receipt when the timeline opened (matrix-sdk-ui 0.20.1,
+  `TimelineController::replace_with_initial_remote_events`). Kyubi sends
+  read receipts and never `m.fully_read`, so the line would stay where
+  another client left it. It is drawn as nothing for now. Should kyubi
+  send `m.fully_read` with its receipts (account data only this account
+  sees, and one more request to its own homeserver), and draw the line?
+  Or should it draw a line of its own from where its receipt stood when
+  the room was opened, and send nothing? Recommended: the second, which
+  adds nothing to the wire. `g u` (jump to the first unread) waits on
+  the same answer. [ui-and-keyboard.md, The timeline]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

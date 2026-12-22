@@ -1541,11 +1541,15 @@ endpoint for URLs posted in encrypted rooms".
 servers "MUST NOT send" them to others) are the default.
 `privacy.receipts.public` (room scope, default `false`) opts in to
 public receipts. Receipts are sent only from the focused panel's account
-(D11).
+(D11). Other people's public receipts arrive with the sync and are drawn
+as their avatars ([D185](architecture.md#decision-records)), fetched
+like every avatar under `privacy.media.autoload`: so an open room also
+fetches the avatars of people who read and never write.
 
 **Typing.** `privacy.typing.send` (room scope, default `false`). When it
 is on, typing notices still go only from the focused panel's account
-(D11).
+(D11). Showing who else is typing sends nothing
+([D186](architecture.md#decision-records)).
 
 **Presence.** matrix-sdk's sync presence defaults to online. kyubi calls
 `Client::set_presence(PresenceState::Offline, None, false)` before the
