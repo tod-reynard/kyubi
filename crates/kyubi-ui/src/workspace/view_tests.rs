@@ -1862,6 +1862,10 @@ mod identity;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// Links, spoilers and `details` in thread and event panels
+/// (`view_tests/panel_links.rs`).
+mod panel_links;
+
 /// What the status line says of a copy that was made, refused or never
 /// answered for (`view_tests/copies.rs`).
 mod action_answers;

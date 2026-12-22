@@ -116,10 +116,10 @@ impl RoomPicker {
             .order
             .get(self.selected)
             .and_then(|i| self.rooms.get(*i))
-            .map(|r| r.handle.clone());
+            .cloned();
         let browser = self.browser;
         if let (Some(room), Some(workspace)) = (chosen, self.workspace.upgrade()) {
-            workspace.update(cx, |w, cx| w.space_child_picked(browser, room, window, cx));
+            workspace.update(cx, |w, cx| w.space_child_picked(browser, &room, window, cx));
         } else {
             self.close(window, cx);
         }

@@ -93,13 +93,220 @@ pub fn pin_edit(listed: &[u64], event: u64, edit: PinEdit) -> (sent: Option<Vec<
                 }
         }),
 {
-    // A stub (D71): the verus-prover writes the body. It sends nothing,
-    // which PN-1 refuses for a pin of an unlisted event and for an unpin of
-    // a listed one.
-    let _ = listed;
-    let _ = event;
-    let _ = edit;
-    None
+    let listed_already = holds(listed, event);
+    match edit {
+        PinEdit::Pin => {
+            if listed_already {
+                None
+            } else {
+                let mut list = copy_of(listed);
+                list.push(event);
+                Some(list)
+            }
+        },
+        PinEdit::Unpin => {
+            if listed_already {
+                let list = without(listed, event);
+                proof {
+                    lemma_unpin_sends(listed@, event);
+                    lemma_without_places(listed@, event);
+                }
+                Some(list)
+            } else {
+                None
+            }
+        },
+    }
+}
+
+/// PN-1. Whether an entry of `listed` is `event`.
+fn holds(listed: &[u64], event: u64) -> (found: bool)
+    ensures
+        found == listed@.contains(event),
+{
+    let mut i: usize = 0;
+    while i < listed.len()
+        invariant
+            i <= listed@.len(),
+            forall|j: int| 0 <= j < i ==> listed@[j] != event,
+        decreases listed@.len() - i,
+    {
+        if listed[i] == event {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// A copy of `listed`.
+fn copy_of(listed: &[u64]) -> (list: Vec<u64>)
+    ensures
+        list@ == listed@,
+{
+    let mut list: Vec<u64> = Vec::new();
+    let mut i: usize = 0;
+    while i < listed.len()
+        invariant
+            i <= listed@.len(),
+            list@ == listed@.take(i as int),
+        decreases listed@.len() - i,
+    {
+        list.push(listed[i]);
+        i += 1;
+    }
+    list
+}
+
+/// PN-3. `listed` without its entries that are `event`, the others in
+/// their order.
+fn without(listed: &[u64], event: u64) -> (list: Vec<u64>)
+    ensures
+        list@ == listed@.filter(|e: u64| e != event),
+{
+    let mut list: Vec<u64> = Vec::new();
+    let mut i: usize = 0;
+    while i < listed.len()
+        invariant
+            i <= listed@.len(),
+            list@ == listed@.take(i as int).filter(|e: u64| e != event),
+        decreases listed@.len() - i,
+    {
+        let entry = listed[i];
+        proof {
+            reveal(Seq::filter);
+            assert(listed@.take(i as int + 1).drop_last() =~= listed@.take(i as int));
+        }
+        if entry != event {
+            list.push(entry);
+        }
+        i += 1;
+    }
+    proof {
+        assert(listed@.take(i as int) =~= listed@);
+    }
+    list
+}
+
+/// Two tests that agree on every entry keep the same entries.
+proof fn lemma_same_test_same_list(
+    listed: Seq<u64>,
+    f: spec_fn(u64) -> bool,
+    g: spec_fn(u64) -> bool,
+)
+    requires
+        forall|e: u64| #[trigger] f(e) == g(e),
+    ensures
+        listed.filter(f) == listed.filter(g),
+    decreases listed.len(),
+{
+    reveal(Seq::filter);
+    if listed.len() > 0 {
+        lemma_same_test_same_list(listed.drop_last(), f, g);
+    }
+}
+
+/// PN-3. The rule for an unpin of a listed event, over the test as the
+/// proofs write it: the solver does not see by itself that the closure in
+/// `spec_pin_edit` is the same one.
+proof fn lemma_unpin_sends(listed: Seq<u64>, event: u64)
+    requires
+        listed.contains(event),
+    ensures
+        spec_pin_edit(listed, event, PinEdit::Unpin) == Some(listed.filter(|e: u64| e != event)),
+{
+    let kept = |e: u64| e != event;
+    let sent = spec_pin_edit(listed, event, PinEdit::Unpin)->0;
+    let f = choose|f: spec_fn(u64) -> bool|
+        (forall|e: u64| #[trigger] f(e) == (e != event)) && sent == #[trigger] listed.filter(f);
+    lemma_same_test_same_list(listed, f, kept);
+}
+
+/// PN-3. What the list without the event's entries holds and where: none
+/// of the event, every other event as often as before, and each other
+/// entry moved up by the number of the event's entries before it.
+proof fn lemma_without_places(listed: Seq<u64>, event: u64)
+    ensures
+        ({
+            let left = listed.filter(|e: u64| e != event);
+            &&& forall|k: int| 0 <= k < left.len() ==> #[trigger] left[k] != event
+            &&& left.len() + listed.to_multiset().count(event) == listed.len()
+            &&& left.to_multiset().count(event) == 0
+            &&& forall|e: u64|
+                e != event ==> #[trigger] left.to_multiset().count(e) == listed.to_multiset().count(
+                    e,
+                )
+            &&& forall|i: int|
+                0 <= i < listed.len() && #[trigger] listed[i] != event ==> {
+                    let to = i - listed.take(i).to_multiset().count(event);
+                    0 <= to < left.len() && left[to] == listed[i]
+                }
+        }),
+    decreases listed.len(),
+{
+    broadcast use vstd::seq_lib::group_to_multiset_ensures;
+
+    reveal(Seq::filter);
+    let pred = |e: u64| e != event;
+    if listed.len() > 0 {
+        let rest = listed.drop_last();
+        let last = listed.last();
+        lemma_without_places(rest, event);
+        assert(rest.push(last) =~= listed);
+        // An entry before the last stands where it stands in `rest`; the
+        // last one has all of `rest` before it.
+        assert forall|i: int| 0 <= i < listed.len() && #[trigger] listed[i] != event implies {
+            let to = i - listed.take(i).to_multiset().count(event);
+            0 <= to < listed.filter(pred).len() && listed.filter(pred)[to] == listed[i]
+        } by {
+            if i < rest.len() {
+                assert(listed.take(i) =~= rest.take(i));
+            }
+        }
+    }
+}
+
+/// PN-3. `listed` without the event's entries, entry by entry and with no
+/// closure, so that the solver can work it out for a list in values.
+spec fn spec_left(listed: Seq<u64>, event: u64) -> Seq<u64>
+    decreases listed.len(),
+{
+    if listed.len() == 0 {
+        listed
+    } else {
+        let left = spec_left(listed.drop_last(), event);
+        if listed.last() == event {
+            left
+        } else {
+            left.push(listed.last())
+        }
+    }
+}
+
+/// PN-3. `spec_left` is the list the rule's filter leaves.
+proof fn lemma_left_is_the_filter(listed: Seq<u64>, event: u64)
+    ensures
+        listed.filter(|e: u64| e != event) == spec_left(listed, event),
+    decreases listed.len(),
+{
+    reveal(Seq::filter);
+    if listed.len() > 0 {
+        lemma_left_is_the_filter(listed.drop_last(), event);
+    }
+}
+
+/// PN-3, for a list in values: an unpin of the event, which stands at
+/// `at`, sends `sent`.
+proof fn lemma_unpin_in_values(listed: Seq<u64>, event: u64, at: int, sent: Seq<u64>)
+    requires
+        0 <= at < listed.len(),
+        listed[at] == event,
+        spec_left(listed, event) =~= sent,
+    ensures
+        spec_pin_edit(listed, event, PinEdit::Unpin) == Some(sent),
+{
+    lemma_unpin_sends(listed, event);
+    lemma_left_is_the_filter(listed, event);
 }
 
 /// PN-1 to PN-3, in values. Events are 1 to 5.
@@ -136,6 +343,18 @@ pub proof fn lemma_pn_cases()
         ),
         spec_pin_edit(seq![1u64, 2u64, 1u64], 2, PinEdit::Unpin) == Some(seq![1u64, 1u64]),
 {
+    // The solver works the pins out alone; the longest unpin has five
+    // entries.
+    reveal_with_fuel(spec_left, 6);
+    lemma_unpin_in_values(seq![1u64, 2u64, 3u64], 2, 1, seq![1u64, 3u64]);
+    lemma_unpin_in_values(seq![1u64, 2u64, 3u64], 1, 0, seq![2u64, 3u64]);
+    lemma_unpin_in_values(seq![1u64, 2u64, 3u64], 3, 2, seq![1u64, 2u64]);
+    lemma_unpin_in_values(seq![4u64], 4, 0, Seq::<u64>::empty());
+    lemma_unpin_in_values(seq![2u64, 1u64, 2u64], 2, 0, seq![1u64]);
+    lemma_unpin_in_values(seq![3u64, 2u64, 2u64, 1u64], 2, 1, seq![3u64, 1u64]);
+    lemma_unpin_in_values(seq![2u64, 1u64, 2u64, 1u64, 2u64], 2, 0, seq![1u64, 1u64]);
+    lemma_unpin_in_values(seq![4u64, 4u64], 4, 0, Seq::<u64>::empty());
+    lemma_unpin_in_values(seq![1u64, 2u64, 1u64], 2, 1, seq![1u64, 1u64]);
 }
 
 /// PN-2 and PN-3. An edit leaves the entries of every other event as they
@@ -146,6 +365,42 @@ pub proof fn lemma_pn_the_others_keep_their_order(listed: Seq<u64>, event: u64, 
         spec_pin_edit(listed, event, edit) matches Some(sent) ==> sent.filter(|e: u64| e != event)
             == listed.filter(|e: u64| e != event),
 {
+    broadcast use Seq::lemma_filter_push;
+
+    if edit is Unpin && listed.contains(event) {
+        lemma_unpin_sends(listed, event);
+        lemma_all_kept(listed.filter(|e: u64| e != event), event);
+    }
+}
+
+/// PN-3. Taking the event's entries out of a list that holds none changes
+/// nothing.
+proof fn lemma_all_kept(listed: Seq<u64>, event: u64)
+    requires
+        forall|i: int| 0 <= i < listed.len() ==> #[trigger] listed[i] != event,
+    ensures
+        listed.filter(|e: u64| e != event) == listed,
+    decreases listed.len(),
+{
+    reveal(Seq::filter);
+    if listed.len() > 0 {
+        lemma_all_kept(listed.drop_last(), event);
+    }
+}
+
+/// PN-3. Taking the event's entries out of a list that holds nothing else
+/// leaves nothing.
+proof fn lemma_none_kept(listed: Seq<u64>, event: u64)
+    requires
+        forall|i: int| 0 <= i < listed.len() ==> #[trigger] listed[i] == event,
+    ensures
+        listed.filter(|e: u64| e != event) == Seq::<u64>::empty(),
+    decreases listed.len(),
+{
+    reveal(Seq::filter);
+    if listed.len() > 0 {
+        lemma_none_kept(listed.drop_last(), event);
+    }
 }
 
 /// PN-1 to PN-3. What an edit does to the number of each event's entries: a
@@ -162,8 +417,9 @@ pub proof fn lemma_pn_one_entry_more_or_none_left(listed: Seq<u64>, event: u64, 
             &&& listed.to_multiset().count(event) > 0
             &&& sent.to_multiset().count(event) == 0
             &&& forall|e: u64|
-                e != event ==> #[trigger] sent.to_multiset().count(e)
-                    == listed.to_multiset().count(e)
+                e != event ==> #[trigger] sent.to_multiset().count(e) == listed.to_multiset().count(
+                    e,
+                )
         }),
         edit is Pin ==> (spec_pin_edit(listed, event, edit) is None ==> listed.to_multiset().count(
             event,
@@ -171,6 +427,12 @@ pub proof fn lemma_pn_one_entry_more_or_none_left(listed: Seq<u64>, event: u64, 
         edit is Unpin ==> (spec_pin_edit(listed, event, edit) is None
             ==> listed.to_multiset().count(event) == 0),
 {
+    broadcast use vstd::seq_lib::group_to_multiset_ensures;
+
+    lemma_without_places(listed, event);
+    if listed.contains(event) {
+        lemma_unpin_sends(listed, event);
+    }
 }
 
 /// PN-1 and PN-3. One edit is enough: after a pin the event is listed, and
@@ -183,6 +445,9 @@ pub proof fn lemma_pn_an_edit_made_twice_sends_once(listed: Seq<u64>, event: u64
         spec_pin_edit(listed, event, PinEdit::Unpin) matches Some(sent) ==> !sent.contains(event)
             && spec_pin_edit(sent, event, PinEdit::Unpin) is None,
 {
+    if !listed.contains(event) {
+        assert(listed.push(event)[listed.len() as int] == event);
+    }
 }
 
 /// PN-3. An unpin from a list that holds the event `n` times and nothing
@@ -193,6 +458,12 @@ pub proof fn lemma_pn_every_entry_goes(event: u64, n: nat)
             Seq::<u64>::empty(),
         ),
 {
+    if n > 0 {
+        let listed = Seq::new(n, |i: int| event);
+        assert(listed[0] == event);
+        lemma_unpin_sends(listed, event);
+        lemma_none_kept(listed, event);
+    }
 }
 
 } // verus!

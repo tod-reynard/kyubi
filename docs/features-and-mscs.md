@@ -1502,10 +1502,11 @@ A module cannot add a kind. Consequences:
   to [Q179](open-questions.md#for-the-user)
   ([D80](architecture.md#decision-records)) it is also asked for once
   more when the account's sync comes back after it was offline, after a
-  seeded wait of up to 30 seconds (PL-26 to PL-28, specified 2026-12-12;
-  the poll actor does not ask it yet). The responses the room's send
-  queue still holds, from an earlier run too, are noted as on their way
-  when the actor starts to watch the room. Thread timelines carry poll
+  seeded wait of up to 30 seconds (PL-26 to PL-28, built 2026-12-22,
+  [D381](architecture.md#decision-records); log event
+  `account.poll_return_waiting`). The responses the room's send queue
+  still holds, from an earlier run too, are noted as on their way when
+  the actor starts to watch the room. Thread timelines carry poll
   relations too, and a vote or end from a thread panel names its thread,
   so the actor finds the row in the thread's timeline. The palette's
   "Create poll" opens a dialog in the timeline panel that asks the
@@ -1960,7 +1961,9 @@ The SDK surface is matrix-sdk-ui's `SpaceService::new(client)` (async in
 - queries: `top_level_joined_spaces` and its `subscribe_to_` variant,
   `space_filters`, `editable_spaces`, `joined_parents_of_child`,
   `top_level_ancestors_of`;
-- edits: `add_child_to_space`, `remove_child_from_space`, `leave_space`;
+- edits: `leave_space`; and `add_child_to_space` and
+  `remove_child_from_space`, which kyubi does not call, since they also
+  write the child's `m.space.parent` (D81);
 - `space_room_list(space_id)`, which returns a paginated `SpaceRoomList`
   with `paginate()`, `pagination_state()` and
   `subscribe_to_room_updates()`
@@ -2064,12 +2067,15 @@ question, a cancelled one or an unjoined space leaves nothing), the
 browser's leave-question and key-context tests in `kyubi-ui`, and the
 GUI tier's space browser scenario against tuwunel
 ([testing-and-automation.md](testing-and-automation.md)). When the space
-left was the navigator's browsed tab through the same account, the
-navigator browses its pinned tab once the leave succeeds, as a tab that
-is gone lists nothing. It does so there, not when the account's tabs
-change, because matrix-sdk-ui 0.20.0 replaces the list of joined spaces
-with a `clear` and an `append` (`update_space_state_if_needed`), which a
-batch of diffs may deliver apart.
+left was the navigator's browsed tab, the navigator browses its pinned
+tab once the account's list of spaces no longer holds it, however the
+space was left: the core's `kept_tab_after` (RL-16) decides after each
+batch and takes matrix-sdk-ui 0.20.0's `clear` and `append`
+(`update_space_state_if_needed`) as one change. The tab's own filter
+waits in the same way: the account's actor keeps the space lists it had
+until the SDK's replacement is whole (`actor/space_lists.rs`,
+2026-12-22; before, a tab could list a space's rooms by a list cleared
+and not filled again).
 
 **Space browser.** View *space browser*, context (account, space), key
 context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces
@@ -2091,8 +2097,8 @@ joined. Actions:
   account, and the account is always shown before confirming.
 - `spaces::Preview` opens a room summary.
 - `spaces::OpenRoom`.
-- `spaces::AddChild` / `spaces::RemoveChild`, where `editable_spaces`
-  lists the space. Not built. Which local accounts are offered for the
+- `spaces::AddChild` / `spaces::RemoveChild`, through an account whose
+  level in the space allows it. Which local accounts are offered for the
   edit, and the `SpaceEditPermit` the edit call takes, are the core's
   `space_editors` and `space_edit_permit` (RL-7 and RL-15,
   [verification.md §14](verification.md#14-room-list), verified
@@ -2105,18 +2111,26 @@ joined. Actions:
   (`spaces::NextEditor`), and `spaces::ConfirmEdit` sends the edit with
   the permit of the account shown; `AddChild` first opens a room picker
   over that account's joined rooms, ranked like the palette, and
-  `RemoveChild` acts on the selected child. The child's
-  `m.space.parent`, which the SDK also writes, is sent only when the
-  user ticks the add dialog's option and the core's permit names it
-  ([Q146](open-questions.md#for-the-user),
-  [D81](architecture.md#decision-records); not built). A removal is
+  `RemoveChild` acts on the selected child. The child's `m.space.parent`
+  is sent only when the user ticks the add dialog's "Also make this
+  space the room's home space" (`x`, `spaces::ToggleHomeSpace`), which
+  is offered where the account may send that event in the room (RL-21),
+  and the core's permit names it (RL-22;
+  [Q146](open-questions.md#for-the-user),
+  [D81, D381](architecture.md#decision-records); built 2026-12-22).
+  Until then the SDK's `add_child_to_space` wrote it unasked wherever
+  the account's level allowed it. The account's actor now sends each
+  event itself, after asking the core for the permit again with its own
+  reports as they are then: a level that dropped meanwhile sends nothing
+  (`SpaceEditError::NotAllowed`, `ParentNotAllowed`). An add that sent
+  the first event and not the second says so. A room added again to a
+  space that lists it keeps its `order` and `suggested`. A removal is
   refused (`SpaceEditError::NotAChild`) while the account's own state
-  holds no `m.space.child` event for the child: matrix-sdk-ui 0.20.0's
-  `remove_child_from_space` (`spaces/mod.rs`) would then send nothing
-  and answer success. That explains the T1a test's failure on Linux CI,
-  where the removal followed an addition before the account's sync could
-  bring the event back (2026-12-06: read from the SDK source and pinned
-  by a T0 test; the CI failure did not recur locally).
+  holds no `m.space.child` event for the child, as there is nothing to
+  take out. That explains the T1a test's failure on Linux CI, where the
+  removal followed an addition before the account's sync could bring the
+  event back (2026-12-06: read from the SDK source and pinned by a T0
+  test; the CI failure did not recur locally).
 - Each row's marks of the local accounts that have joined it are the
   core's `joined_by` (SH-7, built 2026-12-05), over each account's
   joined rooms from its own room list.
@@ -2241,21 +2255,21 @@ subscription is a request of the one account whose panel opened the
 room, to its own homeserver: D11 and D16 are unchanged. A pin or unpin
 does not trust the room's info, which may hold a list the store kept
 from an earlier session: it reads the list from the homeserver
-(`Room::load_pinned_events`) before every change, adds the event as
-`Room::pin_event` would or removes it, and sends the result, so a pin
-set elsewhere survives; a failed read sends nothing (built and tested
-2026-12-13). An unpin removes every entry of the event, where
+(`Room::load_pinned_events`) before every change, asks the core's
+`pin_edit` for the list to send
+([verification.md §40](verification.md#40-pinned-events)), and sends it,
+so a pin set elsewhere survives; a failed read sends nothing (built and
+tested 2026-12-13). An unpin removes every entry of the event, where
 `Room::unpin_event` removes the first alone and an event listed twice
-stays pinned ([D380](architecture.md#decision-records), 2026-12-22;
-until the shell asks the core for an unpin, it too removes only the
-first). Pinning or unpinning a row the key pool decrypted asks first, as
-a reply does ([D56](architecture.md#decision-records)): the core's
-`needs_confirmation` (KS-24) has the pin and unpin actions, the timeline
-panel's pooled-row confirmation carries them, and the actor refuses one
-that needs the confirmation and comes without it (built 2026-12-04).
-Pinning publishes, to every member of the room, which events the account
-pinned; it is a state event of row 1 of the egress inventory and reaches
-no third party
+stays pinned ([D380](architecture.md#decision-records), built
+2026-12-22). Pinning or unpinning a row the key pool decrypted asks
+first, as a reply does ([D56](architecture.md#decision-records)): the
+core's `needs_confirmation` (KS-24) has the pin and unpin actions, the
+timeline panel's pooled-row confirmation carries them, and the actor
+refuses one that needs the confirmation and comes without it (built
+2026-12-04). Pinning publishes, to every member of the room, which
+events the account pinned; it is a state event of row 1 of the egress
+inventory and reaches no third party
 ([privacy-and-security.md](privacy-and-security.md#the-inventory)).
 
 Tests: the module's gate table across server versions, flags, network

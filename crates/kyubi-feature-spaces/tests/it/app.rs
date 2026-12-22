@@ -24,7 +24,7 @@ use kyubi_feature_spaces::{
     AddChild, CancelEdit, CancelJoin, CancelLeave, ClosePreview, Collapse, ConfirmEdit,
     ConfirmJoin, ConfirmLeave, Expand, ID, Join, Leave, LoadMore, NextAccount, NextEditor, Open,
     OpenBrowser, PrevAccount, Preview, RemoveChild, SelectNext, SelectPrev, Spaces,
-    ToggleLeaveRoom,
+    ToggleHomeSpace, ToggleLeaveRoom,
 };
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::storage::AcctId;
@@ -113,7 +113,7 @@ fn each_action_hands_the_host_its_request(cx: &mut TestAppContext) {
         Browser { focus }
     });
     cx.run_until_parked();
-    let sent: [(Box<dyn Action>, HostRequest); 23] = [
+    let sent: [(Box<dyn Action>, HostRequest); 24] = [
         (Box::new(OpenBrowser), HostRequest::OpenSpaceBrowser),
         (Box::new(SelectNext), HostRequest::SelectNextSpaceChild),
         (Box::new(SelectPrev), HostRequest::SelectPrevSpaceChild),
@@ -137,6 +137,7 @@ fn each_action_hands_the_host_its_request(cx: &mut TestAppContext) {
         (Box::new(CancelEdit), HostRequest::CancelSpaceEdit),
         (Box::new(Expand), HostRequest::ExpandSpaceChild),
         (Box::new(Collapse), HostRequest::CollapseSpaceChild),
+        (Box::new(ToggleHomeSpace), HostRequest::ToggleHomeSpace),
     ];
     for (action, _) in &sent {
         cx.update(|window, cx| window.dispatch_action(action.boxed_clone(), cx));
@@ -180,11 +181,13 @@ fn only_the_opening_action_is_meant_for_the_navigator() {
             "spaces::CancelLeave",
             "spaces::NextEditor",
             "spaces::ConfirmEdit",
-            "spaces::CancelEdit"
+            "spaces::CancelEdit",
+            "spaces::ToggleHomeSpace"
         ]
     );
-    let asking = KeyContext::parse("Navigation SpaceBrowser confirming previewing leaving editing")
-        .expect("a key context");
+    let asking =
+        KeyContext::parse("Navigation SpaceBrowser confirming previewing leaving editing home")
+            .expect("a key context");
     assert!(modules.actions().iter().all(|a| a.meant_for(&asking)));
     assert!(!modules.actions().iter().any(|a| a.meant_for(&timeline)));
 }

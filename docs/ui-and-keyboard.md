@@ -2192,6 +2192,7 @@ the browser's key context (2026-12-13); none does yet. The earlier names
 | `j` / `k`, `x`, `y` / `enter`, `n` / `escape` | while the leave question waits: move through its rooms, choose the selected room to leave with the space or not (`spaces::ToggleLeaveRoom`; the space itself stays chosen), leave (`spaces::ConfirmLeave`), or not (`spaces::CancelLeave`); other browser actions refuse until it is answered | yes |
 | `c` | add a room to the space (`spaces::AddChild`, built 2026-12-05, D63): the browser offers the first local account the core lets change the space's rooms (RL-7) in an `AlertDialog` (`kyubi.panel.space_browser.<p>.edit`), and `enter` opens a room picker over that account's joined rooms, filtered like the palette and answered with the palette's keys (`kyubi.room_picker`, `kyubi.room_picker.item.<k>`) | yes |
 | `shift-d` | remove the selected child from the space (`spaces::RemoveChild`), through an account offered the same way | yes |
+| `x` | while the room to add is chosen and the account may set its home space: tick or clear "Also make this space the room's home space" (`spaces::ToggleHomeSpace`, built 2026-12-22, D81; also a click on the box), which starts clear | yes |
 | `tab`, `y` / `enter`, `n` / `escape` | while a change waits: offer the next account (`spaces::NextEditor`), go on (`spaces::ConfirmEdit`: open the picker, or remove), or not (`spaces::CancelEdit`) | yes |
 
 #### SettingsEditor
@@ -2646,6 +2647,7 @@ hosted by `kyubi-ui`.
 | `q` | close the thread panel and focus the parent timeline | yes |
 | `shift-p` | keep this thread panel: the next thread opened from the timeline is added beside it instead of replacing it (`panel::KeepOpen`) | yes |
 | `shift-s` | toggle the thread subscription (MSC4306; gated per account) | yes |
+| `o`, `g h`, `g d` | on the selected message, as in a timeline panel: open what it holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details` (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
 
 *Built (2026-12-03):* the thread panel (view `thread`, key context
 `ThreadPanel`) and the thread list (view `thread_list`, key context
@@ -2673,13 +2675,16 @@ already. The move goes through the room's thread list. Where none is
 loaded, the first move asks for it through the panel's own account, says
 so, and waits; since 2026-12-13 it is made by itself once the list's
 first page has ended, while the panel still has focus and shows the
-thread it was asked from, and dropped otherwise: when the list fails to
-load, when the page ends with no other unread thread, when a later move
-is answered at once, or when the panel's composer holds a draft, which
-the move would drop (the notice says the panel stayed). Opening a thread
-asks for no list. The thread panel draws its rows through a list as a
-timeline panel does (since 2026-12-13): it follows its tail, and its
-read receipt goes out only while it shows its newest row. Only the
+thread it was asked from, and dropped otherwise: when the user leaves
+the panel, when the list fails to load, when the page ends with no other
+unread thread, when a later press takes its place, or when the panel's
+composer holds a draft, which the move would drop (the notice says the
+panel stayed). Since 2026-12-22 the core decides both the press and what
+becomes of the wait (`UnreadWait`, TH-14 to TH-17, D381), and the press
+after a list that could not be loaded asks for it again. Opening a
+thread asks for no list. The thread panel draws its rows through a list
+as a timeline panel does (since 2026-12-13): it follows its tail, and
+its read receipt goes out only while it shows its newest row. Only the
 threads the list has loaded count, and a draft in the old thread's
 composer goes with its panel, as on `q`.
 
@@ -2839,9 +2844,10 @@ pinned entry, and `timeline::SelectThreadRoot` on a reply whose root is
 not loaded, open the event with its context in a panel of its own,
 through the timeline panel's account, where the layout core's
 `open(from, facts, OpenKind::Target)` places it; the timeline keeps its
-live tail, its context and its selection. The panel is read-only: its
-rows, oldest first, with the event selected, and no composer, row
-actions or read receipt. Key context `EventPanel`; accessibility IDs
+live tail, its context and its selection. The panel reads and does not
+write: its rows, oldest first, with the event selected, and no composer,
+read receipt or action that sends. Links, spoilers and `details` act in
+it (D382). Key context `EventPanel`; accessibility IDs
 `kyubi.panel.event.<p>`, its `.state` (a `Status` while it loads or when
 it failed), `.rows` (a `List`) and `.row.<k>` (each a `ListItem`, the
 event's `aria-selected`). Its snapshot model is `event`: the account,
@@ -2867,6 +2873,7 @@ as a timeline panel's does (D25), in context `EventPanel && !Input`:
 | `j` / `down`, `k` / `up` | select the next / previous row (`event::SelectNextRow` / `SelectPrevRow`) | yes |
 | `g g`, `home` | select the oldest loaded row (`event::SelectOldestRow`) | yes |
 | `shift-g`, `end` | select the newest loaded row (`event::SelectNewestRow`) | yes |
+| `o`, `g h`, `g d` | open what the selected message holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, as in a timeline panel (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click) | yes |
 
 Each goes where the core's `move_selection` says (TL-4 to TL-7) over the
 rows as the panel draws them: the selection rests where it would on a
@@ -4182,24 +4189,27 @@ handling, and stable accessibility IDs.
   read the policy is not known (LA-11). A Matrix link opens in the app.
   A link the core confirms waits in the panel as a question, which adds
   `link_asking` to the panel's context: the `AlertDialog`
-  (`kyubi.panel.timeline.<p>.link`) says what the site learns, and for a
-  `proxy` account that the browser does not use the proxy, then shows
-  the full link as text with no role or label. `enter` (`link::Confirm`)
-  opens it in the browser, `ctrl-c` or `c` (`link::Copy`) copies it
-  instead, and `escape` (`link::Cancel`) drops the question, in
-  `Timeline && link_asking && !Input`. Where the core answers "copy
-  only" (a `tor` or `tor-external` account, `network.require_tor`, a
-  `magnet` link, or a policy not known), the dialog offers "Copy link"
-  alone and `enter` copies; a refused link opens nothing and the status
-  line says so. The browser is reached only through
-  `kyubi_ui::workspace::link_opener::open_in_browser`, which asks the
-  core again with the policy as it stands when the user confirms. One
-  question waits a panel: while it, a pooled row's confirmation or a
-  send's confirmation waits, another link is refused with "Refused: a
-  question waits for an answer in this panel". Snapshots show the
-  question as the timeline's `link` (`open` or `copy`, whether it warns
-  of the proxy, and its text), never the link itself (automation
-  protocol 18). A Matrix link to a room the account has not joined, or
+  (`kyubi.panel.timeline.<p>.link`, and since 2026-12-22
+  `kyubi.panel.thread.<p>.link` and `kyubi.panel.event.<p>.link`, D382)
+  says what the site learns, and for a `proxy` account that the browser
+  does not use the proxy, then shows the full link as text with no role
+  or label. `enter` (`link::Confirm`) opens it in the browser, `ctrl-c`
+  or `c` (`link::Copy`) copies it instead, and `escape` (`link::Cancel`)
+  drops the question, in
+  `(Timeline || ThreadPanel || EventPanel) && link_asking && !Input`.
+  Where the core answers "copy only" (a `tor` or `tor-external` account,
+  `network.require_tor`, a `magnet` link, or a policy not known), the
+  dialog offers "Copy link" alone and `enter` copies; a refused link
+  opens nothing and the status line says so. The browser is reached only
+  through `kyubi_ui::workspace::link_opener::open_in_browser`, which
+  asks the core again with the policy as it stands when the user
+  confirms. One question waits a panel: while it, a pooled row's
+  confirmation or a send's confirmation waits, another link is refused
+  with "Refused: a question waits for an answer in this panel".
+  Snapshots show the question as the timeline's `link` (`open` or
+  `copy`, whether it warns of the proxy, and its text), never the link
+  itself (automation protocol 18; on thread and event models since
+  protocol 41). A Matrix link to a room the account has not joined, or
   to a user it has no direct room with, asks the same way (`join` or
   `chat` in the snapshot, the core's `AskJoin` and `AskChat`):
   `link::Confirm` joins over the link's routing servers or starts the
@@ -4250,9 +4260,10 @@ handling, and stable accessibility IDs.
   holds shows only once it is opened. A click on the summary, or `g d`
   (`timeline::ToggleDetails`) on the selected message, opens or closes
   it; the panel keeps which blocks are open, and the snapshot's row says
-  `rich.details`. Thread panels and the event panel draw every block
-  open. Matrix does not list the `open` attribute, so every block starts
-  closed ([D139](architecture.md#decision-records)).
+  `rich.details`. Since 2026-12-22 a thread panel and an event panel do
+  the same, each with its own open blocks (D382); before, they drew
+  every block open. Matrix does not list the `open` attribute, so every
+  block starts closed ([D139](architecture.md#decision-records)).
 
 - **Spoilers.** A spoiler's text is drawn masked, in the colour of its
   own background. *Built (2026-12-13):* `g h`
@@ -4261,9 +4272,11 @@ handling, and stable accessibility IDs.
   masked text reveals that message's; a link inside a masked spoiler
   takes no click until it is revealed. The panel keeps which rows are
   revealed, and the snapshot's row says `rich.spoilers` (`masked` or
-  `revealed`). The spoiler's reason is not shown yet. Since 2026-12-14
-  (M6 task 19D) `g h` also reveals the spoilers of a row the generic
-  fallback draws from a formatted `m.text`
+  `revealed`). Since 2026-12-22 a thread panel and an event panel do the
+  same, each with its own revealed rows, and forget them when the thread
+  or the event is loaded again (D382). The spoiler's reason is not shown
+  yet. Since 2026-12-14 (M6 task 19D) `g h` also reveals the spoilers of
+  a row the generic fallback draws from a formatted `m.text`
   ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 
   A message's plain `body` holds a spoiler's text in the clear, so a
@@ -4274,8 +4287,7 @@ handling, and stable accessibility IDs.
   sanitizer kept nothing of it, the row shows "Message with a spoiler";
   once read, its label and snapshot text are the parsed text with each
   spoiler read as "(spoiler)". The pinned list draws no rich text, so it
-  shows "Message with a spoiler" for such a message, and so do the
-  labels and snapshot text of the event panel and a thread panel, and a
+  shows "Message with a spoiler" for such a message, and so does a
   desktop notification at a content level that would show the text. The
   quote `>` puts in the composer takes the parsed text with each spoiler
   as "(spoiler)", even one the panel revealed, since a quote is sent, or
@@ -4300,9 +4312,9 @@ handling, and stable accessibility IDs.
   syntax collection, coloured from the theme's tokens (keywords accent,
   strings success, constants warning, comments muted italic, names link
   colour); an unknown language, or a block over 32 KiB, stays plain.
-  Thread panels and the event panel draw a message's rich text too, read
-  only: links are drawn but take no click there and spoilers stay
-  masked.
+  Thread panels and the event panel draw a message's rich text too, and
+  since 2026-12-22 its links, spoilers and `details` act there as in a
+  timeline panel (D382).
 
 - **Fallback.** Without `formatted_body`, or when sanitizing leaves
   nothing, `body` is shown as plain text with URLs detected. Received
