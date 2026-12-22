@@ -42835,3 +42835,110 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with those later than or as late as it, so receipts given oldest first
   take one comparison each, and a list given newest first a quadratic
   number.
+
+### 2026-12-22, The quick switcher's order and the places visited, not verified
+
+- **Component and properties**:
+  [104. The quick switcher's order](verification.md#104-the-quick-switchers-order),
+  a new component, QS-1 to QS-8, in a new module, `kyubi-core::switcher`
+  (`switcher_order`, with `Place`, `PlaceKind` and `FRONT`); and LT-58
+  of
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  `Layout::visited` in `layout/history.rs`. Specified and frozen; not
+  audited; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D370 (Claude
+  Code harness), at a reasoning-effort setting of 8. No switch of model;
+  no subagent was started.
+- **Size**: `switcher.rs` 576 lines, 414 without blank and comment
+  lines: twelve specification functions, eight lemmas with empty bodies,
+  one exec function, whose stub is two lines. In `layout/history.rs` 40
+  lines: one specification function, one lemma, one exec function. And
+  the `Debug` impls in `fmt.rs`; `Place`'s prints the lengths of its
+  name and words, never the text.
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. Every run was well formed, and no run failed on a type, a
+  mode, a trigger or a parse. The last, the whole crate with
+  `--no-cheating` and `--check-toolchain`: 5,517 verified and 9 errors,
+  none outside the new code: the two stubs, each failing its first
+  clause and a literal one, and seven lemmas of `switcher.rs`.
+  `lemma_qs1_what_is_matched_in_values` and
+  `lemma_lt58_what_is_recorded_was_visited_last` verified with their
+  empty bodies. Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and
+  the API scan passed.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: named under each property in verification.md.
+  QS-1 and QS-2: the literal clauses of `switcher_order` on `#`, on `@`
+  and on any other query, and `lemma_qs1_what_is_matched_in_values`.
+  QS-3: `lemma_qs3_a_place_stands_behind_those_focused_since`, the
+  clause on going back and forth, `lemma_qs1_a_sigil_in_values`. QS-4:
+  `lemma_qs4_the_rest_stand_by_what_waits_in_them`, the clause on
+  `here`, `lemma_qs4_the_base_order_in_values`. QS-5: the literal clause
+  on every two places, `lemma_qs5_typing_in_values`. QS-6:
+  `lemma_qs6_ties_stand_as_with_nothing_typed`. QS-7:
+  `lemma_qs7_the_order_is_the_only_one`. QS-8: the signature. LT-58: the
+  clauses entry by entry,
+  `lemma_lt58_what_is_recorded_was_visited_last`.
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together: (1) QS-1, `#` admits direct messages too: the
+  clause on `#`, and the values; (2) QS-1, the sigil is matched with the
+  rest, for the places listed: the clauses on `#` and `@`; for the score
+  alone: the literal clause of QS-5; (3) QS-2, the words are not
+  searched, or only where there is no name: the three clauses; (4) QS-3,
+  the five are counted before the sigil admits:
+  `lemma_qs1_a_sigil_in_values`; (5) QS-3, the last five visits and not
+  the last five places, or a place at its first visit and not its last,
+  or `here` counted:
+  `lemma_qs3_a_place_stands_behind_those_focused_since` and the values
+  of QS-4; (6) QS-3, four or six in front: the same two; (7) QS-4,
+  `here` left out of the front and otherwise ordered like any place: the
+  clause that it is last; (8) QS-4, unread before mentions, or a mention
+  ahead of the front: the lemma on the rest, the values; (9) QS-5, one
+  part, by the better of the two scores: the literal clause and
+  `lemma_qs5_typing_in_values`; (10) QS-5, `here` last with something
+  typed too: the same; (11) QS-6, ties by index:
+  `lemma_qs6_ties_stand_as_with_nothing_typed` and the values of QS-5;
+  (12) QS-6, the front counted among the places found: the same lemma;
+  (13) LT-58, the entries up to the position only: the clause on the
+  length; (14) LT-58, latest first: the clause entry by entry and the
+  lemma. Slips, the body alone: (15) the index of `rank`'s answer not
+  taken back to the place it stands for; (16) places found by their
+  names listed again with the words; (17) `been` read from its start;
+  (18) `<=` for `<` in the test for five; (19) an index of `been` past
+  the places not skipped.
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes the test, for neither Verus
+  role (D77). Its `TODO.md` item is for the session that started this
+  task to add, which is editing that file.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against D370 and the brief
+  of the session that wrote it. A script outside the tree, not
+  committed, held four statements against each other on 150,000 seeded
+  inputs of up to eight places: an order written from the brief with
+  sorts, a transcription of `spec_order`, and the literal clauses and
+  the lemmas of QS-3, QS-4 and QS-6. The first met the others every
+  time. For 2,500 inputs of up to five places with nothing typed, among
+  all permutations `spec_order` leaves one and the second statements
+  leave one, the same. The lists of the three values lemmas and the
+  scores that `lemma_qs5_typing_in_values` assumes came out of the first
+  too. The script was the specifier's own and is no second check. The
+  empty answer of the stubs fails both contracts. Not yet audited (D89).
+  Not on the high-stakes list: it decides the order of a list. Not
+  reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 104 lists under *Not proved*.
+- **Notes**: for the prover. `switcher_order` can put the admitted
+  places in the base order and ask `keys::rank` twice, for the names and
+  for the words; a tie by the lower index is then one by the base order.
+  `keys::lemma_kt9_empty_query_matches_every_entry` gives what a sigil
+  alone finds. `lemma_strictly_ordered_lists_agree` of `keys`, private
+  there, is the induction QS-7 needs. The branch that changes `jump`
+  (D205) changes `history.rs` above the new code, which stands at the
+  file's end.

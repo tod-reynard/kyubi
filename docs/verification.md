@@ -102,6 +102,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [74. Interface zoom](#74-interface-zoom)
   - [82. Image previews](#82-image-previews)
   - [78. Row readers](#78-row-readers)
+  - [104. The quick switcher's order](#104-the-quick-switchers-order)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -125,7 +126,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-57 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-58 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18); the contexts of the jump list are read oldest first, all of them (LT-58, [D370](architecture.md#decision-records), specified 2026-12-22, not proved yet) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -181,6 +182,7 @@ attempt, successful or not, is recorded in
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
+| 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -493,6 +495,7 @@ existing one:
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
+| Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -2060,6 +2063,14 @@ The properties:
   and focus the entry's panel, or open it in `default_target` when it is
   closed; at either end they change nothing. A preview that a jump
   focuses stays one (LT-20, amended with it on 2026-12-17).
+- LT-58. The places visited (added 2026-12-22 for
+  [D370](architecture.md#decision-records); specified, not proved yet).
+  `visited()` gives the contexts of the jump list (LT-35), oldest first:
+  every entry, also those after the position, and a context as often as
+  the list has it. It changes nothing. Second statements: the clauses
+  that compare entry by entry, and
+  `lemma_lt58_what_is_recorded_was_visited_last`, by which the place a
+  focus move records is the last. The callers are component 104's.
 - LT-36. Layout undo. `undo()` with a non-empty `undo` stack makes `now`
   equal to its top entry up to a renaming of `NodeId`s in which every
   restored node's generation is greater than any generation its slot had
@@ -23485,6 +23496,116 @@ avatars overlap (EX-1).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
+### 104. The quick switcher's order
+
+**Purpose.** `secondary-k` opens a list of the rooms, spaces, open
+panels and views the window could go to, and typing narrows it
+([D370](architecture.md#decision-records), whose choices here are
+proposed). Which places a query lists and in which order is a choice
+over plain data, so under D15 the core makes it:
+`kyubi-core::switcher::switcher_order`, specified on 2026-12-22 by the
+verus-specifier, not proved yet. Which text a query finds and how well
+it does is component 15's (KT-9, KT-11).
+
+*Sketch (as frozen):*
+
+```rust
+pub const FRONT: usize = 5;
+pub enum PlaceKind { Room, Direct, Space, Panel, View }
+pub struct Place {
+    pub kind: PlaceKind,
+    pub name: Vec<u32>,
+    pub words: Vec<u32>,
+    pub mentions: bool,
+    pub unread: bool,
+}
+pub fn switcher_order(query: &[u32], places: &[Place], been: &[usize], here: Option<usize>)
+    -> (r: Vec<usize>)
+    ensures spec_order(query@, places@, been@, here, r@), /* and the clauses below */;
+```
+
+**The callers** are `kyubi-ui`'s quick switcher and its new-tab panel,
+in the same change. They gather the places, fold the case of the query,
+the names and the words (EX-3), and find in the places the contexts that
+`Layout::visited` gives (LT-58), for `been`, and the place the focus is
+in, for `here`. A context that is in no place, as that of a room left
+since, may be passed as any index past the end or left out.
+
+**Properties.**
+
+- QS-1. The sigil. A query whose first code point is `#` admits `Room`
+  places alone, and one whose first is `@` `Direct` places alone; the
+  rest is matched. Any other query admits every place and is matched
+  whole. Second statements: three literal clauses on which places are in
+  the answer, one for `#`, one for `@` and one for any other query, and
+  `lemma_qs1_what_is_matched_in_values`.
+- QS-2. What is listed. A place is in the answer exactly when it is
+  admitted and what is matched is a subsequence of its name or of its
+  words, and it is there once. Second statements: the same three
+  clauses, that every index is a place's, that no two are equal, and
+  that nothing typed lists as many as there are.
+- QS-3. The front. First in the base order stand the five places focused
+  last, the latest first: `been` is read from its end, and each place
+  counts once, unless it is `here`, the query does not admit it, or it
+  is none. Second statements:
+  `lemma_qs3_a_place_stands_behind_those_focused_since`, by which a
+  place's index in the answer is the number of others focused after its
+  last visit, while that is below five; the clause that `enter` alone
+  goes back and forth between two places; and, for what is admitted,
+  `lemma_qs1_a_sigil_in_values`.
+- QS-4. The base order. After the front come the places with a mention,
+  then those with something unread, then the others, each of the three
+  by index; `here` is last whatever else holds of it. With nothing to
+  match the answer is in this order. Second statements:
+  `lemma_qs4_the_rest_stand_by_what_waits_in_them`, for every two places
+  behind the front; the clause that `here` is last; and ten places in
+  `lemma_qs4_the_base_order_in_values`.
+- QS-5. Typing. With something to match, every place whose name has it
+  stands before every place found by its words alone; among the first
+  the name's score falls, among the second the words'. Second
+  statements: the literal clause on every two places of the answer, and
+  `lemma_qs5_typing_in_values`.
+- QS-6. Ties. Two places found the same way with the same score stand in
+  the base order. Second statement:
+  `lemma_qs6_ties_stand_as_with_nothing_typed`, which compares the
+  answer with the one for the sigil alone or for nothing typed.
+- QS-7. One answer. The arguments leave no choice:
+  `lemma_qs7_the_order_is_the_only_one`.
+- QS-8. Totality. `switcher_order` has no precondition and never panics,
+  whatever the indices in `been` and `here`.
+
+With nothing typed, the second statements of QS-3 and QS-4 leave one
+answer without the specification functions.
+
+**Readings chosen**, where D370 is silent:
+
+- The front does not depend on what is typed after a sigil. A place
+  focused last that the query does not find still takes one of the five,
+  so typing never changes the order of two places that tie. A place the
+  sigil does not admit takes none.
+- `here` is last in the base order only. With something typed it stands
+  where its score puts it, last among those it ties with.
+- A place in front keeps its place there also when it has a mention, and
+  one with both a mention and something unread stands once, by the
+  mention.
+- A sigil alone matches the empty text, so it lists all it admits, in
+  the base order. Only the first code point is a sigil: `##a` matches
+  `#a`.
+- `mentions` and `unread` are read as given, for every kind of place: a
+  mention without anything unread is a mention.
+- "Focused last" is what `been` says. The jump list has rooms, threads
+  and spaces only, so a view or a settings editor is never in front. A
+  jump back leaves the list as it is, so two steps back the place left
+  last is second in front, behind the one left before it; and a room
+  opened then drops from the list the places that were ahead (LT-35).
+
+**Not proved.** That the shell gives every place once and in the order
+D370 names, folds query and texts alike, sets the flags from the room
+list, and finds the right places for `been` and `here`. That `words`
+begins with the name, which nothing here relies on.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -23506,7 +23627,7 @@ every component is attempted, whatever the earlier ones cost (D18).
 ```mermaid
 flowchart LR
     p0["0. Plumbing<br/>pins, CI, empty trusted.rs,<br/>erasure job (Q13)"]
-    lt["1. Workspace and layout tree<br/>LT-0 to LT-57"]
+    lt["1. Workspace and layout tree<br/>LT-0 to LT-58"]
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
     sr["3. Settings resolver<br/>SR-0 to SR-21"]
     id["4. Identifier parsers<br/>ID-1 to ID-12"]
@@ -23675,6 +23796,7 @@ island lands.
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
+| The quick switcher's order | `kyubi-ui` | Not built: `switcher_order` is specified (2026-12-22), and the test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)). From D370's text: random lists of up to eight places of every kind, each with a mention, something unread, both or neither, against an order written with the standard library's stable sorts, for nothing typed, `#`, `@`, a word, and a word after each sigil, with visits repeated, past the end and to the place the focus is in; the same place asked for twice in a row by `enter`, which goes back and forth; and a workspace whose rooms are focused one after another, after which `Layout::visited` names them in that order (LT-58) |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

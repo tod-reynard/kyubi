@@ -48,7 +48,9 @@
 //! settings editor: which settings it lists under a query, and which scope a
 //! setting is set in ([`settings_search`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
-//! their order and how many are avatars ([`readers`]).
+//! their order and how many are avatars ([`readers`]). For the quick switcher
+//! and the new-tab panel: which places a query lists, and in which order
+//! ([`switcher`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -165,6 +167,8 @@ pub mod settle;
 pub mod space;
 
 pub mod storage;
+
+pub mod switcher;
 
 pub mod sync_restart;
 
