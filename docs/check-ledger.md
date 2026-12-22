@@ -3622,3 +3622,37 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test gives the parent event and checks first that a
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the switcher's first test run, slip
+
+- **Check**: `cargo test -p kyubi-ui --lib`, 674 of 679 passed.
+- **Change under test**: the quick switcher (D370).
+- **What failed**: `switcher_order_tests::enter_twice_comes_back`
+  (proptest: "Too many global rejects"),
+  `the_first_entries_are_the_ones_everyone_needs`,
+  `the_selection_goes_through_the_whole_list`,
+  `the_selected_entry_opens_under_its_own_account` and
+  `a_space_a_panel_and_a_view_are_gone_to`.
+- **Cause**: the tests. The first threw most of its cases away with
+  `prop_assume!`; the next three hold what the change replaces, the
+  palette's first entry and the new-tab panel's order; the last expected
+  the settings editor under another panel kind.
+- **Bug**: none.
+- **Follow-up**: the first builds its cases instead of choosing among
+  them; the others say the new behaviour.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk over the merged switcher, bug
+
+- **Check**: `cargo test -p kyubi-ui --lib`, 703 of 704 passed, on a
+  trial merge with what was being landed.
+- **Change under test**: the quick switcher (D370).
+- **What failed**: `the_workspace_holds_under_a_random_walk`, "stale
+  frame".
+- **Cause**: the code. The switcher's first frame looked its keys up in
+  a frame without its field. The walk's seed is fixed, and before the
+  merge it did not open the switcher.
+- **Bug**: B313.
+- **Follow-up**: the keys are read once more when they are drawn; a test
+  that opens the switcher as a walk's step.
+- **Model**: `claude-opus-5-6`, in Claude Code.

@@ -40,6 +40,8 @@ const WINDOW_BAR: f32 = 36.;
 /// What the window bar keeps free at each end for its mark and buttons, on
 /// both sides alike so that the field between stays centred.
 const BAR_ENDS: f32 = 240.;
+/// The width of the window bar's field, where the window has room for it.
+const BAR_FIELD: f32 = 360.;
 /// The height of a tab bar.
 const TAB_BAR: f32 = 32.;
 /// The height of the status line.
@@ -202,39 +204,79 @@ impl Workspace {
                 .menu_of(Subject::Dock { side })
             })
         };
+        // One field in two halves: where to go, and what to do. In a window
+        // with no room for its keys beside the bar's ends the halves keep
+        // their words, and their tooltips say the keys.
+        let room = window.viewport_size().width / window.rem_size() * 16.;
+        let roomy = room >= BAR_ENDS * 2. + BAR_FIELD * 0.9;
+        let half = |id: &'static str, label: &'static str, action: Box<dyn Action>| {
+            let tip = self.key_tip(Words::say(label), None, action.boxed_clone());
+            div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(label)
+                .pressable(id, a11y::click_handler(None, action))
+                .tooltip(tip)
+                .cursor_pointer()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .px(scaled(9.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(8.))
+                .hover(|d| d.bg(t.hover).text_color(t.text))
+        };
         let search = div()
-            .id("bar-search")
-            .role(Role::Button)
-            .aria_label("Open the command palette")
-            .pressable(
-                "kyubi.bar.palette",
-                a11y::click_handler(None, Box::new(actions::palette::Open)),
-            )
             .occlude()
-            .cursor_pointer()
-            .w(scaled(360.))
-            // The field gives way before the bar's ends do, down to its key
-            // and a word, and never past its edge.
-            .min_w(scaled(160.))
+            .w(scaled(BAR_FIELD))
+            // The field gives way before the bar's ends do, down to its
+            // words, and never past its edge.
+            .min_w(scaled(210.))
             .flex_shrink(1000.)
             .overflow_hidden()
             .debug_selector(|| "bar-search".to_owned())
             .h(scaled(25.))
-            .px(scaled(9.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(t.divider)
             .bg(t.surface)
-            .hover(|d| d.border_color(t.border))
             .text_size(scaled(12.))
             .text_color(t.text_muted)
-            .child(icon(Icon::Search, 13.).text_color(t.text_muted))
-            .child(div().flex_1().min_w_0().truncate().child("Run a command"))
-            .children(self.frame_keys.palette().map(|k| self.key_cap(&k)));
+            .child(
+                half(
+                    "kyubi.bar.switcher",
+                    "Go to a room, a space or a view",
+                    Box::new(actions::switcher::Open),
+                )
+                .children(roomy.then(|| icon(Icon::Search, 13.).text_color(t.text_muted)))
+                .child(div().flex_1().min_w_0().truncate().child("Go to a room"))
+                .children(
+                    self.frame_keys
+                        .switcher()
+                        .filter(|_| roomy)
+                        .map(|k| self.key_cap(&k)),
+                ),
+            )
+            .child(div().flex_none().w(gpui::px(1.)).h_full().bg(t.divider))
+            .child(
+                half(
+                    "kyubi.bar.palette",
+                    "Open the command palette",
+                    Box::new(actions::palette::Open),
+                )
+                .child(div().flex_1().min_w_0().truncate().child("Run a command"))
+                .children(
+                    self.frame_keys
+                        .palette()
+                        .filter(|_| roomy)
+                        .map(|k| self.key_cap(&k)),
+                ),
+            );
         let bar = TitleBar::new()
             .window_controls(false)
             .h(scaled(WINDOW_BAR))

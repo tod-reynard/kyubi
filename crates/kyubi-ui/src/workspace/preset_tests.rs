@@ -298,7 +298,7 @@ fn the_start_panel_names_the_presets_own_keys(cx: &mut TestAppContext) {
         leads.contains(&(around, "move between panels")),
         "{leads:?}"
     );
-    let rooms = ("secondary-k", "go to the rooms");
+    let rooms = ("secondary-k", "go to a room by name");
     let rooms_keys = cx.update(|_, cx| {
         gpui::Keystroke::parse_with_os(rooms.0, cx.platform_info().os)
             .expect("a keystroke")
