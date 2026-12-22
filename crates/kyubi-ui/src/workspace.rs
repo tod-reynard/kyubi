@@ -316,6 +316,9 @@ pub struct Workspace {
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
+    /// What had the focus when the palette opened, which has it again once
+    /// the palette closes.
+    palette_back: Option<FocusHandle>,
     /// The open context menu (D161).
     menu: Option<Entity<context_menu::ContextMenu>>,
     which_key: Entity<WhichKey>,
@@ -498,6 +501,7 @@ impl Workspace {
             notice: None,
             revision: 0,
             palette: None,
+            palette_back: None,
             menu: None,
             which_key,
             accounts: Vec::new(),
@@ -2028,6 +2032,7 @@ impl Workspace {
         }
         self.menu = None;
         let workspace = cx.entity().downgrade();
+        self.palette_back = window.focused(cx);
         let offer = self.palette_offer(query, listing, cx);
         let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
@@ -2035,7 +2040,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes the palette and gives focus back to the core's focused panel.
+    /// Closes the palette and gives focus back to where it was.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.picking = None;
         self.close_palette_to_run(window, cx);
@@ -2045,7 +2050,17 @@ impl Workspace {
     /// finds the message a reaction was picked for.
     pub(crate) fn close_palette_to_run(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.palette = None;
+        let back = self.palette_back.take();
         self.sync_focus(window, cx);
+        // The composer or another field the palette was opened from has the
+        // keys again, so that what is typed next is no bare key (B310); only
+        // in the focused panel, since the focus may have moved on.
+        let panel = self.layout.focused_panel();
+        if let (Some(back), Some(own)) = (back, self.focus_handles.get(&panel.raw()))
+            && own.contains(&back, window)
+        {
+            window.focus(&back, cx);
+        }
         cx.notify();
     }
 
@@ -3075,11 +3090,11 @@ impl Render for Workspace {
                 |text| Text::from(text.to_string()),
             );
         Self::drag_root(div().id("workspace"), cx)
-            .capture_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| {
-                this.held_keys.borrow_mut().released();
+            .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
+                this.held_keys.borrow_mut().released(&event.keystroke);
             }))
             .on_modifiers_changed(cx.listener(|this, _: &gpui::ModifiersChangedEvent, _, _| {
-                this.held_keys.borrow_mut().forget();
+                this.held_keys.borrow_mut().modifiers_changed();
             }))
             .role(Role::Application)
             .aria_label("Kyubi")

@@ -298,6 +298,23 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // The list was gathered when the switcher opened. A key of another
+        // account's means something else, so nothing is asked by it.
+        let listed = |account: usize| self.accounts.get(account).filter(|a| !a.removed);
+        let there = match to {
+            Destination::Room(account, room) => {
+                listed(account).is_some_and(|a| a.rooms.iter().any(|r| r.room == room))
+            }
+            Destination::Space(account, space) => {
+                listed(account).is_some_and(|a| a.strip.iter().any(|s| s.space == space))
+            }
+            Destination::Panel(_) | Destination::View(_) => true,
+        };
+        if !there {
+            self.status = Some("Refused: that place is gone".into());
+            cx.notify();
+            return;
+        }
         match to {
             Destination::Room(account, room) => self.go_to_room(account, room, how, window, cx),
             Destination::Space(account, space) => {

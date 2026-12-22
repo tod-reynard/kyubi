@@ -3016,8 +3016,12 @@ A key held down repeats. That moves a selection on, and runs an action
 that sends, answers a question or starts a reply only once: its repeats
 do nothing until the key is released (built 2026-12-17). So holding `l`
 reacts once, and holding `enter` starts a reply, from a menu too,
-without sending the draft. Keystrokes from `kyubi-ctl` have no release
-and always count as presses.
+without sending the draft. Since 2026-12-22 (D370) a named key such as
+`enter` that ran such an action does nothing at all until it is
+released, though its modifiers are let go first: holding
+`secondary-enter` in the quick switcher does not send the draft of the
+room it goes to. Keystrokes from `kyubi-ctl` have no release and always
+count as presses.
 
 ## Keyboard tools: which-key, palette, switcher, hints
 

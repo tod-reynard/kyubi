@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 32: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 35: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B310, B311, B312 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 28: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -3151,3 +3151,61 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `assets::tests::no_emoji_is_cut_in_a_reaction`,
   over every glyph of both bundled faces.
 - **Fixed by**: this entry's commit (D211).
+
+### B310. 2026-12-22, closing the palette leaves the keys on the panel
+
+- **Found by**: the `shell-reviewer`, reading the quick switcher (D370),
+  whose key works in text and closes it again.
+- **Where**: `kyubi-ui::workspace`, `close_palette_to_run`, unverified
+  shell.
+- **What goes wrong**: the palette opened from a composer and closed
+  gives the focus to the timeline panel and not to the composer. What is
+  typed next runs as bare keys: with a message selected, `l`, `h` and
+  `d` react to it.
+- **Since**: the first palette; the composers' keys since D101 made it
+  matter.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "what opens over the
+  window and is dismissed leaves the focus where it was". The walk
+  exists; it does not judge that.
+- **Regression test**:
+  `view_tests::switcher::its_key_closes_it_and_changes_from_the_palette`.
+- **Fixed by**: this entry's commit (D370).
+
+### B311. 2026-12-22, the switcher goes to what is no longer there
+
+- **Found by**: the `shell-reviewer`, in the quick switcher (D370)
+  before it landed.
+- **Where**: `kyubi-ui::workspace::switcher`, `go_to`, unverified shell.
+- **What goes wrong**: the list is gathered when it opens. A space of an
+  account removed since is still offered; choosing it does not move the
+  navigator to that account, and the space's key is then sent to the
+  account the navigator shows, where it means another space or none. A
+  room left since opens as an empty timeline.
+- **Since**: the switcher; never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), whose background events between
+  two steps include the removal of an account.
+- **Regression test**:
+  `view_tests::switcher::a_place_that_is_gone_is_refused`.
+- **Fixed by**: this entry's commit (D370).
+
+### B312. 2026-12-22, an `enter` held in the switcher sends the draft it leads to
+
+- **Found by**: the `shell-reviewer`, in the quick switcher (D370)
+  before it landed.
+- **Where**: `kyubi-ui::workspace::held_keys`, unverified shell.
+- **What goes wrong**: repeats were dropped only while the key ran a
+  binding that acts once a press, and only with the same modifiers. Held
+  `secondary-enter` opens the room, and once the modifier is let go the
+  repeats are plain `enter` in its composer: the draft that waited there
+  is sent. With `shift` they break lines in it.
+- **Since**: the held keys' rule; the switcher is the first list whose
+  `enter` ends in a composer.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), were a held key with changing
+  modifiers among its steps, judged by "one press sends at most what was
+  asked for when it went down".
+- **Regression test**:
+  `view_tests::switcher::a_held_enter_does_not_send_the_draft_it_leads_to`.
+- **Fixed by**: this entry's commit (D370).

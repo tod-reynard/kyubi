@@ -5733,6 +5733,13 @@ made so that they can be changed after the owner has used it.
   `navigator::FindRoom` loses its chord and stays in the palette. For
   the mouse the field in the window bar has two halves: "Go to a room"
   opens the switcher and "Run a command" the palette.
+- **The list is a picture of the moment it opened** (**proposed**). A
+  room, a space or an account that is gone by the time it is chosen is
+  refused, and no account is asked for it. The new-tab panel ranks anew
+  with each frame, so a mention that arrives moves its rows.
+- **Closing it gives the keys back** to the composer or field it was
+  opened from, as closing the palette does (B310). `enter` held down
+  goes there once and does nothing in the room it reaches.
 - **One account acts.** Listing and typing read what the accounts
   already hold and ask no server anything; opening a room asks that
   room's account alone (D11). Entries name rooms by position and by

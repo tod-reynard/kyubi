@@ -10,7 +10,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{
+    Entity, Focusable as _, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
+};
 use kyubi_core::layout::{NodeView, OpenKind, Region};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
@@ -23,10 +25,11 @@ use crate::a11y::Pressables;
 use crate::actions;
 use crate::views::ViewKind;
 
-/// The rooms asked for, each as its account's place and its key.
+/// The rooms and spaces asked for, each as its account's place and its key.
 type Asked = Arc<Mutex<Vec<(usize, u64)>>>;
 
-/// An actor that notes which timelines are opened through it.
+/// An actor that notes which timelines are opened, which spaces are browsed
+/// and that messages are sent through it.
 struct Noting {
     acct: AcctId,
     account: usize,
@@ -39,8 +42,17 @@ impl AccountHandle for Noting {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let (Command::OpenTimeline { room, .. }, Ok(mut asked)) = (command, self.asked.lock()) {
-            asked.push((self.account, room.0));
+        let key = match command {
+            Command::OpenTimeline { room, .. } => Some(room),
+            Command::BrowseTab {
+                tab: Tab::Space(space),
+            } => Some(space),
+            // A message sent, as a room that is none.
+            Command::SendText { .. } => Some(RoomKey(0)),
+            _ => None,
+        };
+        if let (Some(key), Ok(mut asked)) = (key, self.asked.lock()) {
+            asked.push((self.account, key.0));
         }
         Ok(())
     }
@@ -362,6 +374,7 @@ fn its_key_closes_it_and_changes_from_the_palette(cx: &mut TestAppContext) {
     assert!(listed(&workspace, cx).is_some());
     press(cx, "secondary-k");
     assert_eq!(listed(&workspace, cx), None);
+    assert!(writing(&workspace, cx), "the composer has the keys again");
 
     press(cx, "secondary-shift-p");
     let is_place = |id: &String| id.starts_with("kyubi.switcher.");
@@ -372,6 +385,7 @@ fn its_key_closes_it_and_changes_from_the_palette(cx: &mut TestAppContext) {
     assert!(!ids(&workspace, cx).iter().any(is_place));
     press(cx, "secondary-k escape");
     assert_eq!(listed(&workspace, cx), None);
+    assert!(writing(&workspace, cx));
     assert_eq!(
         focused(&workspace, cx).0,
         PanelKind::Timeline(0, RoomKey(1))
@@ -442,7 +456,99 @@ fn a_click_takes_the_same_modifiers(cx: &mut TestAppContext) {
         cx.run_until_parked();
         assert_eq!(focused(&workspace, cx).1, preview, "{name}");
         assert_eq!(listed(&workspace, cx), None);
+        assert!(writing(&workspace, cx), "{name}");
     }
+}
+
+/// A place that is gone since it was listed is refused, and no account is
+/// asked for it: a room and a space that were left, and a space of an
+/// account that was removed, whose key may be another account's too.
+#[gpui::test]
+fn a_place_that_is_gone_is_refused(cx: &mut TestAppContext) {
+    let (workspace, asked, cx) = at_home(cx, KeymapPreset::Kyubi);
+    let general = PanelKind::Timeline(0, RoomKey(1));
+    for name in ["garden", "work", "work"] {
+        press(cx, "secondary-k");
+        cx.simulate_input(name);
+        cx.run_until_parked();
+        workspace.update(cx, |ws, _| {
+            let removed = ws.nav.account == 1;
+            let model = &mut ws.accounts[0];
+            if name == "garden" {
+                model.rooms.retain(|r| r.name != "garden");
+            } else if removed {
+                model.removed = true;
+            } else {
+                model.strip.clear();
+            }
+        });
+        press(cx, "enter");
+        assert_eq!(listed(&workspace, cx), None);
+        assert_eq!(focused(&workspace, cx).0, general, "{name}");
+        assert_eq!(take(&asked), [], "{name}");
+        let status = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));
+        assert_eq!(status.as_deref(), Some("Refused: that place is gone"));
+        // The space is there again, and the navigator browses the second
+        // account, as after the first one's removal.
+        workspace.update(cx, |ws, cx| {
+            if name == "work" && ws.nav.account == 0 {
+                ws.accounts[0].strip.push_back(SpaceTab {
+                    space: RoomKey(10),
+                    name: "work".to_owned(),
+                    face: Face::default(),
+                });
+                ws.browse_account(1, cx);
+            }
+        });
+        cx.run_until_parked();
+        take(&asked);
+    }
+}
+
+/// `enter` held down goes to the room once: its repeats neither send the
+/// draft that waits there nor break a line in it, also when the modifier is
+/// let go first. Pressed again, it sends.
+#[gpui::test]
+fn a_held_enter_does_not_send_the_draft_it_leads_to(cx: &mut TestAppContext) {
+    let (workspace, asked, cx) = at_home(cx, KeymapPreset::Kyubi);
+    let draft = |cx: &mut VisualTestContext, text: Option<&str>| {
+        workspace.update_in(cx, |ws, window, cx| {
+            let panel = ws.layout.focused_panel().raw();
+            let composer = ws.composers[&panel].clone();
+            if let Some(text) = text {
+                composer.update(cx, |state, cx| state.set_value(text.to_owned(), window, cx));
+            }
+            composer.read(cx).value().to_string()
+        })
+    };
+    let release = |cx: &mut VisualTestContext, key: &'static str| {
+        let keystroke = Keystroke::parse(key).expect("a key");
+        cx.simulate_event(KeyUpEvent { keystroke });
+    };
+    draft(cx, Some("not yet"));
+    release(cx, "a");
+    for keys in ["enter", "shift-enter", "secondary-enter"] {
+        // From another room, back to the one with the draft.
+        press(cx, "secondary-k");
+        cx.simulate_input("garden");
+        press(cx, "enter");
+        release(cx, "enter");
+        press(cx, "secondary-k");
+        cx.simulate_input("general");
+        press(cx, keys);
+        assert_eq!(
+            focused(&workspace, cx).0,
+            PanelKind::Timeline(0, RoomKey(1))
+        );
+        press(cx, keys);
+        cx.simulate_modifiers_change(Modifiers::default());
+        press(cx, "enter enter");
+        assert_eq!(draft(cx, None), "not yet", "{keys}");
+        assert!(!take(&asked).contains(&(0, 0)), "{keys}");
+        release(cx, "enter");
+    }
+    press(cx, "enter");
+    assert_eq!(take(&asked), [(0, 0)], "pressed again, it sends");
 }
 
 /// No ID and no label of an entry holds a Matrix identifier: rooms of one
@@ -450,6 +556,11 @@ fn a_click_takes_the_same_modifiers(cx: &mut TestAppContext) {
 #[gpui::test]
 fn no_entry_names_a_matrix_identifier(cx: &mut TestAppContext) {
     let (workspace, _, cx) = at_home(cx, KeymapPreset::Kyubi);
+    workspace.update(cx, |ws, _| {
+        for (account, user) in ["@ada:example.org", "@eve:example.org"].iter().enumerate() {
+            ws.accounts[account].user_id = Some((*user).to_owned());
+        }
+    });
     press(cx, "secondary-k");
     let labels = cx.update(|_, cx| {
         let ws = workspace.read(cx);
