@@ -803,13 +803,22 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Emoji and on Linux only from a face named `NotoColorEmoji`, so
       `kyubi_ui::emoji::platform` says bundled faces are drawn in colour
       on Windows only, and `appearance.emoji`'s `twemoji` and `openmoji`
-      draw as `system` elsewhere. gpui 0.3.0 (D137) reads colour from
-      the font's tables: `has_color_glyphs` in `gpui_renderer_wgpu`
-      0.3.0's `cosmic_text_system.rs` and `COLR`/`sbix` in
-      `gpui_platform_apple` 0.3.0's `text_system.rs` (read in the
-      registry source, 2026-12-21; untried). Done when `platform()` says
-      the bundled faces are drawn in colour on every system and a
-      screenshot on each shows Twemoji and OpenMoji in colour.
+      (and `noto` and `blobmoji`, D212) draw as `system` elsewhere. gpui
+      0.3.0 (D137) reads colour from the font's tables:
+      `has_color_glyphs` in `gpui_renderer_wgpu` 0.3.0's
+      `cosmic_text_system.rs` and `COLR`/`sbix` in `gpui_platform_apple`
+      0.3.0's `text_system.rs` (read in the registry source, 2026-12-21;
+      untried). Done when `platform()` says the bundled faces are drawn
+      in colour on every system and a screenshot on each shows the four
+      bundled faces in colour.
+
+- [ ] Drop `kyubi_ui::emoji::NEWER`
+      ([D212](docs/architecture.md#decision-records)). It lists the
+      characters of Emoji 17.0 and 18.0, which `unicode-properties`
+      0.1.3 does not know; 0.1.5 does, but `gpui_platform_web` 0.3.0
+      requires `=0.1.3`. Done when the crate is at 0.1.5 or later and
+      `emoji::tests::the_newest_emoji_are_emoji` passes without the
+      list.
 
 - [ ] Emoji in the composer
       ([D133](docs/architecture.md#decision-records)). The composer is
@@ -1514,14 +1523,14 @@ What M6 built is under Done. What is left of the rules in
       `emoji-test.txt` (keycaps, modifiers, joiner sequences, tag flags,
       regional-indicator pairs) and text-presentation characters
       (`U+2764`, `U+263A`, `U+2122`, digits) with and without each
-      selector, read through `unicode-properties` and
-      `unicode-segmentation` as the shell reads them, against a
-      reference written from D133's sentence; the same texts as reaction
-      keys, against D133's bullet on reaction keys (Q411); and random
-      texts mixing them, the runs adding up to the characters, no two
-      neighbours of one face, and every run edge a grapheme boundary.
-      Done when the test exists, fails on the frozen spec's stub and
-      passes on the proved body.
+      selector, read through `unicode-properties` (and `emoji::NEWER`
+      for Emoji 17.0 and 18.0, D212) and `unicode-segmentation` as the
+      shell reads them, against a reference written from D133's
+      sentence; the same texts as reaction keys, against D133's bullet
+      on reaction keys (Q411); and random texts mixing them, the runs
+      adding up to the characters, no two neighbours of one face, and
+      every run edge a grapheme boundary. Done when the test exists,
+      fails on the frozen spec's stub and passes on the proved body.
 
 - [ ] What cannot be read of the settings, component 2 (SR-23 and SR-24;
       [verification.md §2](docs/verification.md#2-settings-resolver),

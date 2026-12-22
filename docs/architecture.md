@@ -5733,7 +5733,15 @@ adds to D133's setting and faces; the rest of D133 and D211 stands.
   drawings. They are shaded with gradients, which COLRv0 lacks, so each
   gradient becomes one colour: its mean over the part of the shape that
   shows it. The middle of the gradient, the simpler choice, gives
-  colours the drawing never shows (grey eyes on `U+1FAEA`).
+  colours the drawing never shows (grey eyes on `U+1FAEA`). So does the
+  mean where a gradient joins very different colours (a khaki face on
+  `U+1F628`, which goes from blue to yellow), so such a shape is cut
+  into two to four bands, each in its own mean, if it covers a tenth of
+  the drawing or more. COLRv0 also holds at most 65,535 layers in a
+  font, and the drawings have 110,166 shapes before any is cut. Shapes
+  whose colours differ by at most 8 of 255 share a colour, and shapes of
+  one colour are joined where nothing between them touches the one that
+  moves, which leaves 61,964 layers with every drawing kept.
 - **Blobmoji2** is the project's own COLRv0 font, its drawings
   unchanged. Its flags of the United States and India lack the stars and
   the wheel, as published.
@@ -5741,6 +5749,11 @@ adds to D133's setting and faces; the rest of D133 and D211 stands.
   is also the system's face on Linux, so the bundled files are renamed
   to "Kyubi Noto Emoji" and "Blobmoji2". Both are under OFL-1.1 and
   reserve no font name.
+- **The newest emoji.** `unicode-properties` is held at Unicode 16 by
+  gpui (D137), so the 16 characters new in Emoji 17.0 and 18.0 were read
+  as text and drawn in no emoji face, whatever the setting. The shell
+  adds them (`kyubi_ui::emoji::NEWER`). Twemoji and OpenMoji have those
+  of 17.0 only. The list goes when gpui lets the crate move on.
 - **Both are fitted as D211 fits Twemoji**: the spacing, the private
   code points of the three flags spelled in tags, and the test that no
   emoji is cut in a reaction.

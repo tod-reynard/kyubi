@@ -37,25 +37,31 @@ expression: s
       "x-kyubi-safe-order": "subset"
     },
     "appearance.emoji": {
-      "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+      "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
       "type": "string",
       "enum": [
         "system",
         "twemoji",
-        "openmoji"
+        "openmoji",
+        "noto",
+        "blobmoji"
       ],
       "enumDescriptions": [
         "The system's emoji face, with Twemoji's flags where it has none.",
         "Twemoji, bundled with kyubi.",
-        "OpenMoji, bundled with kyubi."
+        "OpenMoji, bundled with kyubi.",
+        "Noto, Google's emoji, bundled with kyubi without their shading.",
+        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith kyubi."
       ],
       "markdownEnumDescriptions": [
         "The system's emoji face, with Twemoji's flags where it has none.",
         "Twemoji, bundled with kyubi.",
-        "OpenMoji, bundled with kyubi."
+        "OpenMoji, bundled with kyubi.",
+        "Noto, Google's emoji, bundled with kyubi without their shading.",
+        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith kyubi."
       ],
       "title": "Emoji style",
-      "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+      "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
       "default": "system",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1395,25 +1401,31 @@ expression: s
       "type": "object",
       "properties": {
         "emoji": {
-          "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+          "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
           "type": "string",
           "enum": [
             "system",
             "twemoji",
-            "openmoji"
+            "openmoji",
+            "noto",
+            "blobmoji"
           ],
           "enumDescriptions": [
             "The system's emoji face, with Twemoji's flags where it has none.",
             "Twemoji, bundled with kyubi.",
-            "OpenMoji, bundled with kyubi."
+            "OpenMoji, bundled with kyubi.",
+            "Noto, Google's emoji, bundled with kyubi without their shading.",
+            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith kyubi."
           ],
           "markdownEnumDescriptions": [
             "The system's emoji face, with Twemoji's flags where it has none.",
             "Twemoji, bundled with kyubi.",
-            "OpenMoji, bundled with kyubi."
+            "OpenMoji, bundled with kyubi.",
+            "Noto, Google's emoji, bundled with kyubi without their shading.",
+            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith kyubi."
           ],
           "title": "Emoji style",
-          "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+          "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
           "default": "system",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",

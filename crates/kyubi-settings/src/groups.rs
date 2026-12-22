@@ -69,7 +69,7 @@ pub enum FocusBorder {
     Neutral,
 }
 
-/// The face emoji are drawn in (D133).
+/// The face emoji are drawn in (D133, D212).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum EmojiStyle {
@@ -81,6 +81,11 @@ pub enum EmojiStyle {
     /// OpenMoji, bundled with kyubi.
     #[serde(rename = "openmoji")]
     OpenMoji,
+    /// Noto, Google's emoji, bundled with kyubi without their shading.
+    Noto,
+    /// Blobmoji, Google's older blob-shaped emoji kept up to date, bundled
+    /// with kyubi.
+    Blobmoji,
 }
 
 /// The size everything in a window is drawn at, in percent: from 50 to 300,
@@ -168,8 +173,8 @@ pub struct Appearance {
 
     /// # Emoji style
     /// The face emoji are drawn in: the system's own, or the bundled
-    /// Twemoji or OpenMoji.
-    #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "flags"])]
+    /// Twemoji, OpenMoji, Noto or Blobmoji.
+    #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "noto", "blobmoji", "flags"])]
     pub emoji: EmojiStyle,
 }
 
