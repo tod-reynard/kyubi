@@ -34,12 +34,18 @@
 //! [`preview_requested`] says whether a URL preview is asked of the
 //! homeserver, [`media_loads`] whether one media item is fetched, and
 //! [`own_media_server`] whether an item's server is the account's own.
+//!
+//! The submodule `preview` holds a component of its own, 82, "Image
+//! previews", properties PI-1 to PI-9: [`preview_fetch`] says which file an
+//! image message's preview is made from, [`preview_limit`] how large that
+//! file may be, and [`preview_over`] what the preview is when it is larger.
 use vstd::prelude::*;
 
 mod ice;
 mod link;
 mod media;
 mod open;
+mod preview;
 mod redirect;
 mod slots;
 
@@ -47,6 +53,10 @@ pub use ice::{IceUri, ice_keeps, ice_kept};
 pub use link::{LinkAction, LinkFacts, LinkModel, link_action};
 pub use media::{MediaItem, MediaKind, media_loads, own_media_server, preview_requested};
 pub use open::{HeldRoom, LinkOpens, PanelPolicy, link_action_for, link_opens};
+pub use preview::{
+    PREVIEW_AUTO_BYTES, PREVIEW_CLICK_BYTES, PreviewFetch, PreviewFile, PreviewImage, PreviewOver,
+    SenderThumbnail, preview_fetch, preview_limit, preview_over,
+};
 pub use redirect::{HopAnswer, HopRefusals, MAX_REDIRECT_HOPS, redirect_hop};
 pub use slots::{HeldSlot, SlotChoice, isolated_slot};
 

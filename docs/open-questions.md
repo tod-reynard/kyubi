@@ -3162,6 +3162,30 @@ document in brackets at the end of an entry is the one that raised it.
   selection only, or always. [plans/media.md, Image previews; Memory and
   threads]
 
+  *Proposed 2026-12-21, not answered:* the core's spec of image previews
+  ([verification.md §82](verification.md#82-image-previews)) takes 8 MiB
+  without a click and 64 MiB on one, for the encrypted image and for its
+  sender's thumbnail alike, with the homeserver's thumbnail held to 8
+  MiB always. Are these the values? kyubi also gives each fetch 60
+  seconds, retries included, so 64 MiB arrives only at about 1.1 MiB a
+  second and 8 MiB at about 140 KiB a second: on a slower route, as over
+  Tor, such a preview fails each time, on a click too. Should a clicked
+  one get longer? The sizes are the sender's statements, and matrix-sdk
+  0.20.1 downloads a body whole before kyubi can measure it, so a sender
+  who gives a false size, or none, can make kyubi download a file as
+  large as the homeserver serves within those 60 seconds, without a
+  click where `privacy.media.autoload` allows the preview. kyubi refuses
+  such a body before it keeps or decodes it. Is that acceptable until a
+  download can be stopped at the limit?
+
+  *Also proposed 2026-12-21, after the spec's audit:* an encrypted image
+  whose size the event does not declare is fetched without a click, as a
+  thumbnail of undeclared size is, and waits for one only when its body
+  proves larger than 8 MiB. The other choice, waiting for a click
+  whenever the size is missing, holds back every image kyubi itself
+  sends today, since its uploads declare no size, and stops no hostile
+  sender, who can declare a false one.
+
 - **Q356. Profile names and labels.** A profile's name is its file name
   under `<config>/profiles/` (`^[a-z0-9][a-z0-9_-]{0,31}$`), so names
   are unique and lower case. Should the switcher show that name only, or
@@ -4344,6 +4368,53 @@ document in brackets at the end of an entry is the one that raised it.
   Recommended, since writing the base would change every profile that
   extends it. The price is that a later change of the base no longer
   shows in that profile until the setting is reset there.
+
+- **Q480. Does the account's own image stay shown once it is sent?**
+  (Raised 2026-12-21 by the second audit of the image previews' spec,
+  numbered past those in use on other branches.) An upload still being
+  sent is previewed from the account's own media store, without a click
+  and whatever `privacy.media.autoload` says, up to 64 MiB (PI-8,
+  [verification.md §82](verification.md#82-image-previews)). Once it is
+  sent it follows the rules of any image. So the user's own preview of
+  more than 8 MiB in an encrypted room, or any under `never`, is shown
+  while it is being sent and then goes back to waiting for a click.
+  Choose: (a) that is wanted, one rule for every image that is sent,
+  which is what the frozen spec gives; or (b) an image this account sent
+  stays shown while the account's own store still holds it, under the
+  same 64 MiB, and follows the rules of any image once the store has
+  dropped it or on another device. The recommendation is (b): the bytes
+  are on the machine and the user chose them, so showing them sends no
+  request and tells nobody anything, and a preview that vanishes when
+  its message is sent looks like a failure. (b) needs a new fact in
+  `preview_fetch`'s input and a change of PI-8.
+
+- **Q481. Two own accounts that show one room fetch its images
+  together.** (Raised 2026-12-22 by the review of the image previews.)
+  When two accounts' panels show the same room, each account fetches a
+  new image within the same second, after a random wait of up to a
+  second of its own, as avatars do
+  ([ui-and-keyboard.md](ui-and-keyboard.md#image-previews)). Images come
+  far more often than avatars change, so a server that has both accounts
+  could link them by it. [D11](architecture.md#decision-records) speaks
+  of actions of the user on several accounts, and not of this. Choose:
+  (a) leave it, as for avatars; or (b) load by itself only in the
+  focused panel's account, the other waiting until its panel is focused.
+  The recommendation is (a) while two accounts in one room already show
+  themselves by reading it at the same time.
+
+- **Q482. An image that is not encrypted in an encrypted room.** (Raised
+  2026-12-21, numbered past those in use on other branches.) An
+  encrypted message can name its image by a plain `url`. The homeserver
+  can then read the image and swap its bytes, and kyubi would draw them
+  as part of an encrypted message. For that reason a plain *thumbnail*
+  of an encrypted image is never used (PI-2,
+  [verification.md §82](verification.md#82-image-previews)), but for a
+  plain image there is no better file. Choose: (a) preview it like any
+  other plain image, with a mark that says it is not encrypted; (b) the
+  same without a mark, which is what the frozen spec gives by itself; or
+  (c) wait for a click. The recommendation is (a), which leaves the spec
+  as it is and is the shell's to draw; (c) needs a new input to
+  `preview_fetch`.
 
 ## Settled by a test or prototype
 
