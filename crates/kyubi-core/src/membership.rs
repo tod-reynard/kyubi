@@ -1,0 +1,604 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Joining and leaving a room: what an account may do about its membership
+//! of a room, and what each ask leads to.
+//!
+//! Component 95 of [verification.md](../../../docs/verification.md),
+//! "Joining and leaving a room", properties JL-1 to JL-7 (D280, D281).
+//!
+//! - [`offers`] says which of the four asks a window offers for a room;
+//! - [`step`] says what an ask leads to, from the account's membership at
+//!   the moment the ask is carried out: a refusal, a question to the user
+//!   first, a join or a leave. A leave comes with a [`LeavePermit`], which
+//!   names the room and the way it is left, and which the call that leaves
+//!   takes by value;
+//! - [`leave_notice`] says what the question warns of: how the account could
+//!   come back, and whether the room is left with nobody in it or with nobody
+//!   to manage it.
+//!
+//! There are two ways to leave. matrix-sdk 0.20.1's `Room::leave` also leaves
+//! every earlier version of the room the account is in, by the `predecessor`
+//! the room's creator wrote. So it is used only for a room whose create event
+//! the client holds and that names none, and any other room is left with a
+//! request that names that room alone.
+//!
+//! The account's actor reads the membership and the create event just before
+//! it acts. A button drawn before a sync came in then asks for something the
+//! membership no longer allows, and is refused. Rooms are the shell's
+//! interned keys, never room IDs.
+use crate::room_list::Membership;
+use vstd::prelude::*;
+
+verus! {
+
+/// JL-4. Which way a room is left: by the SDK's own leave when the room
+/// cannot name a predecessor, and by a request for this room alone when it
+/// names one or may still turn out to.
+pub closed spec fn spec_leave_way(may_name_predecessor: bool) -> LeaveWay {
+    if may_name_predecessor {
+        LeaveWay::ThisRoomOnly
+    } else {
+        LeaveWay::WithTheSdk
+    }
+}
+
+/// JL-1, JL-2, JL-5. Whether an ask fits the account's membership of a room,
+/// which is `None` for a room the account's client does not have: an
+/// invitation is accepted or declined, a joined room is left, and a request
+/// to join is withdrawn.
+pub closed spec fn spec_fits(ask: Ask, membership: Option<Membership>) -> bool {
+    match ask {
+        Ask::Accept | Ask::Decline => membership == Some(Membership::Invited),
+        Ask::Leave => membership == Some(Membership::Joined),
+        Ask::Withdraw => membership == Some(Membership::Knocked),
+    }
+}
+
+/// JL-6. Why an ask that does not fit is refused.
+pub closed spec fn spec_refusal(ask: Ask, membership: Option<Membership>) -> Refusal {
+    if membership is None {
+        Refusal::UnknownRoom
+    } else {
+        match ask {
+            Ask::Accept | Ask::Decline => Refusal::NotInvited,
+            Ask::Leave => Refusal::NotJoined,
+            Ask::Withdraw => Refusal::NotKnocked,
+        }
+    }
+}
+
+/// JL-1 to JL-4 and JL-6. What an ask leads to: a refusal when it does not
+/// fit the account's membership; otherwise a join for an invitation accepted,
+/// a question for a joined room whose leave the user has not confirmed, and a
+/// leave of this room for the rest.
+pub closed spec fn spec_step(
+    room: u64,
+    ask: Ask,
+    membership: Option<Membership>,
+    confirmed: bool,
+    may_name_predecessor: bool,
+) -> StepModel {
+    if !spec_fits(ask, membership) {
+        StepModel::Refuse(spec_refusal(ask, membership))
+    } else if ask is Accept {
+        StepModel::Join
+    } else if ask is Leave && !confirmed {
+        StepModel::Confirm
+    } else {
+        StepModel::Leave(LeaveModel { room, way: spec_leave_way(may_name_predecessor) })
+    }
+}
+
+/// JL-2, JL-4. Whether these facts lead to this leave, of this room and this
+/// way: what holds of every [`LeavePermit`] and the facts it was issued
+/// under.
+pub closed spec fn spec_leave_allowed(facts: LeaveFacts, leave: LeaveModel) -> bool {
+    spec_step(
+        leave.room,
+        facts.ask,
+        facts.membership,
+        facts.confirmed,
+        facts.may_name_predecessor,
+    ) == StepModel::Leave(leave)
+}
+
+/// JL-5. The asks offered for a room: each that fits the membership.
+pub closed spec fn spec_offers(membership: Option<Membership>) -> Offers {
+    Offers {
+        accept: spec_fits(Ask::Accept, membership),
+        decline: spec_fits(Ask::Decline, membership),
+        leave: spec_fits(Ask::Leave, membership),
+        withdraw: spec_fits(Ask::Withdraw, membership),
+    }
+}
+
+/// JL-7. How an account that left a room with this join rule can be in it
+/// again.
+pub closed spec fn spec_return(rule: JoinRule) -> Return {
+    match rule {
+        JoinRule::Public => Return::Freely,
+        JoinRule::Restricted => Return::FromAnotherRoom,
+        JoinRule::Knock | JoinRule::KnockRestricted => Return::ByAsking,
+        JoinRule::Invite | JoinRule::Private | JoinRule::Other => Return::ByInvitation,
+    }
+}
+
+/// JL-7. What the question before a leave warns of. Members that could not be
+/// read are warned about in neither way.
+pub closed spec fn spec_leave_notice(rule: JoinRule, members: Option<Others>) -> LeaveNotice {
+    match members {
+        None => LeaveNotice { again: spec_return(rule), empties: false, last_manager: false },
+        Some(others) => LeaveNotice {
+            again: spec_return(rule),
+            empties: others.joined == 0,
+            last_manager: others.joined > 0 && others.own_manages && others.managers == 0,
+        },
+    }
+}
+
+/// What the user asks about an account's membership of a room.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// Accept the invitation.
+    Accept,
+    /// Decline the invitation.
+    Decline,
+    /// Leave the joined room.
+    Leave,
+    /// Withdraw the request to join.
+    Withdraw,
+}
+
+/// How a room is left.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LeaveWay {
+    /// By the SDK's `Room::leave`. The client holds the room's create event
+    /// and that names no predecessor, so this leaves this room and no other.
+    WithTheSdk,
+    /// By a `/leave` request that names this room, and no other request. The
+    /// SDK's `Room::leave` would follow the predecessor the room names, or may
+    /// turn out to name.
+    ThisRoomOnly,
+}
+
+/// Why an ask is refused.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The account's client has no such room.
+    UnknownRoom,
+    /// The account is not invited to the room, so there is no invitation to
+    /// accept or decline.
+    NotInvited,
+    /// The account has not joined the room, so it cannot leave it.
+    NotJoined,
+    /// The account has not asked to join the room, so there is no request to
+    /// withdraw.
+    NotKnocked,
+}
+
+/// What a [`LeavePermit`] names.
+pub ghost struct LeaveModel {
+    /// The room that is left.
+    pub room: u64,
+    /// The way it is left.
+    pub way: LeaveWay,
+}
+
+/// The facts [`step`] was given, besides the room, when it issued a
+/// [`LeavePermit`].
+pub ghost struct LeaveFacts {
+    /// What the user asked.
+    pub ask: Ask,
+    /// The account's membership of the room.
+    pub membership: Option<Membership>,
+    /// Whether the user had agreed to the ask.
+    pub confirmed: bool,
+    /// Whether the room named a predecessor or might turn out to.
+    pub may_name_predecessor: bool,
+}
+
+/// The permission to leave one room, one way. Its fields are private and it
+/// cannot be copied: the only way to one is [`step`], and the call that
+/// leaves takes it by value, so one answer leaves one room once (JL-2,
+/// JL-4).
+pub struct LeavePermit {
+    /// The room that is left.
+    room: u64,
+    /// The way it is left.
+    way: LeaveWay,
+    /// The facts the permit was issued under. It is ghost state, erased from
+    /// the built code; the underscore tells rustc the field is unread there
+    /// on purpose.
+    _issued: Ghost<LeaveFacts>,
+}
+
+impl View for LeavePermit {
+    type V = LeaveModel;
+
+    closed spec fn view(&self) -> LeaveModel {
+        LeaveModel { room: self.room, way: self.way }
+    }
+}
+
+impl LeavePermit {
+    /// The facts this permit was issued under.
+    pub closed spec fn issued_under(self) -> LeaveFacts {
+        self._issued@
+    }
+
+    /// JL-2, JL-4. The facts the permit was issued under lead to a leave of
+    /// the room it names, the way it names.
+    #[verifier::type_invariant]
+    spec fn issued_for_this_leave(self) -> bool {
+        spec_leave_allowed(self._issued@, self@)
+    }
+
+    /// The room that is left. The call that takes the permit checks that it
+    /// leaves this room.
+    ///
+    /// JL-2, JL-4: the permit satisfies its invariant.
+    pub fn room(&self) -> (room: u64)
+        ensures
+            room == self@.room,
+            spec_leave_allowed(self.issued_under(), self@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.room
+    }
+
+    /// The way the room is left.
+    ///
+    /// JL-2, JL-4: the permit satisfies its invariant.
+    pub fn way(&self) -> (way: LeaveWay)
+        ensures
+            way == self@.way,
+            spec_leave_allowed(self.issued_under(), self@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.way
+    }
+}
+
+/// What an ask leads to. It is not `Copy` and not `Clone`, since a leave
+/// carries its permit.
+pub enum Step {
+    /// Nothing is sent, and the user is told why.
+    Refuse(Refusal),
+    /// Nothing is sent yet: the user is asked first, and the same ask comes
+    /// again, confirmed, when they agree.
+    Confirm,
+    /// Join the room, through the account's own join.
+    Join,
+    /// Leave the room the permit names, the way it names.
+    Leave(LeavePermit),
+}
+
+/// What an ask leads to, as the specification reads it: a [`Step`] with what
+/// its permit names in the permit's place.
+pub ghost enum StepModel {
+    /// [`Step::Refuse`].
+    Refuse(Refusal),
+    /// [`Step::Confirm`].
+    Confirm,
+    /// [`Step::Join`].
+    Join,
+    /// [`Step::Leave`].
+    Leave(LeaveModel),
+}
+
+impl View for Step {
+    type V = StepModel;
+
+    closed spec fn view(&self) -> StepModel {
+        match self {
+            Step::Refuse(refusal) => StepModel::Refuse(*refusal),
+            Step::Confirm => StepModel::Confirm,
+            Step::Join => StepModel::Join,
+            Step::Leave(permit) => StepModel::Leave(permit@),
+        }
+    }
+}
+
+/// The asks a window offers for a room.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Offers {
+    /// Whether [`Ask::Accept`] is offered.
+    pub accept: bool,
+    /// Whether [`Ask::Decline`] is offered.
+    pub decline: bool,
+    /// Whether [`Ask::Leave`] is offered.
+    pub leave: bool,
+    /// Whether [`Ask::Withdraw`] is offered.
+    pub withdraw: bool,
+}
+
+/// A room's join rule, as the account's client holds it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum JoinRule {
+    /// Anyone may join.
+    Public,
+    /// Anyone may ask to be invited.
+    Knock,
+    /// Members of other rooms the rule lists may join.
+    Restricted,
+    /// Members of other rooms the rule lists may join, and anyone may ask to
+    /// be invited.
+    KnockRestricted,
+    /// Only invited people may join.
+    Invite,
+    /// Reserved by the Matrix specification, with no meaning yet.
+    Private,
+    /// A rule kyubi does not know, or none held.
+    Other,
+}
+
+/// How an account that left a room can be in it again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Return {
+    /// By joining it.
+    Freely,
+    /// By joining it, while the account is in one of the rooms the join rule
+    /// lists.
+    FromAnotherRoom,
+    /// By asking to join, and being let in.
+    ByAsking,
+    /// By being invited again, and no other way.
+    ByInvitation,
+}
+
+/// The members of a room, as far as leaving it is concerned.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Others {
+    /// How many members other than the account have joined.
+    pub joined: u64,
+    /// How many of those are administrators or creators.
+    pub managers: u64,
+    /// Whether the account is an administrator or a creator.
+    pub own_manages: bool,
+}
+
+/// What the question before a leave warns of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LeaveNotice {
+    /// How the account could be in the room again.
+    pub again: Return,
+    /// Whether nobody is left in the room.
+    pub empties: bool,
+    /// Whether people are left in the room and none of them can manage it,
+    /// where the account could.
+    pub last_manager: bool,
+}
+
+/// Decides what an ask about an account's membership of a room leads to.
+/// `room` is the room as the shell's interned key; `membership` is the
+/// account's membership as its client has it now, `None` when the client has
+/// no such room; `confirmed` is whether the user has already agreed to this
+/// very ask. `may_name_predecessor` is whether the room's create event names
+/// a predecessor, also when the account knows nothing of that room, or the
+/// client holds no create event for the room, since one that arrives later
+/// could name one.
+///
+/// - JL-1: a join, exactly for an invitation accepted.
+/// - JL-2: a leave, exactly for an invitation declined, a joined room whose
+///   leave is confirmed, and a request to join withdrawn. Its permit names
+///   this room and was issued under these facts.
+/// - JL-3: the user is asked first exactly for a joined room whose leave is
+///   not confirmed, and about nothing else.
+/// - JL-4: the permit names the SDK's own leave exactly for a room that
+///   cannot name a predecessor.
+/// - JL-6: every other ask is refused, with [`Refusal::UnknownRoom`] exactly
+///   for a room the client does not have, and otherwise with what the ask
+///   lacks. The function has no precondition and never panics.
+pub fn step(
+    room: u64,
+    ask: Ask,
+    membership: Option<Membership>,
+    confirmed: bool,
+    may_name_predecessor: bool,
+) -> (answer: Step)
+    ensures
+        answer@ == spec_step(room, ask, membership, confirmed, may_name_predecessor),
+        // JL-1.
+        answer is Join <==> ask is Accept && membership == Some(Membership::Invited),
+        // JL-2.
+        answer is Leave <==> {
+            ||| ask is Decline && membership == Some(Membership::Invited)
+            ||| ask is Leave && membership == Some(Membership::Joined) && confirmed
+            ||| ask is Withdraw && membership == Some(Membership::Knocked)
+        },
+        answer matches Step::Leave(permit) ==> permit@.room == room && permit.issued_under() == (
+        LeaveFacts { ask, membership, confirmed, may_name_predecessor }),
+        // JL-3.
+        answer is Confirm <==> ask is Leave && membership == Some(Membership::Joined) && !confirmed,
+        // JL-4.
+        answer matches Step::Leave(permit) ==> (permit@.way is WithTheSdk
+            <==> !may_name_predecessor),
+        answer matches Step::Leave(permit) ==> (permit@.way is ThisRoomOnly
+            <==> may_name_predecessor),
+        // JL-6.
+        answer == Step::Refuse(Refusal::UnknownRoom) <==> membership is None,
+        answer == Step::Refuse(Refusal::NotInvited) <==> (ask is Accept || ask is Decline)
+            && membership is Some && membership != Some(Membership::Invited),
+        answer == Step::Refuse(Refusal::NotJoined) <==> ask is Leave && membership is Some
+            && membership != Some(Membership::Joined),
+        answer == Step::Refuse(Refusal::NotKnocked) <==> ask is Withdraw && membership is Some
+            && membership != Some(Membership::Knocked),
+{
+    // A stub (D71): the verus-prover writes the body. It refuses everything,
+    // which JL-1, JL-2 and JL-3 refuse.
+    let _ = room;
+    let _ = ask;
+    let _ = membership;
+    let _ = confirmed;
+    let _ = may_name_predecessor;
+    Step::Refuse(Refusal::UnknownRoom)
+}
+
+/// Decides which asks a window offers for a room, from the account's
+/// membership of it, `None` when the account's client has no such room.
+///
+/// JL-5: exactly the asks [`step`] does not refuse with that membership,
+/// whatever is confirmed and whatever the room names: an
+/// invitation can be accepted and declined, a joined room left, a request to
+/// join withdrawn, and nothing can be asked of any other room. JL-6: the
+/// function has no precondition and never panics.
+pub fn offers(membership: Option<Membership>) -> (offered: Offers)
+    ensures
+        offered == spec_offers(membership),
+        offered.accept <==> membership == Some(Membership::Invited),
+        offered.decline <==> membership == Some(Membership::Invited),
+        offered.leave <==> membership == Some(Membership::Joined),
+        offered.withdraw <==> membership == Some(Membership::Knocked),
+{
+    // A stub (D71): the verus-prover writes the body. It offers nothing,
+    // which JL-5 refuses for a room the account is in or invited to.
+    let _ = membership;
+    Offers { accept: false, decline: false, leave: false, withdraw: false }
+}
+
+/// Decides what the question before leaving a joined room warns of, from the
+/// room's join rule and its members, `None` when they could not be read.
+///
+/// JL-7: an account can come back freely exactly to a public room, from
+/// another room exactly to a restricted one, by asking exactly to one that
+/// takes knocks, and by a new invitation alone to every other, one whose rule
+/// is unknown included. The room is emptied exactly when the members are
+/// known and no other has joined, and loses its last manager exactly when
+/// they are known, others have joined, the account manages the room and none
+/// of the others does. JL-6: the function has no precondition and never
+/// panics.
+pub fn leave_notice(rule: JoinRule, members: Option<Others>) -> (notice: LeaveNotice)
+    ensures
+        notice == spec_leave_notice(rule, members),
+        notice.again is Freely <==> rule is Public,
+        notice.again is FromAnotherRoom <==> rule is Restricted,
+        notice.again is ByAsking <==> rule is Knock || rule is KnockRestricted,
+        notice.again is ByInvitation <==> rule is Invite || rule is Private || rule is Other,
+        notice.empties <==> (members matches Some(others) && others.joined == 0),
+        notice.last_manager <==> (members matches Some(others) && others.joined > 0
+            && others.own_manages && others.managers == 0),
+{
+    // A stub (D71): the verus-prover writes the body. It warns of a new
+    // invitation and nothing else, which JL-7 refuses for a public room.
+    let _ = rule;
+    let _ = members;
+    LeaveNotice { again: Return::ByInvitation, empties: false, last_manager: false }
+}
+
+/// JL-2, JL-4. What a permit stands for, in literal terms: an invitation
+/// declined, a joined room whose leave the user confirmed, or a request to
+/// join withdrawn; and the SDK's leave exactly when the room could not name a
+/// predecessor.
+pub proof fn lemma_jl2_what_a_permit_stands_for(facts: LeaveFacts, leave: LeaveModel)
+    ensures
+        spec_leave_allowed(facts, leave) <==> {
+            &&& {
+                ||| facts.ask is Decline && facts.membership == Some(Membership::Invited)
+                ||| facts.ask is Leave && facts.membership == Some(Membership::Joined)
+                    && facts.confirmed
+                ||| facts.ask is Withdraw && facts.membership == Some(Membership::Knocked)
+            }
+            &&& leave.way is WithTheSdk <==> !facts.may_name_predecessor
+        },
+{
+}
+
+/// JL-3. Confirming answers the question and changes nothing else: a
+/// confirmed ask is never asked about again, the ask that was waiting for the
+/// answer becomes a leave, and every other ask leads where it led.
+pub proof fn lemma_jl3_confirming_only_answers_the_question(
+    room: u64,
+    ask: Ask,
+    membership: Option<Membership>,
+    may_name_predecessor: bool,
+)
+    ensures
+        ({
+            let before = spec_step(room, ask, membership, false, may_name_predecessor);
+            let after = spec_step(room, ask, membership, true, may_name_predecessor);
+            &&& !(after is Confirm)
+            &&& before is Confirm ==> after is Leave
+            &&& !(before is Confirm) ==> after == before
+        }),
+{
+}
+
+/// JL-4. What a room's creator wrote as its predecessor, or may have written,
+/// changes only how the room is left. It never keeps the user from leaving or
+/// declining, never brings a question or a join, never changes which room is
+/// left, and never leads to the SDK's leave, which would leave the room named
+/// too.
+pub proof fn lemma_jl4_a_predecessor_changes_only_the_way(
+    room: u64,
+    ask: Ask,
+    membership: Option<Membership>,
+    confirmed: bool,
+)
+    ensures
+        ({
+            let named = spec_step(room, ask, membership, confirmed, true);
+            let unnamed = spec_step(room, ask, membership, confirmed, false);
+            let this_room_only = LeaveModel { room, way: LeaveWay::ThisRoomOnly };
+            let with_the_sdk = LeaveModel { room, way: LeaveWay::WithTheSdk };
+            &&& named is Leave ==> named == StepModel::Leave(this_room_only)
+            &&& unnamed is Leave ==> unnamed == StepModel::Leave(with_the_sdk)
+            &&& named is Leave <==> unnamed is Leave
+            &&& !(unnamed is Leave) ==> named == unnamed
+        }),
+{
+}
+
+/// JL-5. An ask is offered exactly when it is not refused, whatever is
+/// confirmed and whatever the room names.
+pub proof fn lemma_jl5_the_offers_are_what_is_not_refused(
+    room: u64,
+    membership: Option<Membership>,
+    confirmed: bool,
+    may_name_predecessor: bool,
+)
+    ensures
+        ({
+            let refused = |ask: Ask|
+                spec_step(room, ask, membership, confirmed, may_name_predecessor) is Refuse;
+            let offered = spec_offers(membership);
+            &&& offered.accept <==> !refused(Ask::Accept)
+            &&& offered.decline <==> !refused(Ask::Decline)
+            &&& offered.leave <==> !refused(Ask::Leave)
+            &&& offered.withdraw <==> !refused(Ask::Withdraw)
+        }),
+{
+}
+
+/// JL-7. The warnings by example, for any join rule: members that could not
+/// be read warn of nothing; a room the account is alone in is emptied, and
+/// has nobody left who would miss a manager; one of two managers goes
+/// without a warning and the only one does not; and a member who manages
+/// nothing takes no manager away.
+pub proof fn lemma_jl7_the_warnings_by_example(rule: JoinRule, joined: u64, managers: u64)
+    ensures
+        ({
+            let warned = |members: Option<Others>|
+                {
+                    let notice = spec_leave_notice(rule, members);
+                    (notice.empties, notice.last_manager)
+                };
+            &&& warned(None) == (false, false)
+            &&& warned(Some(Others { joined: 0, managers, own_manages: true })) == (true, false)
+            &&& warned(Some(Others { joined: 0, managers, own_manages: false })) == (true, false)
+            &&& joined > 0 ==> {
+                &&& warned(Some(Others { joined, managers: 0, own_manages: true })) == (false, true)
+                &&& warned(Some(Others { joined, managers: 1, own_manages: true })) == (
+                    false,
+                    false,
+                )
+                &&& warned(Some(Others { joined, managers, own_manages: false })) == (false, false)
+            }
+        }),
+{
+}
+
+} // verus!

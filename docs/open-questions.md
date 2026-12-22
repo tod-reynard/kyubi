@@ -4483,6 +4483,16 @@ document in brackets at the end of an entry is the one that raised it.
   adds nothing to the wire. `g u` (jump to the first unread) waits on
   the same answer. [ui-and-keyboard.md, The timeline]
 
+- **Q580. Does an invitation raise a notification?** (Raised 2026-12-22
+  with [D280](architecture.md#decision-records).) The core's NT-14
+  reports none, so an invitation is seen only in the navigator, where
+  its row and the Rooms tab are marked. Notifying would tell the user at
+  once; it would also let any stranger put a banner on the screen, with
+  a room name of their choosing. **Recommended:** notify without the
+  room's or the inviter's name ("New invitation"), once per account and
+  not again until the user has looked, and only where the account's
+  notifications are on. Not built until answered.
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

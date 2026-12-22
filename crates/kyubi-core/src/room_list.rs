@@ -6,7 +6,7 @@
 //! children.
 //!
 //! Component 14 of [verification.md](../../../docs/verification.md),
-//! properties RL-7, RL-8 and RL-10 to RL-23. The merged cross-account room
+//! properties RL-7, RL-8 and RL-10 to RL-24. The merged cross-account room
 //! list the component was first written for is superseded (D38, D59): its
 //! properties RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
 //! RL-6 wait for the navigator's all-accounts view. What is here is over
@@ -19,7 +19,8 @@
 //! - [`tab_lists`] and [`tab_entries`]: of the rooms the account has not
 //!   left, the Rooms tab lists those that are no space, in no space's list
 //!   and not direct, the tab of direct messages every direct room that is no
-//!   space, and a space's tab those the space's own list holds;
+//!   space, and a space's tab those the space's own list holds; a space the
+//!   account has not joined, as an invitation to one, counts as a room;
 //! - [`kept_tab`]: the browsed tab stays while it is one of the account's
 //!   tabs, and the Rooms tab takes its place when it is not;
 //! - [`kept_tab_after`]: the same over the batches the account's spaces
@@ -45,9 +46,9 @@
 //!   [`SpaceEditPermit`], which names `m.space.child` alone.
 //!
 //! What the account's actor converts on the way in is decided here too:
-//! [`room_facts`] says which memberships count as having left a room, and
-//! [`required_level`] what a space without a level for `m.space.child`
-//! asks of an editor.
+//! [`room_facts`] says which memberships count as having left a room and
+//! which spaces count as one, and [`required_level`] what a space without
+//! a level for `m.space.child` asks of an editor.
 //!
 //! Accounts are the layout's interned accounts, and rooms and spaces are
 //! the shell's interned keys, never room IDs.
@@ -194,6 +195,13 @@ pub closed spec fn spec_has_left(membership: Membership) -> bool {
     membership is Left || membership is Banned
 }
 
+/// RL-24. Whether a room counts as a space for the tabs: it is a space, and
+/// the account has joined it. A space it has not joined has no tab of its
+/// own, so it is listed like a room.
+pub closed spec fn spec_counts_as_space(membership: Membership, is_space: bool) -> bool {
+    is_space && membership is Joined
+}
+
 /// RL-18. The level `m.space.child` requires of an editor, from what the
 /// space's power levels give for it: that level, and the highest level
 /// there is when they give none.
@@ -325,7 +333,8 @@ pub struct RoomFacts {
     /// Whether the account has left the room. A room it has joined, been
     /// invited to or knocked on is not left.
     pub left: bool,
-    /// Whether the room is a space.
+    /// Whether the room is a space the account has joined. A space it has
+    /// not joined counts as a room (RL-24).
     pub is_space: bool,
     /// Whether the account's `m.direct` account data names the room. An
     /// invitation is not in it until it is accepted.
@@ -601,7 +610,10 @@ impl SpaceAddPermit {
 /// banned from it, which is how matrix-sdk-ui's own filter of rooms not
 /// left reads the membership (0.20.0). So a room the account is banned from
 /// is on no tab, and a room it has joined, been invited to or knocked on is
-/// not left. RL-23: `direct` is whether the account's `m.direct` account data
+/// not left. RL-24: it counts as a space exactly when it is one and the
+/// account has joined it, so an invitation to a space is listed like one to a
+/// room. `membership` must be the account's own, and not taken for `Joined`
+/// because the room is on a list. RL-23: `direct` is whether the account's `m.direct` account data
 /// names the room, and is passed on unchanged. The caller must not answer it
 /// from an invitation's own `is_direct` flag, which matrix-sdk's
 /// `Room::is_direct` reads for a room the account is invited to (0.20.1);
@@ -611,11 +623,14 @@ pub fn room_facts(room: u64, membership: Membership, is_space: bool, direct: boo
     RoomFacts)
     ensures
         facts.room == room,
-        facts.is_space == is_space,
+        facts.is_space == spec_counts_as_space(membership, is_space),
+        facts.is_space <==> is_space && membership is Joined,
         facts.direct == direct,
         facts.left == spec_has_left(membership),
         facts.left <==> membership is Left || membership is Banned,
 {
+    // `is_space` is a stub (D71): the verus-prover writes it. It is passed on
+    // unchanged, which RL-24 refuses for a space the account has not joined.
     RoomFacts {
         room,
         left: matches!(membership, Membership::Left | Membership::Banned),
@@ -1371,6 +1386,50 @@ pub proof fn lemma_rl23_a_room_no_space_holds_is_on_one_pinned_tab(
             room,
             lists,
         ),
+{
+}
+
+/// RL-24. A space the account has not joined is listed as a room is: an
+/// invitation to one that no list holds, or a request to join one, is on the
+/// Rooms tab, or on the tab of direct messages when `m.direct` names it. A
+/// space the account has joined is on neither, whether or not `m.direct`
+/// names it. A space's own tab lists the space the same whether the account
+/// has joined it or is invited to it.
+pub proof fn lemma_rl24_a_space_not_joined_is_listed_as_a_room(
+    room: u64,
+    direct: bool,
+    lists: Seq<SpaceList>,
+)
+    ensures
+        ({
+            let facts = |membership: Membership|
+                RoomFacts {
+                    room,
+                    left: spec_has_left(membership),
+                    is_space: spec_counts_as_space(membership, true),
+                    direct,
+                };
+            let invited = facts(Membership::Invited);
+            let knocked = facts(Membership::Knocked);
+            let joined = facts(Membership::Joined);
+            &&& !direct && (forall|i: int, j: int|
+                0 <= i < lists.len() && 0 <= j < lists[i].rooms@.len()
+                    ==> #[trigger] lists[i].rooms@[j] != room) ==> spec_tab_lists(
+                Tab::Outside,
+                invited,
+                lists,
+            ) && spec_tab_lists(Tab::Outside, knocked, lists)
+            &&& spec_tab_lists(Tab::Direct, invited, lists) <==> direct
+            &&& spec_tab_lists(Tab::Direct, knocked, lists) <==> direct
+            &&& !spec_tab_lists(Tab::Outside, joined, lists)
+            &&& !spec_tab_lists(Tab::Direct, joined, lists)
+            &&& forall|space: u64| #[trigger]
+                spec_tab_lists(Tab::Space(space), invited, lists) == spec_tab_lists(
+                    Tab::Space(space),
+                    joined,
+                    lists,
+                )
+        }),
 {
 }
 
