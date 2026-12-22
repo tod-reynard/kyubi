@@ -210,6 +210,42 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
+- [ ] One place that a click opens into
+      ([D200](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
+      *Problem:* after a click on a room in the navigator the letters
+      typed next are the navigator's commands, not a message, and
+      settings, the account manager and the other views open as kept
+      tabs (`OpenKind::Target` in `workspace.rs`), so a tab bar appears
+      (read in the code, 2026-12-22, not run). *Intended outcome:* a
+      click on a room focuses its composer, whether the click opened the
+      room or it was open already, and a double click ends there too;
+      `p`, `enter`, a click on a message and what keeps a preview stay
+      as D99 has them. Views opened by a click take the preview's place
+      (proposed in D200). *Done when* view tests, with the mouse and
+      typed text alone, click a room that is not open and one that is
+      and find the text in the right composer each time; click through
+      three rooms and then the settings without writing and find one
+      panel in the centre and no tab bar; and find `p` still leaving
+      focus in the navigator and sending no receipt.
+
+- [ ] What the mouse cannot do yet
+      ([D200](docs/architecture.md#decision-records), the table in
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike);
+      gaps read in the code on 2026-12-22). *Problem:* each of these is
+      expected of any chat app and missing. *Intended outcome:* a
+      message shows its buttons under the pointer, not only once it is
+      selected (`render_row_buttons` in `timeline_view.rs`); the
+      timeline, the navigator, the member list and the other lists have
+      scroll bars; a drag over a message's text selects it, and copying
+      takes the selection; the mouse's back and forward buttons run
+      `workspace::JumpBack` and `JumpForward`; the start panel and the
+      other empty states offer their next steps as buttons with the keys
+      beside them, where `render_start` in `chrome.rs` draws text; and
+      the description in `crates/kyubi/Cargo.toml` no longer calls kyubi
+      keyboard-driven. *Done when* each has a view test that uses the
+      mouse alone, and the table says built.
+
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
   it left:
@@ -1479,6 +1515,39 @@ What M6 built is under Done. What is left of the rules in
       neighbours of one face, and every run edge a grapheme boundary.
       Done when the test exists, fails on the frozen spec's stub and
       passes on the proved body.
+
+- [ ] What cannot be read of the settings, component 2 (SR-23 and SR-24;
+      [verification.md §2](docs/verification.md#2-settings-resolver),
+      [D147](docs/architecture.md#decision-records)): the spec of
+      `unread_value` (`settings/unread.rs`) and `base_unread`
+      (`settings/profile.rs`) was frozen on 2026-12-22 (ledger entry
+      "Settings resolver (what could not be read)"), audited
+      ([D89](docs/architecture.md#decision-records)), and proved the
+      same day by the verus-prover (the ledger entry of the same name,
+      "verified"). The caller, `kyubi-settings`' store, adds the
+      stand-ins since the same day (`tests/unread.rs`, and `kyubi`'s
+      `a_settings_file_that_cannot_be_read_requires_tor`). Left: the
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when it has
+      run with each survivor fixed or explained.
+
+- [ ] The test of what cannot be read (SR-23, SR-24;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      row "Settings resolver"), for neither Verus role (D77), in
+      `kyubi-settings`' tests, written from
+      [configuration.md](docs/configuration.md#what-cannot-be-read) and
+      D147 without reading the specification functions: for each row of
+      that table, a store whose files hold the broken place, against the
+      same store with the place made readable and holding each value of
+      the setting in turn, the first never less safe than any of the
+      second; the places the table says are not unreadable, which change
+      nothing; other keys and settings without an order unchanged; and a
+      chain of eight profiles whose base would be the ninth. The
+      caller's own tests hold one fixed case for each row
+      (`tests/unread.rs`, 2026-12-22), and `tests/registry.rs` checks
+      that no setting has an order or a max scope the rule does not
+      cover. Done when the test exists, fails on the frozen spec's stubs
+      and passes on the proved bodies with the store's caller.
 
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
@@ -9379,14 +9448,10 @@ What is left:
       evidence in `crates/kyubi-settings/tests/`: `resolve.rs` with
       configuration.md's worked examples 1 to 6, `write.rs`,
       `convert.rs`). Left: the watcher (the store records its own
-      writes' hashes for it); the `extends-chain` diagnostic, which can
-      now call the core's `profile_chain_cut` for each declared profile
-      as the active one and put the diagnostic on the `extends` key of
-      each cut chain's root (the rule that `default` has no `extends` is
-      the core's since 2026-12-19, S-3); built-in profiles and
-      conditional defaults; and the actors' use of the store (the GUI's
-      began 2026-12-01: the settings editor and account markers). Done
-      when a file edited outside kyubi re-resolves its contexts.
+      writes' hashes for it); built-in profiles and conditional
+      defaults; and the actors' use of the store (the GUI's began
+      2026-12-01: the settings editor and account markers). Done when a
+      file edited outside kyubi re-resolves its contexts.
 
 - [ ] `kyubi config`: the parts left after the first subcommands. Built
       (M3, 2026-12-01): `check`, `path`, `defaults`, `schema` and
@@ -10775,6 +10840,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] A sender's avatar spans the two lines every message has (the
+      owner's request, 2026-12-21): `timeline_view::SENDER_AVATAR` is
+      the head's line, the gap and one body line (about 41 design
+      pixels, from 28), its top on the head's and its bottom on the
+      first body line's, at every text size. The mockup's `.msg-avatar`
+      shows the same. Tested:
+      `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line`
+      at rem 16 and 20.
 
 - [x] A quick switcher behind `secondary-k`
       ([D370](docs/architecture.md#decision-records),

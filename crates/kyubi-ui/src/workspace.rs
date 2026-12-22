@@ -210,6 +210,11 @@ const RESIZE_STEP: u32 = 500;
 /// editor; keys below it are the single-context views' ([`ViewKind::key`]).
 const FIRST_INTERNED_CONTEXT: u64 = 1000;
 
+/// The notice of a window that opens on settings that could not all be read
+/// (D147).
+const UNREAD_SETTINGS: &str =
+    "Some settings could not be read, so the safest are in use: see `kyubi config check`.";
+
 /// Whether this process has shown the screen-capture notice (D42). Nothing
 /// keeps it between runs yet: the window state file of D32 does not exist.
 static CAPTURE_NOTICE_SHOWN: std::sync::atomic::AtomicBool =
@@ -553,6 +558,7 @@ impl Workspace {
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
         this.apply_capture(window, cx);
+        this.say_unread_settings(cx);
         this.sync_focus(window, cx);
         this
     }
@@ -564,6 +570,26 @@ impl Workspace {
             .profile
             .as_deref()
             .unwrap_or(kyubi_core::settings::DEFAULT_PROFILE)
+    }
+
+    /// Says so when a settings file, or a part of one, could not be read:
+    /// its safest values are in force until it is repaired (D147), which may
+    /// keep accounts from connecting. No file is named, since an account's
+    /// is only known by its `acct-id`; the settings editor's rows say more.
+    fn say_unread_settings(&mut self, cx: &Context<'_, Self>) {
+        let lost = cx
+            .try_global::<SettingsGlobal>()
+            .is_some_and(|settings| settings.0.unread_files().next().is_some());
+        if lost {
+            // Beside what the screen-capture setting had to say, never over
+            // it. The line is cut at the window's width, so a failure comes
+            // first and the long notice of a hidden window last.
+            self.notice = Some(match self.notice.take() {
+                None => UNREAD_SETTINGS.into(),
+                Some(said) if said == capture::NOTICE => format!("{UNREAD_SETTINGS} {said}").into(),
+                Some(said) => format!("{said}. {UNREAD_SETTINGS}").into(),
+            });
+        }
     }
 
     /// Applies `privacy.screen_capture.exclude` for the window's profile
@@ -3064,7 +3090,7 @@ impl Render for Workspace {
             .bg(t.background)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
-            .text_size(scaled(13.5))
+            .text_size(scaled(crate::theme::TEXT))
             .on_action(cx.listener(|this, _: &actions::FocusLeft, w, cx| {
                 this.focus_move(Direction::Left, w, cx);
             }))

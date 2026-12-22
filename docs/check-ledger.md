@@ -3444,6 +3444,102 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; the same commits went on to their landing.
 - **Model**: none; the test's code predates this change.
 
+### 2026-12-21, `device_px::model_check::a_thumbnail_fits_its_bound`, wrong check
+
+- **Check**: a new Kani harness, run on demand on CI (`kani.yml`, run
+  50876766011) on `4a6dc3ff`, the branch of D143.
+- **Change under test**: D143, raster images drawn one pixel to one
+  device pixel.
+- **What failed**: no verdict; the job reached its 150-minute limit
+  while CBMC was solving and was cancelled. The harness landed with D143
+  (`14f702e48`) before its result was read.
+- **Cause**: the harness compares a quotient of symbolic `f32`s with its
+  bounds, which is too hard for the solver. The nightly runs every
+  harness in one job, so this one would have used up its time.
+- **Bug**: none.
+- **Follow-up**: Kani checks `device_px` for panics alone, and unit
+  tests over every size and a grid of places state the properties. Read
+  a new harness's own run before landing it.
+- **Model**: `claude-opus-5-5`, in Claude Code; this entry and the
+  repair, `claude-opus-5-6`.
+
+### 2026-12-22, `device_px::model_check::a_span_never_panics`, wrong check
+
+- **Check**: a new Kani harness, run on demand on CI (`kani.yml`, run
+  50944066801) on `61b9fc05`.
+- **Change under test**: the repair of D143's harnesses (the entry
+  above).
+- **What failed**: four "NaN on multiplication", "addition" and
+  "subtraction" checks in `device_span`.
+- **Cause**: the harness fed infinities and NaN. `device_span` answers
+  those with no pixels by design, and a unit test covers it, but Kani
+  reports every operation that yields a NaN.
+- **Bug**: none.
+- **Follow-up**: the harness assumes places within a million pixels and
+  a scale up to 100.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line` after the zoom, wrong check
+
+- **Check**: `cargo test -p kyubi-ui --lib` in the cloud container, on
+  the merge of master at `19a6cde4`.
+- **Change under test**: the sender's avatar over a row's two lines,
+  merged with the interface zoom (D170).
+- **What failed**: at a text size of 20 the avatar ended 1.5 pixels
+  above where the test put the end of the message's line.
+- **Cause**: the test's. It subtracted the row's padding as 6 pixels at
+  every text size, and D170 made that padding grow with the text.
+- **Bug**: none.
+- **Follow-up**: the test scales the padding too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the tests of what cannot be read of the settings, slip
+
+- **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud
+  container.
+- **Change under test**: the store's stand-ins for what cannot be read
+  (D147).
+- **What failed**: one of the change's own tests, which expected an
+  account's readable `privacy.media.autoload` to hold.
+- **Cause**: the test wrote `"always"`, which is not one of the
+  setting's values (`never`, `joined`, `all`), so the store rightly put
+  the safest value in its place.
+- **Bug**: none.
+- **Follow-up**: the test writes `"all"`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy and a registry test on the same change, slip
+
+- **Check**: `cargo clippy --all-targets --locked` over the changed
+  crates, and `kyubi-settings`' `tests/registry.rs`, in the cloud
+  container.
+- **Change under test**: as above.
+- **What failed**: `single_match_else` twice and
+  `semicolon_if_nothing_returned` once; and the new test that every
+  safety order has a least value, on `fixture.derive.speed`.
+- **Cause**: style slips; the derive tests register groups of their own
+  in the same binary, one for each order, and the test did not leave
+  them out.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit; clippy clean.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the test of lost space tables, slip
+
+- **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud
+  container.
+- **Change under test**: the answers to the `shell-reviewer`'s findings
+  on D147.
+- **What failed**: the change's new test of a lost space table, twice: a
+  room did not take its space's value.
+- **Cause**: the test's space facts gave the room no parent event, so it
+  was in no space; and it then expected a space nobody pinned to loosen
+  a setting, which an untrusted layer may not do.
+- **Bug**: none.
+- **Follow-up**: the test gives the parent event and checks first that a
+  readable space table reaches the room.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the switcher's first test run, slip
 
 - **Check**: `cargo test -p kyubi-ui --lib`, 674 of 679 passed.

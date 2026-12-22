@@ -4005,12 +4005,14 @@ document in brackets at the end of an entry is the one that raised it.
   in a profile directory with two settings files, of which neither is
   used, and one in a base profile that an `extends` chain no longer
   reaches. Recommended: for both, a layer that could not be read counts
-  as the safe value. (b) When `SetWindowDisplayAffinity` fails, or GPUI
-  gives no Win32 handle, the window stays open to capture behind a
-  status-line notice that the next notice replaces, and nothing tries
-  again. A notice that stays, another try, or no message content drawn
-  until the call succeeds? [verification.md, privacy-and-security.md,
-  configuration.md]
+  as the safe value. Built that way on 2026-12-22, for every
+  security-ordered setting ([D147](architecture.md#decision-records),
+  proposed); (a) stays open until the owner confirms it. (b) When
+  `SetWindowDisplayAffinity` fails, or GPUI gives no Win32 handle, the
+  window stays open to capture behind a status-line notice that the next
+  notice replaces, and nothing tries again. A notice that stays, another
+  try, or no message content drawn until the call succeeds?
+  [verification.md, privacy-and-security.md, configuration.md]
 
 - **Q391. Pending invites: dropping a failed one, a retry that shares
   again, and the cause.** (Raised 2026-12-19 by Fable's second look,
@@ -4329,6 +4331,24 @@ document in brackets at the end of an entry is the one that raised it.
   carried over silently.
   [plans/settings-scopes.md](plans/settings-scopes.md)
 
+- **Q425. A room's or space's pinned parent that cannot be read.**
+  (Raised 2026-12-22 by the specification of SR-23,
+  [D147](architecture.md#decision-records).) A table's `settings_parent`
+  brings in the layers of the space it names. When the key is given
+  twice or is not a string, the pin is lost, and the spaces it would
+  have brought may have held the stricter values, as a lost `extends`
+  loses a base profile;
+  [configuration.md's table](configuration.md#what-cannot-be-read) names
+  only the latter. A space layer cannot stand in, because the core
+  refuses one whose space is not in the chain. Recommended: the table
+  that holds the pin counts as unreadable, so it holds the safest value
+  of every security-ordered setting it may set. It applies after every
+  space the pin could have brought, so nothing lost there can have been
+  safer. That reason fails for a setting whose max scope is `space`,
+  which a room's table may not set; none is registered, and a registry
+  test keeps it so. Being built as recommended since 2026-12-22.
+  [configuration.md, verification.md]
+
 - **Q440. An agent and the unredacted log copy.** Since
   [D155](architecture.md#decision-records) the ring holds the log's
   values in the clear. In a development build on real accounts,
@@ -4356,6 +4376,8 @@ document in brackets at the end of an entry is the one that raised it.
   spaces leaves them out, so no room outside a space is on both pinned
   tabs. The other way would keep that tab complete, and show such a room
   twice. [verification.md §14](verification.md#14-room-list), RL-11.
+  *Answered by the user, 2026-12-22:* it leaves them out, as built
+  (approved with the landing).
 
 - **Q461. Which settings file do the navigator's buttons write?**
   (Raised 2026-12-21, [D175](architecture.md#decision-records).) The
@@ -4370,6 +4392,30 @@ document in brackets at the end of an entry is the one that raised it.
   Recommended, since writing the base would change every profile that
   extends it. The price is that a later change of the base no longer
   shows in that profile until the setting is reset there.
+  *Answered by the user, 2026-12-22:* the profile's file, unless the
+  account's own sets the value, as built (approved with the landing).
+  What was asked did not mention a profile that extends another, so that
+  part stays a recommendation.
+
+- **Q500. Where a click leaves the keyboard, and what keeps a preview.**
+  (Raised 2026-12-22, [D200](architecture.md#decision-records).) Under
+  [D99](architecture.md#decision-records) a click on a room left the
+  keyboard in the navigator, a click on a message moves it to the
+  timeline's rows, where bare keys act (in the `kyubi` preset, `h`, `l`
+  and `d` each send a reaction), and a draft or a sent message turns a
+  preview into a kept tab. Should a click on either leave the keyboard
+  in the composer, and should writing stop keeping a preview?
+  *Answered by the user, 2026-12-22:* D99's rules stay, with one change:
+  a click on a room in the navigator focuses that room's composer. A
+  click on a message still goes to the rows, and writing still keeps a
+  preview. Recorded in D200.
+
+- **Q501. Are the gaps for mouse-only use part of M6?** (Raised
+  2026-12-22, [D200](architecture.md#decision-records).) M6 is the first
+  usable release, and its list was written before D200. Recommended:
+  yes, the items "One place that a click opens into" and "What the mouse
+  cannot do yet" in [TODO.md](../TODO.md), since a newcomer meets each
+  of them in the first minutes. [milestones.md]
 
 - **Q480. Does the account's own image stay shown once it is sent?**
   (Raised 2026-12-21 by the second audit of the image previews' spec,

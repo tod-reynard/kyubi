@@ -37,10 +37,12 @@ fn ranked(query: &[u32], among: &[usize], text: impl Fn(usize) -> Vec<u32>) -> V
 
 /// The order as D370 has it.
 fn model(query: &str, places: &[Place], been: &[usize], here: Option<usize>) -> Vec<usize> {
-    let (only, typed) = match query.chars().next() {
-        Some('#') => (Some(PlaceKind::Room), &query[1..]),
-        Some('@') => (Some(PlaceKind::Direct), &query[1..]),
-        _ => (None, query),
+    let (only, typed) = if let Some(typed) = query.strip_prefix('#') {
+        (Some(PlaceKind::Room), typed)
+    } else if let Some(typed) = query.strip_prefix('@') {
+        (Some(PlaceKind::Direct), typed)
+    } else {
+        (None, query)
     };
     let mut listed: Vec<usize> = (0..places.len())
         .filter(|i| only.is_none_or(|kind| places[*i].kind == kind))
