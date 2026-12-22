@@ -6,7 +6,7 @@
 //! `kyubi-settings` parses the files, validates them and converts them into
 //! the plain data of this module. The module decides: which layers apply and
 //! in what order, which may set a setting, which are trusted, and what the
-//! fold of configuration.md makes of them. Properties SR-0 to SR-22.
+//! fold of configuration.md makes of them. Properties SR-0 to SR-24.
 //!
 //! What the shell builds:
 //!
@@ -28,13 +28,17 @@
 //! [`inspect`] fold a stack for one key. [`permits`] is the one answer to
 //! "may this layer set this key". [`edited`] and [`expected_after`] apply an
 //! edit. [`derived_policy`] computes the policy layer no file holds.
+//! [`unread_value`] is what a layer counts as holding for a setting that could
+//! not be read there, and [`base_unread`] says whether a profile chain lost a
+//! base (D147).
 //!
 //! The submodules follow the order of D31: `value` and `order` hold the
 //! values and their safety orders; `layer` the layers, conditions and
 //! `permits`; `chain` and `profile` the two chains; `fold` the resolution
 //! fold as a specification; `stack` the checked stack; `resolve` the two
 //! public folds; `edit`, `derived`, `sync` and `media` the decisions beside
-//! the fold; and `props` the lemmas that compare two folds.
+//! the fold; `props` the lemmas that compare two folds; and `unread` what
+//! stands in for what could not be read.
 #![expect(
     clippy::semicolon_if_nothing_returned,
     reason = "a `proof` block that ends a unit function is an expression to clippy, and verusfmt puts the semicolon clippy asks for on a line of its own"
@@ -54,6 +58,7 @@ mod resolve;
 mod seqs;
 mod stack;
 mod sync;
+mod unread;
 mod value;
 
 pub use chain::{
@@ -77,7 +82,7 @@ pub use media::{
 pub use media::spec_effective_autoload;
 pub use order::SafeOrder;
 pub use profile::{
-    DEFAULT_PROFILE, ProfileCut, ProfileDecl, ProfileModel, ProfilePick, pick_profile,
+    DEFAULT_PROFILE, ProfileCut, ProfileDecl, ProfileModel, ProfilePick, base_unread, pick_profile,
     profile_chain, profile_chain_cut,
 };
 pub use resolve::{Inspection, Resolved, inspect, resolve};
@@ -86,4 +91,5 @@ pub use resolve::{Inspection, Resolved, inspect, resolve};
 pub(crate) use seqs::bytes_eq;
 pub use stack::{LayerStack, StackError};
 pub use sync::{PAD_BLOCK, SyncMerge, SyncMode, may_upload, padded_size, sync_merge};
+pub use unread::unread_value;
 pub use value::{Value, ValueModel};
