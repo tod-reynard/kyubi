@@ -5592,6 +5592,7 @@ impl fmt::Debug for crate::add_account::Reached {
             Self::Sent => "Sent",
             Self::Accepted => "Accepted",
             Self::Recorded => "Recorded",
+            Self::Published => "Published",
         })
     }
 }
@@ -5612,28 +5613,33 @@ impl fmt::Debug for crate::add_account::Left {
             Self::Nothing => "Nothing",
             Self::Unknown => "Unknown",
             Self::Device => "Device",
+            Self::Kept => "Kept",
         })
+    }
+}
+
+// A place in a list, and no user ID (AA-6).
+impl fmt::Debug for crate::add_account::HeldAs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::At(place) => f.debug_tuple("At").field(place).finish(),
+            Self::NotHeld => f.write_str("NotHeld"),
+            Self::CannotTell => f.write_str("CannotTell"),
+        }
     }
 }
 
 impl fmt::Debug for crate::add_account::PageStep {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Open => "Open",
-            Self::AskFirst => "AskFirst",
-            Self::ShowOnly => "ShowOnly",
-            Self::Refuse => "Refuse",
-        })
-    }
-}
-
-impl fmt::Debug for crate::add_account::HostKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Loopback => "Loopback",
-            Self::Address => "Address",
-            Self::Name => "Name",
-        })
+        match self {
+            Self::Open => f.write_str("Open"),
+            Self::AskFirst => f.write_str("AskFirst"),
+            Self::ShowOnly { new_identity } => f
+                .debug_struct("ShowOnly")
+                .field("new_identity", new_identity)
+                .finish(),
+            Self::Refuse => f.write_str("Refuse"),
+        }
     }
 }
 

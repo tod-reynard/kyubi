@@ -42980,3 +42980,70 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_la6_confirm_agrees_with_the_route` should give AA-8 without
   anything of `egress` unfolded. `spec_held_from` recurs the way a loop
   over the list walks.
+
+### 2026-12-22, Adding an account, amended after the audit, not verified
+
+- **Component and properties**:
+  [98. Adding an account](verification.md#98-adding-an-account), AA-1 to
+  AA-10 in `kyubi-core::add_account`. The spec of the entry above,
+  changed after its audit and before any proof. Frozen again; not
+  proved, and the amendment not audited by itself.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the audit, `claude-opus-5-6`, as the
+  verus-auditor. The amendment, `claude-opus-5-6`, as the
+  verus-specifier, which the account's usage limit stopped before it
+  wrote this entry. The session that started it read the change, wrote
+  the entry and committed it.
+
+- **What the audit found, and the answers**: (1) wrong: a login refused
+  after an earlier try had made a device was answered "nothing left",
+  because the SDK sends one login up to three times. The shell sends the
+  request once, and the core reads the answer's status itself. (2) Weak:
+  undoing an add after its cross-signing identity was published deletes
+  that identity's only private keys. There is a stage `Published` from
+  which nothing is undone and the account is kept, and nothing but the
+  device is published before it. (3) Wrong: `localhost` came without the
+  warning about the system resolver, which *DNS* asks for. (4) Weak: the
+  kind of a proxy's host came from the URL library, which calls an IPv4
+  literal in a `socks5h` URL a domain. The core classifies the host. (5)
+  Weak: the exemption of an address kyubi filled in held on any system;
+  it takes Tails or Whonix now. (6) Weak: an account whose user ID is
+  not known counted as another user; `held_as` has a third answer. (7)
+  Weak: the advice of a "New Identity" had no place in the answer. (8)
+  Doubt: comparing server names without case departs from Matrix; the
+  rule is D96's and stays, and the reading says so. The auditor dropped
+  the rest itself.
+
+- **Effort**: one audit, one session of the specifier. No Verus run of
+  the amended text before it was pushed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as in verification.md. New:
+  `lemma_aa3_answers_in_values`, `lemma_aa9_hosts_in_values` and
+  `lemma_aa9_hosts_by_their_bytes`.
+
+- **Mutants**: those of the entry above that still apply, and:
+  `Published` undoes what `Recorded` does; `Published` may be dropped; a
+  408 is a refusal; a 5xx is one; a 429 is none; `localhost` counts as
+  an IP literal; every dotted quad that begins with `12` is this
+  machine; the exemption holds under `Plain`, or for `proxy`; an unknown
+  user ID before a match hides it; the advice is given when no other
+  account used a browser. None run.
+
+- **Second check**: missing, as above.
+
+- **Human help**: none. **Unsupported features met**: none.
+  **Trusted assumptions added**: none. **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven bodies and the lemmas, the
+  verus-prover's; the order of the stages in the shell, the single send,
+  and that nothing but the device is published before `Published`.
+
+- **Notes**: for the prover. `ipv4_split`, `decimal_value` and
+  `ipv6_literal_ok` are `ids`' own, whose exec parser of a dotted quad
+  allows a leading zero, where AA-9 does not.
