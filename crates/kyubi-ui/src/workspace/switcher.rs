@@ -439,10 +439,20 @@ impl Workspace {
                 (avatar.flex_none().into_any_element(), Some(account), false)
             }
             Destination::Panel(_) | Destination::View(_) => {
-                let which = match to {
-                    Destination::View(ViewKind::Settings) => Icon::Settings,
-                    Destination::View(ViewKind::AccountManager) => Icon::Members,
-                    Destination::View(ViewKind::Navigator) => Icon::Sidebar,
+                let shown = match to {
+                    Destination::View(kind) => Some(PanelKind::View(kind)),
+                    Destination::Panel(raw) => {
+                        let panel = self.layout.panels().into_iter().find(|p| p.raw() == raw);
+                        panel.map(|p| self.panel_kind(p))
+                    }
+                    _ => None,
+                };
+                let which = match shown {
+                    Some(PanelKind::Settings(_) | PanelKind::View(ViewKind::Settings)) => {
+                        Icon::Settings
+                    }
+                    Some(PanelKind::View(ViewKind::AccountManager)) => Icon::Members,
+                    Some(PanelKind::View(ViewKind::Navigator)) => Icon::Sidebar,
                     _ => Icon::Expand,
                 };
                 let holder = div()
