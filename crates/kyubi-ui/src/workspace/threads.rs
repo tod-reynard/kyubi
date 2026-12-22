@@ -1485,7 +1485,10 @@ impl Workspace {
             return;
         };
         let from_timeline = matches!(self.panel_kind(from), PanelKind::Timeline(..));
-        let in_tab = open_in_tab(cx);
+        let Some(profile) = self.accounts.get(account).map(|m| m.profile.clone()) else {
+            return;
+        };
+        let in_tab = open_in_tab(&profile, cx);
         let had_place = self
             .layout
             .links()
@@ -1495,7 +1498,7 @@ impl Workspace {
             // `tab` with `threads.tab_replaces` (D60): the core's thread-tab
             // open, which puts the thread in the timeline's own group in
             // place of its earlier thread tab (LT-43).
-            (true, true) if tab_replaces(cx) => {
+            (true, true) if tab_replaces(&profile, cx) => {
                 self.edit(window, cx, |l| l.open_thread_tab(from, facts));
             }
             // `tab` without it: another tab in the timeline's own group, and
@@ -2708,31 +2711,27 @@ fn paging_name(list: &ListData) -> &'static str {
     }
 }
 
-/// `threads.open_in` for the window's profile: `tab`, or else `split`, the
+/// `threads.open_in` for `profile`, the account's: `tab`, or else `split`, the
 /// default, also when it cannot be read.
-fn open_in_tab(cx: &App) -> bool {
+fn open_in_tab(profile: &str, cx: &App) -> bool {
     cx.try_global::<SettingsGlobal>().is_some_and(|settings| {
         settings
             .0
-            .stack(&kyubi_settings::store::Context::Window {
-                profile: kyubi_core::settings::DEFAULT_PROFILE,
-            })
+            .stack(&kyubi_settings::store::Context::Window { profile })
             .and_then(|stack| stack.get("threads.open_in"))
             .is_ok_and(|r| r.value.as_str() == Some("tab"))
     })
 }
 
-/// `threads.tab_replaces` for the window's profile (D60): whether a thread
+/// `threads.tab_replaces` for `profile`, the account's (D60): whether a thread
 /// opened as a tab takes the place of its timeline's earlier thread tab.
 /// The setting's default is `true`; a value that cannot be read keeps the
 /// earlier behaviour, another tab, which closes nothing.
-fn tab_replaces(cx: &App) -> bool {
+fn tab_replaces(profile: &str, cx: &App) -> bool {
     cx.try_global::<SettingsGlobal>().is_some_and(|settings| {
         settings
             .0
-            .stack(&kyubi_settings::store::Context::Window {
-                profile: kyubi_core::settings::DEFAULT_PROFILE,
-            })
+            .stack(&kyubi_settings::store::Context::Window { profile })
             .and_then(|stack| stack.get("threads.tab_replaces"))
             .is_ok_and(|r| r.value.as_bool() == Some(true))
     })

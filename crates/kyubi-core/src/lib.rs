@@ -41,7 +41,9 @@
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
-//! clusters are drawn as emoji, and in which face ([`emoji`]).
+//! clusters are drawn as emoji, and in which face ([`emoji`]). For the
+//! settings editor: which settings it lists under a query, and which scope a
+//! setting is set in ([`settings_search`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -144,6 +146,8 @@ pub mod room_list;
 pub mod room_tree;
 
 pub mod send;
+
+pub mod settings_search;
 
 pub mod settle;
 

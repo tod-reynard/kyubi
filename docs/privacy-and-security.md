@@ -357,11 +357,12 @@ An endpoint off the machine whose hop is not encrypted gets a warning
 2026-12-01): kyubi connects to that endpoint itself, and `socks5h` has
 no default port that says where the user's Tor listens.
 
-**Global switch (proposed).** `network.require_tor` (application scope,
-`tighten-only`, safety order `true` ⊑ `false`, default `false`). When it
-is `true`, an account whose policy is `direct` or `proxy` does not
-start, and onboarding offers only `tor` and `tor-external`. When Tails
-or Whonix is detected, `network.require_tor = true` becomes one of the
+**Global switch (proposed).** `network.require_tor` (profile scope,
+D145, `tighten-only`, safety order `true` ⊑ `false`, default `false`).
+When it is `true` for an account, which its profile or the application
+may set, an account whose policy is `direct` or `proxy` does not start,
+and onboarding offers only `tor` and `tor-external`. When Tails or
+Whonix is detected, `network.require_tor = true` becomes one of the
 `policy` scope's
 [derived policy values](configuration.md#derived-policy-values), which
 `kyubi-core` computes in memory and no file holds. A policy value pins
@@ -369,9 +370,11 @@ the result, so no settings file can turn it off, and the settings UI
 shows it as managed.
 
 *Built, 2026-12-16, read when kyubi starts.* The executable resolves the
-setting once, derived value included, refuses to start when it does not
-resolve, and gives it to the account manager, whose every client is
-built under the core's answer
+setting, derived value included, for each account in its own context and
+for each profile a login may go into (since 2026-12-21, D145), refuses
+to start when one does not resolve, and gives them to the account
+manager, whose every client is built under the core's answer. A profile
+the manager was not told of counts as requiring Tor
 ([NP-4](verification.md#account-policy-and-accepted-urls)). A restored
 `direct` or `proxy` account then sends nothing and stops, and adding an
 account is refused; the status line says why in both cases. A change
@@ -3221,7 +3224,9 @@ such as SQLCipher. A thief with the disk can still see:
   settings are keyed by room ID
   ([architecture.md](architecture.md#on-disk-layout)), which shows which
   rooms the user customised. D32 keeps them plain so they stay editable
-  by hand ([Q22](open-questions.md#for-the-user), 2026-11-30);
+  by hand ([Q22](open-questions.md#for-the-user), 2026-11-30). Since
+  2026-12-21 they are to move into a sealed file
+  ([D146](architecture.md#decision-records), not built);
 - OS-level artefacts outside kyubi: notification history, swap and
   hibernation files, and the file manager's thumbnails of files saved
   out of kyubi.
@@ -3536,7 +3541,7 @@ the same marking to message text copied from that context. Marking is
 the safer value, so its safety order is `true` ⊑ `false`: an untrusted
 layer can turn marking on but never off. Images pasted *into* kyubi are
 covered in [Pasted images](#pasted-images).
-`privacy.clipboard.secret_clear_secs` (application scope, default `45`)
+`privacy.clipboard.secret_clear_secs` (profile scope, default `45`)
 clears a secret after that many seconds, but only if kyubi's item is
 still the current clipboard content. A user's later copy is never wiped.
 
@@ -3716,14 +3721,14 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: log redaction | Always on. Every string value passes the verified redactor before a record is stored, so the former `privacy.logs.redact` switch is dropped; `kyubi logs` shows names and types, and values only by name with permission | n/a | n/a | D22 (P) |
 | `privacy.screen_capture.exclude` | `true` on Windows, `false` elsewhere; `true` in the built-in "private" profile | profile | replace | D42 |
 | `privacy.clipboard.mark_messages` | `false`; secrets are always marked | room | replace\* | P |
-| `privacy.clipboard.secret_clear_secs` | `45` | application | replace | P |
+| `privacy.clipboard.secret_clear_secs` | `45` | profile | replace | P |
 | `privacy.attachments.strip` | `true`: images re-encoded with orientation applied and colour converted to sRGB | room | replace\* | P |
 | `privacy.attachments.original_quality` | `false`; `true` uses the segment allow-list, never the raw bytes | room | replace\* | P |
-| `privacy.attachments.max_dimension` | `2048` (long edge, pixels; 1 to 16384) | application | replace | D85 |
-| `privacy.attachments.jpeg_quality` | `85` (1 to 100) | application | replace | D85 |
+| `privacy.attachments.max_dimension` | `2048` (long edge, pixels; 1 to 16384) | room | replace | D85 |
+| `privacy.attachments.jpeg_quality` | `85` (1 to 100) | room | replace | D85 |
 | `privacy.attachments.keep_filenames` | `false` (neutral names; proposed replacement: `privacy.attachments.filename_mode` with `neutral`, `hash`, `random`, `original`, default `neutral`, safety order `neutral` ⊑ `random` ⊑ `hash` ⊑ `original`) | room | replace\* | P |
 | `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
-| `privacy.attachments.review` | `always`; values `always`, `when-unclean` | application | replace | P |
+| `privacy.attachments.review` | `always`; values `always`, `when-unclean` | room | replace | P |
 | `privacy.attachments.ffmpeg_path` | unset: an `ffmpeg` on `PATH` is used once the user approves it, and the answer is saved here (`none` stops asking); never used for `tor` and `tor-external` accounts until tested (D51) | application | replace | P |
 | Fixed: attachment source | `AttachmentSource::Data` only, through a wrapper API; never `File(path)` | n/a | n/a | P |
 | Fixed: thumbnails and blurhash | Computed from the processed pixels only | n/a | n/a | P |

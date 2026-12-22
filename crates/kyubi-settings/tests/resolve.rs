@@ -957,6 +957,73 @@ fn the_default_profile_never_takes_a_base() {
     }
 }
 
+/// D145: two profiles, an account and a room each read their own value of
+/// the settings that were the application's alone, and what the
+/// application says stays beneath them all.
+#[test]
+fn each_profile_account_and_room_reads_its_own_value() {
+    let dir = config("own-values");
+    write(
+        &dir,
+        "settings.jsonc",
+        r#"{ "appearance.mode": "light", "appearance.emoji": "twemoji", "privacy.attachments.jpeg_quality": 60 }"#,
+    );
+    write(
+        &dir,
+        "profiles/work/settings.jsonc",
+        r#"{ "appearance.mode": "dark", "network.require_tor": true, "privacy.attachments.jpeg_quality": 70 }"#,
+    );
+    write(
+        &dir,
+        "accounts/acct-w/settings.jsonc",
+        r#"{ "network.direct.ipv4_only": true, "rooms": { "!x:example.org": { "privacy.attachments.jpeg_quality": 80 } } }"#,
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-d", "default", NetworkPolicy::Direct);
+    account(&mut settings, "acct-w", "work", NetworkPolicy::Direct);
+    let value = |cx: &Context<'_>, key: &str| {
+        settings
+            .stack(cx)
+            .and_then(|stack| stack.get(key))
+            .expect("resolves")
+            .value
+    };
+    let default = Context::Window { profile: "default" };
+    let work = Context::Window { profile: "work" };
+    for (cx, mode, tor, quality) in [
+        (&default, "light", false, 60),
+        (&in_account("acct-d"), "light", false, 60),
+        (&work, "dark", true, 70),
+        (&in_account("acct-w"), "dark", true, 70),
+    ] {
+        assert_eq!(value(cx, "appearance.mode"), json!(mode));
+        assert_eq!(value(cx, "appearance.emoji"), json!("twemoji"), "shared");
+        assert_eq!(value(cx, "network.require_tor"), json!(tor));
+        assert_eq!(
+            value(cx, "privacy.attachments.jpeg_quality"),
+            json!(quality)
+        );
+    }
+    let ipv4 = "network.direct.ipv4_only";
+    assert_eq!(value(&in_account("acct-w"), ipv4), json!(true));
+    assert_eq!(value(&work, ipv4), json!(false), "the account's alone");
+    let graph = SpaceGraph { rooms: Vec::new() };
+    for (room, quality) in [(X, 80), (Y, 70)] {
+        let cx = Context::Account {
+            account: "acct-w",
+            place: Place::Room {
+                id: room,
+                facts: facts(false, JoinRule::Invite),
+                graph: &graph,
+            },
+        };
+        assert_eq!(
+            value(&cx, "privacy.attachments.jpeg_quality"),
+            json!(quality)
+        );
+    }
+}
+
 /// Tails detected: the derived policy value pins `network.require_tor`.
 #[test]
 fn tails_requires_tor() {

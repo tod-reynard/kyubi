@@ -2970,6 +2970,85 @@ Backfilled on 2026-12-19 (issue 2).
 - **Model**: the commit's `Co-Authored-By` trailer names it, in Claude
   Code.
 
+### 2026-12-21, clippy on the test of a window's own settings, slip
+
+- **Check**: clippy, the `check` run 50917966796 on
+  `claude/project-thread-r2qi2t` at `3b86e7e`.
+- **Change under test**: settings read in their own profile (D145).
+- **What failed**: `assertions_on_result_states` on
+  `assert!(switched.is_ok())` in a new view test.
+- **Cause**: the crates were type-checked and tested before the push,
+  not linted.
+- **Bug**: none.
+- **Follow-up**: `expect` in the next commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `session_tests::a_login_goes_into_the_windows_profile` on Windows, wrong check
+
+- **Check**: view test; `just land`'s CI, the `test-ui` job
+  (windows-2025) on the landing commit `7f8746a2d`, job 157247130514,
+  with `ITERATIONS=50`.
+- **Change under test**: settings read in their own profile (D145).
+- **What failed**: on seed 1, the login into the default profile was
+  answered with "network.require_tor is on". Linux passed 50 iterations
+  in 156 s.
+- **Cause**: the test's. Its homeserver was a closed loopback port,
+  whose connection the SDK retries; on Windows that outlasted the test's
+  wait of 10 s, which then read the status of the login before.
+- **Bug**: none.
+- **Follow-up**: the same commit gives the logins an `http:` homeserver,
+  which the core refuses before anything connects, clears the status
+  before each and fails if a login has not ended.
+
+### 2026-12-21, clippy's semicolon_if_nothing_returned on the settings search proof, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets --locked` in the
+  cloud container.
+- **Change under test**: the first proof of component 55, settings
+  search: the body of `settings_listed` in
+  `kyubi-core::settings_search`, not committed yet.
+- **What failed**: `clippy::semicolon_if_nothing_returned` (pedantic) on
+  a `proof` block that ended an `if`.
+- **Cause**: the proof of a step stood after the statement it supports;
+  [verus.md](implementation/verus.md#findings-of-2026-12-05) says to put
+  it before.
+- **Bug**: none.
+- **Follow-up**: the lemma is called before the push, in the commit that
+  adds this entry; clippy clean.
+- **Model**: `claude-opus-5-6`, in Claude Code, as the verus-prover.
+
+### 2026-12-21, four kyubi-ui tests on the settings editor's first full build, slip
+
+- **Check**: `cargo test -p kyubi-ui --lib --locked` in the cloud
+  container.
+- **Change under test**: the rebuilt settings editor (D150), not
+  committed yet.
+- **What failed**: two keymap tests, on a `space` binding in the
+  editor's rows; the drift test, on two actions no key reaches; and one
+  of the change's own tests, which expected a setting's origin to be
+  named twice.
+- **Cause**: `space` begins the presets' sequences, so no view may bind
+  it alone; `SelectSection` and `Set` take arguments and were not in the
+  test's list of actions without a key; the fourth test's expectation
+  was wrong.
+- **Bug**: none.
+- **Follow-up**: the binding is gone (`enter` switches a checkbox), the
+  two actions are listed with what reaches them, and the notes name an
+  origin once.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-21, clippy on the rebuilt settings editor, slip
+
+- **Check**: `cargo clippy --all-targets --locked` over `kyubi-ui` and
+  the crates it changed with, in the cloud container.
+- **Change under test**: as above.
+- **What failed**: `single_match_else`, `redundant_closure` and
+  `cloned_ref_to_slice_refs`, once each.
+- **Cause**: style slips.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit; clippy clean.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-21, `device_px::model_check::a_thumbnail_fits_its_bound`, wrong check
 
 - **Check**: a new Kani harness, run on demand on CI (`kani.yml`, run

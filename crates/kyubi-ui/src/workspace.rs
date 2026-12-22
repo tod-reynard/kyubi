@@ -15,7 +15,7 @@ use gpui::{
     Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*,
     relative, rems,
 };
-use gpui_base::input::{InputAccessibility, InputState, TextareaState};
+use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::composer::{
@@ -46,10 +46,10 @@ use crate::features::FeatureState;
 use crate::module_rows;
 use crate::palette::{Listing, Palette};
 use crate::settings::SettingsGlobal;
-use crate::settings_editor::{self, EditorState, Subject};
+use crate::settings_editor::{self, EditorAction, EditorState, Subject};
 use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
-    RowSnap, SendAsSnap, SettingRowSnap, TabSnap, WorkspaceSnap,
+    RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
 use crate::theme::Tokens;
 use crate::views::ViewKind;
@@ -130,6 +130,7 @@ mod session_file;
 mod session_plan;
 #[cfg(test)]
 mod session_tests;
+mod settings;
 #[cfg(test)]
 mod sidebar_tests;
 mod slash;
@@ -517,6 +518,15 @@ impl Workspace {
         this
     }
 
+    /// The window's profile (D37), whose settings the window reads: the
+    /// default until the window switches to another (D118).
+    pub(super) fn window_profile(&self) -> &str {
+        self.session
+            .profile
+            .as_deref()
+            .unwrap_or(kyubi_core::settings::DEFAULT_PROFILE)
+    }
+
     /// Applies `privacy.screen_capture.exclude` for the window's profile
     /// (D42): the core decides from what the read gave (SC-1 to SC-3: a
     /// failed read keeps the window hidden), `capture::apply` carries it
@@ -527,7 +537,7 @@ impl Workspace {
             settings
                 .0
                 .stack(&kyubi_settings::store::Context::Window {
-                    profile: kyubi_core::settings::DEFAULT_PROFILE,
+                    profile: self.window_profile(),
                 })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::ScreenCapture>())
         });
@@ -564,7 +574,10 @@ impl Workspace {
     /// shell part. Without a settings store, or where the setting cannot be
     /// read, the window follows the system, the setting's default. Reads
     /// the identity colours' switches and the focused panel's border too
-    /// (D116, D117), each its default where it cannot be read.
+    /// (D116, D117), each its default where it cannot be read. All of them
+    /// are the window's profile's (D145). The components' theme and the
+    /// emoji face are one per process, so of two windows the last one to
+    /// apply its own wins ([Q424](../../../docs/open-questions.md)).
     fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let os = match window.appearance() {
             WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
@@ -575,7 +588,7 @@ impl Workspace {
                 settings
                     .0
                     .stack(&kyubi_settings::store::Context::Window {
-                        profile: kyubi_core::settings::DEFAULT_PROFILE,
+                        profile: self.window_profile(),
                     })
                     .ok()
             });
@@ -737,9 +750,7 @@ impl Workspace {
             homeserver: login.homeserver.clone(),
             user: login.user.clone(),
             password: login.password.clone(),
-            // The window's profile; one profile exists until profiles can be
-            // chosen (D37).
-            profile: kyubi_matrix::storage::DEFAULT_PROFILE.to_owned(),
+            profile: self.window_profile().to_owned(),
         });
         self.pending_logins += 1;
         cx.notify();
@@ -1478,20 +1489,7 @@ impl Workspace {
                     self.composers.insert(panel.raw(), state);
                 }
                 PanelKind::Settings(account) if !self.editors.contains_key(&panel.raw()) => {
-                    if let Some(subject) = self.subject(account) {
-                        let id = format!("kyubi.panel.settings.{}.value", panel.raw());
-                        let input = cx.new(|cx| {
-                            let mut state = InputState::new(window, cx);
-                            state.set_accessibility(
-                                InputAccessibility::new(Some(Role::TextInput))
-                                    .with_label(Some("New value".into()))
-                                    .with_accessibility_id(Some(id.into())),
-                            );
-                            state
-                        });
-                        self.editors
-                            .insert(panel.raw(), EditorState::new(&subject, input));
-                    }
+                    self.make_editor(panel.raw(), account, window, cx);
                 }
                 _ => {}
             }
@@ -1516,12 +1514,11 @@ impl Workspace {
         }
     }
 
-    /// What a settings editor of `account`, or of the window, is for. The
-    /// window's profile is `default` until a window can choose one (D37).
+    /// What a settings editor of `account`, or of the window, is for.
     fn subject(&self, account: Option<usize>) -> Option<Subject> {
         match account {
             None => Some(Subject::Window {
-                profile: kyubi_core::settings::DEFAULT_PROFILE.to_owned(),
+                profile: self.window_profile().to_owned(),
             }),
             Some(a) => self.accounts.get(a).map(|model| Subject::Account {
                 acct: model.acct.to_string(),
@@ -1581,52 +1578,6 @@ impl Workspace {
         self.reconcile_composers(window, cx);
     }
 
-    /// Runs `f` on the focused settings editor, with its subject, and
-    /// redraws. Does nothing when the focused panel is not one.
-    fn with_editor(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-        f: impl FnOnce(&mut EditorState, &Subject, &mut Window, &mut gpui::App) -> bool,
-    ) {
-        let panel = self.layout.focused_panel();
-        let PanelKind::Settings(account) = self.panel_kind(panel) else {
-            return;
-        };
-        let Some(subject) = self.subject(account) else {
-            return;
-        };
-        let Some(state) = self.editors.get_mut(&panel.raw()) else {
-            return;
-        };
-        let wrote = f(state, &subject, window, cx);
-        let editing = state.editing;
-        if wrote {
-            self.refresh_markers(cx);
-            self.notifications_settings_changed(cx);
-            self.refresh_features(cx);
-            self.apply_appearance(window, cx);
-            self.apply_capture(window, cx);
-        }
-        if !editing {
-            self.sync_focus(window, cx);
-        }
-        self.data_revision += 1;
-        cx.notify();
-    }
-
-    /// Carries out one settings editor action on the focused editor.
-    fn editor_action(
-        &mut self,
-        action: settings_editor::EditorAction,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.with_editor(window, cx, |state, subject, window, cx| {
-            settings_editor::act(state, subject, action, window, cx)
-        });
-    }
-
     fn handle_for(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
         self.focus_handles
             .entry(panel.raw())
@@ -1676,12 +1627,18 @@ impl Workspace {
     }
 
     /// Where `panel`'s keys go when it takes focus: its active sidebar, a
-    /// new-tab panel's filter (D112), or else the panel's own handle.
+    /// new-tab panel's filter (D112), a settings editor's open value field,
+    /// or else the panel's own handle.
     fn focus_target(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
         let sidebar = self.active_sidebar(panel.raw()).cloned();
-        match (sidebar, self.new_tabs.filter_handle(panel.raw(), cx)) {
+        let field = self.new_tabs.filter_handle(panel.raw(), cx).or_else(|| {
+            self.editors
+                .get(&panel.raw())
+                .and_then(|editor| editor.field_handle(cx))
+        });
+        match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
-            (None, Some(filter)) => filter,
+            (None, Some(field)) => field,
             (None, None) => self.handle_for(panel, cx),
         }
     }
@@ -2167,73 +2124,7 @@ impl Workspace {
                     members: self.sidebar_model(panel, cx).map(Box::new),
                 })
             }
-            PanelKind::Settings(account) => {
-                let state = self.editors.get(&panel.raw())?;
-                let view = match (self.subject(account), cx.try_global::<SettingsGlobal>()) {
-                    (Some(subject), Some(settings)) => settings_editor::view(
-                        &settings.0,
-                        &subject,
-                        state.target,
-                        &self.editor_notes(account, cx),
-                    )
-                    .map_err(|e| e.to_string()),
-                    (None, _) => Err("this editor's account has stopped".to_owned()),
-                    (_, None) => Err("no settings store in this window".to_owned()),
-                };
-                // The snapshot says why an editor shows no rows.
-                let view = match view {
-                    Ok(view) => view,
-                    Err(text) => {
-                        return Some(ModelSnap::Settings {
-                            account: account.map(|a| a + 1),
-                            targets: Vec::new(),
-                            format: "jsonc",
-                            notice: None,
-                            editing: false,
-                            draft_chars: 0,
-                            message: Some((text, true)),
-                            rows: Vec::new(),
-                        });
-                    }
-                };
-                Some(ModelSnap::Settings {
-                    account: account.map(|a| a + 1),
-                    targets: view
-                        .targets
-                        .iter()
-                        .map(|t| (t.name.clone(), t.selected))
-                        .collect(),
-                    format: match view.format {
-                        kyubi_settings::schema::FileFormat::Jsonc => "jsonc",
-                        kyubi_settings::schema::FileFormat::Toml => "toml",
-                        kyubi_settings::schema::FileFormat::Yaml => "yaml",
-                    },
-                    notice: view.notice.map(str::to_owned),
-                    editing: state.editing,
-                    draft_chars: state.input.read(cx).value().chars().count(),
-                    message: state.message.clone().map(|m| (m.text, m.error)),
-                    rows: view
-                        .rows
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, r)| SettingRowSnap {
-                            key: r.key,
-                            value: r.value,
-                            origin: r.origin,
-                            here: r.here,
-                            refusal: r.refusal,
-                            overridden_by: r.overridden_by,
-                            limited_by: r.limited_by,
-                            managed_by: r.managed_by,
-                            also_set_in: r.also_set_in,
-                            selected: i == state.selection,
-                            experimental: r.experimental,
-                            next_start: r.next_start || r.next_launch,
-                            inactive_here: r.inactive_here,
-                        })
-                        .collect(),
-                })
-            }
+            PanelKind::Settings(account) => self.settings_model(panel.raw(), account, cx),
             PanelKind::SpaceBrowser(context) => self.browser_model(context),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(focus),
@@ -2458,6 +2349,9 @@ impl Workspace {
                 PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
                 PanelKind::Timeline(..) => "Timeline",
+                PanelKind::Settings(_) if self.choosing_setting(panel.raw()) => {
+                    "SettingsEditor choosing"
+                }
                 PanelKind::Settings(_) => ViewKind::Settings.key_context(),
                 PanelKind::SpaceBrowser(context) => self
                     .browsers
@@ -2494,14 +2388,15 @@ impl Workspace {
                 .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
-                // The navigator, a timeline and the members run to the
-                // panel's edges.
+                // The navigator, a timeline, the members and the settings
+                // run to the panel's edges.
                 .when(
                     !matches!(
                         kind,
                         PanelKind::View(ViewKind::Navigator)
                             | PanelKind::Timeline(..)
                             | PanelKind::Members(..)
+                            | PanelKind::Settings(_)
                     ),
                     |d| d.gap_1().p_3(),
                 )
@@ -2729,55 +2624,6 @@ impl Workspace {
             .tag
             .clone()
             .unwrap_or_else(|| account.name(reader).to_owned())
-    }
-
-    /// What a settings editor says about the feature modules: an account's
-    /// editor marks the settings of a module whose gate is closed for the
-    /// account, by its account-level resolution.
-    fn editor_notes(&self, account: Option<usize>, cx: &gpui::App) -> settings_editor::ModuleNotes {
-        settings_editor::ModuleNotes::installed(cx, &|id| {
-            account.is_some_and(|a| self.features.account_active(a, id) == Some(false))
-        })
-    }
-
-    /// A settings editor panel: the store's rows for its context, or why
-    /// there are none.
-    fn render_settings(
-        &self,
-        panel: PanelId,
-        account: Option<usize>,
-        cx: &gpui::App,
-    ) -> AnyElement {
-        let t = &self.tokens;
-        let name = Text::new(|reader| {
-            account
-                .and_then(|a| self.accounts.get(a))
-                .map_or_else(|| "this window".to_owned(), |a| a.name(reader).to_owned())
-        });
-        let state = self.editors.get(&panel.raw());
-        let view = match (
-            self.subject(account),
-            cx.try_global::<SettingsGlobal>(),
-            state,
-        ) {
-            (Some(subject), Some(settings), Some(state)) => settings_editor::view(
-                &settings.0,
-                &subject,
-                state.target,
-                &self.editor_notes(account, cx),
-            )
-            .map_err(|e| e.to_string()),
-            (_, None, _) => Err("No settings store in this window".to_owned()),
-            _ => Err("This editor's account has stopped".to_owned()),
-        };
-        match (view, state) {
-            (Ok(view), Some(state)) => settings_editor::render(&view, state, panel.raw(), &name, t),
-            (Err(text), _) => div()
-                .text_color(t.text_muted)
-                .child(text)
-                .into_any_element(),
-            (Ok(_), None) => div().into_any_element(),
-        }
     }
 
     /// The Features view: each live account's modules, with why each is
@@ -3264,36 +3110,83 @@ impl Render for Workspace {
                 this.open_settings(w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::SelectNext, w, cx| {
-                this.editor_action(settings_editor::EditorAction::Step(Step::Next), w, cx);
+                this.editor_action(EditorAction::Step(Step::Next), w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::SelectPrev, w, cx| {
-                this.editor_action(settings_editor::EditorAction::Step(Step::Prev), w, cx);
+                this.editor_action(EditorAction::Step(Step::Prev), w, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &settings_editor::SelectFirst, w, cx| {
+                    this.editor_action(EditorAction::Step(Step::First), w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &settings_editor::SelectLast, w, cx| {
+                this.editor_action(EditorAction::Step(Step::Last), w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &settings_editor::NextSection, w, cx| {
+                    this.editor_action(EditorAction::Section(Step::Next), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &settings_editor::PrevSection, w, cx| {
+                    this.editor_action(EditorAction::Section(Step::Prev), w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, a: &settings_editor::Select, w, cx| {
-                let action = settings_editor::EditorAction::Select(a.key.clone());
+                let action = EditorAction::Select(a.key.clone());
+                this.editor_action(action, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, a: &settings_editor::SelectSection, w, cx| {
+                    let action = EditorAction::SelectSection(a.section.clone());
+                    this.editor_action(action, w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &settings_editor::Set, w, cx| {
+                let action = EditorAction::Set {
+                    key: a.key.clone(),
+                    value: a.value.clone(),
+                };
                 this.editor_action(action, w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::NextTarget, w, cx| {
-                this.editor_action(settings_editor::EditorAction::Target(Step::Next), w, cx);
+                this.editor_action(EditorAction::Target(Step::Next), w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::PrevTarget, w, cx| {
-                this.editor_action(settings_editor::EditorAction::Target(Step::Prev), w, cx);
+                this.editor_action(EditorAction::Target(Step::Prev), w, cx);
             }))
             .on_action(cx.listener(|this, a: &settings_editor::SetTarget, w, cx| {
-                this.editor_action(settings_editor::EditorAction::SetTarget(a.scope), w, cx);
+                let action = EditorAction::SetTarget(a.scope);
+                this.editor_action(action, w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::Edit, w, cx| {
-                this.editor_action(settings_editor::EditorAction::Edit, w, cx);
+                this.editor_action(EditorAction::Edit, w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::Apply, w, cx| {
-                this.editor_action(settings_editor::EditorAction::Apply, w, cx);
+                this.editor_action(EditorAction::Apply, w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::Cancel, w, cx| {
-                this.editor_action(settings_editor::EditorAction::Cancel, w, cx);
+                this.editor_action(EditorAction::Cancel, w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::Reset, w, cx| {
-                this.editor_action(settings_editor::EditorAction::Reset, w, cx);
+                this.editor_action(EditorAction::Reset, w, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &settings_editor::FocusSearch, w, cx| {
+                    this.editor_action(EditorAction::FocusSearch, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &settings_editor::LeaveSearch, w, cx| {
+                    this.editor_action(EditorAction::LeaveSearch, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &settings_editor::ClearSearch, w, cx| {
+                    this.editor_action(EditorAction::ClearSearch, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &nav_actions::Preview, w, cx| {
                 this.open_selected_room(OpenRoom::Peek, w, cx);
             }))

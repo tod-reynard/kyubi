@@ -241,6 +241,8 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/sdk/        matrix-sdk state and crypto stores, encrypted
   accounts/<acct-id>/media/      kyubi's own encrypted caches
   accounts/<acct-id>/session.enc session, when it does not fit the keyring
+  accounts/<acct-id>/rooms.enc   the account's room and space settings; sealed
+                                 (D146, not built)
   keys.enc                       passphrase-wrapped keys, where no keyring exists
   session/windows.enc            per-window layouts restored at start; sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
@@ -296,6 +298,7 @@ implementation document.
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
 | **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), the machine policy file, and the user's lock file. |
+| **preset** | A named group of room settings that rooms, spaces and accounts can use (D146, not built). Not the keymap's `keymap.preset`. |
 | **condition block** | A key such as `"[dm]"` or `"[encrypted]"` inside a scope's file, holding overrides that apply where the condition holds. It is the analogue of VS Code's `"[python]"`. |
 | **max scope** | The narrowest scope at which a setting may be set. A value written at a narrower scope is ignored with a diagnostic. |
 | **merge kind** | How a setting combines across scopes: `replace`, `deep-merge`, `union`, or `tighten-only` (a narrower scope may only move the value toward the safe end of its order). |
@@ -1145,7 +1148,7 @@ reviewable, and the termination rules protect the totality properties.
 (Rule 17's reason, the API-safety check, is replaced by D75's source
 scan; the rule stays.)
 
-### D32. Kyubi encrypts the state it writes; files the user edits stay plain (accepted)
+### D32. Kyubi encrypts the state it writes; files the user edits stay plain (accepted; room and space tables in settings files superseded by D146 on 2026-12-21)
 
 The owner chose it on 2026-11-30 (Q22). A file that only kyubi writes
 and that names accounts, homeservers, rooms or contexts is encrypted at
@@ -4769,3 +4772,146 @@ for every GPUI app, but would need a `[patch.crates-io]` of three GPUI
 crates until upstream takes it. An avatar's resize is of a 96-pixel
 picture, once per size, on the main thread; a thumbnail's larger decode
 is off it.
+
+### D145. A setting may be set as narrowly as it can take effect; profiles hold the settings (accepted; the scope of each setting and the timing rule proposed)
+
+The owner asked on 2026-12-21 that a profile hold the application's
+settings, with only rare exceptions above it, and that most settings
+also be settable for an account or a room. On the same day the owner
+chose to keep a shared layer beneath the profiles
+([Q421](open-questions.md#for-the-user)).
+
+- **The rule.** A setting's max scope is the narrowest place where a
+  different value could take effect. `application` is only for what the
+  process has one of (its log, its Tor helper, its state key, an
+  external program) or what must hold across profiles.
+- **"All profiles".** The application scope keeps its place beneath the
+  profile and is shown as "All profiles". Edits go to the window's
+  profile unless the user chooses otherwise. A setting that can only be
+  shared is never a refused row: it says that it applies to all
+  profiles, and editing it writes the application file.
+- **The settings** (**proposed**). Of the 48 settings that
+  `kyubi-settings` registered as application-only, 42 are raised, one
+  (`keymap.preset`) waits for scoped keymaps, and five stay:
+  `log.filter`, `network.tor.detect_environment`,
+  `privacy.attachments.ffmpeg_path`,
+  `privacy.timing.startup_delay_max_secs` and `window.default_profile`.
+  The list is in
+  [plans/settings-scopes.md](plans/settings-scopes.md#registered-settings-that-are-application-only-today).
+  Every reader resolves with the profile of its window or account.
+- **Security settings** (**proposed**). `network.require_tor` stays
+  `tighten-only`, so a profile can add the requirement and never remove
+  it. A setting raised to `room` that affects what leaves the machine
+  gets a safety order first, unless neither end is the safer one:
+  `privacy.attachments.max_dimension` and `.jpeg_quality` scale a
+  picture the user chose to send and leave none of its metadata in, so
+  they have none. No network setting goes below `account`.
+- **Between profiles** (**proposed**). A shared edit that acts on
+  accounts, such as publishing presence, reaches the active window's
+  profile at once and each other active profile after a delay of its own
+  from the core's schedule, so that one edit does not link them.
+
+Reason: the owner's model of a profile. The earlier scopes followed what
+had a single reader at the time, not what could differ. The shared layer
+stays because profiles exist to keep accounts apart, so sharing a value
+between them should be a deliberate step.
+
+### D146. A room's own settings are sealed; presets group rooms (accepted; the choices listed as proposed are proposed)
+
+The owner did not want room and account IDs in the configuration files,
+and wanted changing one room from its right-click menu to stay simple.
+On 2026-12-21 the owner chose sealed values for each room, with presets
+added later ([Q420](open-questions.md#for-the-user)). An account's
+directory is already named by a random `acct-id`, so only the room and
+space tables change.
+
+- **Sealed.** The values of one room or space, and the pins and presets
+  that name one, are state kyubi writes. They are sealed (D32) in a file
+  of the account under `<data>`, and no configuration file kyubi writes
+  holds a room or space ID. **Proposed**: the file is
+  `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key,
+  padded to a multiple of 4 KiB.
+- **Through the app.** Changing one room never requires naming or
+  creating anything. The interface addresses rooms by `RoomKey`, and the
+  account actor supplies the ID for a write as it does for a read (D54).
+- **Presets, later.** A preset is a named group of settings of max scope
+  `room` in the application's or a profile's file. Its name and content
+  are plain text; which rooms use it is sealed. **Proposed**: a room's
+  presets apply after its space chain and before its own values.
+- **An unreadable file** (**proposed**). The account's rooms take the
+  safe end of every security-ordered setting of max scope `room` until
+  the user discards or replaces the file, since the lost values may have
+  been the stricter ones.
+- **Old tables** (**proposed**). `rooms` and `spaces` tables in an
+  account's settings file keep applying, with a warning and an action
+  that moves them into the sealed file.
+
+This supersedes the part of D32 that leaves the room IDs of an account's
+room tables readable, and narrows D9 and R7: room and space values are
+edited in the app, not in the files
+([Q422](open-questions.md#for-the-user) asks what text editing remains).
+[plans/settings-scopes.md](plans/settings-scopes.md) has the options and
+the work.
+
+Reason: the owner's choice. One room and a group of rooms are separate
+jobs: a sealed value keeps the first simple, and a preset does the
+second without a generated group for every customised room.
+
+### D150. The settings editor scrolls, searches and gives each setting a widget of its type (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for an editor closer to VS Code's that
+stays easy to drive from the keyboard: the first form did not scroll, so
+the settings past the panel's edge could not be reached (B100), and it
+showed keys and JSON where a reader wants titles, descriptions and
+controls. Which scopes a setting may be set in is a separate plan and
+does not change here.
+
+- **Layout** (**proposed**). A search field, the scope tabs, then the
+  settings in one scrolling list under a heading for each section, with
+  the sections listed at the left where the panel has room. A setting
+  shows its title, its description, its widget, its key and its notes.
+  The selected setting is always scrolled into view.
+- **Search.** The query is split at white space into words (the shell
+  turns every Unicode white space into a space, EX-3), and a setting is
+  listed exactly when every word finds it. A word that starts with `@`
+  is a filter: it finds a setting that has a tag beginning with the
+  word. Any other word finds a setting whose text holds it: its section,
+  title, description, key and extra search words, case-folded. The
+  settings listed keep the order they have without a query, so a section
+  never moves. The tags are `@modified` (the edited scope's file sets
+  it), `@tag:<tag>`, `@id:<key>`, `@scope:<scope>` for each scope that
+  may hold it, and `@feature:<module>`. Matching the beginning of a tag
+  lets a filter work while it is typed (**proposed**). Decided in the
+  core ([verification.md](verification.md#55-settings-search)).
+- **Widgets by type.** The value type's own schema picks the widget: a
+  checkbox for a boolean, a drop-down list with each choice's
+  description for an enum, a text field for text, a bounded number, a
+  list of words and, as JSON, a map. Nothing is written by hand for a
+  setting. A choice and a checkbox write at once; a text field writes on
+  `enter`.
+- **No setting is refused for its scope.** The scope tabs read "All
+  profiles" for the application's file, "Profile: " with the profile's
+  name, and the account, and an editor opens on the profile. A setting
+  the edited file may not hold is edited in the nearest scope that may
+  hold it, broader ones first and then narrower, from whichever tab is
+  open, and says whom the change applies to ("Applies to all profiles").
+  A set is written there. A reset removes the setting from the edited
+  file where that file sets it, so that a stray value can be cleared,
+  and otherwise from the file a set would go to; it never touches a
+  third file. The modified bar and `@modified` follow the same file as
+  the reset. Which scope that is is decided in the core. A scope that
+  may hold only the empty set counts as one that may hold the setting,
+  and the store refuses a value that does not fit. Only policy makes a
+  row read-only.
+- **Every mouse affordance is an action** (D25). `settings_editor::Set`
+  writes a value named by its text, which is what a click on a checkbox
+  or a choice dispatches and what automation uses.
+- **A settings button** stands in the window bar beside the docks'
+  buttons, where it is in reach whether or not the navigator is shown
+  (**proposed**; the owner named the space rail's foot as the
+  alternative).
+
+Reason: the owner's request. Taking the widget from the schema keeps
+[configuration.md](configuration.md#the-settings-ui)'s rule that no
+hand-written table of settings exists, so a new setting gets its control
+without a change to the editor.

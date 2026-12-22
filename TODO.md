@@ -1378,6 +1378,34 @@ What M6 built is under Done. What is left of the rules in
       Done when the test exists, fails on the frozen spec's stub and
       passes on the proved body.
 
+- [ ] Settings search, component 55 (SE-1 to SE-8;
+      [verification.md §55](docs/verification.md#55-settings-search),
+      [D150](docs/architecture.md#decision-records)): the spec of
+      `kyubi-core::settings_search` (`settings_listed` and
+      `nearest_scope`) was frozen on 2026-12-21 (ledger entry "Settings
+      search"), audited by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) and left as it was.
+      The verus-prover proved the two bodies and the six lemmas the same
+      day (ledger entry "Settings search, verified"). The shell's caller
+      is `kyubi-ui`'s `settings_editor`. Left: the independent mutation
+      pass ([D84](docs/architecture.md#decision-records)) over the
+      misreadings and slips the ledger entry plans. Done when the
+      mutation pass has run with each survivor fixed or explained.
+
+- [ ] The settings search's property test (SE-1 to SE-7;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-ui`, written from D150
+      without reading `settings_search`'s specification functions:
+      random queries of plain words and `@` words, parted by spaces and
+      tabs, over random settings with small alphabets, against a
+      reference written with the standard library (`split`,
+      `str::contains`, `str::starts_with`); D150's tags typed one
+      character at a time, the list never growing; and every list of up
+      to five scopes with every edited place, one past the end included,
+      against D150's sentence on the nearest scope that may hold a
+      setting. Done when the test exists, fails on the frozen spec's
+      stubs and passes on the proved bodies.
+
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
   L1-12, and [L2](docs/audits/2026-12-16-core-specs/L2.md), L2-1 to
@@ -6036,7 +6064,8 @@ What M6 built is under Done. What is left of the rules in
       - Oracles not yet judged: a press acts on the entry last drawn
         under it (only enter is judged, by `opened_as_shown`); "on
         nothing that is not drawn"; state tied to a selection beyond
-        new-tab and navigator selections.
+        new-tab and navigator selections; the selected element's bounds lie
+        within its panel's after a step that moves the selection (B100).
       - Mutants of B5, B8, B10 and B15 not yet run. B8 should fall to
         the claims oracle with the reloader failing; B5 needs a full
         ring and B10 a wheel scroll, which the walk does not take; B15
@@ -9093,25 +9122,53 @@ What is left:
       built-in `private` profile; `NSWindow.sharingType` on macOS and
       the "no effect" label on Linux.
 
-- [ ] The settings editor beyond its first form. Built (M3, 2026-12-01):
-      `kyubi_ui::settings_editor`, opened by `workspace::OpenSettings`
-      for the focused panel's context, editing the application, profile
-      and account files through `Settings::write`
+- [ ] The settings editor beyond its second form. Built (M3, 2026-12-01;
+      rebuilt 2026-12-21, D150): `kyubi_ui::settings_editor`, opened by
+      `workspace::OpenSettings` or the window bar's settings button for
+      the focused panel's context, editing the application, profile and
+      account files through `Settings::write`, with a scrolling list
+      under section headings, search with `@modified`, `@tag:`,
+      `@scope:`, `@id:` and `@feature:`, and a checkbox, drop-down list
+      or text field by the value's type
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#settingseditor)).
       Left, from
-      [configuration.md](docs/configuration.md#the-settings-ui): search
-      and its `@` filters; a widget per type (toggle, dropdown with
-      per-variant descriptions, bounded number, list and map editors) in
-      place of the JSON text field; the row menu (copy ID, copy as
-      JSONC, YAML or TOML, open in file); space, room and
-      condition-block targets and the user's lock file; fan-out to all
-      accounts in a room; the confirmation before moving a
-      security-ordered setting toward its unsafe end; hiding deprecated
-      settings; mouse affordances with their actions (D25); the settings
-      text view and the Problems panel; and writes off the UI thread. A
-      file edited outside kyubi is seen only at the next start until the
-      watcher exists (the settings store item below). Done when each is
-      built or dropped from configuration.md.
+      [configuration.md](docs/configuration.md#the-settings-ui): the
+      filters `@stored:`, `@managed` and `@deprecated`; an editor for a
+      map's entries in place of JSON; the row menu ("Use for all
+      profiles" (D145), copy ID, copy as JSONC, YAML or TOML, open in
+      file); space, room and condition-block targets and the user's lock
+      file; fan-out to all accounts in a room; the confirmation before
+      moving a security-ordered setting toward its unsafe end; hiding
+      deprecated settings; the settings text view and the Problems
+      panel; and writes off the UI thread. A file edited outside kyubi
+      is seen only at the next start until the watcher exists (the
+      settings store item below). Done when each is built or dropped
+      from configuration.md.
+
+- [ ] Settings per profile, account and room
+      ([D145, D146](docs/architecture.md#decision-records),
+      [plan](docs/plans/settings-scopes.md#work)). Built 2026-12-21: the
+      max scopes, and every reader resolves for its window's or
+      account's profile. Built 2026-12-22: the editor's "All profiles"
+      (D150). One room's values can still only be written by hand, under
+      its real ID, and a profile the account manager was not told of at
+      the start refuses every login without Tor, saying that
+      `network.require_tor` is on. It is told of `default`, the
+      registry's profiles and those with a settings directory, so a
+      profile made while kyubi runs, or an empty one without a
+      directory, needs its settings resolved when the login asks, before
+      profiles can be made in the app. `switch_profile_now`, which
+      nothing calls yet, lifts the capture exclusion of the profile it
+      leaves before that profile's last frame is replaced: lift it only
+      after the new profile's first frame, by a rule beside SC-1 to
+      SC-3, with a test, before a switch is offered. To do, in the
+      plan's order: the core's rule for an unreadable file, then the
+      sealed room settings, their writes through the account actor and
+      the move of old tables; the editor's room and space targets;
+      presets; the two-window theme test (Q424). Q422 and Q423 are open.
+      Done when a view test sets a setting on two profiles and one room
+      and each context reads its own value, and a test shows that no
+      file under `<config>` holds a room ID after a room edit.
 
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope

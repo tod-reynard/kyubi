@@ -10,7 +10,7 @@ expression: s
     "accounts.marker_tag": {
       "type": "string",
       "maxLength": 3,
-      "title": "Marker tag",
+      "title": "Account tag",
       "description": "A short tag of up to three characters shown beside the marker's\ncolour. Empty shows the account's label instead.",
       "markdownDescription": "A short tag of up to three characters shown beside the marker's\ncolour. Empty shows the account's label instead.",
       "default": "",
@@ -54,20 +54,20 @@ expression: s
         "Twemoji, bundled with kyubi.",
         "OpenMoji, bundled with kyubi."
       ],
-      "title": "Emoji",
+      "title": "Emoji style",
       "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
       "default": "system",
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
     "appearance.expand_palette": {
       "type": "boolean",
-      "title": "Expand palette",
+      "title": "More identity colours",
       "description": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
       "markdownDescription": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -89,10 +89,10 @@ expression: s
         "The theme's accent.",
         "A neutral grey."
       ],
-      "title": "Focus border",
+      "title": "Focused panel's border",
       "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
       "default": "room",
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -102,7 +102,7 @@ expression: s
       "description": "An account's fallback avatar in the account manager.",
       "markdownDescription": "An account's fallback avatar in the account manager.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -112,7 +112,7 @@ expression: s
       "description": "The swatch beside an account's tag or ID in lists and headers.",
       "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -122,7 +122,7 @@ expression: s
       "description": "An account's fallback avatar in the account rail.",
       "markdownDescription": "An account's fallback avatar in the account rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -132,7 +132,7 @@ expression: s
       "description": "The mark under the chosen account in the account rail.",
       "markdownDescription": "The mark under the chosen account in the account rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -142,7 +142,7 @@ expression: s
       "description": "The dot on an account with a panel open, in the account rail.",
       "markdownDescription": "The dot on an account with a panel open, in the account rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -152,7 +152,7 @@ expression: s
       "description": "The accent bar down the left of the composer, in the account's\ncolour.",
       "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -162,7 +162,7 @@ expression: s
       "description": "The account's fallback avatar in the composer.",
       "markdownDescription": "The account's fallback avatar in the composer.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -172,7 +172,7 @@ expression: s
       "description": "The room's address in the composer's placeholder text.",
       "markdownDescription": "The room's address in the composer's placeholder text.",
       "default": false,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -182,7 +182,7 @@ expression: s
       "description": "The account's user ID in the composer's placeholder text.",
       "markdownDescription": "The account's user ID in the composer's placeholder text.",
       "default": false,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -192,7 +192,7 @@ expression: s
       "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
       "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -202,7 +202,7 @@ expression: s
       "description": "A room's fallback avatar in the room list.",
       "markdownDescription": "A room's fallback avatar in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -212,7 +212,7 @@ expression: s
       "description": "The mark beside the open room in the room list.",
       "markdownDescription": "The mark beside the open room in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -222,7 +222,7 @@ expression: s
       "description": "A room's name in the room list.",
       "markdownDescription": "A room's name in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -232,7 +232,7 @@ expression: s
       "description": "The space's fallback avatar at the top of the room list.",
       "markdownDescription": "The space's fallback avatar at the top of the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -242,7 +242,7 @@ expression: s
       "description": "The space's name at the top of the room list.",
       "markdownDescription": "The space's name at the top of the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -252,7 +252,7 @@ expression: s
       "description": "A subspace's fallback avatar in the room list.",
       "markdownDescription": "A subspace's fallback avatar in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -262,7 +262,7 @@ expression: s
       "description": "A subspace's name in the room list.",
       "markdownDescription": "A subspace's name in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -272,7 +272,7 @@ expression: s
       "description": "A space's fallback avatar in the space rail.",
       "markdownDescription": "A space's fallback avatar in the space rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -282,7 +282,7 @@ expression: s
       "description": "The mark beside the chosen space in the space rail.",
       "markdownDescription": "The mark beside the chosen space in the space rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -292,7 +292,7 @@ expression: s
       "description": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
       "markdownDescription": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -302,7 +302,7 @@ expression: s
       "description": "An account's fallback avatar in the status bar.",
       "markdownDescription": "An account's fallback avatar in the status bar.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -312,7 +312,7 @@ expression: s
       "description": "An account's fallback avatar on the tab of a panel it is in.",
       "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -322,7 +322,7 @@ expression: s
       "description": "A room's fallback avatar on its tab.",
       "markdownDescription": "A room's fallback avatar on its tab.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -332,7 +332,7 @@ expression: s
       "description": "The mark over the active tab.",
       "markdownDescription": "The mark over the active tab.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -342,7 +342,7 @@ expression: s
       "description": "A room's name on its tab.",
       "markdownDescription": "A room's name on its tab.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -352,7 +352,7 @@ expression: s
       "description": "People's fallback avatars in the timeline.",
       "markdownDescription": "People's fallback avatars in the timeline.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -362,7 +362,7 @@ expression: s
       "description": "The pills of @-mentions in messages.",
       "markdownDescription": "The pills of @-mentions in messages.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -372,7 +372,7 @@ expression: s
       "description": "People's display names in the timeline.",
       "markdownDescription": "People's display names in the timeline.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -382,7 +382,7 @@ expression: s
       "description": "The accent bar down the left of the room's title bar.",
       "markdownDescription": "The accent bar down the left of the room's title bar.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -392,7 +392,7 @@ expression: s
       "description": "The room's fallback avatar in its title bar.",
       "markdownDescription": "The room's fallback avatar in its title bar.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -402,7 +402,7 @@ expression: s
       "description": "The room's name in its title bar.",
       "markdownDescription": "The room's name in its title bar.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -412,7 +412,7 @@ expression: s
       "description": "An account's fallback avatar in the verification panel.",
       "markdownDescription": "An account's fallback avatar in the verification panel.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -434,10 +434,10 @@ expression: s
         "Always light.",
         "Always dark."
       ],
-      "title": "Mode",
+      "title": "Colour mode",
       "markdownDescription": "Whether kyubi is light, dark, or follows the system.",
       "default": "system",
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -459,7 +459,7 @@ expression: s
         "Ask before the first send of the session.",
         "Ask before every send."
       ],
-      "title": "Confirm send",
+      "title": "Confirm before sending",
       "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
       "default": "never",
       "x-kyubi-max-scope": "room",
@@ -494,7 +494,7 @@ expression: s
       "items": {
         "type": "string"
       },
-      "title": "Languages",
+      "title": "Spelling languages",
       "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
       "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
       "default": [],
@@ -517,7 +517,7 @@ expression: s
         "Download the whole backup once, after you recover this device with\nyour recovery key. A message whose key reaches the backup later\nstays unreadable on this device.",
         "Download the whole backup once after you recover, and also fetch a\nmissing key from the backup for each message that cannot be read,\nfor keys another of your devices backs up later. Each fetch is a\nrequest to your homeserver about one message's key."
       ],
-      "title": "Backup download",
+      "title": "Download keys from the backup",
       "markdownDescription": "When this account downloads room keys from its key backup. Read when\nthe account starts, so a change applies to accounts added or started\nafter it.",
       "default": "once",
       "x-kyubi-max-scope": "account",
@@ -551,7 +551,7 @@ expression: s
         "Cross-signed devices, and also messages from sessions older than the\nrecord of which device sent them.",
         "Any device. A message from a device its owner has not signed is\nshown with a warning shield before its time (D135)."
       ],
-      "title": "Receive from",
+      "title": "Decrypt messages from",
       "markdownDescription": "Which devices this account decrypts messages from: only cross-signed\nones, those and sessions older than the record of the sending device,\nor any device. It also decides which messages another account of this\nprofile decrypts for this one are shown. A narrower scope can make it\nstricter, never looser. Read when the account starts, so a change\napplies to accounts added or started after it.",
       "default": "any-device",
       "x-kyubi-max-scope": "account",
@@ -586,7 +586,7 @@ expression: s
         "Devices their owner has signed with their cross-signing identity.\nUsers without such an identity cannot read what you send.",
         "Every device of every member, signed or not."
       ],
-      "title": "Send to",
+      "title": "Share room keys with",
       "markdownDescription": "Which devices this account shares its room keys with when it sends\nan encrypted message, and the history it shares when it invites\nsomeone: only verified ones, cross-signed ones, or every device. A\ndevice left out cannot read what this account sends. A narrower scope\ncan make it stricter, never looser. Read when the account starts, so a\nchange applies to accounts added or started after it.",
       "default": "cross-signed-devices",
       "x-kyubi-max-scope": "account",
@@ -672,7 +672,7 @@ expression: s
     },
     "key_pool.enabled": {
       "type": "boolean",
-      "title": "Enabled",
+      "title": "Decrypt with other accounts",
       "description": "Let another signed-in account of this profile decrypt, on this\nmachine, a message this account has no key for. The message is shown\nwith a badge naming that account, and replying to, quoting or\nreacting to it asks first. Nothing is sent and no key is copied.",
       "markdownDescription": "Let another signed-in account of this profile decrypt, on this\nmachine, a message this account has no key for. The message is shown\nwith a badge naming that account, and replying to, quoting or\nreacting to it asks first. Nothing is sent and no key is copied.",
       "default": true,
@@ -688,7 +688,7 @@ expression: s
     },
     "keyboard.hint_alphabet": {
       "type": "string",
-      "title": "Hint alphabet",
+      "title": "Hint letters",
       "description": "The letters hint mode (secondary-j) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
       "markdownDescription": "The letters hint mode (`secondary-j`) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
       "default": "asdfghjklqwertyuiop",
@@ -714,7 +714,7 @@ expression: s
         "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys.",
         "Arrow keys and the usual shortcuts of desktop applications."
       ],
-      "title": "Preset",
+      "title": "Keymap preset",
       "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
       "default": "kyubi",
       "x-kyubi-max-scope": "application",
@@ -723,7 +723,7 @@ expression: s
     },
     "log.filter": {
       "type": "string",
-      "title": "Filter",
+      "title": "Log filter",
       "description": "Which log records are kept, in EnvFilter directive syntax: info\nfor kyubi itself and warn for everything else by default.\n\nkyubi --log-filter overrides this for one run, and the log view\ncan set it until kyubi exits. No filter turns off the redaction of\nthe records it keeps.",
       "markdownDescription": "Which log records are kept, in `EnvFilter` directive syntax: `info`\nfor kyubi itself and `warn` for everything else by default.\n\n`kyubi --log-filter` overrides this for one run, and the log view\ncan set it until kyubi exits. No filter turns off the redaction of\nthe records it keeps.",
       "default": "warn,kyubi=info",
@@ -734,11 +734,11 @@ expression: s
     },
     "network.direct.ipv4_only": {
       "type": "boolean",
-      "title": "Ipv4 only",
+      "title": "Connect over IPv4 only",
       "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
       "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
       "default": false,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -748,11 +748,11 @@ expression: s
     },
     "network.require_tor": {
       "type": "boolean",
-      "title": "Require tor",
-      "description": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
-      "markdownDescription": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
+      "title": "Require Tor",
+      "description": "Require Tor for every account, or for a profile's accounts when set\non the profile. Accounts that do not use Tor do not start while this\nis on. A profile can add the requirement, never remove it.",
+      "markdownDescription": "Require Tor for every account, or for a profile's accounts when set\non the profile. Accounts that do not use Tor do not start while this\nis on. A profile can add the requirement, never remove it.",
       "default": false,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "tighten-only",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -766,7 +766,7 @@ expression: s
     },
     "network.tor.detect_environment": {
       "type": "boolean",
-      "title": "Detect environment",
+      "title": "Detect Tails and Whonix",
       "description": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
       "markdownDescription": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
       "default": true,
@@ -795,7 +795,7 @@ expression: s
         "The sender's name as well.",
         "The message text as well, outside encrypted rooms."
       ],
-      "title": "Content",
+      "title": "Notification content",
       "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
       "default": "generic",
       "x-kyubi-max-scope": "room",
@@ -814,7 +814,7 @@ expression: s
     },
     "notifications.enabled": {
       "type": "boolean",
-      "title": "Enabled",
+      "title": "Desktop notifications",
       "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
       "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
       "default": true,
@@ -825,7 +825,7 @@ expression: s
     },
     "notifications.from_own_accounts": {
       "type": "boolean",
-      "title": "From own accounts",
+      "title": "Notify for my own accounts",
       "description": "Notify for messages that another of your accounts here sent.",
       "markdownDescription": "Notify for messages that another of your accounts here sent.",
       "default": false,
@@ -835,7 +835,7 @@ expression: s
     },
     "notifications.images": {
       "type": "boolean",
-      "title": "Images",
+      "title": "Show the sender's picture",
       "description": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
       "markdownDescription": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
       "default": false,
@@ -851,7 +851,7 @@ expression: s
     },
     "notifications.muted": {
       "type": "boolean",
-      "title": "Muted",
+      "title": "Mute this account",
       "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
       "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
       "default": false,
@@ -861,7 +861,7 @@ expression: s
     },
     "notifications.show_account": {
       "type": "boolean",
-      "title": "Show account",
+      "title": "Name the account",
       "description": "Name the account a notification is for.",
       "markdownDescription": "Name the account a notification is for.",
       "default": true,
@@ -891,7 +891,7 @@ expression: s
       "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
       "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
       "default": 85,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -922,7 +922,7 @@ expression: s
       "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
       "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
       "default": 2048,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -931,7 +931,7 @@ expression: s
     },
     "privacy.attachments.original_quality": {
       "type": "boolean",
-      "title": "Original quality",
+      "title": "Keep original quality",
       "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
       "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
       "default": false,
@@ -963,12 +963,18 @@ expression: s
       "title": "Show the review",
       "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
       "default": "always",
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
         "privacy"
-      ]
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "always",
+          "when-unclean"
+        ]
+      }
     },
     "privacy.attachments.strip": {
       "type": "boolean",
@@ -1001,7 +1007,7 @@ expression: s
         "Refuse to send it.",
         "Ask before sending it as it is."
       ],
-      "title": "Unstrippable",
+      "title": "When metadata cannot be removed",
       "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
       "default": "ask",
       "x-kyubi-max-scope": "room",
@@ -1019,7 +1025,7 @@ expression: s
     },
     "privacy.clipboard.mark_messages": {
       "type": "boolean",
-      "title": "Mark messages",
+      "title": "Mark copied messages as sensitive",
       "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
       "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
       "default": false,
@@ -1041,7 +1047,7 @@ expression: s
       "description": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
       "markdownDescription": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
       "default": 45,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -1079,7 +1085,7 @@ expression: s
         "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
         "Load media everywhere, including invites and previews."
       ],
-      "title": "Autoload",
+      "title": "Load media automatically",
       "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "default": "joined",
       "x-kyubi-max-scope": "room",
@@ -1099,7 +1105,7 @@ expression: s
     },
     "privacy.media.autoload_other_servers": {
       "type": "boolean",
-      "title": "Autoload other servers",
+      "title": "Load media from other servers",
       "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
       "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
       "default": true,
@@ -1116,7 +1122,7 @@ expression: s
     },
     "privacy.receipts.public": {
       "type": "boolean",
-      "title": "Public",
+      "title": "Send public read receipts",
       "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
       "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
       "default": false,
@@ -1132,7 +1138,7 @@ expression: s
     },
     "privacy.screen_capture.exclude": {
       "type": "boolean",
-      "title": "Exclude",
+      "title": "Hide windows from screen capture",
       "description": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
       "markdownDescription": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
       "default": "(platform)",
@@ -1160,7 +1166,7 @@ expression: s
     },
     "privacy.typing.send": {
       "type": "boolean",
-      "title": "Send",
+      "title": "Send typing notices",
       "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
       "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
       "default": false,
@@ -1215,7 +1221,7 @@ expression: s
         ],
         "description": "How an event type is shown in the timeline."
       },
-      "title": "Event visibility",
+      "title": "Events shown, by type",
       "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
       "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
       "default": {},
@@ -1225,7 +1231,7 @@ expression: s
     },
     "timeline.show_membership_events": {
       "type": "boolean",
-      "title": "Show membership events",
+      "title": "Show membership changes",
       "description": "Show joins, leaves, invites and other membership changes.",
       "markdownDescription": "Show joins, leaves, invites and other membership changes.",
       "default": true,
@@ -1251,7 +1257,7 @@ expression: s
         "A one-line note naming the event's type.",
         "Nothing."
       ],
-      "title": "Unsupported events",
+      "title": "Events kyubi cannot show",
       "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
       "default": "show",
       "x-kyubi-max-scope": "room",
@@ -1261,7 +1267,7 @@ expression: s
     "window.default_profile": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
-      "title": "Default profile",
+      "title": "Profile of new windows",
       "description": "The profile a new window opens with, unless kyubi --profile names\none or the window is restored with its own.",
       "markdownDescription": "The profile a new window opens with, unless `kyubi --profile` names\none or the window is restored with its own.",
       "default": "default",
@@ -1275,7 +1281,7 @@ expression: s
         "marker_tag": {
           "type": "string",
           "maxLength": 3,
-          "title": "Marker tag",
+          "title": "Account tag",
           "description": "A short tag of up to three characters shown beside the marker's\ncolour. Empty shows the account's label instead.",
           "markdownDescription": "A short tag of up to three characters shown beside the marker's\ncolour. Empty shows the account's label instead.",
           "default": "",
@@ -1331,20 +1337,20 @@ expression: s
             "Twemoji, bundled with kyubi.",
             "OpenMoji, bundled with kyubi."
           ],
-          "title": "Emoji",
+          "title": "Emoji style",
           "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
           "default": "system",
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
         "expand_palette": {
           "type": "boolean",
-          "title": "Expand palette",
+          "title": "More identity colours",
           "description": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
           "markdownDescription": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1366,10 +1372,10 @@ expression: s
             "The theme's accent.",
             "A neutral grey."
           ],
-          "title": "Focus border",
+          "title": "Focused panel's border",
           "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
           "default": "room",
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1379,7 +1385,7 @@ expression: s
           "description": "An account's fallback avatar in the account manager.",
           "markdownDescription": "An account's fallback avatar in the account manager.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1389,7 +1395,7 @@ expression: s
           "description": "The swatch beside an account's tag or ID in lists and headers.",
           "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1399,7 +1405,7 @@ expression: s
           "description": "An account's fallback avatar in the account rail.",
           "markdownDescription": "An account's fallback avatar in the account rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1409,7 +1415,7 @@ expression: s
           "description": "The mark under the chosen account in the account rail.",
           "markdownDescription": "The mark under the chosen account in the account rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1419,7 +1425,7 @@ expression: s
           "description": "The dot on an account with a panel open, in the account rail.",
           "markdownDescription": "The dot on an account with a panel open, in the account rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1429,7 +1435,7 @@ expression: s
           "description": "The accent bar down the left of the composer, in the account's\ncolour.",
           "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1439,7 +1445,7 @@ expression: s
           "description": "The account's fallback avatar in the composer.",
           "markdownDescription": "The account's fallback avatar in the composer.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1449,7 +1455,7 @@ expression: s
           "description": "The room's address in the composer's placeholder text.",
           "markdownDescription": "The room's address in the composer's placeholder text.",
           "default": false,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1459,7 +1465,7 @@ expression: s
           "description": "The account's user ID in the composer's placeholder text.",
           "markdownDescription": "The account's user ID in the composer's placeholder text.",
           "default": false,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1469,7 +1475,7 @@ expression: s
           "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
           "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1479,7 +1485,7 @@ expression: s
           "description": "A room's fallback avatar in the room list.",
           "markdownDescription": "A room's fallback avatar in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1489,7 +1495,7 @@ expression: s
           "description": "The mark beside the open room in the room list.",
           "markdownDescription": "The mark beside the open room in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1499,7 +1505,7 @@ expression: s
           "description": "A room's name in the room list.",
           "markdownDescription": "A room's name in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1509,7 +1515,7 @@ expression: s
           "description": "The space's fallback avatar at the top of the room list.",
           "markdownDescription": "The space's fallback avatar at the top of the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1519,7 +1525,7 @@ expression: s
           "description": "The space's name at the top of the room list.",
           "markdownDescription": "The space's name at the top of the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1529,7 +1535,7 @@ expression: s
           "description": "A subspace's fallback avatar in the room list.",
           "markdownDescription": "A subspace's fallback avatar in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1539,7 +1545,7 @@ expression: s
           "description": "A subspace's name in the room list.",
           "markdownDescription": "A subspace's name in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1549,7 +1555,7 @@ expression: s
           "description": "A space's fallback avatar in the space rail.",
           "markdownDescription": "A space's fallback avatar in the space rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1559,7 +1565,7 @@ expression: s
           "description": "The mark beside the chosen space in the space rail.",
           "markdownDescription": "The mark beside the chosen space in the space rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1569,7 +1575,7 @@ expression: s
           "description": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
           "markdownDescription": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1579,7 +1585,7 @@ expression: s
           "description": "An account's fallback avatar in the status bar.",
           "markdownDescription": "An account's fallback avatar in the status bar.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1589,7 +1595,7 @@ expression: s
           "description": "An account's fallback avatar on the tab of a panel it is in.",
           "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1599,7 +1605,7 @@ expression: s
           "description": "A room's fallback avatar on its tab.",
           "markdownDescription": "A room's fallback avatar on its tab.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1609,7 +1615,7 @@ expression: s
           "description": "The mark over the active tab.",
           "markdownDescription": "The mark over the active tab.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1619,7 +1625,7 @@ expression: s
           "description": "A room's name on its tab.",
           "markdownDescription": "A room's name on its tab.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1629,7 +1635,7 @@ expression: s
           "description": "People's fallback avatars in the timeline.",
           "markdownDescription": "People's fallback avatars in the timeline.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1639,7 +1645,7 @@ expression: s
           "description": "The pills of @-mentions in messages.",
           "markdownDescription": "The pills of @-mentions in messages.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1649,7 +1655,7 @@ expression: s
           "description": "People's display names in the timeline.",
           "markdownDescription": "People's display names in the timeline.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1659,7 +1665,7 @@ expression: s
           "description": "The accent bar down the left of the room's title bar.",
           "markdownDescription": "The accent bar down the left of the room's title bar.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1669,7 +1675,7 @@ expression: s
           "description": "The room's fallback avatar in its title bar.",
           "markdownDescription": "The room's fallback avatar in its title bar.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1679,7 +1685,7 @@ expression: s
           "description": "The room's name in its title bar.",
           "markdownDescription": "The room's name in its title bar.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1689,7 +1695,7 @@ expression: s
           "description": "An account's fallback avatar in the verification panel.",
           "markdownDescription": "An account's fallback avatar in the verification panel.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1711,10 +1717,10 @@ expression: s
             "Always light.",
             "Always dark."
           ],
-          "title": "Mode",
+          "title": "Colour mode",
           "markdownDescription": "Whether kyubi is light, dark, or follows the system.",
           "default": "system",
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1727,7 +1733,7 @@ expression: s
               "description": "An account's fallback avatar in the account manager.",
               "markdownDescription": "An account's fallback avatar in the account manager.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1737,7 +1743,7 @@ expression: s
               "description": "The swatch beside an account's tag or ID in lists and headers.",
               "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1747,7 +1753,7 @@ expression: s
               "description": "An account's fallback avatar in the account rail.",
               "markdownDescription": "An account's fallback avatar in the account rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1757,7 +1763,7 @@ expression: s
               "description": "The mark under the chosen account in the account rail.",
               "markdownDescription": "The mark under the chosen account in the account rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1767,7 +1773,7 @@ expression: s
               "description": "The dot on an account with a panel open, in the account rail.",
               "markdownDescription": "The dot on an account with a panel open, in the account rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1777,7 +1783,7 @@ expression: s
               "description": "The accent bar down the left of the composer, in the account's\ncolour.",
               "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1787,7 +1793,7 @@ expression: s
               "description": "The account's fallback avatar in the composer.",
               "markdownDescription": "The account's fallback avatar in the composer.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1797,7 +1803,7 @@ expression: s
               "description": "The room's address in the composer's placeholder text.",
               "markdownDescription": "The room's address in the composer's placeholder text.",
               "default": false,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1807,7 +1813,7 @@ expression: s
               "description": "The account's user ID in the composer's placeholder text.",
               "markdownDescription": "The account's user ID in the composer's placeholder text.",
               "default": false,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1817,7 +1823,7 @@ expression: s
               "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
               "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1827,7 +1833,7 @@ expression: s
               "description": "A room's fallback avatar in the room list.",
               "markdownDescription": "A room's fallback avatar in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1837,7 +1843,7 @@ expression: s
               "description": "The mark beside the open room in the room list.",
               "markdownDescription": "The mark beside the open room in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1847,7 +1853,7 @@ expression: s
               "description": "A room's name in the room list.",
               "markdownDescription": "A room's name in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1857,7 +1863,7 @@ expression: s
               "description": "The space's fallback avatar at the top of the room list.",
               "markdownDescription": "The space's fallback avatar at the top of the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1867,7 +1873,7 @@ expression: s
               "description": "The space's name at the top of the room list.",
               "markdownDescription": "The space's name at the top of the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1877,7 +1883,7 @@ expression: s
               "description": "A subspace's fallback avatar in the room list.",
               "markdownDescription": "A subspace's fallback avatar in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1887,7 +1893,7 @@ expression: s
               "description": "A subspace's name in the room list.",
               "markdownDescription": "A subspace's name in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1897,7 +1903,7 @@ expression: s
               "description": "A space's fallback avatar in the space rail.",
               "markdownDescription": "A space's fallback avatar in the space rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1907,7 +1913,7 @@ expression: s
               "description": "The mark beside the chosen space in the space rail.",
               "markdownDescription": "The mark beside the chosen space in the space rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1917,7 +1923,7 @@ expression: s
               "description": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
               "markdownDescription": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1927,7 +1933,7 @@ expression: s
               "description": "An account's fallback avatar in the status bar.",
               "markdownDescription": "An account's fallback avatar in the status bar.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1937,7 +1943,7 @@ expression: s
               "description": "An account's fallback avatar on the tab of a panel it is in.",
               "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1947,7 +1953,7 @@ expression: s
               "description": "A room's fallback avatar on its tab.",
               "markdownDescription": "A room's fallback avatar on its tab.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1957,7 +1963,7 @@ expression: s
               "description": "The mark over the active tab.",
               "markdownDescription": "The mark over the active tab.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1967,7 +1973,7 @@ expression: s
               "description": "A room's name on its tab.",
               "markdownDescription": "A room's name on its tab.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1977,7 +1983,7 @@ expression: s
               "description": "People's fallback avatars in the timeline.",
               "markdownDescription": "People's fallback avatars in the timeline.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1987,7 +1993,7 @@ expression: s
               "description": "The pills of @-mentions in messages.",
               "markdownDescription": "The pills of @-mentions in messages.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1997,7 +2003,7 @@ expression: s
               "description": "People's display names in the timeline.",
               "markdownDescription": "People's display names in the timeline.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -2007,7 +2013,7 @@ expression: s
               "description": "The accent bar down the left of the room's title bar.",
               "markdownDescription": "The accent bar down the left of the room's title bar.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -2017,7 +2023,7 @@ expression: s
               "description": "The room's fallback avatar in its title bar.",
               "markdownDescription": "The room's fallback avatar in its title bar.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -2027,7 +2033,7 @@ expression: s
               "description": "The room's name in its title bar.",
               "markdownDescription": "The room's name in its title bar.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -2037,7 +2043,7 @@ expression: s
               "description": "An account's fallback avatar in the verification panel.",
               "markdownDescription": "An account's fallback avatar in the verification panel.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             }
@@ -2068,7 +2074,7 @@ expression: s
             "Ask before the first send of the session.",
             "Ask before every send."
           ],
-          "title": "Confirm send",
+          "title": "Confirm before sending",
           "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "default": "never",
           "x-kyubi-max-scope": "room",
@@ -2103,7 +2109,7 @@ expression: s
           "items": {
             "type": "string"
           },
-          "title": "Languages",
+          "title": "Spelling languages",
           "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
           "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
           "default": [],
@@ -2120,7 +2126,7 @@ expression: s
               "items": {
                 "type": "string"
               },
-              "title": "Languages",
+              "title": "Spelling languages",
               "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
               "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
               "default": [],
@@ -2152,7 +2158,7 @@ expression: s
             "Download the whole backup once, after you recover this device with\nyour recovery key. A message whose key reaches the backup later\nstays unreadable on this device.",
             "Download the whole backup once after you recover, and also fetch a\nmissing key from the backup for each message that cannot be read,\nfor keys another of your devices backs up later. Each fetch is a\nrequest to your homeserver about one message's key."
           ],
-          "title": "Backup download",
+          "title": "Download keys from the backup",
           "markdownDescription": "When this account downloads room keys from its key backup. Read when\nthe account starts, so a change applies to accounts added or started\nafter it.",
           "default": "once",
           "x-kyubi-max-scope": "account",
@@ -2186,7 +2192,7 @@ expression: s
             "Cross-signed devices, and also messages from sessions older than the\nrecord of which device sent them.",
             "Any device. A message from a device its owner has not signed is\nshown with a warning shield before its time (D135)."
           ],
-          "title": "Receive from",
+          "title": "Decrypt messages from",
           "markdownDescription": "Which devices this account decrypts messages from: only cross-signed\nones, those and sessions older than the record of the sending device,\nor any device. It also decides which messages another account of this\nprofile decrypts for this one are shown. A narrower scope can make it\nstricter, never looser. Read when the account starts, so a change\napplies to accounts added or started after it.",
           "default": "any-device",
           "x-kyubi-max-scope": "account",
@@ -2221,7 +2227,7 @@ expression: s
             "Devices their owner has signed with their cross-signing identity.\nUsers without such an identity cannot read what you send.",
             "Every device of every member, signed or not."
           ],
-          "title": "Send to",
+          "title": "Share room keys with",
           "markdownDescription": "Which devices this account shares its room keys with when it sends\nan encrypted message, and the history it shares when it invites\nsomeone: only verified ones, cross-signed ones, or every device. A\ndevice left out cannot read what this account sends. A narrower scope\ncan make it stricter, never looser. Read when the account starts, so a\nchange applies to accounts added or started after it.",
           "default": "cross-signed-devices",
           "x-kyubi-max-scope": "account",
@@ -2366,7 +2372,7 @@ expression: s
       "properties": {
         "enabled": {
           "type": "boolean",
-          "title": "Enabled",
+          "title": "Decrypt with other accounts",
           "description": "Let another signed-in account of this profile decrypt, on this\nmachine, a message this account has no key for. The message is shown\nwith a badge naming that account, and replying to, quoting or\nreacting to it asks first. Nothing is sent and no key is copied.",
           "markdownDescription": "Let another signed-in account of this profile decrypt, on this\nmachine, a message this account has no key for. The message is shown\nwith a badge naming that account, and replying to, quoting or\nreacting to it asks first. Nothing is sent and no key is copied.",
           "default": true,
@@ -2388,7 +2394,7 @@ expression: s
       "properties": {
         "hint_alphabet": {
           "type": "string",
-          "title": "Hint alphabet",
+          "title": "Hint letters",
           "description": "The letters hint mode (secondary-j) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
           "markdownDescription": "The letters hint mode (`secondary-j`) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
           "default": "asdfghjklqwertyuiop",
@@ -2420,7 +2426,7 @@ expression: s
             "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys.",
             "Arrow keys and the usual shortcuts of desktop applications."
           ],
-          "title": "Preset",
+          "title": "Keymap preset",
           "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
           "default": "kyubi",
           "x-kyubi-max-scope": "application",
@@ -2435,7 +2441,7 @@ expression: s
       "properties": {
         "filter": {
           "type": "string",
-          "title": "Filter",
+          "title": "Log filter",
           "description": "Which log records are kept, in EnvFilter directive syntax: info\nfor kyubi itself and warn for everything else by default.\n\nkyubi --log-filter overrides this for one run, and the log view\ncan set it until kyubi exits. No filter turns off the redaction of\nthe records it keeps.",
           "markdownDescription": "Which log records are kept, in `EnvFilter` directive syntax: `info`\nfor kyubi itself and `warn` for everything else by default.\n\n`kyubi --log-filter` overrides this for one run, and the log view\ncan set it until kyubi exits. No filter turns off the redaction of\nthe records it keeps.",
           "default": "warn,kyubi=info",
@@ -2452,11 +2458,11 @@ expression: s
       "properties": {
         "direct.ipv4_only": {
           "type": "boolean",
-          "title": "Ipv4 only",
+          "title": "Connect over IPv4 only",
           "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
           "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
           "default": false,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2466,11 +2472,11 @@ expression: s
         },
         "require_tor": {
           "type": "boolean",
-          "title": "Require tor",
-          "description": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
-          "markdownDescription": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
+          "title": "Require Tor",
+          "description": "Require Tor for every account, or for a profile's accounts when set\non the profile. Accounts that do not use Tor do not start while this\nis on. A profile can add the requirement, never remove it.",
+          "markdownDescription": "Require Tor for every account, or for a profile's accounts when set\non the profile. Accounts that do not use Tor do not start while this\nis on. A profile can add the requirement, never remove it.",
           "default": false,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "tighten-only",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2484,7 +2490,7 @@ expression: s
         },
         "tor.detect_environment": {
           "type": "boolean",
-          "title": "Detect environment",
+          "title": "Detect Tails and Whonix",
           "description": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
           "markdownDescription": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
           "default": true,
@@ -2500,11 +2506,11 @@ expression: s
           "properties": {
             "ipv4_only": {
               "type": "boolean",
-              "title": "Ipv4 only",
+              "title": "Connect over IPv4 only",
               "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
               "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
               "default": false,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
@@ -2520,7 +2526,7 @@ expression: s
           "properties": {
             "detect_environment": {
               "type": "boolean",
-              "title": "Detect environment",
+              "title": "Detect Tails and Whonix",
               "description": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
               "markdownDescription": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
               "default": true,
@@ -2558,7 +2564,7 @@ expression: s
             "The sender's name as well.",
             "The message text as well, outside encrypted rooms."
           ],
-          "title": "Content",
+          "title": "Notification content",
           "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
           "default": "generic",
           "x-kyubi-max-scope": "room",
@@ -2577,7 +2583,7 @@ expression: s
         },
         "enabled": {
           "type": "boolean",
-          "title": "Enabled",
+          "title": "Desktop notifications",
           "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
           "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
           "default": true,
@@ -2588,7 +2594,7 @@ expression: s
         },
         "from_own_accounts": {
           "type": "boolean",
-          "title": "From own accounts",
+          "title": "Notify for my own accounts",
           "description": "Notify for messages that another of your accounts here sent.",
           "markdownDescription": "Notify for messages that another of your accounts here sent.",
           "default": false,
@@ -2598,7 +2604,7 @@ expression: s
         },
         "images": {
           "type": "boolean",
-          "title": "Images",
+          "title": "Show the sender's picture",
           "description": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
           "markdownDescription": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
           "default": false,
@@ -2614,7 +2620,7 @@ expression: s
         },
         "muted": {
           "type": "boolean",
-          "title": "Muted",
+          "title": "Mute this account",
           "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
           "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
           "default": false,
@@ -2624,7 +2630,7 @@ expression: s
         },
         "show_account": {
           "type": "boolean",
-          "title": "Show account",
+          "title": "Name the account",
           "description": "Name the account a notification is for.",
           "markdownDescription": "Name the account a notification is for.",
           "default": true,
@@ -2660,7 +2666,7 @@ expression: s
           "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
           "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
           "default": 85,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2691,7 +2697,7 @@ expression: s
           "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
           "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
           "default": 2048,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2700,7 +2706,7 @@ expression: s
         },
         "attachments.original_quality": {
           "type": "boolean",
-          "title": "Original quality",
+          "title": "Keep original quality",
           "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
           "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
           "default": false,
@@ -2732,12 +2738,18 @@ expression: s
           "title": "Show the review",
           "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
           "default": "always",
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
             "privacy"
-          ]
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "always",
+              "when-unclean"
+            ]
+          }
         },
         "attachments.strip": {
           "type": "boolean",
@@ -2770,7 +2782,7 @@ expression: s
             "Refuse to send it.",
             "Ask before sending it as it is."
           ],
-          "title": "Unstrippable",
+          "title": "When metadata cannot be removed",
           "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
           "default": "ask",
           "x-kyubi-max-scope": "room",
@@ -2788,7 +2800,7 @@ expression: s
         },
         "clipboard.mark_messages": {
           "type": "boolean",
-          "title": "Mark messages",
+          "title": "Mark copied messages as sensitive",
           "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
           "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
           "default": false,
@@ -2810,7 +2822,7 @@ expression: s
           "description": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
           "markdownDescription": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
           "default": 45,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2848,7 +2860,7 @@ expression: s
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
             "Load media everywhere, including invites and previews."
           ],
-          "title": "Autoload",
+          "title": "Load media automatically",
           "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "default": "joined",
           "x-kyubi-max-scope": "room",
@@ -2868,7 +2880,7 @@ expression: s
         },
         "media.autoload_other_servers": {
           "type": "boolean",
-          "title": "Autoload other servers",
+          "title": "Load media from other servers",
           "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
           "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
           "default": true,
@@ -2885,7 +2897,7 @@ expression: s
         },
         "receipts.public": {
           "type": "boolean",
-          "title": "Public",
+          "title": "Send public read receipts",
           "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
           "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
           "default": false,
@@ -2901,7 +2913,7 @@ expression: s
         },
         "screen_capture.exclude": {
           "type": "boolean",
-          "title": "Exclude",
+          "title": "Hide windows from screen capture",
           "description": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
           "markdownDescription": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
           "default": "(platform)",
@@ -2929,7 +2941,7 @@ expression: s
         },
         "typing.send": {
           "type": "boolean",
-          "title": "Send",
+          "title": "Send typing notices",
           "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
           "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
           "default": false,
@@ -2987,7 +2999,7 @@ expression: s
               "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
               "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
               "default": 85,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
@@ -3018,7 +3030,7 @@ expression: s
               "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
               "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
               "default": 2048,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
@@ -3027,7 +3039,7 @@ expression: s
             },
             "original_quality": {
               "type": "boolean",
-              "title": "Original quality",
+              "title": "Keep original quality",
               "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
               "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
               "default": false,
@@ -3059,12 +3071,18 @@ expression: s
               "title": "Show the review",
               "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
               "default": "always",
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
                 "privacy"
-              ]
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "always",
+                  "when-unclean"
+                ]
+              }
             },
             "strip": {
               "type": "boolean",
@@ -3097,7 +3115,7 @@ expression: s
                 "Refuse to send it.",
                 "Ask before sending it as it is."
               ],
-              "title": "Unstrippable",
+              "title": "When metadata cannot be removed",
               "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "default": "ask",
               "x-kyubi-max-scope": "room",
@@ -3121,7 +3139,7 @@ expression: s
           "properties": {
             "mark_messages": {
               "type": "boolean",
-              "title": "Mark messages",
+              "title": "Mark copied messages as sensitive",
               "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
               "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
               "default": false,
@@ -3143,7 +3161,7 @@ expression: s
               "description": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
               "markdownDescription": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
               "default": 45,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
@@ -3174,7 +3192,7 @@ expression: s
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
                 "Load media everywhere, including invites and previews."
               ],
-              "title": "Autoload",
+              "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "default": "joined",
               "x-kyubi-max-scope": "room",
@@ -3194,7 +3212,7 @@ expression: s
             },
             "autoload_other_servers": {
               "type": "boolean",
-              "title": "Autoload other servers",
+              "title": "Load media from other servers",
               "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
               "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
               "default": true,
@@ -3217,7 +3235,7 @@ expression: s
           "properties": {
             "public": {
               "type": "boolean",
-              "title": "Public",
+              "title": "Send public read receipts",
               "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
               "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
               "default": false,
@@ -3239,7 +3257,7 @@ expression: s
           "properties": {
             "exclude": {
               "type": "boolean",
-              "title": "Exclude",
+              "title": "Hide windows from screen capture",
               "description": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
               "markdownDescription": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
               "default": "(platform)",
@@ -3279,7 +3297,7 @@ expression: s
           "properties": {
             "send": {
               "type": "boolean",
-              "title": "Send",
+              "title": "Send typing notices",
               "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
               "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
               "default": false,
@@ -3349,7 +3367,7 @@ expression: s
             ],
             "description": "How an event type is shown in the timeline."
           },
-          "title": "Event visibility",
+          "title": "Events shown, by type",
           "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
           "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
           "default": {},
@@ -3359,7 +3377,7 @@ expression: s
         },
         "show_membership_events": {
           "type": "boolean",
-          "title": "Show membership events",
+          "title": "Show membership changes",
           "description": "Show joins, leaves, invites and other membership changes.",
           "markdownDescription": "Show joins, leaves, invites and other membership changes.",
           "default": true,
@@ -3385,7 +3403,7 @@ expression: s
             "A one-line note naming the event's type.",
             "Nothing."
           ],
-          "title": "Unsupported events",
+          "title": "Events kyubi cannot show",
           "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
           "default": "show",
           "x-kyubi-max-scope": "room",
@@ -3401,7 +3419,7 @@ expression: s
         "default_profile": {
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
-          "title": "Default profile",
+          "title": "Profile of new windows",
           "description": "The profile a new window opens with, unless kyubi --profile names\none or the window is restored with its own.",
           "markdownDescription": "The profile a new window opens with, unless `kyubi --profile` names\none or the window is restored with its own.",
           "default": "default",
@@ -3439,7 +3457,7 @@ expression: s
             "Ask before the first send of the session.",
             "Ask before every send."
           ],
-          "title": "Confirm send",
+          "title": "Confirm before sending",
           "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "default": "never",
           "x-kyubi-max-scope": "room",
@@ -3474,7 +3492,7 @@ expression: s
           "items": {
             "type": "string"
           },
-          "title": "Languages",
+          "title": "Spelling languages",
           "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
           "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
           "default": [],
@@ -3551,7 +3569,7 @@ expression: s
             "The sender's name as well.",
             "The message text as well, outside encrypted rooms."
           ],
-          "title": "Content",
+          "title": "Notification content",
           "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
           "default": "generic",
           "x-kyubi-max-scope": "room",
@@ -3570,7 +3588,7 @@ expression: s
         },
         "notifications.enabled": {
           "type": "boolean",
-          "title": "Enabled",
+          "title": "Desktop notifications",
           "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
           "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
           "default": true,
@@ -3581,7 +3599,7 @@ expression: s
         },
         "notifications.from_own_accounts": {
           "type": "boolean",
-          "title": "From own accounts",
+          "title": "Notify for my own accounts",
           "description": "Notify for messages that another of your accounts here sent.",
           "markdownDescription": "Notify for messages that another of your accounts here sent.",
           "default": false,
@@ -3591,7 +3609,7 @@ expression: s
         },
         "notifications.images": {
           "type": "boolean",
-          "title": "Images",
+          "title": "Show the sender's picture",
           "description": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
           "markdownDescription": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
           "default": false,
@@ -3604,6 +3622,21 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "privacy.attachments.jpeg_quality": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "JPEG quality",
+          "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "default": 85,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
         },
         "privacy.attachments.keep_filenames": {
           "type": "boolean",
@@ -3621,9 +3654,24 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.max_dimension": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "title": "Largest image size",
+          "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "default": 2048,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "privacy.attachments.original_quality": {
           "type": "boolean",
-          "title": "Original quality",
+          "title": "Keep original quality",
           "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
           "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
           "default": false,
@@ -3635,6 +3683,37 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": false
+          }
+        },
+        "privacy.attachments.review": {
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "type": "string",
+          "enum": [
+            "always",
+            "when-unclean"
+          ],
+          "enumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "markdownEnumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "title": "Show the review",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "default": "always",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "always",
+              "when-unclean"
+            ]
           }
         },
         "privacy.attachments.strip": {
@@ -3668,7 +3747,7 @@ expression: s
             "Refuse to send it.",
             "Ask before sending it as it is."
           ],
-          "title": "Unstrippable",
+          "title": "When metadata cannot be removed",
           "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
           "default": "ask",
           "x-kyubi-max-scope": "room",
@@ -3686,7 +3765,7 @@ expression: s
         },
         "privacy.clipboard.mark_messages": {
           "type": "boolean",
-          "title": "Mark messages",
+          "title": "Mark copied messages as sensitive",
           "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
           "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
           "default": false,
@@ -3718,7 +3797,7 @@ expression: s
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
             "Load media everywhere, including invites and previews."
           ],
-          "title": "Autoload",
+          "title": "Load media automatically",
           "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "default": "joined",
           "x-kyubi-max-scope": "room",
@@ -3738,7 +3817,7 @@ expression: s
         },
         "privacy.media.autoload_other_servers": {
           "type": "boolean",
-          "title": "Autoload other servers",
+          "title": "Load media from other servers",
           "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
           "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
           "default": true,
@@ -3755,7 +3834,7 @@ expression: s
         },
         "privacy.receipts.public": {
           "type": "boolean",
-          "title": "Public",
+          "title": "Send public read receipts",
           "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
           "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
           "default": false,
@@ -3771,7 +3850,7 @@ expression: s
         },
         "privacy.typing.send": {
           "type": "boolean",
-          "title": "Send",
+          "title": "Send typing notices",
           "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
           "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
           "default": false,
@@ -3807,7 +3886,7 @@ expression: s
             ],
             "description": "How an event type is shown in the timeline."
           },
-          "title": "Event visibility",
+          "title": "Events shown, by type",
           "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
           "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
           "default": {},
@@ -3817,7 +3896,7 @@ expression: s
         },
         "timeline.show_membership_events": {
           "type": "boolean",
-          "title": "Show membership events",
+          "title": "Show membership changes",
           "description": "Show joins, leaves, invites and other membership changes.",
           "markdownDescription": "Show joins, leaves, invites and other membership changes.",
           "default": true,
@@ -3843,7 +3922,7 @@ expression: s
             "A one-line note naming the event's type.",
             "Nothing."
           ],
-          "title": "Unsupported events",
+          "title": "Events kyubi cannot show",
           "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
           "default": "show",
           "x-kyubi-max-scope": "room",
@@ -3871,7 +3950,7 @@ expression: s
                 "Ask before the first send of the session.",
                 "Ask before every send."
               ],
-              "title": "Confirm send",
+              "title": "Confirm before sending",
               "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
               "default": "never",
               "x-kyubi-max-scope": "room",
@@ -3906,7 +3985,7 @@ expression: s
               "items": {
                 "type": "string"
               },
-              "title": "Languages",
+              "title": "Spelling languages",
               "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
               "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
               "default": [],
@@ -3923,7 +4002,7 @@ expression: s
                   "items": {
                     "type": "string"
                   },
-                  "title": "Languages",
+                  "title": "Spelling languages",
                   "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
                   "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
                   "default": [],
@@ -4046,7 +4125,7 @@ expression: s
                 "The sender's name as well.",
                 "The message text as well, outside encrypted rooms."
               ],
-              "title": "Content",
+              "title": "Notification content",
               "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
               "default": "generic",
               "x-kyubi-max-scope": "room",
@@ -4065,7 +4144,7 @@ expression: s
             },
             "enabled": {
               "type": "boolean",
-              "title": "Enabled",
+              "title": "Desktop notifications",
               "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
               "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
               "default": true,
@@ -4076,7 +4155,7 @@ expression: s
             },
             "from_own_accounts": {
               "type": "boolean",
-              "title": "From own accounts",
+              "title": "Notify for my own accounts",
               "description": "Notify for messages that another of your accounts here sent.",
               "markdownDescription": "Notify for messages that another of your accounts here sent.",
               "default": false,
@@ -4086,7 +4165,7 @@ expression: s
             },
             "images": {
               "type": "boolean",
-              "title": "Images",
+              "title": "Show the sender's picture",
               "description": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
               "markdownDescription": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
               "default": false,
@@ -4106,6 +4185,21 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.jpeg_quality": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "title": "JPEG quality",
+              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "default": 85,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "attachments.keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
@@ -4122,9 +4216,24 @@ expression: s
                 "safe": false
               }
             },
+            "attachments.max_dimension": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384,
+              "title": "Largest image size",
+              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "default": 2048,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "attachments.original_quality": {
               "type": "boolean",
-              "title": "Original quality",
+              "title": "Keep original quality",
               "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
               "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
               "default": false,
@@ -4136,6 +4245,37 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "attachments.review": {
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "type": "string",
+              "enum": [
+                "always",
+                "when-unclean"
+              ],
+              "enumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "markdownEnumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "title": "Show the review",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "default": "always",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "always",
+                  "when-unclean"
+                ]
               }
             },
             "attachments.strip": {
@@ -4169,7 +4309,7 @@ expression: s
                 "Refuse to send it.",
                 "Ask before sending it as it is."
               ],
-              "title": "Unstrippable",
+              "title": "When metadata cannot be removed",
               "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "default": "ask",
               "x-kyubi-max-scope": "room",
@@ -4187,7 +4327,7 @@ expression: s
             },
             "clipboard.mark_messages": {
               "type": "boolean",
-              "title": "Mark messages",
+              "title": "Mark copied messages as sensitive",
               "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
               "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
               "default": false,
@@ -4219,7 +4359,7 @@ expression: s
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
                 "Load media everywhere, including invites and previews."
               ],
-              "title": "Autoload",
+              "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "default": "joined",
               "x-kyubi-max-scope": "room",
@@ -4239,7 +4379,7 @@ expression: s
             },
             "media.autoload_other_servers": {
               "type": "boolean",
-              "title": "Autoload other servers",
+              "title": "Load media from other servers",
               "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
               "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
               "default": true,
@@ -4256,7 +4396,7 @@ expression: s
             },
             "receipts.public": {
               "type": "boolean",
-              "title": "Public",
+              "title": "Send public read receipts",
               "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
               "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
               "default": false,
@@ -4272,7 +4412,7 @@ expression: s
             },
             "typing.send": {
               "type": "boolean",
-              "title": "Send",
+              "title": "Send typing notices",
               "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
               "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
               "default": false,
@@ -4289,6 +4429,21 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "jpeg_quality": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "title": "JPEG quality",
+                  "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "default": 85,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "keep_filenames": {
                   "type": "boolean",
                   "title": "Keep file names",
@@ -4305,9 +4460,24 @@ expression: s
                     "safe": false
                   }
                 },
+                "max_dimension": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16384,
+                  "title": "Largest image size",
+                  "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "default": 2048,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "original_quality": {
                   "type": "boolean",
-                  "title": "Original quality",
+                  "title": "Keep original quality",
                   "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
                   "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
                   "default": false,
@@ -4319,6 +4489,37 @@ expression: s
                   ],
                   "x-kyubi-safe-order": {
                     "safe": false
+                  }
+                },
+                "review": {
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "when-unclean"
+                  ],
+                  "enumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "title": "Show the review",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "default": "always",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "always",
+                      "when-unclean"
+                    ]
                   }
                 },
                 "strip": {
@@ -4352,7 +4553,7 @@ expression: s
                     "Refuse to send it.",
                     "Ask before sending it as it is."
                   ],
-                  "title": "Unstrippable",
+                  "title": "When metadata cannot be removed",
                   "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "default": "ask",
                   "x-kyubi-max-scope": "room",
@@ -4376,7 +4577,7 @@ expression: s
               "properties": {
                 "mark_messages": {
                   "type": "boolean",
-                  "title": "Mark messages",
+                  "title": "Mark copied messages as sensitive",
                   "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
                   "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
                   "default": false,
@@ -4414,7 +4615,7 @@ expression: s
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
                     "Load media everywhere, including invites and previews."
                   ],
-                  "title": "Autoload",
+                  "title": "Load media automatically",
                   "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "default": "joined",
                   "x-kyubi-max-scope": "room",
@@ -4434,7 +4635,7 @@ expression: s
                 },
                 "autoload_other_servers": {
                   "type": "boolean",
-                  "title": "Autoload other servers",
+                  "title": "Load media from other servers",
                   "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
                   "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
                   "default": true,
@@ -4457,7 +4658,7 @@ expression: s
               "properties": {
                 "public": {
                   "type": "boolean",
-                  "title": "Public",
+                  "title": "Send public read receipts",
                   "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
                   "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
                   "default": false,
@@ -4479,7 +4680,7 @@ expression: s
               "properties": {
                 "send": {
                   "type": "boolean",
-                  "title": "Send",
+                  "title": "Send typing notices",
                   "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
                   "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
                   "default": false,
@@ -4524,7 +4725,7 @@ expression: s
                 ],
                 "description": "How an event type is shown in the timeline."
               },
-              "title": "Event visibility",
+              "title": "Events shown, by type",
               "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
               "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
               "default": {},
@@ -4534,7 +4735,7 @@ expression: s
             },
             "show_membership_events": {
               "type": "boolean",
-              "title": "Show membership events",
+              "title": "Show membership changes",
               "description": "Show joins, leaves, invites and other membership changes.",
               "markdownDescription": "Show joins, leaves, invites and other membership changes.",
               "default": true,
@@ -4560,7 +4761,7 @@ expression: s
                 "A one-line note naming the event's type.",
                 "Nothing."
               ],
-              "title": "Unsupported events",
+              "title": "Events kyubi cannot show",
               "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
               "default": "show",
               "x-kyubi-max-scope": "room",
