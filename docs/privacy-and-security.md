@@ -1982,7 +1982,7 @@ as given:
 - The save dialog pre-fills the name
   `kyubi_core::attachment::saved_name` answers for the type sniffed from
   the file's bytes and the offered name (D15,
-  [AT-33 to AT-39](verification.md#17-attachment-decisions)). An
+  [AT-33 to AT-41](verification.md#17-attachment-decisions)). An
   extension the type is known by stays, and any other name gets the
   type's own after it. A type kyubi does not know keeps only an
   extension from a list of data that opening does not run, and gets
@@ -1990,8 +1990,11 @@ as given:
   interprets (`.exe`, `.lnk`, `.url`, `.desktop`), nor one a browser
   runs the scripts of (`.html`, `.svg`). A name that begins with a full
   stop always gets one more extension, since a program reads such a file
-  by its name when it starts. The user may type another name. Which
-  extensions the lists hold is [Q335](open-questions.md#for-the-user).
+  by its name when it starts. No name begins with a space or holds a
+  percent sign, since Windows' dialog drops the one and reads the other
+  as an environment variable ([D302](architecture.md#decision-records)).
+  The user may type another name. Which extensions the lists hold is
+  [Q335](open-questions.md#for-the-user).
 - On Windows, saved files get a `Zone.Identifier` stream with `ZoneId=3`
   and no `HostUrl`, and on macOS the quarantine attribute with no
   address, so SmartScreen, Office Protected View and Gatekeeper still

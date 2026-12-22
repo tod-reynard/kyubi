@@ -10749,15 +10749,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the proof passes and a view test of five consecutive images finds
       one gallery row with five item IDs inside the panel's bounds.
 
-- [ ] A space before a saved name's first full stop (the audit of AT-36,
-      2026-12-22; [D300](docs/architecture.md#decision-records)).
-      *Problem:* `saved_name` keeps `.yarnrc.yml` and `NUL.txt`, whose
-      first character is a space, and Windows is documented to drop it,
-      which would leave a dotfile or a device's name.
-      *Intended outcome:* AT-27's cleaning drops spaces at a name's
-      start, or AT-28 and AT-36 look past them. A spec change, for the
-      verus-specifier. *Done when* it is proved, and a test on Windows
-      says what a file written with a leading space is called.
+- [ ] Hostile file names through each system's own save dialog (B244,
+      B245; [D302](docs/architecture.md#decision-records)). *Problem:*
+      the name kyubi offers is proved, and what a dialog then makes of
+      it is known only for Windows, from a probe by hand with .NET's
+      dialog. macOS's and the Linux portals' were never asked.
+      *Intended outcome:* a script for on-ci offers GPUI's own dialog a
+      list of hostile names, accepts each, and compares the answer.
+      *Done when* it has run on Windows and macOS and one Linux desktop,
+      and each difference is ruled out in the core or named in
+      [verification.md §17](docs/verification.md#17-attachment-decisions).
 
 - [ ] What the media viewer and saving leave out
       ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
