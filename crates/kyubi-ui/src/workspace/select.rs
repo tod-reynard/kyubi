@@ -54,6 +54,8 @@ pub(super) struct FrameKeys {
     /// The window bar's palette field: `palette::Open`'s, where the focused
     /// panel is.
     palette: Option<SharedString>,
+    /// Its switcher field: `switcher::Open`'s, likewise.
+    switcher: Option<SharedString>,
     /// The buttons of a timeline's selected message, by name: the keys of
     /// each one's action (`timeline_view::RowButton`).
     row_buttons: HashMap<(u64, &'static str), SharedString>,
@@ -165,6 +167,11 @@ impl FrameKeys {
         self.palette.clone()
     }
 
+    /// The shortcut of the window bar's switcher field.
+    pub(super) fn switcher(&self) -> Option<SharedString> {
+        self.switcher.clone()
+    }
+
     /// The keys the status line names, each with what it leads to.
     pub(super) fn hints(&self) -> &[(SharedString, &'static str)] {
         &self.hints
@@ -232,6 +239,7 @@ impl Workspace {
         }
         if let Some(handle) = self.focus_handles.get(&self.layout.focused_panel().raw()) {
             keys.palette = shortcut(&crate::actions::palette::Open, handle, window, cx);
+            keys.switcher = shortcut(&crate::actions::switcher::Open, handle, window, cx);
             let leads: [(&dyn gpui::Action, &'static str); 2] = [
                 (&super::hints::actions::Start, "hints"),
                 (&nav_actions::RevealFocused, "show room"),

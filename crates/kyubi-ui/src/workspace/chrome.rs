@@ -202,39 +202,63 @@ impl Workspace {
                 .menu_of(Subject::Dock { side })
             })
         };
+        // One field in two halves: where to go, and what to do.
+        let half = |id: &'static str, label: &'static str, action: Box<dyn Action>| {
+            div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(label)
+                .pressable(id, a11y::click_handler(None, action))
+                .cursor_pointer()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .px(scaled(9.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(8.))
+                .hover(|d| d.bg(t.hover).text_color(t.text))
+        };
         let search = div()
-            .id("bar-search")
-            .role(Role::Button)
-            .aria_label("Open the command palette")
-            .pressable(
-                "kyubi.bar.palette",
-                a11y::click_handler(None, Box::new(actions::palette::Open)),
-            )
             .occlude()
-            .cursor_pointer()
             .w(scaled(360.))
-            // The field gives way before the bar's ends do, down to its key
+            // The field gives way before the bar's ends do, down to its keys
             // and a word, and never past its edge.
             .min_w(scaled(160.))
             .flex_shrink(1000.)
             .overflow_hidden()
             .debug_selector(|| "bar-search".to_owned())
             .h(scaled(25.))
-            .px(scaled(9.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(t.divider)
             .bg(t.surface)
-            .hover(|d| d.border_color(t.border))
             .text_size(scaled(12.))
             .text_color(t.text_muted)
-            .child(icon(Icon::Search, 13.).text_color(t.text_muted))
-            .child(div().flex_1().min_w_0().truncate().child("Run a command"))
-            .children(self.frame_keys.palette().map(|k| self.key_cap(&k)));
+            .child(
+                half(
+                    "kyubi.bar.switcher",
+                    "Go to a room, a space or a view",
+                    Box::new(actions::switcher::Open),
+                )
+                .child(icon(Icon::Search, 13.).text_color(t.text_muted))
+                .child(div().flex_1().min_w_0().truncate().child("Go to a room"))
+                .children(self.frame_keys.switcher().map(|k| self.key_cap(&k))),
+            )
+            .child(div().flex_none().w(gpui::px(1.)).h_full().bg(t.divider))
+            .child(
+                half(
+                    "kyubi.bar.palette",
+                    "Open the command palette",
+                    Box::new(actions::palette::Open),
+                )
+                .child(div().flex_1().min_w_0().truncate().child("Run a command"))
+                .children(self.frame_keys.palette().map(|k| self.key_cap(&k))),
+            );
         let bar = TitleBar::new()
             .window_controls(false)
             .h(scaled(WINDOW_BAR))

@@ -682,15 +682,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       view test goes to a thread and to a room of a second window by
       name.
 
-- [ ] The quick switcher's property test (QS-1 to QS-8, LT-58,
-      [verification.md, 104](docs/verification.md#104-the-quick-switchers-order),
-      [D77](docs/architecture.md#decision-records)). The independent
-      check of `kyubi_core::switcher::switcher_order` and
-      `Layout::visited`, for neither Verus role; its row in
-      verification.md's *Property tests in the shell* says what it
-      checks. Done when the test is in `kyubi-ui`, passes on CI, and
-      that row names it.
-
 - [ ] What the new-tab panel does not list yet
       ([D112](docs/architecture.md#decision-records)). Built 2026-12-18
       (Done, "The new-tab panel"): rooms and the views no panel shows.
@@ -10798,7 +10789,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       composer, filters and opens a room of the second account, and
       covers the order, `#` and `@`, the modifiers by key and by click,
       spaces, panels and views, and that no label or ID names a Matrix
-      identifier.
+      identifier; `switcher_order_tests` checks the order against one
+      written apart.
 
 - [x] Markdown in the composer
       ([D180](docs/architecture.md#decision-records)). Done 2026-12-21:

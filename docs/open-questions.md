@@ -2743,20 +2743,22 @@ document in brackets at the end of an entry is the one that raised it.
   expand a collapsed group, as its row reads? Today it only collapses
   (L1-18). (b) Which group does the quick switcher open a room in while
   a centre group is focused or zoomed? The core has no kind of open that
-  does what the design says (L1-19). (c) Going back from a panel outside
-  the jump list skips the newest entry. Go to it instead? (L1-20) (d)
-  Does `swap` leave the collapsed flag with the place or take it along
-  with the group? Today it stays with the place (L1-21). (e) Once a
-  timeline has a thread place, its member list, source and event views
-  open there too. Is that wanted? (L1-22) (f) Is a saved layout refused
-  when its focus history does not begin with the focused group, or
-  mended? Today refused (L2-9). (g) Docks start at their minimum size,
-  not the default in the table of sizes. Which is right? (L2-11) (h)
-  Which tab shows a space the account is invited to? Today none (RL-4).
-  (i) A room inside a subspace is on no tab until the tree is built. May
-  it be? (RL-7) (j) May a space be added to itself? (RL-10) (k) Is "the
-  centre's first group" of a saved layout the first in its node table,
-  as today, or the first in reading order? (L2-12)
+  does what the design says (L1-19). Built 2026-12-22 as the navigator's
+  opens land, which needs no new kind
+  ([D370](architecture.md#decision-records), proposed). (c) Going back
+  from a panel outside the jump list skips the newest entry. Go to it
+  instead? (L1-20) (d) Does `swap` leave the collapsed flag with the
+  place or take it along with the group? Today it stays with the place
+  (L1-21). (e) Once a timeline has a thread place, its member list,
+  source and event views open there too. Is that wanted? (L1-22) (f) Is
+  a saved layout refused when its focus history does not begin with the
+  focused group, or mended? Today refused (L2-9). (g) Docks start at
+  their minimum size, not the default in the table of sizes. Which is
+  right? (L2-11) (h) Which tab shows a space the account is invited to?
+  Today none (RL-4). (i) A room inside a subspace is on no tab until the
+  tree is built. May it be? (RL-7) (j) May a space be added to itself?
+  (RL-10) (k) Is "the centre's first group" of a saved layout the first
+  in its node table, as today, or the first in reading order? (L2-12)
 
   [TODO.md, the layout in the shell]
 

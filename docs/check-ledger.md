@@ -3443,3 +3443,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none new; the open limit of B2's remainder.
 - **Follow-up**: none; the same commits went on to their landing.
 - **Model**: none; the test's code predates this change.
+
+### 2026-12-22, the switcher's first test run, slip
+
+- **Check**: `cargo test -p kyubi-ui --lib`, 674 of 679 passed.
+- **Change under test**: the quick switcher (D370).
+- **What failed**: `switcher_order_tests::enter_twice_comes_back`
+  (proptest: "Too many global rejects"),
+  `the_first_entries_are_the_ones_everyone_needs`,
+  `the_selection_goes_through_the_whole_list`,
+  `the_selected_entry_opens_under_its_own_account` and
+  `a_space_a_panel_and_a_view_are_gone_to`.
+- **Cause**: the tests. The first threw most of its cases away with
+  `prop_assume!`; the next three hold what the change replaces, the
+  palette's first entry and the new-tab panel's order; the last expected
+  the settings editor under another panel kind.
+- **Bug**: none.
+- **Follow-up**: the first builds its cases instead of choosing among
+  them; the others say the new behaviour.
+- **Model**: `claude-opus-5-6`, in Claude Code.

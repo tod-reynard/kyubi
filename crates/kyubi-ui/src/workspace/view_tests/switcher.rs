@@ -327,7 +327,7 @@ fn a_space_a_panel_and_a_view_are_gone_to(cx: &mut TestAppContext) {
     });
     assert_eq!(browsed, (0, Tab::Space(RoomKey(10))));
 
-    let settings = PanelKind::View(ViewKind::Settings);
+    let settings = PanelKind::Settings(None);
     press(cx, "secondary-k");
     cx.simulate_input("settings");
     assert_eq!(ids(&workspace, cx), ["kyubi.switcher.item.view.settings"]);
@@ -376,6 +376,24 @@ fn its_key_closes_it_and_changes_from_the_palette(cx: &mut TestAppContext) {
         focused(&workspace, cx).0,
         PanelKind::Timeline(0, RoomKey(1))
     );
+}
+
+/// The left half of the field in the window bar opens the switcher and the
+/// right half the command palette, as their keys do.
+#[gpui::test]
+fn the_window_bars_field_opens_either(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = at_home(cx, KeymapPreset::Kyubi);
+    for (half, places) in [("kyubi.bar.switcher", true), ("kyubi.bar.palette", false)] {
+        let at = cx.update(|window, cx| {
+            let mut drawn = Pressables::drawn(window, cx).into_iter();
+            drawn.find(|p| p.id == half).expect("it is drawn").bounds
+        });
+        cx.simulate_click(at.center(), Modifiers::default());
+        cx.run_until_parked();
+        let first = ids(&workspace, cx).remove(0);
+        assert_eq!(first.starts_with("kyubi.switcher."), places, "{first}");
+        press(cx, "escape");
+    }
 }
 
 /// With nothing found, `enter` leaves the switcher open, so that the query
@@ -475,4 +493,27 @@ fn the_new_tab_panel_lists_the_same_rooms(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(offered, rooms_and_views);
     assert!(!offered.contains(&"work".to_owned()));
+}
+
+/// LT-58: the layout names the rooms focused, in that order, by the
+/// contexts their panels have.
+#[gpui::test]
+fn the_layout_names_the_rooms_in_the_order_visited(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = at_home(cx, KeymapPreset::Kyubi);
+    let mut went = Vec::new();
+    for (account, key) in [(0, 1), (1, 4), (0, 3), (0, 1), (1, 5)] {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(account, RoomKey(key), OpenKind::Target, window, cx);
+        });
+        cx.run_until_parked();
+        went.push((account, RoomKey(key)));
+    }
+    let visited: Vec<(usize, RoomKey)> = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let named = ws.layout.visited().into_iter();
+        named
+            .filter_map(|context| ws.timeline_contexts.get(&context.raw()).copied())
+            .collect()
+    });
+    assert_eq!(visited, went);
 }

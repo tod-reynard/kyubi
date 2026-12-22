@@ -5630,7 +5630,9 @@ made so that they can be changed after the owner has used it.
 - **In every preset,** in text too: `secondary-k`, and `space space` in
   the vim-like one. Pressed again it closes. From the command palette it
   changes to the switcher, and `palette::Open` changes back.
-  `navigator::FindRoom` loses its chord and stays in the palette.
+  `navigator::FindRoom` loses its chord and stays in the palette. For
+  the mouse the field in the window bar has two halves: "Go to a room"
+  opens the switcher and "Run a command" the palette.
 - **One account acts.** Listing and typing read what the accounts
   already hold and ask no server anything; opening a room asks that
   room's account alone (D11). Entries name rooms by position and by

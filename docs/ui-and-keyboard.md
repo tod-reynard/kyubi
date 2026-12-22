@@ -3054,7 +3054,9 @@ palette's list over places instead of actions, in every preset and in
 text too; the vim-like preset has `space space` outside text as well.
 Pressed again it closes. The command palette's key changes it to the
 palette, and its own changes the palette to it. The palette's first
-entry, "Go to a room, a space or a view", opens it too.
+entry, "Go to a room, a space or a view", opens it too, and so does the
+left half of the field in the window bar, "Go to a room", whose right
+half, "Run a command", opens the palette.
 
 - **What it lists.** Every room and every top-level space of each
   account the window shows, the open panels that are not a room's
@@ -4708,10 +4710,11 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   names the split. The start panel's accounts button is
   `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
   window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>` and,
-  since 2026-12-21, `kyubi.bar.settings`; since 2026-12-22 the window's
-  own buttons, where kyubi draws them, are `kyubi.bar.minimize`,
-  `kyubi.bar.maximize` and `kyubi.bar.close`. There are a tab's close
-  button `kyubi.tab.<p>.close`, the navigator's filter
+  since 2026-12-21, `kyubi.bar.settings`; since 2026-12-22 the switcher
+  field is `kyubi.bar.switcher` (D370) and the window's own buttons,
+  where kyubi draws them, are `kyubi.bar.minimize`, `kyubi.bar.maximize`
+  and `kyubi.bar.close`. There are a tab's close button
+  `kyubi.tab.<p>.close`, the navigator's filter
   `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
   `.reveal`, and a room that stands under a subspace
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may
