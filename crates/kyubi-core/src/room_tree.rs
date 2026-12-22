@@ -551,7 +551,8 @@ pub fn tree_rows(
 ///
 /// `on_direct_tab` is `room_list::tab_lists`' answer for `Tab::Direct`
 /// (RL-23) and not whether `m.direct` names the room: it is `false` for a
-/// space and for a room the account has left, though `m.direct` name them.
+/// space the account has joined and for a room it has left, though `m.direct`
+/// name them.
 /// The function would else name a tab that does not list the room. Below, a
 /// room is direct when `on_direct_tab` is `true`.
 ///

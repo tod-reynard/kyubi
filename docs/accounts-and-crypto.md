@@ -843,7 +843,9 @@ order the core returns.
   it fails with `Incompatible`, and removing the account closes it
   ([Removing an account](#removing-an-account)).
 - Invites carry the invited account's marker in bold, because accepting
-  an invite as the wrong account is hard to undo.
+  an invite as the wrong account is hard to undo. Since 2026-12-22 the
+  invitation's page names the account that way beside its buttons
+  ([D280](architecture.md#decision-records)).
 
 ### A room joined by two local accounts
 
@@ -1032,9 +1034,10 @@ automatic effect in another.
   through `ReceiptWatch::step` (SA-13) after every change of focus,
   rows, window activation or draft.
 - Joining, leaving, muting or favouriting a room, and accepting an
-  invite, act on one account. "Leave with all my accounts" exists only
-  as an explicit action. It runs the leaves one after another, separated
-  by random delays that `kyubi-core` computes
+  invite, act on one account: the panel's, or the one the navigator
+  browses ([D280](architecture.md#decision-records)). "Leave with all my
+  accounts" exists only as an explicit action. It runs the leaves one
+  after another, separated by random delays that `kyubi-core` computes
   ([Timing linkage](#timing-linkage-d11)).
 - Settings at account, space and room scope belong to one `acct-id`. A
   shared room has one room table per account

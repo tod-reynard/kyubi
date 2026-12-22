@@ -610,6 +610,7 @@ disallowed-methods = [
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own export of one account" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own import into one account" },
   { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114)" },
+  { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   # Socket and DNS entries: reasons cite D6. GPUI's open_url and open_with_system:
   { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
   { path = "tokio::runtime::Handle::block_on", reason = "panics inside a runtime and freezes the UI; use gpui_tokio" },
@@ -682,6 +683,14 @@ Each sanctioned function carries
   only on the core's `Confirm` (`link_action_for`), and nothing calls
   `open_with_system` ([D6](../architecture.md#decision-records),
   [D16](../architecture.md#decision-records)).
+- **Leaving a room** (D281, 2026-12-22): `Room::leave`, which follows
+  the `predecessor` a room's creator wrote and leaves those rooms too,
+  only in `kyubi_matrix::account::membership::leave`, under the core's
+  `LeavePermit`. The same function sends the plain `/leave` request for
+  every other room, and the inventory test
+  (`a_room_is_left_in_one_place`) fails when a second file writes one.
+  `LeaveSpaceHandle::leave` is called nowhere. Dev-only exception: the
+  scripted peer's `kyubi_e2e_peer::Peer::leave`.
 - **Dev-only network sites** (M4, 2026-12-01): the scripted-peer
   constructor `kyubi_e2e_peer::Peer::build_client`, and the fake SOCKS
   recorder's `connect` in `kyubi-e2e-peer/src/leak.rs`, which opens a

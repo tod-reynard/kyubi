@@ -212,6 +212,12 @@ impl Workspace {
             self.selected_member(panel.raw()).is_some(),
             &["members::OpenChat", "members::RequestVerification"],
         );
+        let offered = self.membership_offers();
+        needs(offered.accept, &["room::AcceptInvitation"]);
+        needs(offered.decline, &["room::DeclineInvitation"]);
+        needs(offered.withdraw, &["room::WithdrawRequest"]);
+        needs(offered.leave, &["room::Leave"]);
+        needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
         needs(self.pins_offered(), &["timeline::ShowPinned"]);
         needs(
             self.pins_listed(),

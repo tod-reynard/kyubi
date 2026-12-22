@@ -47,6 +47,8 @@ mod matrix_uri;
 mod media;
 #[path = "../members.rs"]
 mod members;
+#[path = "../membership.rs"]
+mod membership;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../own_accounts.rs"]

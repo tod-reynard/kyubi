@@ -32,6 +32,7 @@ pub mod login;
 pub mod manager;
 mod media_rules;
 pub mod members;
+pub mod membership;
 pub mod new_room;
 pub mod notify;
 pub mod own_users;

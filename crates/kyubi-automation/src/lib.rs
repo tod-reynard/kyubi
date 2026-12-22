@@ -29,13 +29,13 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot, ChatAskSnapshot,
     ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot,
     ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, HintSnapshot,
-    InviteDialogSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, MemberSnapshot,
-    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
-    PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request,
-    Response, RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
-    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
+    LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
+    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
+    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot, RowSnapshot,
+    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1120,6 +1120,14 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
     }
 }
 
+fn leaving_snapshot(question: &kyubi_ui::workspace::LeavingSnap) -> LeavingSnapshot {
+    LeavingSnapshot {
+        room: format!("room:{}", question.room),
+        state: question.state.to_owned(),
+        warnings: question.warnings.iter().map(|w| (*w).to_owned()).collect(),
+    }
+}
+
 fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel {
     match model {
         ModelSnap::Navigator {
@@ -1130,9 +1138,11 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             sort,
             rows,
             create,
+            leaving,
             entries,
             report,
         } => PanelModel::Navigator {
+            leaving: leaving.as_ref().map(leaving_snapshot),
             create: create.as_ref().map(|c| CreateJoinSnapshot {
                 page: c.page.to_owned(),
                 chars: c.chars,
@@ -1183,6 +1193,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     unread: e.unread,
                     count: e.count,
                     mentions: e.mentions,
+                    membership: (e.membership != "joined").then(|| e.membership.to_owned()),
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
                 .collect(),
@@ -1212,8 +1223,20 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             attachment,
             invite,
             failed_invites,
+            invitation,
+            leaving,
             members,
         } => PanelModel::Timeline {
+            invitation: invitation.as_ref().map(|i| {
+                Box::new(InvitationSnapshot {
+                    state: i.kind.to_owned(),
+                    space: i.space,
+                    inviter: i.inviter,
+                    reason_chars: i.reason_chars,
+                    sending: i.sending.map(str::to_owned),
+                })
+            }),
+            leaving: leaving.as_ref().map(|q| Box::new(leaving_snapshot(q))),
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
             room: format!("room:{room}"),
@@ -2553,6 +2576,7 @@ mod reveal {
             sort: "recent",
             rows: "preview",
             create: None,
+            leaving: None,
             entries: vec![kyubi_ui::snapshot::EntrySnap {
                 account: 1,
                 room: 1,
@@ -2564,6 +2588,7 @@ mod reveal {
                 unread: false,
                 count: 0,
                 mentions: 0,
+                membership: "joined",
                 latest: Some("hello".to_owned()),
             }],
             report: None,

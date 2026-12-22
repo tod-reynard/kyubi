@@ -54,6 +54,9 @@
 //! what an add that is not kept undoes and leaves on the server, whether a user
 //! has an account here already, what becomes of the page of a login through the
 //! browser, and what is warned of about a proxy's address ([`add_account`]).
+//! For a room an account is invited to, has joined or has asked to join: what
+//! it may do about it, which way it is left, and what leaving it warns of
+//! ([`membership`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -136,6 +139,8 @@ pub mod log_order;
 pub mod logs;
 
 pub mod members;
+
+pub mod membership;
 
 pub mod navigator;
 
