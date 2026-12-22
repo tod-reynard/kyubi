@@ -43747,3 +43747,389 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   stretch up to the last start, with `spec_walked` for what is known of
   the masks. A list that is not rising takes a number of steps that
   grows with the square of its length, which no list of the shell's is.
+
+### 2026-12-22, Adding an account, not verified
+
+- **Component and properties**:
+  [98. Adding an account](verification.md#98-adding-an-account), a new
+  component, AA-1 to AA-10, in a new module, `kyubi-core::add_account`
+  (`may_drop`, `undo`, `left_behind`, `same_user`, `held_as`,
+  `login_page`, `hop_warnings` and their types). Specified and frozen;
+  not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the form in the
+  shell (Claude Code harness). The agent definition names Opus 5.5 at
+  `high`; the session ran as Opus 5.6 and is not shown its effort
+  setting. No switch of model; no subagent was started.
+
+- **Size**: `add_account.rs` 674 lines, 447 without blank and comment
+  lines: seven exec functions with stub bodies, eleven specification
+  functions, six types and seven lemmas with empty bodies. And `Debug`
+  of the six types in `fmt.rs`, and a re-export of `spec_link_action`
+  and two of its lemmas (LA-6, LA-7) from `egress`, for Verus alone.
+
+- **Effort**: one session. Two runs on CI through `on-ci.yml`, of drafts
+  pushed to a `ci/` branch: 51105283090 (Verus, the erasure build,
+  clippy and rustdoc of `kyubi-core`; only Verus failed) and 51106375167
+  (Verus again, with its errors printed, and verusfmt 0.7.4, whose
+  layout of one statement was taken). Both: well formed, 5,520 verified
+  and 13 errors, every one in `add_account.rs`: the seven stubs, each
+  failing its first clause and at least one literal one, and six lemmas
+  with empty bodies. The seventh lemma,
+  `lemma_aa4_the_answers_about_a_stage_agree`, verified as it is. No run
+  failed on a type, a mode, a trigger or a parse. A script outside the
+  tree took the literal clauses of every function but `held_as` over all
+  their inputs (all pairs of bytes for `same_user`): they leave exactly
+  one answer each, the specification function's, and it held the values
+  of AA-5's lemma and the clauses of AA-4's.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  Each contract's first clause is the mirror. AA-1: the literal clause
+  by the stages' names. AA-2: the five literal clauses, one a stage.
+  AA-3: the literal clauses on `Unknown` and `Device`. AA-4: relational,
+  `lemma_aa4_the_answers_about_a_stage_agree`. AA-5: the literal clause
+  on the bytes, `lemma_aa5_user_ids_in_values`. AA-6: the literal
+  clauses for an answer and for none, `lemma_aa6_accounts_in_values`,
+  `lemma_aa6_the_warning_is_about_the_user_signed_in`. AA-7: the four
+  literal clauses, `lemma_aa7_pages_in_values`. AA-8: relational,
+  `lemma_aa8_a_page_opens_only_where_a_link_does`. AA-9: the literal
+  clauses by policy and kind of host, `lemma_aa9_hops_in_values`. AA-10:
+  the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together, with what is to reject each: (1) AA-1, a login that
+  was sent may be dropped (`<=` for `<`): the literal clause of
+  `may_drop`, AA-4; (2) AA-1, an add with stores may not be dropped: the
+  same clause; (3) AA-2, the sign-out is due from `Sent` on: the clause
+  for `Sent`, AA-4; (4) AA-2, the stores are kept while the login's
+  answer is not known: the clause for `Sent`; (5) AA-2, the entry is
+  removed from `Accepted` on: the clause for `Accepted`; (6) AA-2, a
+  recorded account is not signed out: the clause for `Recorded`, AA-4;
+  (7) AA-3, a login with no answer left nothing: the clause on
+  `Unknown`, AA-4; (8) AA-3, an accepted login whose sign-out was not
+  confirmed is `Unknown`: both literal clauses, AA-4; (9) AA-3, a
+  refused login is `Unknown`: the clause on `Unknown`; (10) AA-5, IDs
+  compare exactly: the literal clause, the first value, and AA-6's `@A`;
+  (11) AA-5, a prefix is the same user: the literal clause and the value
+  `@Ann:x.or`; (12) AA-5, bytes compare without their bit 0x20: the
+  literal clause and the three pairs of bytes that are no letters; (13)
+  AA-6, the last account that is the user: the literal clause on the
+  places before, the values; (14) AA-7, `proxy` opens at once: the
+  clauses on `Open` and `AskFirst`, AA-8; (15) AA-7,
+  `network.require_tor` read only for `direct`: the clauses on
+  `AskFirst` and `ShowOnly`, AA-8; (16) AA-7, a Tor policy asks first:
+  the clauses on `AskFirst` and `ShowOnly`, AA-8; (17) AA-7, every
+  scheme a click confirms is opened: the clause on `Refuse`, the values
+  for `ftp`; (18) AA-7, `http` is refused: the clause on `Refuse`, the
+  value for `http`; (19) AA-7, an address of another scheme is shown
+  under a Tor policy: the clauses on `Refuse` and `ShowOnly`, the last
+  value; (20) AA-9, an `https` proxy is warned of as clear: the clause
+  on `https`, the values; (21) AA-9, a loopback endpoint in clear is
+  warned of: the clause on `Loopback`; (22) AA-9, an address kyubi
+  filled in is exempt from the warning of its name too: the clause on
+  `Name`, the values; (23) AA-9, an IP literal needs no warning at all:
+  the clauses on the hop, the values; (24) AA-9, `https` counts as
+  encrypted under `tor-external` too: the clause on `tor-external`.
+  Slips, the body alone: (25) AA-1, the answer negated; (26) AA-2,
+  `sign_out` and `remove_entry` swapped; (27) AA-3, `refused` and
+  `signed_out` swapped; (28) AA-5, only the common length compared; (29)
+  AA-6, the search starts at the second account; (30) AA-7,
+  `require_tor` ignored; (31) AA-9, `Address` taken for `Name`.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the component's row in verification.md's
+  *Property tests in the shell*, for neither Verus role (D77). Its
+  `TODO.md` item is for the session that started this task to add, which
+  is editing the tree's other files.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against
+  accounts-and-crypto.md, *Adding an account*, privacy-and-security.md,
+  *Network policies*, *DNS*, *Login without leaving Tor* and inventory
+  rows 2, 5, 7 and 9, D96 and the brief, with each wrong rule of
+  *Mutants* traced to the clause that rejects it. Two rules differ from
+  the brief, where *DNS* decides: `hop_warnings` takes whether kyubi
+  filled the address in, which exempts it from the warning of a clear
+  hop, and a `tor-external` hop is clear whatever its scheme. D310 was
+  not written yet. The shell's `login_password` and `add` were read
+  after the properties were chosen: they compare the user IDs only when
+  the text typed starts with `@`, and undo nothing but the registry
+  entry. matrix-sdk 0.20.1 was read for how it sends a login, what it
+  retries and where the login page's address comes from. The caller is
+  written in the same change against this API. The component decides
+  what leaves the machine, so it belongs on the high-stakes list of
+  docs/implementation/verus.md. Not audited (D89), and the owner has not
+  read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven bodies and six lemmas, the
+  verus-prover's; the stages the shell enters and the steps it carries
+  out; the classification of a proxy's host (EX-5); what is assumed of
+  the SDK.
+
+- **Notes**: for the prover. `same_folded`, `fold`, `https` and `http`
+  are closed in `network`, and
+  `lemma_np1_comparison_is_ascii_case_insensitive`,
+  `lemma_np1_comparison_is_an_equivalence` and
+  `lemma_np1_words_are_their_ascii_bytes` are the ways in; `utf8`,
+  `eq_folded`, `is_https` and `is_http` are the exec helpers to use.
+  `lemma_la7_the_answer_is_a_function_of_the_link` and
+  `lemma_la6_confirm_agrees_with_the_route` should give AA-8 without
+  anything of `egress` unfolded. `spec_held_from` recurs the way a loop
+  over the list walks.
+
+### 2026-12-22, Adding an account, amended after the audit, not verified
+
+- **Component and properties**:
+  [98. Adding an account](verification.md#98-adding-an-account), AA-1 to
+  AA-10 in `kyubi-core::add_account`. The spec of the entry above,
+  changed after its audit and before any proof. Frozen again; not
+  proved, and the amendment not audited by itself.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the audit, `claude-opus-5-6`, as the
+  verus-auditor. The amendment, `claude-opus-5-6`, as the
+  verus-specifier, which the account's usage limit stopped before it
+  wrote this entry. The session that started it read the change, wrote
+  the entry and committed it.
+
+- **What the audit found, and the answers**: (1) wrong: a login refused
+  after an earlier try had made a device was answered "nothing left",
+  because the SDK sends one login up to three times. The shell sends the
+  request once, and the core reads the answer's status itself. (2) Weak:
+  undoing an add after its cross-signing identity was published deletes
+  that identity's only private keys. There is a stage `Published` from
+  which nothing is undone and the account is kept, and nothing but the
+  device is published before it. (3) Wrong: `localhost` came without the
+  warning about the system resolver, which *DNS* asks for. (4) Weak: the
+  kind of a proxy's host came from the URL library, which calls an IPv4
+  literal in a `socks5h` URL a domain. The core classifies the host. (5)
+  Weak: the exemption of an address kyubi filled in held on any system;
+  it takes Tails or Whonix now. (6) Weak: an account whose user ID is
+  not known counted as another user; `held_as` has a third answer. (7)
+  Weak: the advice of a "New Identity" had no place in the answer. (8)
+  Doubt: comparing server names without case departs from Matrix; the
+  rule is D96's and stays, and the reading says so. The auditor dropped
+  the rest itself.
+
+- **Effort**: one audit, one session of the specifier. No Verus run of
+  the amended text before it was pushed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as in verification.md. New:
+  `lemma_aa3_answers_in_values`, `lemma_aa9_hosts_in_values` and
+  `lemma_aa9_hosts_by_their_bytes`.
+
+- **Mutants**: those of the entry above that still apply, and:
+  `Published` undoes what `Recorded` does; `Published` may be dropped; a
+  408 is a refusal; a 5xx is one; a 429 is none; `localhost` counts as
+  an IP literal; every dotted quad that begins with `12` is this
+  machine; the exemption holds under `Plain`, or for `proxy`; an unknown
+  user ID before a match hides it; the advice is given when no other
+  account used a browser. None run.
+
+- **Second check**: missing, as above.
+
+- **Human help**: none. **Unsupported features met**: none.
+  **Trusted assumptions added**: none. **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven bodies and the lemmas, the
+  verus-prover's; the order of the stages in the shell, the single send,
+  and that nothing but the device is published before `Published`.
+
+- **Notes**: for the prover. `ipv4_split`, `decimal_value` and
+  `ipv6_literal_ok` are `ids`' own, whose exec parser of a dotted quad
+  allows a leading zero, where AA-9 does not.
+
+### 2026-12-22, Adding an account, verified
+
+- **Component and properties**:
+  [98. Adding an account](verification.md#98-adding-an-account), AA-1 to
+  AA-10, against the spec frozen in `f47150ba`. Proved: the whole
+  contracts of `may_drop`, `undo`, `left_behind`, `same_user`,
+  `held_as`, `login_page` and `hop_warnings`, and all ten public lemmas.
+  `lemma_aa3_answers_in_values` and
+  `lemma_aa4_the_answers_about_a_stage_agree` verify with the empty
+  bodies they were frozen with. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification, audit and amendment: as in the two entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the form in the shell (Claude Code harness); the
+    agent definition names Opus 5.5 at `high`, and the task is not shown
+    its effort setting. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: `add_account.rs` grows from 956 to 1,693 lines. Exec, about
+  125 lines: the seven bodies and six private helpers (`refused`,
+  `number_end`, `number_and_dot`, `is_quad`, `is_ipv6_literal`,
+  `on_machine`), counted without contracts, invariants, proof blocks and
+  braces. Proof, about 500: three private specification functions,
+  eleven private lemmas, the bodies of the public ones, and the helpers'
+  contracts, invariants and proof blocks; many of these lines hold one
+  byte of a host each, as verusfmt lays them out. Both counts by a
+  script over the functions and by hand inside them. Ratio about 4 to 1.
+  In `ids`, `decimal_at` and `ipv6_char` became `pub(crate)`, and
+  nothing else changed.
+
+- **Effort**: one session, under an hour. The runs while writing were
+  the pinned release's `verus` binary in the session's container, on a
+  copy of the crate
+  ([how](implementation/verus.md#findings-of-2026-12-22)). The first run
+  with bodies gave 43 verified and 1 error: `held_as`, whose
+  `CannotTell` needed the unknown account named as a witness in
+  `held_model`; the second passed. A scripted trim took about 50 more
+  runs, four at a time, and 30 of 144 assertions and lemma calls went.
+  The gate, `check-verus` run 51124018816 on `a96e5cfa` with
+  `--no-cheating` and `--check-toolchain`: 5,556 verified, 0 errors.
+  `check` 51124019040 on the same commit failed the layout, since the
+  container has no verusfmt, and one clippy lint
+  ([check-ledger.md](check-ledger.md)). On `dcc30b09`, which repairs
+  both, `check` 51125675931 passed and `check-verus` 51125675932 gave
+  the same count. The module alone: 44 verified, 9 s in the solver and
+  19.2 million rlimit units, of which `lemma_aa9_hosts_in_values` takes
+  11.5 million, the most of any function.
+
+- **Exec bugs a failed proof exposed**: none. The one failed run needed
+  a hint.
+
+- **Second statements**: as in the two entries above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entries above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures`, type or public signature, and found no
+  statement false or unprovable. verusfmt, which the specifier could not
+  run, changed the layout of `spec_held_from`'s signature and of the
+  statement of `lemma_aa9_hosts_in_values`. The component is on the
+  high-stakes list since this entry, and the owner has not read its
+  top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell does, as
+  section 98's *Not proved* says.
+
+- **Notes**: the plan of the proof. `held_as` walks the way
+  `spec_held_from` recurs. `is_quad` reads the digits that begin at a
+  place to their end, which is the only place where a number followed by
+  a dot, or by the end of the host, can end (`lemma_one_end`), so the
+  three dots it finds are the only ones `spec_quad` can mean. It uses
+  `ids::decimal_at` for the value and checks the needless zero itself.
+  `on_machine` reads a loopback quad by its first four bytes, which
+  `lemma_aa9_hosts_by_their_bytes` proves to be the same as a first
+  number of 127. AA-8 follows from LA-6's and LA-7's lemmas alone. No
+  slip or misreading was noticed that the spec lets through.
+
+### 2026-12-22, Adding an account, the browser's login, not verified
+
+- **Component and properties**:
+  [98. Adding an account](verification.md#98-adding-an-account), one new
+  property, AA-11, in `kyubi-core::add_account`: `BrowserMethod`,
+  `spec_browser_method`, `browser_method` and
+  `lemma_aa11_oauth_only_by_agreement`. Specified with a complete body.
+  Verus has not been run on it, so it is not proved, and it is not
+  audited. AA-1 to AA-10 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the body,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds the form in the shell (Claude Code harness). The agent
+  definition names Opus 5.5 at `high`; the session ran as Opus 5.6 and
+  is not shown its effort setting. No switch of model; no subagent was
+  started.
+
+- **Size**: one type, one specification function, one exec function of
+  nine lines and one lemma with an empty body; and `Debug` of the type
+  in `fmt.rs`.
+
+- **Effort**: one session, no Verus run: the container has no
+  cargo-verus, and the task was not to push. The plain build and clippy
+  of `kyubi-core` pass.
+
+- **Exec bugs a failed proof exposed**: none; no proof was run.
+
+- **Second statements**: AA-11: the four literal clauses of
+  `browser_method`, one for each answer, and the relational
+  `lemma_aa11_oauth_only_by_agreement`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  through Verus. Misreadings, applied to the specification function and
+  the body together, with what is to reject each: (a) OAuth is taken
+  where both are offered and the user agreed: the clauses on `Sso` and
+  `OAuth`, the lemma; (b) OAuth is taken without the question: the
+  clauses on `OAuth` and `AskOAuth`, the lemma; (c) the user is asked
+  where both are offered: the clauses on `Sso` and `AskOAuth`, the
+  lemma; (d) the agreement stands for the offer: the clauses on `OAuth`
+  and `Nothing`, the lemma; (e) single sign-on waits for the agreement
+  too: the clauses on `Sso`, `AskOAuth` and `Nothing`, the lemma; (f)
+  without the agreement there is no login: the clauses on `AskOAuth` and
+  `Nothing`, the lemma. Slips, the body alone: (g) `agreed` negated; (h)
+  `sso` and `oauth` swapped. A script outside the tree took all eight
+  inputs: each of (a) to (h) breaks the clauses named, (a) to (f) the
+  lemma as well, and the literal clauses leave exactly one answer for
+  each input, the specification function's.
+
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* names it, for neither Verus role (D77).
+
+- **Human help**: none. **Unsupported features met**: none.
+  **Trusted assumptions added**: none. **Upgrade breakage**: none yet.
+
+- **Spec review**: checked by the specifier against the decision as the
+  task gave it; D311 was not written yet. The body came with the
+  specification, from one mind, where the roles of
+  [D71](architecture.md#decision-records) keep them apart: the task
+  allowed it for so small a function. The shell's `browser_kind`, which
+  this replaces, was named in the task and read before the property was
+  written; the two agree on every input. The caller is
+  `Adding::browser`. Reading it and `login::offered` gave one difference
+  from what AA-11 assumes: a `GET /login` that failed is taken for a
+  server without single sign-on, so OAuth can pass for the only login
+  offered. It is stated with the assumption in section 98. AA-11 decides
+  what leaves the machine, so it belongs with the component's
+  high-stakes properties, and the owner has not read its statement.
+
+- **Left unverified**: the function and the lemma, until the gate has
+  run on them; what the server offers and what the user was told, which
+  the shell supplies.
+
+- **Notes**: section 98 also says since this entry how an OAuth login's
+  refusal is given to `left_behind`. No contract changed for it.
