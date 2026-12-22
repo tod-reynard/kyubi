@@ -641,6 +641,8 @@ impl AccountModel {
             | AccountEvent::TorRequired
             // And a notification's facts to the window's notifier.
             | AccountEvent::Notification(_)
+            // And the account's timed mutes too (`workspace/quiet.rs`).
+            | AccountEvent::Mutes(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

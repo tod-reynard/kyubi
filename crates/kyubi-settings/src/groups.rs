@@ -1216,6 +1216,60 @@ pub enum NotifyContent {
     Full,
 }
 
+/// A day of the week, for the quiet hours.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum QuietDay {
+    /// Monday.
+    Monday,
+    /// Tuesday.
+    Tuesday,
+    /// Wednesday.
+    Wednesday,
+    /// Thursday.
+    Thursday,
+    /// Friday.
+    Friday,
+    /// Saturday.
+    Saturday,
+    /// Sunday.
+    Sunday,
+}
+
+impl QuietDay {
+    /// Every day, from Monday.
+    pub const ALL: [Self; 7] = [
+        Self::Monday,
+        Self::Tuesday,
+        Self::Wednesday,
+        Self::Thursday,
+        Self::Friday,
+        Self::Saturday,
+        Self::Sunday,
+    ];
+}
+
+/// A time of day in 24 hours, `HH:MM`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct QuietTime(pub String);
+
+impl JsonSchema for QuietTime {
+    fn schema_name() -> Cow<'static, str> {
+        "QuietTime".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" })
+    }
+}
+
 /// # Notifications
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "notifications", order = 450)]
@@ -1251,6 +1305,30 @@ pub struct Notifications {
     /// homeserver stay as they are.
     #[setting(max_scope = "account", keywords = ["mute", "silence", "quiet", "account"])]
     pub muted: bool,
+    /// # Quiet hours
+    /// Show no desktop notification during the hours and days set below, by
+    /// this computer's clock. Unread marks stay as they are.
+    #[setting(keywords = ["quiet", "hours", "schedule", "night", "do not disturb"])]
+    pub quiet_hours: bool,
+    /// # Quiet from
+    /// When the quiet hours begin, as a time of day such as `22:00`.
+    #[setting(keywords = ["quiet", "hours", "begin", "start", "night"])]
+    pub quiet_from: QuietTime,
+    /// # Quiet until
+    /// When the quiet hours end, as a time of day such as `08:00`. A time
+    /// before the start is on the next day. The same time as the start means
+    /// that there are none.
+    #[setting(keywords = ["quiet", "hours", "end", "morning"])]
+    pub quiet_to: QuietTime,
+    /// # Days quiet hours begin on
+    /// The days on which the quiet hours begin. The night before Monday
+    /// morning begins on Sunday.
+    #[setting(keywords = ["quiet", "hours", "days", "week", "workdays"])]
+    pub quiet_days: BTreeSet<QuietDay>,
+    /// # Days that are quiet throughout
+    /// Days that are quiet from midnight to midnight, such as a weekend.
+    #[setting(keywords = ["quiet", "days", "weekend", "whole day"])]
+    pub quiet_whole_days: BTreeSet<QuietDay>,
 }
 
 impl Default for Notifications {
@@ -1262,6 +1340,11 @@ impl Default for Notifications {
             show_account: true,
             from_own_accounts: false,
             muted: false,
+            quiet_hours: false,
+            quiet_from: QuietTime("22:00".to_owned()),
+            quiet_to: QuietTime("08:00".to_owned()),
+            quiet_days: BTreeSet::from(QuietDay::ALL),
+            quiet_whole_days: BTreeSet::new(),
         }
     }
 }

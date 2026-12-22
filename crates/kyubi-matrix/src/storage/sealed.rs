@@ -36,6 +36,9 @@ pub enum Purpose {
     /// under the account's store key: the store keeps custom values as given
     /// (matrix-sdk-sqlite 0.20.0 `set_custom_value`).
     ThreadMemory,
+    /// The timed mutes of the account and its rooms (D340), a custom value
+    /// in the account's SDK state store, under the account's store key.
+    Mutes,
 }
 
 impl Purpose {
@@ -45,6 +48,7 @@ impl Purpose {
             Self::WindowLayouts => b"kyubi session/windows.enc v1",
             Self::Session => b"kyubi session.enc v1",
             Self::ThreadMemory => b"kyubi thread memory v1",
+            Self::Mutes => b"kyubi mutes v1",
         }
     }
 }

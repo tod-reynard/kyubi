@@ -1121,8 +1121,18 @@ mod facts {
     }
 
     /// A settings route that answers each key from `values`, and nothing
-    /// for a key it does not hold.
-    fn lookups(values: HashMap<&'static str, Value>) -> RoomSettingsLookups {
+    /// for a key it does not hold, except that quiet hours it does not name
+    /// have their defaults.
+    fn lookups(mut values: HashMap<&'static str, Value>) -> RoomSettingsLookups {
+        for (key, default) in [
+            ("notifications.quiet_hours", json!(false)),
+            ("notifications.quiet_from", json!("22:00")),
+            ("notifications.quiet_to", json!("08:00")),
+            ("notifications.quiet_days", json!(["monday"])),
+            ("notifications.quiet_whole_days", json!([])),
+        ] {
+            values.entry(key).or_insert(default);
+        }
         let (route, mut asked) = RoomSettingsLookups::channel();
         tokio::spawn(async move {
             while let Some(lookup) = asked.recv().await {
@@ -1319,6 +1329,45 @@ mod facts {
             next(&mut rx).await.is_none(),
             "nothing without the settings"
         );
+    }
+
+    /// D341: the quiet hours of the event's room come with its facts, and
+    /// one of their settings that cannot be read reports nothing, as with
+    /// the others.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn quiet_hours_come_with_the_facts() {
+        let ids = ProfileIds::default();
+        for (from, read) in [("17:30", true), ("half past five", false)] {
+            let values = HashMap::from([
+                ("notifications.enabled", json!(true)),
+                ("notifications.content", json!("full")),
+                ("notifications.images", json!(false)),
+                ("notifications.show_account", json!(true)),
+                ("notifications.from_own_accounts", json!(false)),
+                ("notifications.muted", json!(false)),
+                ("notifications.quiet_hours", json!(true)),
+                ("notifications.quiet_from", json!(from)),
+                ("notifications.quiet_whole_days", json!(["sunday"])),
+            ]);
+            let server = MatrixMockServer::new().await;
+            let (client, mut rx) = account(&server, &ids, Some(lookups(values)), synced()).await;
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_timeline_event(message("$quiet:hs.test", SENDER, "hush")),
+                )
+                .await;
+            let hours = next(&mut rx).await.map(|facts| facts.hours);
+            assert_eq!(hours.is_some(), read, "from {from}");
+            if let Some(hours) = hours {
+                assert!(hours.on);
+                assert_eq!((hours.from, hours.to), (17 * 60 + 30, 8 * 60));
+                assert_eq!(hours.days, [true, false, false, false, false, false, false]);
+                assert!(hours.whole_days[6] && !hours.whole_days[0]);
+            }
+        }
     }
 
     /// D66: an account whose `notifications.muted` resolves `true` reports
