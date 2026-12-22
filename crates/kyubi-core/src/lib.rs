@@ -48,7 +48,9 @@
 //! settings editor: which settings it lists under a query, and which scope a
 //! setting is set in ([`settings_search`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
-//! their order and how many are avatars ([`readers`]).
+//! their order and how many are avatars ([`readers`]). For timed mutes and quiet
+//! hours: whether they silence what the notification decision would show, and
+//! why a message or a room does or does not notify ([`quiet`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -139,6 +141,8 @@ pub mod palette;
 pub mod pins;
 
 pub mod poll;
+
+pub mod quiet;
 
 pub mod readers;
 

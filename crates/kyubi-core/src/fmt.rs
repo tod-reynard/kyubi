@@ -5581,3 +5581,172 @@ impl fmt::Debug for crate::readers::Readers {
             .finish()
     }
 }
+
+// Timed mutes, quiet hours and reasons (QT-1 to QT-10). A mute's end is a
+// time the user chose: it names nothing.
+impl fmt::Debug for crate::quiet::Mute {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Until(end) => f.debug_tuple("Until").field(end).finish(),
+            Self::Always => f.write_str("Always"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::quiet::Length {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Minutes(minutes) => f.debug_tuple("Minutes").field(minutes).finish(),
+            Self::At(end) => f.debug_tuple("At").field(end).finish(),
+            Self::Always => f.write_str("Always"),
+        }
+    }
+}
+
+debug_variants!(crate::quiet::Weekday {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+});
+
+impl fmt::Debug for crate::quiet::QuietHours {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("QuietHours")
+            .field("on", &self.on)
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("days", &self.days)
+            .field("whole_days", &self.whole_days)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::LocalTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LocalTime")
+            .field("day", &self.day)
+            .field("minute", &self.minute)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::QuietFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("QuietFacts")
+            .field("room", &self.room)
+            .field("account", &self.account)
+            .field("hours", &self.hours)
+            .field("now", &self.now)
+            .field("at", &self.at)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::Quiet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RoomMuted(mute) => f.debug_tuple("RoomMuted").field(mute).finish(),
+            Self::AccountMuted(mute) => f.debug_tuple("AccountMuted").field(mute).finish(),
+            Self::QuietHours => f.write_str("QuietHours"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::quiet::Reason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Rule(silence) => f.debug_tuple("Rule").field(silence).finish(),
+            Self::Quiet(quiet) => f.debug_tuple("Quiet").field(quiet).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::quiet::QuietAnswer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
+            Self::Show(notification) => f.debug_tuple("Show").field(notification).finish(),
+            Self::Merge(notification) => f.debug_tuple("Merge").field(notification).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::quiet::RoomCount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomCount")
+            .field("highlights", &self.highlights)
+            .field("mute", &self.mute)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::Outcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shown => f.write_str("Shown"),
+            Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::quiet::PushRule {
+    Unknown,
+    Notifies,
+    NoRule,
+    AllOff,
+    RoomMuted,
+    RoomMentionsOnly,
+    SenderMuted,
+    Notice,
+    Edit,
+    Reaction,
+    Membership,
+    Other,
+});
+
+impl fmt::Debug for crate::quiet::MessageFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MessageFacts")
+            .field("own", &self.own)
+            .field("decided", &self.decided)
+            .field("rule", &self.rule)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quiet::Why {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Notified => f.write_str("Notified"),
+            Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
+            Self::Own => f.write_str("Own"),
+            Self::Rule(rule) => f.debug_tuple("Rule").field(rule).finish(),
+            Self::NotNew => f.write_str("NotNew"),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
+debug_variants!(crate::quiet::RoomPush {
+    Unknown,
+    Every,
+    Mentions,
+    Nothing,
+    AllOff,
+});
+
+impl fmt::Debug for crate::quiet::Outlook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Every => f.write_str("Every"),
+            Self::Mentions => f.write_str("Mentions"),
+            Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
+            Self::Off(push) => f.debug_tuple("Off").field(push).finish(),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
