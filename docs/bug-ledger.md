@@ -80,7 +80,7 @@ found is answered under I or V, which would have come before it.
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 5: B82, B83, B85, B86, B121 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
-| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 5: B89, B94, B165, B166, B168 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 6: B89, B94, B165, B166, B168, B170 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 1: B95 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 
@@ -3198,3 +3198,20 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `assets::tests::no_emoji_is_cut_in_a_reaction`,
   over every glyph of both bundled faces.
 - **Fixed by**: this entry's commit (D211).
+
+### B170. 2026-12-22, the newest emoji are drawn as text
+
+- **Found by**: the auditor of component 50's new spec, which asked how
+  the emoji only Noto and Blobmoji2 have would be told from text.
+- **Where**: `kyubi-ui::emoji`, unverified shell, by way of
+  `unicode-properties` 0.1.3, whose tables are Unicode 16's.
+- **What goes wrong**: the 16 characters new in Emoji 17.0 and 18.0
+  count as text, so they are drawn in no emoji face, whatever
+  `appearance.emoji` says.
+- **Since**: 6778612 (D133), known for 17.0 as a limit of the crate's
+  version.
+- **Would have caught it first**: the Unicode corpus
+  ([V](#checks-the-entries-call-for)) made from the newest emoji test
+  list. It does not exist.
+- **Regression test**: `emoji::tests::the_newest_emoji_are_emoji`.
+- **Fixed by**: this entry's commit (D212).

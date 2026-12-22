@@ -43074,8 +43074,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and `Face` each gain `Noto` and `Blobmoji`, which EP-5 treats as it
   does `Twemoji` and `OpenMoji`. EP-5 is amended; EP-6 keeps its words
   and gains cases; EP-1 to EP-4, EP-7 and EP-8 are unchanged. Specified
-  and frozen; not audited, not proved. The component as it stood before
-  is proved
+  and frozen, then audited (D89); proved in
+  [the entry after this](#2026-12-22-emoji-presentation-noto-and-blobmoji-verified).
+  The component as it stood before is proved
   ([Emoji presentation, verified](#2026-12-21-emoji-presentation-verified)).
 
 - **Kind**: core (`kyubi-core`).
@@ -43086,7 +43087,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that wrote D212 (Claude
   Code harness); the task is not shown its effort setting. No switch of
-  model; no subagent was started.
+  model; no subagent was started. The audit: Fable 5.2 at `high`, as the
+  verus-auditor, started by the same session.
 
 - **Size**: `git diff --numstat` of `emoji.rs` is 89 lines added and 15
   removed, and of `fmt.rs` 6 and 2. No new function or lemma. The exec
@@ -43160,8 +43162,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   stubs fail: `face_of`'s for both settings where bundled colour faces
   are drawn, `same_face`'s for two equal new faces. Readings D212 leaves
   open are in section 50: one platform fact for all four bundled faces,
-  and `Noto` never the platform's own face. Not audited (D89). Not on
-  the high-stakes list. Not reviewed by a person.
+  and `Noto` never the platform's own face. Not on the high-stakes list.
+  Not reviewed by a person.
+
+  Audited (D89) the same day by the verus-auditor, Fable 5.2 at `high`,
+  on the frozen commit `c7e82fa3`, before the proof: nothing WRONG or
+  WEAK, one DOUBT. With the two arms filled in, in a scratch copy, it
+  also got 57 verified, 0 errors. The doubt: `unicode-properties` 0.1.3
+  holds Unicode 16.0 data, so the characters new in Emoji 17.0 reach the
+  core with `emoji` false and are drawn as text. The answer of the
+  session that started the audit: the shell supplies `emoji` and
+  `presentation` as true for the characters new in 17.0 and 18.0 from a
+  table of its own, `emoji::NEWER` in `crates/kyubi-ui/src/emoji.rs`.
+  The core takes the two properties as it is given them, so the spec is
+  unchanged; section 50's *What the shell supplies* says so now.
 
 - **Upgrade breakage**: none.
 
@@ -43173,3 +43187,78 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: until the arms are written, the built client draws `Noto`
   and `Blobmoji` as `System`; nothing passes either setting to the core
   yet, as `kyubi-settings` has no such value.
+
+### 2026-12-22, Emoji presentation, Noto and Blobmoji, verified
+
+- **Component and properties**:
+  [50. Emoji presentation](verification.md#50-emoji-presentation), EP-1
+  to EP-8 with D212's two settings and faces, against the spec frozen in
+  `c7e82fa3` (the entry above). Proved: all, by the two arms the stub
+  left open, in `face_of` (EP-5) and `same_face` (EP-2). Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D212 (Claude Code harness); the task is not shown
+    its effort setting. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: `git diff --numstat` of `emoji.rs` is 16 lines added and 2
+  removed, all exec: an arm for each setting in `face_of`, an arm for
+  each face in `same_face`. No proof line was added or changed.
+
+- **Effort**: one session of under half an hour, in a disposable cloud
+  container, where Verus ran locally. The proof went through at the
+  first run; no run of the filled-in module failed.
+  `cargo verus focus -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --verify-module emoji`:
+  57 verified, 0 errors. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,512 verified, 0 errors, in 4 min 44 s with the build. The API scan:
+  481 files, 0 findings. Clippy on `kyubi-core` with warnings denied:
+  clean. The module alone, with the `verus` binary, takes 8 s.
+
+  `lemma_start_facts`, which fails beside the stubs, is steady once they
+  are written: on a copy of the module with the `verus` binary, it
+  passed in the whole module under the default and eight other solver
+  seeds (`smt.random_seed` and `sat.random_seed` 1, 2, 3, 7, 11, 42, 99,
+  1234), alone (`--verify-function`) under the default and seven of
+  them, and in a solver process of its own
+  (`#[verifier::spinoff_prover]`, in the copy only). It uses 89,708
+  rlimit units, where the module's largest function uses 3.7 million. On
+  the stubbed module `--expand-errors` proves each part of its
+  postcondition and reports the whole as failed, so there the failure
+  comes with the errors before it. It was left as it is.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: partial, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit and its one doubt are in the entry above.
+  The prover changed no specification function, `requires`, `ensures` or
+  public signature, and noticed no slip or misreading that the spec lets
+  through.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's part,
+  `emoji::NEWER` included, and the rest of section 50's *Not proved*.
+
+- **Notes**: verusfmt was not available in the container; the new arms
+  follow the layout of the `OpenMoji` arms by hand, and CI checks it.

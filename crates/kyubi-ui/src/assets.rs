@@ -7,10 +7,12 @@
 //!
 //! The typefaces are Source Sans 3 and Source Code Pro, unmodified from
 //! their upstream releases (OFL-1.1; docs/dependencies.md, Bundled fonts),
-//! and the two emoji faces `appearance.emoji` may choose (D133): Twemoji,
-//! built as a COLRv0 font from the project's SVGs by
-//! `scripts/build-twemoji-font.sh` (CC-BY-4.0), and OpenMoji's own COLRv0
-//! font (CC-BY-SA-4.0), both fitted by `scripts/fit-emoji-font.py` (D211).
+//! and the four emoji faces `appearance.emoji` may choose (D133, D212):
+//! Twemoji (CC-BY-4.0) and Noto (OFL-1.1), built as COLRv0 fonts from their
+//! projects' SVGs by `scripts/build-twemoji-font.sh` and
+//! `scripts/build-noto-font.sh`, and OpenMoji's (CC-BY-SA-4.0) and
+//! Blobmoji2's (OFL-1.1) own COLRv0 fonts, all fitted by
+//! `scripts/fit-emoji-font.py` (D211).
 //! The icons are the Suzuri proposal's, drawn as masks in the colour the
 //! view gives them.
 
@@ -36,10 +38,13 @@ pub const NOTO: &str = "Kyubi Noto Emoji";
 /// The family name of the bundled Blobmoji2 face (D212).
 pub const BLOBMOJI: &str = "Blobmoji2";
 
-/// The emoji faces' files: Twemoji, then OpenMoji (D133).
-const EMOJI_FACES: [&[u8]; 2] = [
+/// The emoji faces' files: Twemoji and OpenMoji (D133), then Noto and
+/// Blobmoji2 (D212).
+const EMOJI_FACES: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/Twemoji.ttf"),
     include_bytes!("../assets/fonts/OpenMoji.ttf"),
+    include_bytes!("../assets/fonts/KyubiNotoEmoji.ttf"),
+    include_bytes!("../assets/fonts/Blobmoji2.ttf"),
 ];
 
 /// The monospace face's files, regular and semibold.
@@ -52,10 +57,12 @@ const MONO_FACES: [&[u8]; 2] = [
 /// Each must resolve under this name on every system; DirectWrite reads a
 /// style that is not a weight, width or slope into the family (B93), which
 /// the `kyubi` crate's `faces` test checks on Windows.
-pub const FAMILIES: [&str; 4] = [SANS, MONO, TWEMOJI, OPENMOJI];
+pub const FAMILIES: [&str; 6] = [SANS, MONO, TWEMOJI, OPENMOJI, NOTO, BLOBMOJI];
+/// The family names of the bundled emoji faces, in the order of their files.
+pub const EMOJI_FAMILIES: [&str; 4] = [TWEMOJI, OPENMOJI, NOTO, BLOBMOJI];
 
 /// The bundled faces.
-pub const FONTS: [&[u8]; 9] = [
+pub const FONTS: [&[u8]; 11] = [
     include_bytes!("../assets/fonts/SourceSans3-Regular.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-It.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-Semibold.ttf"),
@@ -65,6 +72,8 @@ pub const FONTS: [&[u8]; 9] = [
     MONO_FACES[1],
     EMOJI_FACES[0],
     EMOJI_FACES[1],
+    EMOJI_FACES[2],
+    EMOJI_FACES[3],
 ];
 
 /// Declares the icons: a variant, and the file it is drawn from.
@@ -247,7 +256,7 @@ pub(crate) fn add_fonts(cx: &App) {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Assets, COMPONENT_ICONS, EMOJI_FACES, Icon, MONO_FACES, OPENMOJI, TWEMOJI};
+    use super::{Assets, COMPONENT_ICONS, EMOJI_FACES, EMOJI_FAMILIES, Icon, MONO_FACES};
     use gpui::AssetSource as _;
     use skrifa::Tag;
     use skrifa::outline::{DrawSettings, OutlinePen};
@@ -347,7 +356,7 @@ mod tests {
     /// every regional indicator and the variation selector.
     #[test]
     fn the_emoji_faces_load_with_their_names_and_colours() {
-        for (bytes, family) in EMOJI_FACES.iter().zip([TWEMOJI, OPENMOJI]) {
+        for (bytes, family) in EMOJI_FACES.iter().zip(EMOJI_FAMILIES) {
             let face = FontRef::new(bytes).expect("the face parses");
             let named = face
                 .localized_strings(StringId::FAMILY_NAME)
@@ -381,7 +390,7 @@ mod tests {
     fn no_emoji_is_cut_in_a_reaction() {
         use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_TEXT};
         use skrifa::raw::TableProvider as _;
-        for (bytes, family) in EMOJI_FACES.iter().zip([TWEMOJI, OPENMOJI]) {
+        for (bytes, family) in EMOJI_FACES.iter().zip(EMOJI_FAMILIES) {
             let face = FontRef::new(bytes).expect("the face parses");
             // Sizes in the text size of a reaction.
             let (size, location) = (Size::new(1.), LocationRef::default());

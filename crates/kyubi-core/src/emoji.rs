@@ -501,7 +501,20 @@ fn face_of(setting: EmojiSetting, platform: EmojiPlatform, emoji: bool, flag: bo
                     Face::System
                 }
             },
-            EmojiSetting::Noto | EmojiSetting::Blobmoji => Face::System,
+            EmojiSetting::Noto => {
+                if platform.bundled_colour {
+                    Face::Noto
+                } else {
+                    Face::System
+                }
+            },
+            EmojiSetting::Blobmoji => {
+                if platform.bundled_colour {
+                    Face::Blobmoji
+                } else {
+                    Face::System
+                }
+            },
         }
     } else {
         Face::Text
@@ -518,7 +531,8 @@ fn same_face(a: Face, b: Face) -> (r: bool)
         Face::System => matches!(b, Face::System),
         Face::Twemoji => matches!(b, Face::Twemoji),
         Face::OpenMoji => matches!(b, Face::OpenMoji),
-        Face::Noto | Face::Blobmoji => false,
+        Face::Noto => matches!(b, Face::Noto),
+        Face::Blobmoji => matches!(b, Face::Blobmoji),
     }
 }
 
