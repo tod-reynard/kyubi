@@ -184,10 +184,9 @@ impl Receipts {
         thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
     ) -> Result<Done, ReceiptError> {
         let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
-        let public = receipt_public(
-            self.privacy(&permit, timeline.room(), RECEIPTS_PUBLIC)
-                .await,
-        );
+        let target = LookupFor::of(permit.thread().as_ref());
+        let read = self.privacy(target, timeline.room(), RECEIPTS_PUBLIC).await;
+        let public = receipt_public(read);
         let receipt = if public {
             ReceiptType::Read
         } else {
@@ -211,7 +210,8 @@ impl Receipts {
     ) -> Result<Done, ReceiptError> {
         let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
         let room = timeline.room().clone();
-        let read = self.privacy(&permit, &room, TYPING_SEND).await;
+        let target = LookupFor::of(permit.thread().as_ref());
+        let read = self.privacy(target, &room, TYPING_SEND).await;
         // Which notice is ended, and whether one is turned on, is the
         // core's (SA-10).
         let on = self.typing.as_ref().map(|(key, _)| key.0);
@@ -239,11 +239,10 @@ impl Receipts {
         Ok(Done::Stopped)
     }
 
-    /// What reading a boolean room-scope setting gave for the timeline
-    /// `permit` names, in `room`: the room's, or a thread's, for which a
-    /// `[thread]` block holds.
-    async fn privacy(&self, permit: &ReceiptPermit, room: &Room, key: &str) -> PrivacyRead {
-        let target = LookupFor::of(permit.thread().as_ref());
+    /// What reading a boolean room-scope setting gave for `room`, or for a
+    /// thread of it, where a `[thread]` block holds: `target` says which of
+    /// them the permit names.
+    async fn privacy(&self, target: LookupFor, room: &Room, key: &str) -> PrivacyRead {
         room_settings::privacy(&self.client, self.settings.as_ref(), room, target, key).await
     }
 }
