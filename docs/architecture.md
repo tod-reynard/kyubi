@@ -5880,20 +5880,35 @@ to the ledger and its family table, or a done item to `TODO.md`, and git
 calls two additions at one place a conflict. On 2026-12-22 that stopped
 most landings that waited for another.
 
-`scripts/merge_records.py` settles two kinds of conflict, in `TODO.md`,
-this document, the ledgers, `open-questions.md` and `verification.md`:
+`scripts/merge_records.py` settles conflicts where both sides only added
+something. In `TODO.md`, this document, the ledgers, `open-questions.md`
+and `verification.md`:
 
-- both sides added whole entries where the base has nothing: both stay,
-  numbered ones in the order of their numbers, and each side's in the
-  order that side has them;
-- both sides added bugs to a row of the bug ledger's family table: the
-  row gets both, counted anew.
+- whole entries where the base has nothing: both stay, numbered ones in
+  the order of their numbers, and each side's in the order that side has
+  them. So do rows of a table and items of a list;
+- bugs in a row of the bug ledger's family table: the row gets both,
+  counted anew.
 
-A number both sides took, an entry either side changed, text that is no
-whole entry and every other file stay conflicts. `just land` uses it for
-the commits it makes, and `just merge-records` for a merge in a
-worktree. Tried on every pair of the twelve branches on origin that day,
-it settled the records in most of the pairs that conflicted.
+Every feature with a new verified component also adds its name to the
+same sentences and tables, so on the evening of 2026-12-22 no two of the
+six that waited could share a run (D220). These are settled too:
+
+- words that both sides added to a sentence or a table's row, in
+  `implementation/verus.md`, `ui-and-keyboard.md`, the tables of the
+  records and the comments of Rust code, if neither took a word out;
+- lines both sides added to Rust code where the base has none, and names
+  both added to one import. Each addition stands without the other, so
+  one after the other does too; `rustfmt` puts them in order, also where
+  git saw no conflict, and CI compiles and tests the result like any
+  landing.
+
+A number both sides took, code or words either side changed or took out,
+and every other file stay conflicts. `just land` uses it for the commits
+it makes, and `just merge-records` for a merge in a worktree. Of those
+six, three merge together now, and formatting, `rumdl` and clippy pass
+on the result; what keeps the others apart is code and prose that two of
+them changed.
 
 Rejected: git's `union` merge driver, which keeps the lines of both
 sides and mixes two entries wherever they share a line, such as a blank

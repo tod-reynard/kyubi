@@ -159,8 +159,8 @@ checks (D25), are in
   D103, D220). `just land --withdraw` takes the branch's landing back.
   `just land-test` tests it and the next two.
 - `just merge-records` settles, in a merge that stopped, the conflicts
-  of `TODO.md` and the ledgers where both sides only added entries
-  (D221).
+  of the records, a few lists and Rust code where both sides only added
+  something (D221).
 - `just app-install` installs the app CI built from master for this
   user; `--wait` waits for the build, `--rollback` returns to the
   version before

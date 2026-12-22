@@ -457,7 +457,7 @@ land *args:
     sys.exit(subprocess.run([sys.executable, "scripts/land.py", *sys.argv[1:]]).returncode)
 
 # In a merge that stopped, settle the conflicts of TODO.md and the ledgers where
-# both sides only added entries, and stage them (D221; scripts/merge_records.py).
+# both sides only added something, and stage them (D221; scripts/merge_records.py).
 # It names what is left, and exits 1 if anything is. Then run `just fmt`.
 [doc("Settle a merge's conflicts in the records that both sides only added to")]
 merge-records:
