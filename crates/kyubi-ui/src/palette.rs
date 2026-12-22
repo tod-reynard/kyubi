@@ -33,7 +33,7 @@ use crate::features::{self, PaletteOffer};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::workspace::Workspace;
 use crate::workspace::key_tip::key_cap;
-use crate::workspace::switcher::{How, Places};
+use crate::workspace::switcher::{Destination, How, Places};
 use catalogue::Row;
 use kyubi_core::appearance::ThemeMode;
 
@@ -376,6 +376,12 @@ pub(crate) fn fold(text: &str) -> Vec<u32> {
         .collect()
 }
 
+/// The accessibility ID of a place's entry (ui-and-keyboard.md,
+/// Accessibility).
+fn place_id(to: Destination) -> String {
+    format!("kyubi.switcher.item.{}", to.name())
+}
+
 impl Palette {
     /// Opens the palette over `workspace`, with what the workspace offers
     /// (`offer`). The offer is passed in because the workspace opens the
@@ -468,8 +474,10 @@ impl Palette {
     pub(crate) fn shown_ids(&self) -> Vec<String> {
         self.order
             .iter()
-            .filter_map(|i| self.entries.get(*i))
-            .map(Entry::accessibility_id)
+            .filter_map(|i| match self.listing {
+                Listing::Places => self.places.get(*i).map(place_id),
+                _ => self.entries.get(*i).map(Entry::accessibility_id),
+            })
             .collect()
     }
 
@@ -478,8 +486,23 @@ impl Palette {
     pub(crate) fn shown_titles(&self) -> Vec<String> {
         self.order
             .iter()
-            .filter_map(|i| self.entries.get(*i))
-            .map(|e| e.title.label.clone())
+            .filter_map(|i| match self.listing {
+                Listing::Places => self.places.title(*i),
+                _ => self.entries.get(*i).map(|e| &e.title),
+            })
+            .map(|title| title.label.clone())
+            .collect()
+    }
+
+    /// What a screen reader says of each place listed.
+    #[cfg(test)]
+    pub(crate) fn place_labels(&self, workspace: &Workspace) -> Vec<String> {
+        self.order
+            .iter()
+            .filter_map(|i| {
+                let (to, title) = (self.places.get(*i)?, self.places.title(*i)?);
+                Some(workspace.place_label(to, title))
+            })
             .collect()
     }
 
@@ -633,7 +656,7 @@ impl Palette {
         let (to, title) = (self.places.get(index)?, self.places.title(index)?);
         let workspace = self.workspace.upgrade()?;
         let ws = workspace.read(cx);
-        let id = format!("kyubi.switcher.item.{}", to.name());
+        let id = place_id(to);
         let drawn = self
             .row(row, id, ws.place_label(to, title), None, cx)
             .child(ws.render_place(&self.places, to, title));

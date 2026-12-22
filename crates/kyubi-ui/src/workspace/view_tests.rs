@@ -1903,6 +1903,9 @@ mod log_view;
 mod new_tab;
 mod settings;
 
+/// The quick switcher (`view_tests/switcher.rs`, D370).
+mod switcher;
+
 /// The absolute selects of pinned-events entries and event panel rows
 /// (`view_tests/selects.rs`).
 mod selects;
