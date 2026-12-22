@@ -168,7 +168,18 @@ fn pause_entry(store: &MemoryStore, temp: &Temp, acct: AcctId) {
     registry.save(&temp.data(), &key).expect("save");
 }
 
-/// A manager over `temp` and `store`, with the registry as it is on disk.
+/// The client settings of a profile that lets its accounts connect without
+/// Tor, the rest at their defaults.
+fn direct() -> ClientSettings {
+    ClientSettings {
+        require_tor: false,
+        ipv4_only: false,
+        ..ClientSettings::default()
+    }
+}
+
+/// A manager over `temp` and `store`, with the registry as it is on disk,
+/// whose default profile lets accounts connect without Tor.
 fn manager(temp: &Temp, store: &Arc<MemoryStore>, harness: &[String]) -> Manager {
     let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
     let harness = harness
@@ -185,7 +196,7 @@ fn manager(temp: &Temp, store: &Arc<MemoryStore>, harness: &[String]) -> Manager
         Environment::Plain,
         Arc::new(book),
     )
-    .with_require_tor(false)
+    .with_profile(DEFAULT_PROFILE, direct())
 }
 
 /// Seeds from a list, in turn.
@@ -522,11 +533,10 @@ fn require_tor_keeps_direct_accounts_from_starting_or_being_added() {
             .expect("entry");
         drop(book);
 
-        let manager = manager(&temp, &store, std::slice::from_ref(&homeserver))
-            .with_require_tor(true)
-            .with_restore(RestoreInputs {
+        let manager =
+            manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
                 max_secs: 0,
-                accounts: HashMap::new(),
+                accounts: HashMap::from([(acct, ClientSettings::default())]),
             });
         let mut listed = step("the restore lists", manager.restore_with(seeds(vec![1, 2])))
             .await
@@ -551,14 +561,14 @@ fn require_tor_keeps_direct_accounts_from_starting_or_being_added() {
                 homeserver: homeserver.clone(),
                 user: "restore".to_owned(),
                 password: "synthetic".to_owned(),
-                profile: DEFAULT_PROFILE.to_owned(),
+                profile: "unresolved".to_owned(),
             }),
         )
         .await
         .expect("answered");
         assert!(
             matches!(refused, Err(AddError::TorRequired)),
-            "a new account, which would be direct, is refused"
+            "a new account of a profile nobody resolved is refused"
         );
         let requests = server
             .server()
@@ -566,6 +576,139 @@ fn require_tor_keeps_direct_accounts_from_starting_or_being_added() {
             .await
             .unwrap_or_default();
         assert!(requests.is_empty(), "nothing reached the server");
+    });
+}
+
+/// Listens on a port of the loopback address `host` and counts what
+/// connects there, answering nothing: the URL and the count.
+async fn silent(host: &str) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind(format!("{host}:0"))
+        .await
+        .expect("the loopback address is there");
+    let port = listener.local_addr().expect("address").port();
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&hits);
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(socket);
+        }
+    });
+    (format!("http://{host}:{port}"), hits)
+}
+
+/// D43 and D145: `network.direct.ipv4_only` reaches the client of the
+/// account it was resolved for and no other. A homeserver that is only on
+/// IPv6 stands for the route outside an IPv4-only VPN: the login into the
+/// profile with the setting on and the restored account with it on never
+/// reach it, and the same login and account with it off do.
+#[test]
+fn each_account_keeps_to_ipv4_by_its_own_setting() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    run(async {
+        let temp = Temp::new("ipv4-only");
+        let store = Arc::new(MemoryStore::default());
+        let (bound_url, bound_hits) = silent("[::1]").await;
+        let (any_url, any_hits) = silent("[::1]").await;
+        let ipv4 = ClientSettings {
+            ipv4_only: true,
+            ..direct()
+        };
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let mut accounts = HashMap::new();
+        for (url, own) in [(&bound_url, ipv4), (&any_url, direct())] {
+            let acct = AcctId::new_random();
+            StoreKey::create(store.as_ref(), acct).expect("store key");
+            store
+                .set(
+                    SecretName::Session(acct),
+                    &session().to_bytes().expect("session bytes"),
+                )
+                .expect("session");
+            book.add(acct, url, NetworkPolicy::Direct, DEFAULT_PROFILE)
+                .expect("entry");
+            accounts.insert(acct, own);
+        }
+        drop(book);
+        let manager = manager(&temp, &store, &[bound_url.clone(), any_url.clone()])
+            .with_profile("ipv4", ipv4)
+            .with_restore(RestoreInputs {
+                max_secs: 0,
+                accounts,
+            });
+
+        for (profile, url) in [("ipv4", &bound_url), (DEFAULT_PROFILE, &any_url)] {
+            let refused = step(
+                "the login fails",
+                manager.add_password(PasswordLogin {
+                    homeserver: url.clone(),
+                    user: "restore".to_owned(),
+                    password: "synthetic".to_owned(),
+                    profile: profile.to_owned(),
+                }),
+            )
+            .await
+            .expect("answered");
+            assert!(refused.is_err(), "nothing answers there");
+        }
+        assert_eq!(bound_hits.load(SeqCst), 0, "a login kept to IPv4");
+        let logged_in = any_hits.load(SeqCst);
+        assert!(logged_in > 0, "a login may use IPv6");
+
+        let _listed = step(
+            "the restore lists",
+            manager.restore_with(seeds(vec![1, 2, 3, 4])),
+        )
+        .await
+        .expect("the list");
+        step("the other account reaches its server", async {
+            while any_hits.load(SeqCst) == logged_in {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        // Both accounts started together; the bound one has had its turn.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(bound_hits.load(SeqCst), 0, "an account kept to IPv4");
+    });
+}
+
+/// NP-4, D145: a restored account the restore's inputs do not name takes
+/// its own profile's settings, not the default profile's: in a profile the
+/// manager was never told of it is refused.
+#[test]
+fn an_account_without_inputs_takes_its_own_profiles_settings() {
+    run(async {
+        let temp = Temp::new("own-profile");
+        let store = Arc::new(MemoryStore::default());
+        let (url, hits) = silent("127.0.0.1").await;
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let acct = AcctId::new_random();
+        StoreKey::create(store.as_ref(), acct).expect("store key");
+        store
+            .set(
+                SecretName::Session(acct),
+                &session().to_bytes().expect("session bytes"),
+            )
+            .expect("session");
+        book.add(acct, &url, NetworkPolicy::Direct, "unresolved")
+            .expect("entry");
+        drop(book);
+        let manager =
+            manager(&temp, &store, std::slice::from_ref(&url)).with_restore(RestoreInputs {
+                max_secs: 0,
+                accounts: HashMap::new(),
+            });
+        let mut listed = step("the restore lists", manager.restore_with(seeds(vec![1, 2])))
+            .await
+            .expect("the list");
+        let events = &mut listed.first_mut().expect("the account").events;
+        step("the account is refused", async {
+            while !matches!(events.recv().await, Some(AccountEvent::TorRequired)) {}
+        })
+        .await;
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
     });
 }
 
@@ -961,6 +1104,8 @@ fn a_restored_account_builds_its_client_with_its_own_threading() {
         drop((events, handle, first));
 
         let own = ClientSettings {
+            require_tor: false,
+            ipv4_only: false,
             backup_download: BackupDownload::Once,
             receive_from: ReceiveFrom::default(),
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -1031,12 +1176,14 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
         assert_eq!(
             pooled_receive_from("the added actor takes its seat", first.key_pool(), acct).await,
             ReceiveFrom::AnyDevice,
-            "a new login takes the manager's value, the default since D135"
+            "a new login takes its profile's value, the default since D135"
         );
         stop("the added actor stops", &handle).await;
         drop((events, handle, first));
 
         let own = ClientSettings {
+            require_tor: false,
+            ipv4_only: false,
             backup_download: BackupDownload::Once,
             receive_from: ReceiveFrom::CrossSigned,
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -1132,7 +1279,7 @@ fn the_accounts_are_listed_before_any_key_is_read() {
             Environment::Plain,
             Arc::new(book),
         )
-        .with_require_tor(false)
+        .with_profile(DEFAULT_PROFILE, direct())
         .with_restore(RestoreInputs {
             max_secs: 0,
             accounts: HashMap::new(),

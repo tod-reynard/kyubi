@@ -86,24 +86,24 @@ pub enum EmojiStyle {
 #[setting(group = "appearance", order = 100)]
 pub struct Appearance {
     /// Whether kyubi is light, dark, or follows the system.
-    #[setting(max_scope = "application", keywords = ["theme", "dark", "light"])]
+    #[setting(max_scope = "profile", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
 
     /// The colour of the focused panel's border while the centre is split:
     /// the colour of the room it shows, the theme's accent, or a neutral
     /// grey.
-    #[setting(max_scope = "application", keywords = ["focus", "border", "frame", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
     pub focus_border: FocusBorder,
 
     /// Whether the theme's few identity colours grow to as many as it
     /// allows, so that fewer people, rooms and spaces share one. Off, the
     /// theme's anchors are the whole palette.
-    #[setting(max_scope = "application", keywords = ["identity", "palette", "colour", "expand"])]
+    #[setting(max_scope = "profile", keywords = ["identity", "palette", "colour", "expand"])]
     pub expand_palette: bool,
 
     /// The face emoji are drawn in: the system's own, or the bundled
     /// Twemoji or OpenMoji.
-    #[setting(max_scope = "application", keywords = ["emoji", "twemoji", "openmoji", "flags"])]
+    #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "flags"])]
     pub emoji: EmojiStyle,
 }
 
@@ -128,103 +128,103 @@ impl Default for Appearance {
 #[setting(group = "appearance.identity_colours", order = 105)]
 pub struct IdentityColours {
     /// An account's fallback avatar in the account rail.
-    #[setting(max_scope = "application", keywords = ["account", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["account", "avatar", "colour"])]
     pub account_rail_avatar: bool,
     /// The dot on an account with a panel open, in the account rail.
-    #[setting(max_scope = "application", keywords = ["account", "presence", "dot", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["account", "presence", "dot", "colour"])]
     pub account_rail_presence: bool,
     /// The mark under the chosen account in the account rail.
-    #[setting(max_scope = "application", keywords = ["account", "indicator", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["account", "indicator", "colour"])]
     pub account_rail_indicator: bool,
     /// A space's fallback avatar in the space rail.
-    #[setting(max_scope = "application", keywords = ["space", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["space", "avatar", "colour"])]
     pub space_rail_avatar: bool,
     /// The mark beside the chosen space in the space rail.
-    #[setting(max_scope = "application", keywords = ["space", "indicator", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["space", "indicator", "colour"])]
     pub space_rail_indicator: bool,
     /// The dot on a space with an unread room, in the space rail. A
     /// mention's dot keeps the highlight colour.
-    #[setting(max_scope = "application", keywords = ["space", "unread", "dot", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["space", "unread", "dot", "colour"])]
     pub space_rail_unread: bool,
     /// The space's name at the top of the room list.
-    #[setting(max_scope = "application", keywords = ["space", "name", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["space", "name", "colour"])]
     pub room_list_space_name: bool,
     /// The space's fallback avatar at the top of the room list.
-    #[setting(max_scope = "application", keywords = ["space", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["space", "avatar", "colour"])]
     pub room_list_space_avatar: bool,
     /// A subspace's name in the room list.
-    #[setting(max_scope = "application", keywords = ["subspace", "name", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["subspace", "name", "colour"])]
     pub room_list_subspace_name: bool,
     /// A subspace's fallback avatar in the room list.
-    #[setting(max_scope = "application", keywords = ["subspace", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["subspace", "avatar", "colour"])]
     pub room_list_subspace_avatar: bool,
     /// A room's name in the room list.
-    #[setting(max_scope = "application", keywords = ["room", "name", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["room", "name", "colour"])]
     pub room_list_name: bool,
     /// A room's fallback avatar in the room list.
-    #[setting(max_scope = "application", keywords = ["room", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["room", "avatar", "colour"])]
     pub room_list_avatar: bool,
     /// The mark beside the open room in the room list.
-    #[setting(max_scope = "application", keywords = ["room", "indicator", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["room", "indicator", "colour"])]
     pub room_list_indicator: bool,
     /// A room's name on its tab.
-    #[setting(max_scope = "application", keywords = ["tab", "name", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["tab", "name", "colour"])]
     pub tab_name: bool,
     /// A room's fallback avatar on its tab.
-    #[setting(max_scope = "application", keywords = ["tab", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["tab", "avatar", "colour"])]
     pub tab_avatar: bool,
     /// An account's fallback avatar on the tab of a panel it is in.
-    #[setting(max_scope = "application", keywords = ["tab", "account", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["tab", "account", "avatar", "colour"])]
     pub tab_account_avatar: bool,
     /// The mark over the active tab.
-    #[setting(max_scope = "application", keywords = ["tab", "indicator", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["tab", "indicator", "colour"])]
     pub tab_indicator: bool,
     /// The room's name in its title bar.
-    #[setting(max_scope = "application", keywords = ["title", "name", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["title", "name", "colour"])]
     pub title_bar_name: bool,
     /// The room's fallback avatar in its title bar.
-    #[setting(max_scope = "application", keywords = ["title", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["title", "avatar", "colour"])]
     pub title_bar_avatar: bool,
     /// The accent bar down the left of the room's title bar.
-    #[setting(max_scope = "application", keywords = ["title", "accent", "bar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["title", "accent", "bar", "colour"])]
     pub title_bar_accent: bool,
     /// The accent bar down the left of the composer, in the account's
     /// colour.
-    #[setting(max_scope = "application", keywords = ["composer", "accent", "bar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["composer", "accent", "bar", "colour"])]
     pub composer_accent: bool,
     /// The account's fallback avatar in the composer.
-    #[setting(max_scope = "application", keywords = ["composer", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["composer", "avatar", "colour"])]
     pub composer_avatar: bool,
     /// The account's user ID in the composer's placeholder text.
-    #[setting(max_scope = "application", keywords = ["composer", "placeholder", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["composer", "placeholder", "colour"])]
     pub composer_user_id: bool,
     /// The room's address in the composer's placeholder text.
-    #[setting(max_scope = "application", keywords = ["composer", "placeholder", "alias", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["composer", "placeholder", "alias", "colour"])]
     pub composer_room_alias: bool,
     /// People's display names in the timeline.
-    #[setting(max_scope = "application", keywords = ["sender", "name", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["sender", "name", "colour"])]
     pub timeline_names: bool,
     /// People's fallback avatars in the timeline.
-    #[setting(max_scope = "application", keywords = ["sender", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["sender", "avatar", "colour"])]
     pub timeline_avatars: bool,
     /// The pills of @-mentions in messages.
-    #[setting(max_scope = "application", keywords = ["mention", "pill", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["mention", "pill", "colour"])]
     pub timeline_mentions: bool,
     /// An account's fallback avatar in the navigator's list of what is on
     /// screen.
-    #[setting(max_scope = "application", keywords = ["account", "avatar", "navigator", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["account", "avatar", "navigator", "colour"])]
     pub on_screen_avatar: bool,
     /// An account's fallback avatar in the account manager.
-    #[setting(max_scope = "application", keywords = ["account", "manager", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["account", "manager", "avatar", "colour"])]
     pub account_manager_avatar: bool,
     /// An account's fallback avatar in the verification panel.
-    #[setting(max_scope = "application", keywords = ["account", "verification", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["account", "verification", "avatar", "colour"])]
     pub verification_avatar: bool,
     /// An account's fallback avatar in the status bar.
-    #[setting(max_scope = "application", keywords = ["account", "status", "avatar", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["account", "status", "avatar", "colour"])]
     pub status_bar_avatar: bool,
     /// The swatch beside an account's tag or ID in lists and headers.
-    #[setting(max_scope = "application", keywords = ["account", "marker", "swatch", "colour"])]
+    #[setting(max_scope = "profile", keywords = ["account", "marker", "swatch", "colour"])]
     pub account_marker: bool,
 }
 
@@ -581,8 +581,12 @@ pub enum Unstrippable {
     Ask,
 }
 
-/// When the pre-send review panel appears for an attachment.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// When the pre-send review panel appears for an attachment. Variants are
+/// listed from the safest: a scope someone else shapes may ask for more
+/// reviews, never fewer (D145).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum AttachmentReview {
     /// For every attachment.
@@ -763,7 +767,7 @@ pub struct Attachments {
     /// # Show the review
     /// When the review panel appears before a file is sent. Not applied
     /// yet: the panel appears for every file, whatever this says.
-    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
+    #[setting(max_scope = "room", safe = "variants", tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
     pub review: AttachmentReview,
 
     /// # Largest image size
@@ -771,14 +775,14 @@ pub struct Attachments {
     /// remove its metadata; a larger image is scaled down to it. Original
     /// quality keeps the image's size. Not applied yet: kyubi does not encode
     /// images again, whatever this says.
-    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["resolution", "size", "pixels", "downscale"])]
+    #[setting(max_scope = "room", tags = ["privacy"], keywords = ["resolution", "size", "pixels", "downscale"])]
     pub max_dimension: MaxDimension,
 
     /// # JPEG quality
     /// The quality, from 1 to 100, at which kyubi writes an image it encodes
     /// again as JPEG. Not applied yet: kyubi does not encode images again,
     /// whatever this says.
-    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["quality", "jpeg", "compression"])]
+    #[setting(max_scope = "room", tags = ["privacy"], keywords = ["quality", "jpeg", "compression"])]
     pub jpeg_quality: JpegQuality,
 
     /// # ffmpeg
@@ -844,7 +848,7 @@ pub struct Clipboard {
     /// How many seconds a secret you copy stays on the clipboard. kyubi then
     /// clears it, but only if it is still what the clipboard holds: anything
     /// you copied since is never wiped.
-    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["copy", "recovery key", "secret", "clear"])]
+    #[setting(max_scope = "profile", tags = ["privacy"], keywords = ["copy", "recovery key", "secret", "clear"])]
     pub secret_clear_secs: u32,
 
     /// Mark message text you copy as sensitive, as secrets always are. Not
@@ -1004,9 +1008,10 @@ impl Default for KeyPool {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "network", order = 800)]
 pub struct Network {
-    /// Require Tor for every account. Accounts that do not use Tor do not
-    /// start while this is on.
-    #[setting(max_scope = "application", merge = "tighten-only", safe = true, tags = ["network", "security", "privacy"], keywords = ["tor", "anonymity"])]
+    /// Require Tor for every account, or for a profile's accounts when set
+    /// on the profile. Accounts that do not use Tor do not start while this
+    /// is on. A profile can add the requirement, never remove it.
+    #[setting(max_scope = "profile", merge = "tighten-only", safe = true, tags = ["network", "security", "privacy"], keywords = ["tor", "anonymity"])]
     pub require_tor: bool,
 }
 
@@ -1018,7 +1023,7 @@ pub struct NetworkDirect {
     /// tunnels only IPv4: otherwise a direct account can leave over IPv6
     /// from your real address, outside the VPN. Tor and proxy accounts only
     /// ever connect to their own endpoint and are unaffected.
-    #[setting(max_scope = "application", tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
+    #[setting(max_scope = "account", tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
     pub ipv4_only: bool,
 }
 

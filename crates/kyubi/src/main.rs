@@ -30,6 +30,7 @@ mod logs;
 mod room_settings;
 mod wakes;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -42,7 +43,7 @@ use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
 use kyubi_settings::groups::KeymapPreset;
-use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
+use kyubi_settings::store::{AccountInfo, Context, FileId, Place, Settings};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
@@ -289,14 +290,13 @@ fn resolved_log_filter(settings: &Settings) -> Result<String, String> {
         .ok_or_else(|| "log.filter is not text".to_owned())
 }
 
-/// `network.direct.ipv4_only` as the store resolves it (D43). A value that
-/// does not resolve stops the start: the setting decides whether a direct
-/// account may leave over IPv6, so it is never guessed.
-fn resolved_ipv4_only(settings: &Settings) -> Result<bool, String> {
+/// `network.direct.ipv4_only` as the store resolves it in `context` (D43),
+/// which an account may set for itself (D145). A value that does not
+/// resolve stops the start: the setting decides whether a direct account
+/// may leave over IPv6, so it is never guessed.
+fn resolved_ipv4_only(settings: &Settings, context: &Context<'_>) -> Result<bool, String> {
     let resolved = settings
-        .stack(&Context::Window {
-            profile: kyubi_core::settings::DEFAULT_PROFILE,
-        })
+        .stack(context)
         .and_then(|stack| stack.get(IPV4_ONLY))
         .map_err(|e| format!("network.direct.ipv4_only did not resolve: {e}"))?;
     resolved
@@ -305,16 +305,15 @@ fn resolved_ipv4_only(settings: &Settings) -> Result<bool, String> {
         .ok_or_else(|| "network.direct.ipv4_only is not a boolean".to_owned())
 }
 
-/// `network.require_tor` as the store resolves it, the derived policy value
-/// of Tails and Whonix included. Its widest scope is the application, so the
-/// window's stack gives every account's value. A value that does not resolve
-/// stops the start: it decides whether an account may connect without Tor,
-/// so it is never guessed (NP-4).
-fn resolved_require_tor(settings: &Settings) -> Result<bool, String> {
+/// `network.require_tor` as the store resolves it in `context`, the derived
+/// policy value of Tails and Whonix included. A profile may require Tor for
+/// its own accounts (D145), so each account's own context is asked, never
+/// one window's for all of them. A value that does not resolve stops the
+/// start: it decides whether an account may connect without Tor, so it is
+/// never guessed (NP-4).
+fn resolved_require_tor(settings: &Settings, context: &Context<'_>) -> Result<bool, String> {
     let resolved = settings
-        .stack(&Context::Window {
-            profile: kyubi_core::settings::DEFAULT_PROFILE,
-        })
+        .stack(context)
         .and_then(|stack| stack.get(REQUIRE_TOR))
         .map_err(|e| format!("network.require_tor did not resolve: {e}"))?;
     resolved
@@ -375,25 +374,48 @@ fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInp
         };
         let id = kyubi_matrix::storage::AcctId::parse(acct)
             .map_err(|e| format!("the registry names a bad acct-id: {e}"))?;
-        inputs.accounts.insert(
-            id,
-            ClientSettings {
-                backup_download: resolved_backup_download(settings, &context)?,
-                receive_from: resolved_receive_from(settings, &context)?,
-                send_to: resolved_send_to(settings, &context)?,
-                threading: resolved_threading(settings, &context),
-            },
-        );
+        inputs
+            .accounts
+            .insert(id, client_settings(settings, &context)?);
     }
     Ok(inputs)
 }
 
-/// The window's context, whose profile's values a new login takes: the
-/// manager adds accounts whose account scope is still empty.
-fn window_context() -> Context<'static> {
-    Context::Window {
-        profile: kyubi_core::settings::DEFAULT_PROFILE,
-    }
+/// Every setting a client is built with, as the store resolves it in
+/// `context`. One that does not resolve stops the start; threading alone
+/// is off then.
+fn client_settings(settings: &Settings, context: &Context<'_>) -> Result<ClientSettings, String> {
+    Ok(ClientSettings {
+        require_tor: resolved_require_tor(settings, context)?,
+        ipv4_only: resolved_ipv4_only(settings, context)?,
+        backup_download: resolved_backup_download(settings, context)?,
+        receive_from: resolved_receive_from(settings, context)?,
+        send_to: resolved_send_to(settings, context)?,
+        threading: resolved_threading(settings, context),
+    })
+}
+
+/// The client settings of each profile there is at the start, which a login
+/// into it takes: the account manager adds accounts whose account scope is
+/// still empty. These are the default profile, every profile with a
+/// settings directory, and `registered`, those of the registry's accounts.
+fn profile_settings(
+    settings: &Settings,
+    registered: &[String],
+) -> Result<BTreeMap<String, ClientSettings>, String> {
+    let mut names = BTreeSet::from([kyubi_core::settings::DEFAULT_PROFILE.to_owned()]);
+    names.extend(registered.iter().cloned());
+    names.extend(settings.files().filter_map(|file| match &file.id {
+        FileId::Profile(name) => Some(name.clone()),
+        _ => None,
+    }));
+    names
+        .into_iter()
+        .map(|name| {
+            let resolved = client_settings(settings, &Context::Window { profile: &name })?;
+            Ok((name, resolved))
+        })
+        .collect()
 }
 
 /// `encryption.backup_download` as the store resolves it in `context`,
@@ -694,12 +716,14 @@ fn main() -> ExitCode {
     // (AG-1: no stored account outside the harness allowlist). Each account
     // resolves its settings with its own profile and network policy (D37).
     let mut registered: Vec<String> = Vec::new();
+    let mut profiles: Vec<String> = Vec::new();
     let stored: Vec<String> = match accounts.book.registry() {
         Ok(registry) => registry
             .accounts
             .into_iter()
             .map(|e| {
                 let acct = e.acct.to_string();
+                profiles.push(e.profile.clone());
                 settings.set_account(
                     &acct,
                     AccountInfo {
@@ -782,31 +806,14 @@ fn main() -> ExitCode {
         Err(e) => return refuse(&format!("could not start the async runtime: {e}")),
     };
     let handle = runtime.handle().clone();
-    let ipv4_only = match resolved_ipv4_only(&settings) {
-        Ok(value) => value,
-        Err(reason) => return refuse(&reason),
-    };
-    let require_tor = match resolved_require_tor(&settings) {
-        Ok(value) => value,
-        Err(reason) => return refuse(&reason),
-    };
     let detect_environment = match resolved_detect_environment(&settings) {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
-    let backup_download = match resolved_backup_download(&settings, &window_context()) {
-        Ok(value) => value,
+    let by_profile = match profile_settings(&settings, &profiles) {
+        Ok(by_profile) => by_profile,
         Err(reason) => return refuse(&reason),
     };
-    let receive_from = match resolved_receive_from(&settings, &window_context()) {
-        Ok(value) => value,
-        Err(reason) => return refuse(&reason),
-    };
-    let send_to = match resolved_send_to(&settings, &window_context()) {
-        Ok(value) => value,
-        Err(reason) => return refuse(&reason),
-    };
-    let threading = resolved_threading(&settings, &window_context());
     let restore = match restore_inputs(&settings, &registered) {
         Ok(inputs) => inputs,
         Err(reason) => return refuse(&reason),
@@ -816,15 +823,13 @@ fn main() -> ExitCode {
     let (lookups, lookups_rx) =
         kyubi_matrix::account::room_settings::RoomSettingsLookups::channel();
     let mut lookups_rx = Some(lookups_rx);
+    let manager = by_profile.into_iter().fold(
+        account_manager(accounts, &dirs, handle.clone(), &redactor),
+        |manager, (profile, resolved)| manager.with_profile(&profile, resolved),
+    );
     let manager = Arc::new(
-        account_manager(accounts, &dirs, handle.clone(), &redactor)
-            .with_ipv4_only(ipv4_only)
-            .with_require_tor(require_tor)
+        manager
             .with_detect_environment(detect_environment)
-            .with_backup_download(backup_download)
-            .with_receive_from(receive_from)
-            .with_send_to(send_to)
-            .with_threading(threading)
             .with_restore(restore)
             .with_room_settings(lookups)
             // The window tells the pool `key_pool.enabled` for each profile
@@ -981,6 +986,13 @@ fn start_gate(
 mod tests {
     use super::*;
 
+    /// The default profile's context.
+    fn window_context() -> Context<'static> {
+        Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        }
+    }
+
     fn parse(words: &[&str]) -> Result<Run, String> {
         parse_args(words.iter().map(OsString::from))
     }
@@ -1067,10 +1079,10 @@ mod tests {
     fn the_ipv4_only_setting_resolves() {
         let dir = std::env::temp_dir().join(format!("kyubi-ipv4-{}", std::process::id()));
         let mut settings = load_settings(&dir).expect("an empty config loads");
-        assert_eq!(resolved_ipv4_only(&settings), Ok(false));
+        assert_eq!(resolved_ipv4_only(&settings, &window_context()), Ok(false));
         apply_sets(&mut settings, &[(IPV4_ONLY.to_owned(), "true".to_owned())])
             .expect("the set applies");
-        assert_eq!(resolved_ipv4_only(&settings), Ok(true));
+        assert_eq!(resolved_ipv4_only(&settings, &window_context()), Ok(true));
     }
 
     /// NP-4: `network.require_tor` resolves to what the settings file says,
@@ -1080,19 +1092,107 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kyubi-require-tor-{}", std::process::id()));
         let _clean = std::fs::remove_dir_all(&dir);
         let mut settings = load_settings(&dir).expect("an empty config loads");
-        assert_eq!(resolved_require_tor(&settings), Ok(false));
+        assert_eq!(
+            resolved_require_tor(&settings, &window_context()),
+            Ok(false)
+        );
         apply_sets(
             &mut settings,
             &[(REQUIRE_TOR.to_owned(), "true".to_owned())],
         )
         .expect("the set applies");
-        assert_eq!(resolved_require_tor(&settings), Ok(true));
+        assert_eq!(resolved_require_tor(&settings, &window_context()), Ok(true));
 
         std::fs::create_dir_all(&dir).expect("a directory");
         std::fs::write(dir.join("settings.toml"), "[network]\nrequire_tor = true\n")
             .expect("a settings file");
         let settings = load_settings(&dir).expect("the config loads");
-        assert_eq!(resolved_require_tor(&settings), Ok(true));
+        assert_eq!(resolved_require_tor(&settings, &window_context()), Ok(true));
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D145: a profile that requires Tor requires it of its own accounts
+    /// alone, whichever profile is the default, and an account's own
+    /// `network.direct.ipv4_only` is its own; both reach the restore and
+    /// what a login into each profile takes. The application's requirement
+    /// binds every profile, which cannot take it back.
+    #[test]
+    fn each_profile_and_account_has_its_own_network_settings() {
+        use kyubi_settings::edit::EditOp;
+        use kyubi_settings::write::{Edit, Target};
+
+        let dir = std::env::temp_dir().join(format!("kyubi-own-network-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let strict = kyubi_matrix::storage::AcctId::new_random().to_string();
+        let plain = kyubi_matrix::storage::AcctId::new_random().to_string();
+        let default = kyubi_core::settings::DEFAULT_PROFILE;
+        for (acct, profile) in [(&strict, "strict"), (&plain, default)] {
+            settings.set_account(
+                acct,
+                AccountInfo {
+                    profile: profile.to_owned(),
+                    network: kyubi_core::egress::NetworkPolicy::Direct,
+                },
+            );
+        }
+        let set = |target: Target, key: &str, value: bool| Edit {
+            target,
+            condition: None,
+            key: key.to_owned(),
+            op: EditOp::Set(serde_json::Value::Bool(value)),
+        };
+        settings
+            .write(&set(
+                Target::Profile("strict".to_owned()),
+                REQUIRE_TOR,
+                true,
+            ))
+            .expect("a profile may require Tor");
+        settings
+            .write(&set(Target::Account(plain.clone()), IPV4_ONLY, true))
+            .expect("an account may keep to IPv4");
+
+        let accounts = [strict.clone(), plain.clone()];
+        // `require_tor` and `ipv4_only`.
+        let restored = |settings: &Settings, acct: &str| {
+            let id = kyubi_matrix::storage::AcctId::parse(acct).expect("an acct-id");
+            let inputs = restore_inputs(settings, &accounts).expect("the accounts restore");
+            let own = inputs.accounts.get(&id).expect("the account's settings");
+            (own.require_tor, own.ipv4_only)
+        };
+        assert_eq!(restored(&settings, &strict), (true, false));
+        assert_eq!(restored(&settings, &plain), (false, true));
+        let logins = profile_settings(&settings, &["unwritten".to_owned()])
+            .expect("the profiles resolve")
+            .into_iter()
+            .map(|(name, own)| (name, own.require_tor, own.ipv4_only))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            logins,
+            [
+                (default.to_owned(), false, false),
+                ("strict".to_owned(), true, false),
+                ("unwritten".to_owned(), false, false),
+            ],
+            "the default profile, the registry's and those with a directory"
+        );
+
+        settings
+            .write(&set(Target::Application, REQUIRE_TOR, true))
+            .expect("the application may require Tor");
+        settings
+            .write(&set(
+                Target::Profile(default.to_owned()),
+                REQUIRE_TOR,
+                false,
+            ))
+            .expect("the layer is written");
+        assert_eq!(
+            restored(&settings, &plain),
+            (true, true),
+            "a profile cannot take the application's requirement back"
+        );
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
@@ -1120,7 +1220,7 @@ mod tests {
             new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
         })
         .expect("the config loads");
-        assert_eq!(resolved_require_tor(&settings), Ok(true));
+        assert_eq!(resolved_require_tor(&settings, &window_context()), Ok(true));
         let _removed = std::fs::remove_dir_all(&dir);
     }
 

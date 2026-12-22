@@ -1020,6 +1020,10 @@ impl Workspace {
         let duplicates = others.duplicates();
         self.session.others = others;
         self.session.profile = profile;
+        // The new profile's own settings, before anything of it is drawn:
+        // whether capture may see the window first (D42).
+        self.apply_capture(window, cx);
+        self.apply_appearance(window, cx);
         // The window stays where it is, and a shown window's geometry is
         // the other profile's from now on; a window that does not track
         // its geometry writes back the other profile's as it was read

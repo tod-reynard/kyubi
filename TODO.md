@@ -9113,6 +9113,31 @@ What is left:
       watcher exists (the settings store item below). Done when each is
       built or dropped from configuration.md.
 
+- [ ] Settings per profile, account and room
+      ([D145, D146](docs/architecture.md#decision-records),
+      [plan](docs/plans/settings-scopes.md#work)). Built 2026-12-21: the
+      max scopes, and every reader resolves for its window's or
+      account's profile. One room's values can still only be written by
+      hand, under its real ID, and a profile the account manager was not
+      told of at the start refuses every login without Tor, saying that
+      `network.require_tor` is on. It is told of `default`, the
+      registry's profiles and those with a settings directory, so a
+      profile made while kyubi runs, or an empty one without a
+      directory, needs its settings resolved when the login asks, before
+      profiles can be made in the app. `switch_profile_now`, which
+      nothing calls yet, lifts the capture exclusion of the profile it
+      leaves before that profile's last frame is replaced: lift it only
+      after the new profile's first frame, by a rule beside SC-1 to
+      SC-3, with a test, before a switch is offered. To do, in the
+      plan's order: the editor's "All profiles"; the core's rule for an
+      unreadable file, then the sealed room settings, their writes
+      through the account actor and the move of old tables; the editor's
+      room and space targets; presets; the two-window theme test (Q424).
+      Q422 and Q423 are open. Done when a view test sets a setting on
+      two profiles and one room and each context reads its own value,
+      and a test shows that no file under `<config>` holds a room ID
+      after a room edit.
+
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope
       file with the core's `permits`, builds a context's layers for

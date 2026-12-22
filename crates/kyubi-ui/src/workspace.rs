@@ -517,6 +517,15 @@ impl Workspace {
         this
     }
 
+    /// The window's profile (D37), whose settings the window reads: the
+    /// default until the window switches to another (D118).
+    pub(super) fn window_profile(&self) -> &str {
+        self.session
+            .profile
+            .as_deref()
+            .unwrap_or(kyubi_core::settings::DEFAULT_PROFILE)
+    }
+
     /// Applies `privacy.screen_capture.exclude` for the window's profile
     /// (D42): the core decides from what the read gave (SC-1 to SC-3: a
     /// failed read keeps the window hidden), `capture::apply` carries it
@@ -527,7 +536,7 @@ impl Workspace {
             settings
                 .0
                 .stack(&kyubi_settings::store::Context::Window {
-                    profile: kyubi_core::settings::DEFAULT_PROFILE,
+                    profile: self.window_profile(),
                 })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::ScreenCapture>())
         });
@@ -564,7 +573,10 @@ impl Workspace {
     /// shell part. Without a settings store, or where the setting cannot be
     /// read, the window follows the system, the setting's default. Reads
     /// the identity colours' switches and the focused panel's border too
-    /// (D116, D117), each its default where it cannot be read.
+    /// (D116, D117), each its default where it cannot be read. All of them
+    /// are the window's profile's (D145). The components' theme and the
+    /// emoji face are one per process, so of two windows the last one to
+    /// apply its own wins ([Q424](../../../docs/open-questions.md)).
     fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let os = match window.appearance() {
             WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
@@ -575,7 +587,7 @@ impl Workspace {
                 settings
                     .0
                     .stack(&kyubi_settings::store::Context::Window {
-                        profile: kyubi_core::settings::DEFAULT_PROFILE,
+                        profile: self.window_profile(),
                     })
                     .ok()
             });
@@ -737,9 +749,7 @@ impl Workspace {
             homeserver: login.homeserver.clone(),
             user: login.user.clone(),
             password: login.password.clone(),
-            // The window's profile; one profile exists until profiles can be
-            // chosen (D37).
-            profile: kyubi_matrix::storage::DEFAULT_PROFILE.to_owned(),
+            profile: self.window_profile().to_owned(),
         });
         self.pending_logins += 1;
         cx.notify();
@@ -1516,12 +1526,11 @@ impl Workspace {
         }
     }
 
-    /// What a settings editor of `account`, or of the window, is for. The
-    /// window's profile is `default` until a window can choose one (D37).
+    /// What a settings editor of `account`, or of the window, is for.
     fn subject(&self, account: Option<usize>) -> Option<Subject> {
         match account {
             None => Some(Subject::Window {
-                profile: kyubi_core::settings::DEFAULT_PROFILE.to_owned(),
+                profile: self.window_profile().to_owned(),
             }),
             Some(a) => self.accounts.get(a).map(|model| Subject::Account {
                 acct: model.acct.to_string(),

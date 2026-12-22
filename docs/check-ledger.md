@@ -2969,3 +2969,34 @@ Backfilled on 2026-12-19 (issue 2).
   `ITERATIONS` above 1 before landing.
 - **Model**: the commit's `Co-Authored-By` trailer names it, in Claude
   Code.
+
+### 2026-12-21, clippy on the test of a window's own settings, slip
+
+- **Check**: clippy, the `check` run 50917966796 on
+  `claude/project-thread-r2qi2t` at `3b86e7e`.
+- **Change under test**: settings read in their own profile (D145).
+- **What failed**: `assertions_on_result_states` on
+  `assert!(switched.is_ok())` in a new view test.
+- **Cause**: the crates were type-checked and tested before the push,
+  not linted.
+- **Bug**: none.
+- **Follow-up**: `expect` in the next commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `session_tests::a_login_goes_into_the_windows_profile` on Windows, wrong check
+
+- **Check**: view test; `just land`'s CI, the `test-ui` job
+  (windows-2025) on the landing commit `7f8746a2d`, job 157247130514,
+  with `ITERATIONS=50`.
+- **Change under test**: settings read in their own profile (D145).
+- **What failed**: on seed 1, the login into the default profile was
+  answered with "network.require_tor is on". Linux passed 50 iterations
+  in 156 s.
+- **Cause**: the test's. Its homeserver was a closed loopback port,
+  whose connection the SDK retries; on Windows that outlasted the test's
+  wait of 10 s, which then read the status of the login before.
+- **Bug**: none.
+- **Follow-up**: the same commit gives the logins an `http:` homeserver,
+  which the core refuses before anything connects, clears the status
+  before each and fails if a login has not ended.
+- **Model**: `claude-opus-5-6`, in Claude Code.
