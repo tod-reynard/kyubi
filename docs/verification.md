@@ -105,6 +105,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [78. Row readers](#78-row-readers)
   - [86. Copied text](#86-copied-text)
   - [95. Joining and leaving a room](#95-joining-and-leaving-a-room)
+  - [101. Quiet and its reasons](#101-quiet-and-its-reasons)
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -188,6 +189,7 @@ attempt, successful or not, is recorded in
 | 97 | Received files | `kyubi-core::received` | RF-1 to RF-11 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
+| 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a muted room or account is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified and audited 2026-12-22, not proved yet |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
 
 Components 8 to 39 are decisions that
@@ -507,6 +509,7 @@ existing one:
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
+| Whether a timed mute or quiet hours hold, what they silence and leave out of the total, and why a message or a room does or does not notify | [101. Quiet and its reasons](#101-quiet-and-its-reasons) | [accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons), [D340, D341, D342](architecture.md#decision-records), [Q640](open-questions.md#for-the-user) |
 
 #### Decisions without a section yet
 
@@ -8361,7 +8364,11 @@ shown for the event.
 
 - NT-1. Shown only when allowed. A notification is shown only when the
   push-rule result says notify, notifications are enabled for the
-  context, and the account is neither muted nor in do-not-disturb.
+  context, and the account is neither muted nor in do-not-disturb. In
+  another form: `lemma_nt1_shown_only_when_allowed`, and
+  `lemma_nt1_an_event_that_is_no_exception` (added 2026-12-22 for
+  component 101), which says which setting silences an event first and
+  that one nothing silences is shown.
 - NT-2. Content. A notification's fields are no more revealing than the
   resolved `notifications.content` level allows, by `content_allowed`
   (owned by
@@ -24799,6 +24806,324 @@ still true when the user answers.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 101. Quiet and its reasons
+
+**Purpose.** A room or an account can be muted for a while, quiet hours
+silence notifications by day and time, and "Does this notify?" says why
+a message or a room does or does not
+([D340, D341 and D342](architecture.md#decision-records);
+[accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons)).
+What each of them decides over plain data is `kyubi-core::quiet`, around
+the notification decision
+([10. Notification decision](#10-notification-decision)), which it asks
+first and does not change. Specified on 2026-12-22 by the
+verus-specifier (ledger entry "Quiet and its reasons"), audited by the
+verus-auditor before any proof and frozen again the same day (ledger
+entry "Quiet and its reasons, revised after the audit"); not proved yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Mute { Until(u64), Always }
+pub enum Length { Minutes(u64), At(u64), Always }
+pub fn mute_for(length: Length, now: u64) -> (mute: Option<Mute>);
+pub fn mute_holds(mute: Option<Mute>, now: u64) -> (holds: bool);
+pub fn next_end(mutes: &[Mute], now: u64) -> (next: Option<u64>);
+
+pub enum Weekday { Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday }
+pub struct QuietHours { pub on: bool, pub from: u16, pub to: u16,
+                        pub days: [bool; 7], pub whole_days: [bool; 7] }
+pub struct LocalTime { pub day: Weekday, pub minute: u16 }
+pub fn quiet_hours_hold(hours: &QuietHours, at: LocalTime) -> (holds: bool);
+
+pub struct QuietFacts { pub room: Option<Mute>, pub account: Option<Mute>,
+                        pub hours: QuietHours, pub now: u64,
+                        pub at: Option<LocalTime> }
+pub enum Quiet { RoomMuted(Mute), AccountMuted(Mute), QuietHours }
+pub fn quiet_reason(facts: &QuietFacts) -> (reason: Option<Quiet>);
+pub enum Reason { Rule(Silence), Quiet(Quiet) }
+pub enum QuietAnswer<'a> { Silent(Reason), Show(Notification<'a>), Merge(Notification<'a>) }
+pub fn decide_with_quiet<'a>(ev: &EventFacts<'a>, s: NotifySettings, own: &[u64],
+                             already: &[Shown], quiet: &QuietFacts)
+    -> (answer: QuietAnswer<'a>);
+
+pub struct RoomCount { pub highlights: u64, pub mute: Option<Mute> }
+pub fn counted_highlights(rooms: &[RoomCount], now: u64) -> (counted: Vec<u64>);
+pub fn account_is_muted(setting: bool, mute: Option<Mute>, now: u64) -> (muted: bool);
+
+pub enum Outcome { Shown, Silent(Reason) }
+pub fn keep_outcome(kept: Option<Outcome>, new: Outcome) -> (outcome: Outcome);
+
+pub enum RuleKind { Override, Content, PostContent, Room, Sender, Underride }
+pub enum KnownRule { Master, Notice, Edit, Reaction, Membership, Other }
+pub struct RuleFacts { pub kind: RuleKind, pub known: KnownRule,
+                       pub names_the_room: bool, pub notifies: bool }
+pub enum PushRule { Unknown, Notifies, NoRule, AllOff, RoomMuted, RoomMentionsOnly,
+                    SenderMuted, Notice, Edit, Reaction, Membership, Other }
+pub fn classify_rule(rule: Option<RuleFacts>) -> (meaning: PushRule);
+pub enum RoomMode { Every, Mentions, Nothing }
+pub enum RoomPush { Unknown, Every, Mentions, Nothing, AllOff }
+pub fn classify_room(all_off: Option<bool>, room: Option<RoomMode>, default: Option<RoomMode>)
+    -> (push: RoomPush);
+
+pub struct MessageFacts { pub own: bool, pub decided: Option<Outcome>, pub rule: PushRule }
+pub enum Why { Notified, Silent(Reason), Own, Rule(PushRule), NeverDecided, Unknown }
+pub fn why_message(facts: &MessageFacts) -> (why: Why);
+pub enum Outlook { Every, Mentions, Silent(Reason), Off(RoomPush), Unknown }
+pub fn room_outlook(push: RoomPush, s: Option<NotifySettings>, quiet: &QuietFacts)
+    -> (outlook: Outlook);
+```
+
+Each function's contract holds its specification function and, beside
+it, the clauses named below.
+
+**What the shell supplies**, assumed and not proved:
+
+- `now` and the ends of mutes are milliseconds since the Unix epoch by
+  this machine's wall clock (D340). That clock can be set back, by the
+  user or by the system, and a mute that had ended then holds again.
+  Every answer is about the time it is given, and none relies on time
+  only going forward. They are never the times of `dnd_holds` (NT-17),
+  which are on GPUI's executor clock.
+- `at` is the day and the minute of the day, 0 to 1,439, that the same
+  clock shows in the local time zone, read when the question is asked,
+  and `None` where the machine's time zone cannot be found out (D341).
+  On a day the clocks change, a minute can come twice or not at all, and
+  quiet hours follow what the clock shows.
+- `from` and `to` are minutes of the day from the settings' `HH:MM`
+  values, so at most 1,439. `days` and `whole_days` have Monday's entry
+  first.
+- `quiet` holds the event's own (account, room): the room's mute set
+  through that account, the account's own, and the quiet hours resolved
+  for the two. The mutes are read before any event is reported, and a
+  value that cannot be opened counts as none (D340).
+- `s` and the other arguments of `decide_with_quiet` are what
+  `decide_notification` takes today: while "do not disturb" is on, `s`
+  has `enabled` off and `do_not_disturb` on. `s.muted` is
+  `notifications.muted` alone, never `account_is_muted`'s answer, which
+  would name a timed mute as the lasting one. An event whose settings,
+  quiet hours' among them, could not be read is not reported (NT-12,
+  D341); for a room the shell then passes `None` as the settings of
+  `room_outlook`.
+- `account_is_muted` takes `notifications.muted`, as `muted_for_badge`
+  reads it, and its answer is the `muted` that `account_counts` takes
+  with the counts of `counted_highlights`.
+- Where `mute_for` answers `None` the shell changes nothing: a mute that
+  is there already stays.
+- `decided` is what the window recorded for the event and the account.
+  It puts every decision through `keep_outcome`, also when an event is
+  handed over again: the decision then answers `AlreadyNamed` where the
+  notification shown for it names the account, and "Notified" stays
+  (QT-11).
+- The `rule` of a message is `classify_rule` of the rule ruma's
+  `Ruleset::get_match` finds for the message in clear, in what the
+  account has stored, or `Unknown` where the rules, the room's context
+  or the message could not be read. `get_match` asks the kinds in the
+  order of `RuleKind` and the master rule first, skips the rules that
+  are off, and finds none for a message the account sent (`push.rs`,
+  `push/iter.rs` and `push/predefined.rs` of ruma-common 0.21.0, read
+  2026-12-22). `known` is the rule's ID, `notifies` its
+  `triggers_notification`. `names_the_room` says that one of its
+  conditions is a match of `room_id` with the room's ID. The ID of the
+  rule does not say so: matrix-sdk reads a muted room by that condition,
+  since several override rules can have it.
+- `all_off` says that the master rule is on and does not notify. `room`
+  is matrix-sdk's `get_user_defined_room_notification_mode`: `Nothing`
+  for an override that is on, asks for the room and does not notify,
+  else what the room's own rule says, and `None` where there is neither.
+  `default` is its `get_default_room_notification_mode`, which needs to
+  know whether the room is encrypted. Three things of matrix-sdk 0.20.1
+  (`notification_settings/rules.rs`, `client/mod.rs`, read 2026-12-22)
+  are the shell's to mind. It counts a room rule that is turned off, so
+  the shell asks `is_push_rule_enabled` too and passes `None` for one.
+  Where the store cannot be read, `Client::notification_settings` goes
+  on with an empty rule set, which reads as "mentions": `all_off` is
+  `None` then, which shows in the master rule not being found. And its
+  mute may ask for more than the room, so that a message of a "muted"
+  room can still notify. With no push rules stored, or none that parse,
+  `Account::push_rules` answers the server's defaults, not an error.
+
+**Properties.**
+
+- QT-1. When a mute holds. A mute with an end holds at every time before
+  its end, and neither at it nor after it. One without an end holds
+  always, and no mute never does. Second statements: the literal clauses
+  of `mute_holds`, and `lemma_qt2_a_mute_holds_from_now_to_its_end`,
+  which adds that a mute that holds at a time holds at every earlier
+  one.
+- QT-2. Starting a mute. It ends the given minutes after now, at the
+  given time, or not at all. An end past the largest time a `u64` holds
+  is held there, never wrapped. A length that would not hold even now
+  gives no mute: no minutes, a time that is not after now, and, at the
+  largest time, every length with an end. So the mute given holds now
+  and not at its end. Second statements: the literal clauses of
+  `mute_for`; the same lemma, as a relation; and
+  `lemma_qt2_lengths_in_values`.
+- QT-3. When to look again. `next_end` gives the earliest end of the
+  mutes that hold now and have one, and `None` where there is none. From
+  now until then no given mute stops holding, at that time one does, and
+  with `None` none ever will. Second statements: the literal clauses,
+  that the answer is the end of a given mute and that no other lies
+  between now and it; `lemma_qt3_nothing_changes_before_the_next_end`,
+  over the times a mute holds; and `lemma_qt3_ends_in_values`.
+- QT-4. Quiet hours. They hold only while they are on. A whole day is
+  quiet from midnight to midnight. A span begins on each day of `days`,
+  at `from`. Where `to` is later in the day it ends then; where it is
+  earlier the span runs over midnight and ends the next day, whatever
+  that day's own entry says. It holds from its first minute to before
+  its end. Equal times give no span. Second statements: the literal
+  clauses for whole days, Monday's span and Monday morning; that without
+  whole days nothing holds from the end of a night to the next start;
+  and `lemma_qt4_a_span_belongs_to_the_day_it_begins_on`, which states
+  the rule by the minutes passed since a span's start in a week that
+  goes round. In values: `lemma_qt4_a_night_in_values` (22:00 to 08:00
+  on Mondays), `lemma_qt4_a_day_and_no_span_in_values` (13:00 to 14:00
+  on Sundays, and equal times) and
+  `lemma_qt4_workdays_and_a_weekend_in_values` (D341's own example).
+- QT-5. The reason. `quiet_reason` names the first that holds of the
+  account's timed mute, the room's, and quiet hours, and nothing that
+  does not hold. A mute is named with its end. So what is named is what
+  has to go first: while the account's mute holds, taking the room's off
+  changes nothing. Second statements: the literal clauses, which state
+  the end of a mute as numbers; and
+  `lemma_qt5_what_is_named_goes_first`, the relation, that a mute that
+  has ended is as none, and that a local time that is not known takes
+  away quiet hours and nothing else (D341).
+- QT-6. The decision with quiet. What the notification decision silences
+  stays silent for its reason, also while something is quiet. One reason
+  gets another name: where the decision answers `Disabled` while "do not
+  disturb" is on, the reason is `DoNotDisturb`, and `Disabled` only
+  while it is off (D342). What is shown does not turn on that. What it
+  would show, new or merged, is shown exactly as it says when nothing is
+  quiet, and is silent otherwise, for the quiet QT-5 names. So quiet
+  never shows what the decision would not, changes nothing of a
+  notification that is shown, and with no mute and quiet hours off the
+  answer is the decision's. A silenced event returns no record, so the
+  same event through an account that is not quiet is still shown (D340's
+  "a room two accounts are in notifies through the other one"). Second
+  statements: the literal clauses of `decide_with_quiet`, in terms of
+  component 10's `spec_notify`; and `lemma_qt6_quiet_only_takes_away`,
+  the relation to the same decision with nothing quiet.
+- QT-7. The total. A room whose timed mute holds adds no highlight to
+  its account's count, and every other its own. An account is muted
+  while `notifications.muted` or its timed mute holds (D340). Quiet
+  hours are no argument of either, so they take nothing out (D341). In
+  component 10's sums: a room of `counted_highlights` adds its own
+  highlights to its account's sum and nothing while its mute holds, and
+  an account adds that sum to the total and nothing while it is muted.
+  Second statements: the literal clauses of `counted_highlights` and
+  `account_is_muted` for no mute, one without an end, and one before, at
+  and after its end; and `lemma_qt7_the_total_leaves_out_what_is_muted`,
+  the composition with NT-5 and NT-18.
+- QT-8. Why a message did or did not notify. What was decided when it
+  came is the answer, whatever else is true. Where nothing was, a
+  message the account sent is its own; for any other the push rule that
+  matches it now is the reason, one that would notify gives
+  `NeverDecided`, which claims no cause (D342), and a rule that is not
+  known leaves the answer unknown. Second statements: the literal
+  clauses, each answer with its condition; and
+  `lemma_qt8_what_was_decided_wins`, the relation and six cases.
+- QT-9. Whether a new message in a room would notify now. Push rules
+  that let nothing through come first, as in NT-1. Then settings that
+  could not be read leave the answer unknown, also while a mute holds,
+  since the decision would report nothing. Then the first that silences
+  everything: `notifications.enabled` off, by QT-6's name for it, the
+  account's lasting mute, "do not disturb", then quiet by QT-5. This
+  also holds where the push rules are not known. Where nothing does, the
+  answer is what the push rules let through. It agrees with the
+  decision: take an event the push rules let through that is no thread
+  reply, that no own account's user sent (or
+  `notifications.from_own_accounts` is on), and that no notification
+  shown names. It is shown exactly when the answer for the room is not
+  `Silent`, and is silent for the same reason when it is. Second
+  statements: the literal clauses of `room_outlook`, one a step;
+  `lemma_qt9_the_outlook_agrees_with_the_decision`, that relation;
+  `lemma_qt9_the_push_rules_come_first`; and
+  `lemma_qt9_unknown_push_rules_hide_no_silence`.
+- QT-10. Totality. No function has a precondition, none panics on any
+  input, and no arithmetic wraps. The answers depend on the arguments
+  alone.
+- QT-11. Which outcome is kept. An event may be decided twice.
+  `keep_outcome` gives the new outcome where none is kept, `Shown` where
+  either is, and the one kept otherwise. So an event that was shown is
+  never said not to have been, and without that the first reason stays.
+  Second statements: the literal clauses of `keep_outcome`, and
+  `lemma_qt11_what_was_shown_stays`, over three decisions in a row.
+- QT-12. What push rules mean. `classify_rule` names the rule that
+  matches a message: no rule, one that notifies, and of those that do
+  not, the master rule, a room's own rule (`RoomMentionsOnly`), a
+  sender's, an override that asks for the room (`RoomMuted`), the
+  predefined rules for notices, edits, reactions and changes of
+  membership, and any other. `classify_room` says what is let through of
+  a room: nothing where the master rule is on, else by the mode the user
+  set for the room, else by the default for rooms like it, and `Unknown`
+  where one of them is needed and not known. The two agree: where the
+  rule that matches a message is the one that sets the room's mode, a
+  muted room and a mentions-only room are named alike by both, and so is
+  the master rule. Second statements: the literal clauses of both, and
+  `lemma_qt12_a_rule_and_the_mode_it_sets_agree`, that relation.
+
+**What the proofs need from component 10.** Its specification functions
+are closed. `lemma_qt9_the_outlook_agrees_with_the_decision` rests on
+`lemma_nt1_an_event_that_is_no_exception`, added for it,
+`lemma_qt9_the_push_rules_come_first` on
+`lemma_nt1_shown_only_when_allowed`, and QT-7's composition on
+`lemma_nt5_totals` and `lemma_nt18_the_total_is_over_every_room`.
+
+**Readings chosen**, where the design is silent:
+
+- **A mute's end is not part of it.** At its end a mute no longer holds,
+  as NT-17 has it for "do not disturb". The same goes for the end of a
+  span.
+- **The largest time.** A mute too long for the clock ends at the
+  largest time rather than having no end. No wall clock reaches it.
+- **The account before the room.** D340 does not order the two. The
+  account's is named first, because taking off the room's alone would
+  change nothing. Quiet hours come last: they end by themselves.
+- **A lasting mute before a timed one.** `notifications.muted` is a
+  reason of the notification decision, so it is named before a timed
+  mute of the same account.
+- **An unknown push rule hides no silence.** `room_outlook` names a
+  setting or a quiet that silences the room even where the push rules
+  could not be read, since the answer is then the same whatever they
+  are.
+- **What the answer for a room leaves out.** A thread reply is subject
+  to the thread rules as well (NT-9), and an own account's message to
+  `notifications.from_own_accounts` (NT-3). The answer for a room is
+  about its other messages.
+- **"Do not disturb" over a setting that is off.** While "do not
+  disturb" is on, the decision cannot see whether the setting itself is
+  off as well. "Do not disturb" is named, as D342 has it, and the
+  setting once it has ended.
+- **An unknown master rule.** `classify_room` answers `Unknown` where it
+  is not known whether the master rule is on, also for a room the user
+  muted: that nothing comes is certain then, and which rule to change is
+  not.
+- **A default that lets only mentions through** has no rule of its own
+  among the reasons. A message it holds back matches an underride rule
+  that says nothing, or no rule, and is `Other` or `NoRule`, while the
+  answer for the room is `Mentions`. The rule for threads the account
+  does not follow (MSC4306) is `Other` as well.
+- **An impossible rule.** The facts can describe a rule that ruma never
+  has, such as a room rule with a predefined rule's ID. The master rule
+  is named first, then the rule's kind, then its ID.
+- **Out-of-range minutes** are taken as numbers, since no settings value
+  gives one. An end of 1,440 would be midnight at the end of the day.
+
+**Mentions** are silenced like everything else
+([Q640](open-questions.md#for-the-user)). The other reading would change
+QT-6 and QT-9.
+
+**Cost.** `next_end` and `counted_highlights` read each entry once.
+Everything else is a few comparisons.
+
+**Not proved.** What is assumed of the shell above; that it asks
+`next_end` again after a mute is added or taken off; the time zone and
+what "the next 08:00" is, which the shell takes from its date library;
+and which push rule matched, and what matrix-sdk says of a room's mode.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 104. The quick switcher's order
 
 **Purpose.** `secondary-k` opens a list of the rooms, spaces, open
@@ -25109,6 +25434,7 @@ island lands.
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
+| Quiet and its reasons | `kyubi-ui` | Not built: `kyubi-core::quiet` is specified, audited and frozen (2026-12-22) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D340 to D342 without reading `quiet`'s specification functions: quiet hours at every minute of a week, for spans within a day, over midnight and of equal times, against a week of 10,080 minutes painted span by span; mutes around their ends and at the largest time; `next_end` against a sorted list; `decide_with_quiet` over every setting, mute and quiet hours on and off, against `decide_notification` and the first line of a table of reasons that holds; `room_outlook` against `decide_with_quiet` for a plain message, for every push rule state, setting and quiet, with settings and a local time that are not known; "do not disturb" as the window passes it, by its own name; `keep_outcome` over every run of three outcomes; `why_message` over every outcome and push rule; and `classify_rule` and `classify_room` over every input and, in `kyubi-matrix`, over rule sets that ruma and matrix-sdk evaluate themselves (the server's defaults, a muted room, mentions only, a muted sender, the master rule on), each list built through a `match` with no wildcard |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
