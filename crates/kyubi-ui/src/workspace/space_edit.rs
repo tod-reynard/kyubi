@@ -12,12 +12,19 @@
 //! (RL-7) which accounts to offer, in registry order. The browser shows the
 //! offered account the core's `first_editor` names; `spaces::NextEditor`
 //! shows the one its `next_editor` names (RL-19). `spaces::ConfirmEdit`
-//! asks `space_edit_permit` (RL-15) for that account and sends the permit,
-//! taken by value, to its actor with the space's and the child's handles.
+//! asks for that account's permit and sends it, taken by value, to its
+//! actor with the space's and the child's handles: `space_edit_permit`
+//! (RL-15) for a remove, which acts on the browser's selected child, and
+//! `space_add_permit` (RL-22) for an add.
+//!
 //! An add first opens the room picker over that account's joined rooms
 //! (`room_picker.rs`), chosen by keyboard like the palette; no room ID or
-//! alias is typed, and the browser's selection is not used (D63). A remove
-//! acts on the browser's selected child.
+//! alias is typed, and the browser's selection is not used (D63). Where the
+//! account may also make the space the chosen room's home space, its
+//! canonical parent, the core's `parent_offered` says so (RL-21) and the
+//! browser asks once more with that as a box to tick
+//! (`spaces::ToggleHomeSpace`), unticked at first (D81). Elsewhere the room
+//! is added at once.
 //!
 //! Each row's marks of the local accounts that have joined the child are
 //! the core's `joined_by` (SH-7), over each account's joined set as its own
@@ -25,11 +32,13 @@
 //! numbers for rooms, which `SpaceRef`'s equality gives across accounts.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui::{AppContext as _, Context, Window};
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::{
-    EditorFacts, first_editor, next_editor, space_edit_permit, space_editors,
+    AddRefusal, EditorFacts, ParentAsk, first_editor, next_editor, parent_offered,
+    space_add_permit, space_edit_permit, space_editors,
 };
 use kyubi_core::space::{JoinedRooms, joined_by, may_remove};
 use kyubi_feature_api::host::HostError;
@@ -46,7 +55,11 @@ use crate::snapshot::SpaceEditSnap;
 #[derive(Clone, Debug)]
 pub(super) enum EditKind {
     /// Add a room, chosen in the room picker.
-    Add,
+    Add {
+        /// The room, once chosen, while the browser asks about its home
+        /// space.
+        chosen: Option<Chosen>,
+    },
     /// Remove this child.
     Remove {
         /// The child.
@@ -54,6 +67,18 @@ pub(super) enum EditKind {
         /// Its name, as the browser lists it.
         name: String,
     },
+}
+
+/// The room chosen to be added, whose home space the browser asks about.
+#[derive(Clone, Debug)]
+pub(super) struct Chosen {
+    child: SpaceRef,
+    /// Its name, as the picker lists it.
+    name: String,
+    /// What the offered account's actor reported of it (RL-21).
+    in_child: EditorFacts,
+    /// Whether the box is ticked.
+    home: bool,
 }
 
 /// An edit of the browser's space, waiting for the user.
@@ -70,6 +95,10 @@ pub(super) struct EditUi {
     cursor: usize,
     /// Whether the room picker is open for it.
     pub(super) picking: bool,
+    /// The pick the offered account's actor is asked about, until it
+    /// answers. The answer counts for this pick alone: one that comes after
+    /// the user went on is dropped.
+    asked: Option<Rc<()>>,
 }
 
 impl EditUi {
@@ -82,13 +111,23 @@ impl EditUi {
     pub(super) fn snap(&self) -> SpaceEditSnap {
         SpaceEditSnap {
             kind: match self.kind {
-                EditKind::Add => "add",
+                EditKind::Add { .. } => "add",
                 EditKind::Remove { .. } => "remove",
             },
             loading: self.candidates.is_none(),
             account: self.editor().map(|i| i + 1),
             offered: self.offered.iter().map(|i| i + 1).collect(),
             picking: self.picking,
+            home: self.home(),
+        }
+    }
+
+    /// Whether the box that makes the space the room's home space is
+    /// ticked; none while the browser does not show it.
+    pub(super) const fn home(&self) -> Option<bool> {
+        match &self.kind {
+            EditKind::Add { chosen: Some(room) } => Some(room.home),
+            _ => None,
         }
     }
 
@@ -99,14 +138,37 @@ impl EditUi {
             return format!("Changing {space}: asking your accounts");
         };
         match &self.kind {
-            EditKind::Add => format!(
+            EditKind::Add { .. } if self.asked.is_some() => {
+                format!("Adding a room to {space} as {label}: asking the account  escape cancel")
+            }
+            EditKind::Add { chosen: None } => format!(
                 "Add a room to {space} as {label}?  enter choose the room  tab other account  escape cancel"
+            ),
+            EditKind::Add { chosen: Some(room) } => format!(
+                "Add {} to {space} as {label}?  enter add  escape cancel",
+                room.name
             ),
             EditKind::Remove { name, .. } => format!(
                 "Remove {name} from {space} as {label}?  y remove  tab other account  escape cancel"
             ),
         }
     }
+}
+
+/// An edit on its way to the core for its permit.
+#[derive(Clone, Copy)]
+enum Edit {
+    /// Add the room, given what the account's actor reported of it and what
+    /// the user chose of its home space.
+    Add(Option<EditorFacts>, ParentAsk),
+    /// Remove the child.
+    Remove,
+}
+
+/// The core's name for the account at `index`.
+fn acct_ref(index: usize) -> Option<AcctRef> {
+    let raw = u32::try_from(index.checked_add(1)?).ok()?;
+    Some(AcctRef::new(raw))
 }
 
 /// The window's numbers for rooms, equal for one room across accounts.
@@ -136,6 +198,12 @@ pub(super) struct JoinedSets {
 }
 
 impl JoinedSets {
+    /// Forgets the rooms of an account that was removed: it has joined
+    /// nothing any more (bug B323).
+    pub(super) fn forget_account(&mut self, index: usize) {
+        self.by_account.remove(&index);
+    }
+
     /// The accounts, by their indices, that have joined `room`: the core's
     /// `joined_by` over the sets known, in account order.
     pub(super) fn joined(&self, room: &SpaceRef) -> Vec<usize> {
@@ -147,9 +215,8 @@ impl JoinedSets {
         let sets: Vec<JoinedRooms> = accounts
             .iter()
             .filter_map(|&&index| {
-                let raw = u32::try_from(index.checked_add(1)?).ok()?;
                 Some(JoinedRooms {
-                    account: AcctRef::new(raw),
+                    account: acct_ref(index)?,
                     rooms: self.by_account.get(&index)?.clone(),
                 })
             })
@@ -179,6 +246,10 @@ impl Workspace {
                         .iter()
                         .map(|r| this.joined.rooms.id(&r.handle))
                         .collect();
+                    // An answer sent just before the account was removed.
+                    if this.accounts.get(index).is_none_or(|model| model.removed) {
+                        return;
+                    }
                     this.joined.by_account.insert(index, ids);
                     this.data_revision += 1;
                     cx.notify();
@@ -205,7 +276,7 @@ impl Workspace {
             return Err(HostError::NotHere);
         };
         let kind = if add {
-            EditKind::Add
+            EditKind::Add { chosen: None }
         } else {
             let Some(selected) = ui.selected() else {
                 self.refuse("Refused: no room is selected", cx);
@@ -248,6 +319,7 @@ impl Workspace {
                 offered: Vec::new(),
                 cursor: 0,
                 picking: false,
+                asked: None,
             });
         }
         cx.spawn(async move |this, cx| {
@@ -279,10 +351,7 @@ impl Workspace {
         let candidates: Vec<EditorFacts> = reports
             .iter()
             .enumerate()
-            .filter_map(|(index, report)| {
-                let raw = u32::try_from(index.checked_add(1)?).ok()?;
-                Some(report.facts(AcctRef::new(raw)))
-            })
+            .filter_map(|(index, report)| Some(report.facts(acct_ref(index)?)))
             .collect();
         let offered = space_editors(&candidates);
         let Some(edit) = self
@@ -328,9 +397,40 @@ impl Workspace {
         };
         // The next offered account, round the list, is the core's answer
         // (RL-19).
-        if let Some(next) = next_editor(edit.offered.len(), edit.cursor) {
-            edit.cursor = next;
+        let Some(next) = next_editor(edit.offered.len(), edit.cursor) else {
+            return Ok(());
+        };
+        // Another account's rooms are its own, so the room is chosen anew.
+        if next != edit.cursor
+            && let EditKind::Add { chosen } = &mut edit.kind
+        {
+            *chosen = None;
+            edit.asked = None;
         }
+        edit.cursor = next;
+        Ok(())
+    }
+
+    /// `spaces::ToggleHomeSpace`: ticks or unticks the box that makes the
+    /// space the home space of the room to add.
+    pub(super) fn browser_toggle_home(
+        &mut self,
+        context: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let chosen = self
+            .browsers
+            .get_mut(&context)
+            .and_then(|ui| ui.edit.as_mut())
+            .and_then(|edit| match &mut edit.kind {
+                EditKind::Add { chosen } => chosen.as_mut(),
+                EditKind::Remove { .. } => None,
+            });
+        let Some(chosen) = chosen else {
+            self.refuse("Refused: no room is being added with that choice", cx);
+            return Err(HostError::NotHere);
+        };
+        chosen.home = !chosen.home;
         Ok(())
     }
 
@@ -342,8 +442,8 @@ impl Workspace {
         self.room_picker = None;
     }
 
-    /// `spaces::ConfirmEdit`: removes the child, or opens the room picker
-    /// over the offered account's joined rooms.
+    /// `spaces::ConfirmEdit`: removes the child, adds the room chosen, or
+    /// opens the room picker over the offered account's joined rooms.
     pub(super) fn browser_confirm_edit(
         &mut self,
         context: u64,
@@ -358,12 +458,25 @@ impl Workspace {
             self.refuse("Refused: your accounts are still being asked", cx);
             return Err(HostError::NotHere);
         };
+        if edit.asked.is_some() {
+            self.refuse("Refused: the account is still being asked", cx);
+            return Err(HostError::NotHere);
+        }
         match edit.kind.clone() {
             EditKind::Remove { child, .. } => {
-                self.send_space_edit(context, SpaceEdit::Remove, child, cx);
+                self.send_space_edit(context, Edit::Remove, child, cx);
                 Ok(())
             }
-            EditKind::Add => self.open_room_picker(context, editor, window, cx),
+            EditKind::Add { chosen: Some(room) } => {
+                let ask = if room.home {
+                    ParentAsk::Canonical
+                } else {
+                    ParentAsk::ChildOnly
+                };
+                self.send_space_edit(context, Edit::Add(Some(room.in_child), ask), room.child, cx);
+                Ok(())
+            }
+            EditKind::Add { chosen: None } => self.open_room_picker(context, editor, window, cx),
         }
     }
 
@@ -386,7 +499,7 @@ impl Workspace {
             return Err(HostError::NotHere);
         }
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(rooms) = answer.await else {
+            let Ok(mut rooms) = answer.await else {
                 return;
             };
             let _updated = this.update_in(cx, |this, window, cx| {
@@ -398,6 +511,9 @@ impl Workspace {
                 if !still {
                     return;
                 }
+                // A space is no room of its own (bug B326).
+                let space = this.browsers.get(&context).and_then(|b| b.handle.clone());
+                rooms.retain(|r| Some(&r.handle) != space.as_ref());
                 let workspace = cx.entity().downgrade();
                 let mode = this.mode;
                 let picker =
@@ -419,16 +535,94 @@ impl Workspace {
         Ok(())
     }
 
-    /// The room picker's choice: adds `room` to the browser's space.
+    /// The room picker's choice: asks the offered account's actor what it
+    /// may do in the room, and then adds the room to the browser's space, or
+    /// asks about its home space first where the core offers that (RL-21).
     pub(crate) fn space_child_picked(
         &mut self,
         context: u64,
-        room: SpaceRef,
+        room: &JoinedRoom,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         self.close_room_picker(window, cx);
-        self.send_space_edit(context, SpaceEdit::Add, room, cx);
+        let Some(editor) = self.editor_of(context) else {
+            return;
+        };
+        let Some(account) = acct_ref(editor) else {
+            return;
+        };
+        let Some(model) = self.accounts.get(editor) else {
+            return;
+        };
+        let (done, answer) = space_reply::<EditorLocal>();
+        let child = room.handle.clone();
+        if model
+            .handle
+            .command(Command::SpaceParentEditor {
+                child: child.clone(),
+                done,
+            })
+            .is_err()
+        {
+            self.refuse("Refused: the account has stopped", cx);
+            return;
+        }
+        let name = if room.name.is_empty() {
+            "the unnamed room".to_owned()
+        } else {
+            room.name.clone()
+        };
+        let pick = Rc::new(());
+        if let Some(edit) = self
+            .browsers
+            .get_mut(&context)
+            .and_then(|ui| ui.edit.as_mut())
+        {
+            edit.asked = Some(Rc::clone(&pick));
+        }
+        cx.spawn(async move |this, cx| {
+            let report = answer.await.ok().map(|report| report.facts(account));
+            let _updated = this.update(cx, |this, cx| {
+                // The user may have cancelled or moved to another account
+                // while the actor was asked, and come back since.
+                let Some(edit) = this
+                    .browsers
+                    .get_mut(&context)
+                    .and_then(|ui| ui.edit.as_mut())
+                    .filter(|e| e.asked.as_ref().is_some_and(|a| Rc::ptr_eq(a, &pick)))
+                else {
+                    return;
+                };
+                edit.asked = None;
+                let offered = parent_offered(report, account);
+                let Some(in_child) = report.filter(|_| offered) else {
+                    let edit = Edit::Add(report, ParentAsk::ChildOnly);
+                    this.send_space_edit(context, edit, child, cx);
+                    return;
+                };
+                edit.kind = EditKind::Add {
+                    chosen: Some(Chosen {
+                        child,
+                        name,
+                        in_child,
+                        home: false,
+                    }),
+                };
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The account that the add waiting in browser `context` goes through,
+    /// by its index; none while no add waits.
+    fn editor_of(&self, context: u64) -> Option<usize> {
+        let edit = self.browsers.get(&context)?.edit.as_ref()?;
+        matches!(edit.kind, EditKind::Add { .. })
+            .then(|| edit.editor())
+            .flatten()
     }
 
     /// Closes the room picker; an add it was open for waits again for the
@@ -450,7 +644,7 @@ impl Workspace {
     fn send_space_edit(
         &mut self,
         context: u64,
-        what: SpaceEdit,
+        what: Edit,
         child: SpaceRef,
         cx: &mut Context<'_, Self>,
     ) {
@@ -467,15 +661,35 @@ impl Workspace {
         else {
             return;
         };
-        let Some(raw) = editor.checked_add(1).and_then(|n| u32::try_from(n).ok()) else {
+        let Some(account) = acct_ref(editor) else {
             return;
         };
-        let Some(permit) = space_edit_permit(space, candidates, AcctRef::new(raw)) else {
-            self.refuse(
-                "Refused: that account may not change this space's rooms",
-                cx,
-            );
-            return;
+        let edit = match what {
+            Edit::Add(in_child, ask) => {
+                let room = self.joined.rooms.id(&child);
+                space_add_permit(space, candidates, account, room, in_child, ask)
+                    .map(SpaceEdit::Add)
+            }
+            Edit::Remove => space_edit_permit(space, candidates, account)
+                .map(SpaceEdit::Remove)
+                .ok_or(AddRefusal::Space),
+        };
+        let edit = match edit {
+            Ok(edit) => edit,
+            Err(AddRefusal::Space) => {
+                self.refuse(
+                    "Refused: that account may not change this space's rooms",
+                    cx,
+                );
+                return;
+            }
+            Err(AddRefusal::Parent) => {
+                self.refuse(
+                    "Refused: that account may not set the room's home space",
+                    cx,
+                );
+                return;
+            }
         };
         let Some(model) = self.accounts.get(editor) else {
             return;
@@ -484,10 +698,9 @@ impl Workspace {
         if model
             .handle
             .command(Command::EditSpaceChild {
-                permit,
                 space: handle,
                 child,
-                edit: what,
+                edit,
                 done,
             })
             .is_err()
@@ -500,13 +713,25 @@ impl Workspace {
             let _updated = this.update(cx, |this, cx| {
                 // The space's children changed: the browser lists them
                 // again from the first page.
-                if matches!(outcome, Ok(Ok(()))) {
+                if matches!(outcome, Ok(Ok(()) | Err(SpaceEditError::Parent(_)))) {
                     this.reload_browser(context, cx);
                 }
                 this.status = Some(
                     match (outcome, what) {
-                        (Ok(Ok(())), SpaceEdit::Add) => "Added the room to the space",
-                        (Ok(Ok(())), SpaceEdit::Remove) => "Removed the room from the space",
+                        (Ok(Ok(())), Edit::Add(_, ParentAsk::Canonical)) => {
+                            "Added the room, and made this its home space"
+                        }
+                        (Ok(Ok(())), Edit::Add(..)) => "Added the room to the space",
+                        (Ok(Ok(())), Edit::Remove) => "Removed the room from the space",
+                        (Ok(Err(SpaceEditError::NotAllowed)), _) => {
+                            "Refused: that account may no longer change this space's rooms"
+                        }
+                        (Ok(Err(SpaceEditError::ParentNotAllowed)), _) => {
+                            "Refused: that account may no longer set the room's home space"
+                        }
+                        (Ok(Err(SpaceEditError::Parent(_))), _) => {
+                            "Added the room, but its home space could not be set"
+                        }
                         _ => "The space's rooms could not be changed",
                     }
                     .into(),
