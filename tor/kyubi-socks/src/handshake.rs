@@ -5,7 +5,7 @@
 //! only, IPv4, domain name and IPv6 addresses).
 //!
 //! Component 7 of [verification.md](../../../docs/verification.md#7-kyubi-socks),
-//! properties SX-1 to SX-8, with the message formats of RFC 1928 and RFC 1929.
+//! properties SX-1 to SX-8 and SX-12, with the message formats of RFC 1928 and RFC 1929.
 //! Three properties are proposed here and not yet in verification.md: SX-9,
 //! the destination pin; SX-10, in [`crate::creds`]; and SX-11, the reply that
 //! follows a `Connect`.
@@ -519,6 +519,54 @@ pub closed spec fn spec_ends_within(m: Model, feeds: Seq<Fed>) -> bool
         let out = spec_feed(m, feeds[0].bytes, feeds[0].map, feeds[0].pins);
         out.step is Connect || out.step is Close || spec_ends_within(out.next, feeds.drop_first())
     }
+}
+
+/// SX-12. A handshake in state `m` after a run of feeds, each given the
+/// state the one before left.
+pub closed spec fn spec_after_feeds(m: Model, feeds: Seq<Fed>) -> Model
+    decreases feeds.len(),
+{
+    if feeds.len() == 0 {
+        m
+    } else {
+        let fed = feeds.last();
+        spec_feed(spec_after_feeds(m, feeds.drop_last()), fed.bytes, fed.map, fed.pins).next
+    }
+}
+
+/// SX-12. The step the feed at place `at` of a run answers.
+pub closed spec fn spec_step_at(m: Model, feeds: Seq<Fed>, at: int) -> StepModel {
+    spec_feed(
+        spec_after_feeds(m, feeds.take(at)),
+        feeds[at].bytes,
+        feeds[at].map,
+        feeds[at].pins,
+    ).step
+}
+
+/// SX-12. The bytes of a run of feeds, one slice after the other: what the
+/// client sent, however it was cut.
+pub closed spec fn spec_bytes_fed(feeds: Seq<Fed>) -> Seq<u8>
+    decreases feeds.len(),
+{
+    if feeds.len() == 0 {
+        Seq::empty()
+    } else {
+        spec_bytes_fed(feeds.drop_last()) + feeds.last().bytes
+    }
+}
+
+/// SX-12. Whether every slice of a run is what the bridge reads: as many
+/// bytes as the handshake needs at that point, and at least one, since the
+/// bridge reads nothing once the handshake has ended.
+pub closed spec fn spec_fed_as_needed(m: Model, feeds: Seq<Fed>) -> bool {
+    forall|i: int|
+        0 <= i < feeds.len() ==> {
+            &&& (#[trigger] feeds[i]).bytes.len() == spec_need(
+                spec_after_feeds(m, feeds.take(i)).phase,
+            )
+            &&& feeds[i].bytes.len() > 0
+        }
 }
 
 /// SX-9. The pins after a run of feeds of any handshakes against one map:
@@ -1811,6 +1859,196 @@ pub proof fn lemma_sx6_a_close_ends_the_handshake(
                     pins,
                 })
             }
+        }),
+{
+}
+
+/// SX-12. Acceptance, field by field: bytes the subset allows go on, to the
+/// next field and to no other. A greeting of version 5 with `n` methods asks
+/// for them; a subnegotiation of version 1 with a username of `n` bytes asks
+/// for it; any username is taken as it is; a password length of `n` asks for
+/// the password; a request `05 01 00` asks for an IPv4 address and port (6
+/// bytes), an IPv6 one (18) or a domain name's length (1), as its address
+/// type says; a domain length of `n` asks for the name; and any domain name
+/// is taken as it is, before the port. A length may be any from 1 to 255.
+/// The fields left out here have their own lemmas: a method list
+/// ([`lemma_sx5_method_reply_is_02_or_ff`]), a password
+/// ([`lemma_sx3_status_00_only_for_a_registered_credential`]) and the last
+/// bytes of a request
+/// ([`lemma_sx12_a_handshake_of_the_subset_connects`]).
+pub proof fn lemma_sx12_acceptable_bytes_go_on(
+    m: Model,
+    bytes: Seq<u8>,
+    map: Registered,
+    pins: Pins,
+)
+    requires
+        spec_inv(m),
+        bytes.len() == spec_need(m.phase),
+    ensures
+        ({
+            let out = spec_feed(m, bytes, map, pins);
+            let next = out.next.phase;
+            match m.phase {
+                Phase::Greeting => bytes[0] == 5 && bytes[1] >= 1 ==> next == Phase::Methods(
+                    bytes[1],
+                ) && out.step == StepModel::Need(bytes[1] as u16),
+                Phase::AuthHeader => bytes[0] == 1 && bytes[1] >= 1 ==> next == Phase::Username(
+                    bytes[1],
+                ) && out.step == StepModel::Need(bytes[1] as u16),
+                Phase::Username(_) => next is PasswordLength && out.step == StepModel::Need(1)
+                    && out.next.username == bytes,
+                Phase::PasswordLength => bytes[0] >= 1 ==> next == Phase::Password(bytes[0])
+                    && out.step == StepModel::Need(bytes[0] as u16) && out.next.username
+                    == m.username,
+                Phase::Request => bytes[0] == 5 && bytes[1] == 1 && bytes[2] == 0 ==> {
+                    &&& bytes[3] == 1 ==> next is AddrV4 && out.step == StepModel::Need(6)
+                    &&& bytes[3] == 3 ==> next is DomainLength && out.step == StepModel::Need(1)
+                    &&& bytes[3] == 4 ==> next is AddrV6 && out.step == StepModel::Need(18)
+                },
+                Phase::DomainLength => bytes[0] >= 1 ==> next == Phase::Domain(bytes[0]) && out.step
+                    == StepModel::Need(bytes[0] as u16),
+                Phase::Domain(_) => next is Port && out.step == StepModel::Need(2)
+                    && out.next.domain == bytes,
+                _ => true,
+            }
+        }),
+{
+}
+
+/// SX-12. Acceptance of a whole handshake. The client sends the three
+/// messages of the subset, given here in their bytes:
+///
+/// - `05`, a count, and as many methods, `02` among them;
+/// - `01`, the username after its length, the password after its length,
+///   each 1 to 255 bytes;
+/// - `05 01 00`, and `01` with four address bytes, `03` with a name of 1 to
+///   255 bytes after its length, or `04` with sixteen address bytes; then
+///   the port, high byte first.
+///
+/// However the shell's reads cut them, each read being what the handshake
+/// needs, the last feed answers `Connect` and every feed before it goes on.
+/// The grant is for the slot the pair is registered to, the address type and
+/// the address bytes sent, and the port. It takes eight feeds for an IP
+/// address and ten for a domain name.
+///
+/// The credential map may change between two feeds, for other clients come
+/// and go; what is asked is that at each feed the pair is registered to the
+/// slot, and the slot is not pinned to another host.
+pub proof fn lemma_sx12_a_handshake_of_the_subset_connects(
+    methods: Seq<u8>,
+    username: Seq<u8>,
+    password: Seq<u8>,
+    atyp: u8,
+    addr: Seq<u8>,
+    port: u16,
+    slot: Slot,
+    feeds: Seq<Fed>,
+)
+    requires
+        1 <= methods.len() <= 255,
+        methods.contains(2u8),
+        1 <= username.len() <= 255,
+        1 <= password.len() <= 255,
+        ({
+            ||| atyp == 1 && addr.len() == 4
+            ||| atyp == 3 && 1 <= addr.len() <= 255
+            ||| atyp == 4 && addr.len() == 16
+        }),
+        ({
+            let greeting = seq![5u8, methods.len() as u8] + methods;
+            let auth = seq![1u8, username.len() as u8] + username + seq![password.len() as u8]
+                + password;
+            let target = if atyp == 3 {
+                seq![addr.len() as u8] + addr
+            } else {
+                addr
+            };
+            let request = seq![5u8, 1u8, 0u8, atyp] + target + seq![
+                (port / 256) as u8,
+                (port % 256) as u8,
+            ];
+            spec_bytes_fed(feeds) == greeting + auth + request
+        }),
+        spec_fed_as_needed(spec_start(), feeds),
+        forall|i: int|
+            0 <= i < feeds.len() ==> {
+                &&& (#[trigger] feeds[i]).map.contains_key((username, password))
+                &&& feeds[i].map[(username, password)] == slot
+                &&& !spec_pinned_elsewhere(feeds[i].pins, slot, HostModel { atyp, addr })
+            },
+    ensures
+        feeds.len() == if atyp == 3 {
+            10int
+        } else {
+            8int
+        },
+        spec_step_at(spec_start(), feeds, feeds.len() - 1) == StepModel::Connect(
+            Grant { slot, host: HostModel { atyp, addr }, port },
+        ),
+        forall|i: int|
+            0 <= i < feeds.len() - 1 ==> {
+                let step = #[trigger] spec_step_at(spec_start(), feeds, i);
+                step is Need || step is Reply
+            },
+{
+}
+
+/// SX-12 in values: three whole handshakes, slice by slice as the bridge
+/// reads them, for the username `u` and the password `pw`. The client offers
+/// no authentication and username and password (`00 02`). The first asks for
+/// `192.0.2.7` port 443 (`01 BB`), the second for `a.b` port 80 (`00 50`),
+/// the third for `2001:db8::1` port 8448 (`21 00`). Each slice is what the
+/// handshake needs, and each run ends in `Connect` for the pair's slot, that
+/// host and that port. So runs as
+/// [`lemma_sx12_a_handshake_of_the_subset_connects`] asks for exist, for each
+/// address type.
+pub proof fn lemma_sx12_handshakes_in_values(map: Registered, slot: Slot)
+    requires
+        map.contains_key((seq![0x75u8], seq![0x70u8, 0x77u8])),
+        map[(seq![0x75u8], seq![0x70u8, 0x77u8])] == slot,
+    ensures
+        ({
+            let fed = |bytes: Seq<u8>| Fed { bytes, map, pins: Pins::empty() };
+            let opened = seq![
+                fed(seq![0x05u8, 0x02]),
+                fed(seq![0x00u8, 0x02]),
+                fed(seq![0x01u8, 0x01]),
+                fed(seq![0x75u8]),
+                fed(seq![0x02u8]),
+                fed(seq![0x70u8, 0x77]),
+            ];
+            let v4 = opened + seq![
+                fed(seq![0x05u8, 0x01, 0x00, 0x01]),
+                fed(seq![192u8, 0, 2, 7, 0x01, 0xbb]),
+            ];
+            let domain = opened + seq![
+                fed(seq![0x05u8, 0x01, 0x00, 0x03]),
+                fed(seq![0x03u8]),
+                fed(seq![0x61u8, 0x2e, 0x62]),
+                fed(seq![0x00u8, 0x50]),
+            ];
+            let ip6 = seq![0x20u8, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01];
+            let v6 = opened + seq![
+                fed(seq![0x05u8, 0x01, 0x00, 0x04]),
+                fed(ip6 + seq![0x21u8, 0x00]),
+            ];
+            &&& spec_fed_as_needed(spec_start(), v4)
+            &&& spec_step_at(spec_start(), v4, 7) == StepModel::Connect(
+                Grant { slot, host: HostModel { atyp: 1, addr: seq![192u8, 0, 2, 7] }, port: 443 },
+            )
+            &&& spec_fed_as_needed(spec_start(), domain)
+            &&& spec_step_at(spec_start(), domain, 9) == StepModel::Connect(
+                Grant {
+                    slot,
+                    host: HostModel { atyp: 3, addr: seq![0x61u8, 0x2e, 0x62] },
+                    port: 80,
+                },
+            )
+            &&& spec_fed_as_needed(spec_start(), v6)
+            &&& spec_step_at(spec_start(), v6, 7) == StepModel::Connect(
+                Grant { slot, host: HostModel { atyp: 4, addr: ip6 }, port: 8448 },
+            )
         }),
 {
 }

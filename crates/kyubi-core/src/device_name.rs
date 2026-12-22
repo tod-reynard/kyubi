@@ -4,7 +4,7 @@
 //! name the user typed.
 //!
 //! Component 5 of [verification.md](../../../docs/verification.md),
-//! properties DN-1 to DN-13. Kyubi sends no device display name by default
+//! properties DN-1 to DN-16. Kyubi sends no device display name by default
 //! (D23). A user who wants to tell their devices apart may take a name from
 //! [`generate`] or type one, and either is set only after the spec's warning
 //! that device names are public
@@ -26,12 +26,17 @@
 //! The submodule `typed` decides whether a typed name is sent at all
 //! ([`typed_permit`], DN-9 to DN-13): never an empty one, one of white
 //! space alone or one of more than 64 bytes, and a flagged one only when
-//! the user confirmed that very name.
+//! the user confirmed that very name. It is asked only with a [`NameAsk`],
+//! which the rename dialog ([`NameDialog`], DN-14 to DN-16) hands out once
+//! the user went on past the warning.
 use vstd::prelude::*;
 
 mod typed;
 
-pub use typed::{NamePermit, NameRefusal, TYPED_NAME_MAX, typed_permit};
+pub use typed::{
+    AskModel, DialogEvent, DialogModel, DialogStage, FlagModel, NameAsk, NameDialog, NameFlag,
+    NamePermit, NameRefusal, StageModel, TYPED_NAME_MAX, typed_permit,
+};
 
 verus! {
 
@@ -3495,6 +3500,64 @@ pub proof fn lemma_dn6_what_occurs(name: Seq<u8>, word: Seq<u8>, at: int)
             } else {
                 byte
             }),
+{
+}
+
+/// DN-6. What standing in a name means, said of pieces and not of bytes:
+/// write the ASCII capital letters of both texts small, and the entry
+/// stands in the name exactly when some piece of the name is the entry.
+/// Both sides are made small, the piece is as long as the entry and in one
+/// part, and no byte but `A` to `Z` changes.
+pub proof fn lemma_dn6_an_entry_is_a_piece_of_the_name(name: Seq<u8>, word: Seq<u8>)
+    ensures
+        ({
+            let small = |byte: u8|
+                if b'A' <= byte && byte <= b'Z' {
+                    (byte + 32) as u8
+                } else {
+                    byte
+                };
+            spec_contains_folded(name, word) <==> exists|from: int|
+                0 <= from <= name.len() - word.len() && (#[trigger] name.subrange(
+                    from,
+                    from + word.len(),
+                )).map_values(small) == word.map_values(small)
+        }),
+{
+}
+
+/// DN-6 in values, for the list `sam`, an empty entry and `Hs.ex`. `SAMs-PC`
+/// and `my-saM` hold the first entry, at the name's start and at its end,
+/// with the capitals in the name; `s-am` holds it in two parts and `sa` is
+/// shorter, so neither is flagged. `at hS.EX` holds the third, with capitals
+/// on both sides, and `hs-ex` does not. The empty entry flags no name, and
+/// no position outside the list does. At the ends of the alphabet: `A` is
+/// `a` and `Z` is `z`, while `@` is not the byte 32 above it, nor is `[`;
+/// and `É` is not `é`, whose two bytes in UTF-8 are no ASCII letters.
+pub proof fn lemma_dn6_names_in_values(name: Seq<char>)
+    ensures
+        ({
+            let avoid = seq![
+                seq!['s', 'a', 'm'],
+                Seq::<char>::empty(),
+                seq!['H', 's', '.', 'e', 'x'],
+            ];
+            &&& spec_flags(seq!['S', 'A', 'M', 's', '-', 'P', 'C'], avoid, 0)
+            &&& spec_flags(seq!['m', 'y', '-', 's', 'a', 'M'], avoid, 0)
+            &&& !spec_flags(seq!['s', '-', 'a', 'm'], avoid, 0)
+            &&& !spec_flags(seq!['s', 'a'], avoid, 0)
+            &&& spec_flags(seq!['a', 't', ' ', 'h', 'S', '.', 'E', 'X'], avoid, 2)
+            &&& !spec_flags(seq!['h', 's', '-', 'e', 'x'], avoid, 2)
+            &&& !spec_flags(name, avoid, 1)
+            &&& !spec_flags(name, avoid, -1)
+            &&& !spec_flags(name, avoid, 3)
+        }),
+        spec_contains_folded(seq![0x41u8], seq![0x61u8]),
+        spec_contains_folded(seq![0x61u8], seq![0x41u8]),
+        spec_contains_folded(seq![0x5au8], seq![0x7au8]),
+        !spec_contains_folded(seq![0x40u8], seq![0x60u8]),
+        !spec_contains_folded(seq![0x5bu8], seq![0x7bu8]),
+        !spec_contains_folded(seq![0xc3u8, 0x89u8], seq![0xc3u8, 0xa9u8]),
 {
 }
 

@@ -1136,6 +1136,38 @@ proof fn lemma_extension_is_plain(mime: MimeKey)
     reveal_strlit("txt");
 }
 
+/// AT-1. The extension of each sniffed type, character by character, as the
+/// table of privacy-and-security.md (File names, bodies and generated text)
+/// gives it; and its first examples of whole names, `image.jpg`, `video.mp4`
+/// and `voice-message.ogg`.
+pub proof fn lemma_at1_the_extension_of_each_type()
+    ensures
+        spec_extension(MimeKey::Jpeg) == seq!['j', 'p', 'g'],
+        spec_extension(MimeKey::Png) == seq!['p', 'n', 'g'],
+        spec_extension(MimeKey::Gif) == seq!['g', 'i', 'f'],
+        spec_extension(MimeKey::Webp) == seq!['w', 'e', 'b', 'p'],
+        spec_extension(MimeKey::Heic) == seq!['h', 'e', 'i', 'c'],
+        spec_extension(MimeKey::Avif) == seq!['a', 'v', 'i', 'f'],
+        spec_extension(MimeKey::Mp4) == seq!['m', 'p', '4'],
+        spec_extension(MimeKey::Webm) == seq!['w', 'e', 'b', 'm'],
+        spec_extension(MimeKey::QuickTime) == seq!['m', 'o', 'v'],
+        spec_extension(MimeKey::Ogg) == seq!['o', 'g', 'g'],
+        spec_extension(MimeKey::Mp3) == seq!['m', 'p', '3'],
+        spec_extension(MimeKey::M4a) == seq!['m', '4', 'a'],
+        spec_extension(MimeKey::Flac) == seq!['f', 'l', 'a', 'c'],
+        spec_extension(MimeKey::Wav) == seq!['w', 'a', 'v'],
+        spec_extension(MimeKey::Pdf) == seq!['p', 'd', 'f'],
+        spec_extension(MimeKey::Zip) == seq!['z', 'i', 'p'],
+        spec_extension(MimeKey::Text) == seq!['t', 'x', 't'],
+        spec_neutral(Sniffed { stem: Stem::Image, mime: Some(MimeKey::Jpeg) }) == "image.jpg"@,
+        spec_neutral(Sniffed { stem: Stem::Video, mime: Some(MimeKey::Mp4) }) == "video.mp4"@,
+        spec_neutral(Sniffed { stem: Stem::VoiceMessage, mime: Some(MimeKey::Ogg) })
+            == "voice-message.ogg"@,
+        spec_neutral(Sniffed { stem: Stem::Audio, mime: Some(MimeKey::Ogg) }) == "audio.ogg"@,
+        spec_neutral(Sniffed { stem: Stem::File, mime: Some(MimeKey::Pdf) }) == "file.pdf"@,
+{
+}
+
 /// AT-4. The name, `body` and `filename` of an upload.
 pub proof fn lemma_at4_body_and_filename(
     caption: Option<Seq<char>>,

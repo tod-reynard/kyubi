@@ -270,16 +270,19 @@ The rules in
   as a property.
 
 **Capability tokens** are `KeyPoolPermit` (a pooled decryption),
-`SendPermit` (message), `ReceiptPermit` (receipt or typing notice),
-`EgressPermit` (a route off the machine), `AttachmentPermit` (an
-upload), `HierarchyPermit` (a page of a space's hierarchy),
-`SpaceEditPermit` (an edit of a space's children), `LeavePermit`
-(leaving one room, one way), `RevealPermit` (something the automation
-endpoint shows in clear) and `Authorized` (a SOCKS connection). Each has
-private fields, no public constructor other than its verified decision
-function and no `Clone`, and the shell's effect function takes it by
-value. The core cannot make the shell ask for a token, so a shell
-integration test checks each effect path
+`SendPermit` (message), `ReceiptPermit` (receipt or typing notice; the
+account's actor turns it into the `OwnReceipt` its calls take),
+`TypingStop` (the end of a typing notice), `RequestPermit` (a step of a
+verification request), `GateOpening` (the opening of a Tor account's
+connect gate), `EgressPermit` (a route off the machine),
+`AttachmentPermit` (an upload), `HierarchyPermit` (a page of a space's
+hierarchy), `SpaceEditPermit` (an edit of a space's children),
+`LeavePermit` (leaving one room, one way), `RevealPermit` (something the
+automation endpoint shows in clear) and `Authorized` (a SOCKS
+connection). Each has private fields, no public constructor other than
+its verified decision function and no `Clone`, and the shell's effect
+function takes it by value. The core cannot make the shell ask for a
+token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1479,7 +1482,7 @@ that every other statement named. What that means in kyubi:
   top-level `ensures` clauses in its report and the owner reads them;
   *Spec review* in the ledger records whether the owner has. The list: 2
   (settings resolver), 3 (key-pool policy), 5 (device names: DN-9 to
-  DN-13, the typed name), 6 (log redactor), 7 (kyubi-socks), 9
+  DN-16, the typed name), 6 (log redactor), 7 (kyubi-socks), 9
   (sending-account checks), 10 (notification decision), 13 (network
   decisions), 17 (attachment decisions), 19 (data root and automation
   gate), 20 (storage decisions), 23 (screen-capture exclusion), 24

@@ -105,6 +105,111 @@ pub open spec fn spec_after_done(running: Option<RunModel>, done: DoneModel) -> 
     }
 }
 
+/// What can happen to the process's one [`Removals`]: a call of
+/// [`Removals::begin`] or of [`Removals::done`], with its arguments.
+pub ghost enum RemovalEvent {
+    /// The user asks for a removal.
+    Begin {
+        /// The account.
+        acct: AcctId,
+        /// What the dialog and the client gave.
+        facts: RemovalFacts,
+    },
+    /// The shell hands a ticket back.
+    Done {
+        /// The ticket's account.
+        acct: AcctId,
+        /// The ticket's step.
+        step: RemovalStep,
+        /// Whether the step succeeded.
+        ok: bool,
+    },
+}
+
+/// ST-13 to ST-15. The run after an event, as the contracts of
+/// [`Removals::begin`] and [`Removals::done`] have it.
+pub closed spec fn spec_after_event(running: Option<RunModel>, event: RemovalEvent) -> Option<
+    RunModel,
+> {
+    match event {
+        RemovalEvent::Begin { acct, facts } => if spec_begin_refusal(running, facts) is None {
+            Some(RunModel { acct, kind: facts.kind, keep_settings: facts.keep_settings, at: 0 })
+        } else {
+            running
+        },
+        RemovalEvent::Done { acct, step, ok } => spec_after_done(
+            running,
+            spec_done(running, acct, step, ok),
+        ),
+    }
+}
+
+/// ST-13 to ST-15. The ticket an event hands out, if any: the account and
+/// the step the shell may then carry out.
+pub closed spec fn spec_handed(running: Option<RunModel>, event: RemovalEvent) -> Option<
+    (AcctId, RemovalStep),
+> {
+    match event {
+        RemovalEvent::Begin { acct, facts } => if spec_begin_refusal(running, facts) is None {
+            Some((acct, spec_plan(facts.kind, facts.keep_settings)[0]))
+        } else {
+            None
+        },
+        RemovalEvent::Done { acct, step, ok } => match spec_done(running, acct, step, ok) {
+            DoneModel::Next(run) => Some(
+                (run.acct, spec_plan(run.kind, run.keep_settings)[run.at as int]),
+            ),
+            _ => None,
+        },
+    }
+}
+
+/// The run after these events, from the start of the process.
+pub closed spec fn spec_run_after(events: Seq<RemovalEvent>) -> Option<RunModel>
+    decreases events.len(),
+{
+    if events.len() == 0 {
+        None
+    } else {
+        spec_after_event(spec_run_after(events.drop_last()), events.last())
+    }
+}
+
+/// The ticket the event at place `at` hands out, if any.
+pub closed spec fn spec_handed_at(events: Seq<RemovalEvent>, at: int) -> Option<
+    (AcctId, RemovalStep),
+> {
+    spec_handed(spec_run_after(events.take(at)), events[at])
+}
+
+/// The steps the events from place `from` up to `to` hand out, in order,
+/// whoever they are for.
+pub closed spec fn spec_steps_handed(events: Seq<RemovalEvent>, from: int, to: int) -> Seq<
+    RemovalStep,
+>
+    decreases to - from,
+{
+    if to <= from {
+        Seq::empty()
+    } else {
+        let before = spec_steps_handed(events, from, to - 1);
+        match spec_handed_at(events, to - 1) {
+            Some((_, step)) => before.push(step),
+            None => before,
+        }
+    }
+}
+
+/// Whether the event at place `begun` begins a removal, and that removal is
+/// still under way after every event from there up to place `to`, that one
+/// left out.
+pub closed spec fn spec_one_run(events: Seq<RemovalEvent>, begun: int, to: int) -> bool {
+    &&& 0 <= begun < to <= events.len()
+    &&& events[begun] is Begin
+    &&& spec_run_after(events.take(begun)) is None
+    &&& forall|i: int| begun < i <= to ==> spec_run_after(#[trigger] events.take(i)) is Some
+}
+
 /// Which removal the user asked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RemovalKind {
@@ -415,6 +520,14 @@ impl Removals {
                     self,
                 )@,
             },
+            // What the run lemmas say of a `Begin` is said of this call.
+            final(self)@ == spec_after_event(old(self)@, RemovalEvent::Begin { acct, facts }),
+            match r {
+                Ok(ticket) => spec_handed(old(self)@, RemovalEvent::Begin { acct, facts }) == Some(
+                    (ticket.spec_acct(), ticket.spec_step()),
+                ),
+                Err(_) => spec_handed(old(self)@, RemovalEvent::Begin { acct, facts }) is None,
+            },
     {
         if self.run.is_some() {
             return Err(RemovalRefusal::Busy);
@@ -462,6 +575,21 @@ impl Removals {
                 DoneModel::Failed(step) => r matches RemovalNext::Failed(failed) && failed == step,
                 DoneModel::NotRunning => r is NotRunning,
             },
+            // What the run lemmas say of a `Done` is said of this call.
+            ({
+                let event = RemovalEvent::Done {
+                    acct: ticket.spec_acct(),
+                    step: ticket.spec_step(),
+                    ok,
+                };
+                &&& final(self)@ == spec_after_event(old(self)@, event)
+                &&& match r {
+                    RemovalNext::Do(next) => spec_handed(old(self)@, event) == Some(
+                        (next.spec_acct(), next.spec_step()),
+                    ),
+                    _ => spec_handed(old(self)@, event) is None,
+                }
+            }),
     {
         let (acct, kind, keep_settings, at) = match &self.run {
             Some(run) => (run.acct, run.kind, run.keep_settings, run.at),
@@ -552,6 +680,95 @@ pub proof fn lemma_st14_the_plan()
             RemovalStep::DeleteCache,
             RemovalStep::DeleteEntry,
         ],
+{
+}
+
+/// ST-13 for a whole run: "from a removal's beginning to its end no step is
+/// handed out for any other account". Whatever is asked and reported while
+/// it runs, for any account, every ticket is for the account it began for.
+pub proof fn lemma_st13_a_whole_run_is_for_one_account(
+    events: Seq<RemovalEvent>,
+    begun: int,
+    to: int,
+)
+    requires
+        spec_one_run(events, begun, to),
+    ensures
+        events[begun] matches RemovalEvent::Begin { acct, .. } && forall|i: int|
+            begun <= i < to ==> (#[trigger] spec_handed_at(events, i) matches Some((other, _))
+                ==> other == acct),
+{
+}
+
+/// ST-14 for a whole run: each step is "handed out once, and only after the
+/// one before it was reported done". What has been handed out at any point
+/// of a run is a beginning of its plan, step for step; a run that finishes
+/// has handed out the whole plan; and every ticket after the first is the
+/// answer to the report that the step before it in the plan succeeded.
+pub proof fn lemma_st14_a_whole_run_hands_out_the_plan(
+    events: Seq<RemovalEvent>,
+    begun: int,
+    to: int,
+)
+    requires
+        spec_one_run(events, begun, to),
+    ensures
+        events[begun] matches RemovalEvent::Begin { acct, facts } && {
+            let plan = spec_plan(facts.kind, facts.keep_settings);
+            let handed = spec_steps_handed(events, begun, to);
+            &&& 1 <= handed.len() <= plan.len()
+            &&& handed == plan.take(handed.len() as int)
+            &&& to < events.len() && events[to] is Done && spec_run_after(
+                events.take(to + 1),
+            ) is None && (events[to] matches RemovalEvent::Done { ok, .. } && ok) ==> handed == plan
+            &&& forall|i: int|
+                begun < i < to && #[trigger] spec_handed_at(events, i) is Some ==> exists|j: int|
+                    0 < j < plan.len() && spec_handed_at(events, i) == Some(
+                        (acct, #[trigger] plan[j]),
+                    ) && events[i] == (RemovalEvent::Done { acct, step: plan[j - 1], ok: true })
+        },
+{
+}
+
+/// ST-15 for a whole run: "the registry entry stays whenever an earlier step
+/// failed". The ticket to delete the entry is handed out only once every
+/// other step of the plan was reported to have succeeded, in this run and
+/// for this account. And a run has no failed step behind it: the report of
+/// one, for the step the run stood at, ends it, and then nothing is handed
+/// out until a removal begins again.
+pub proof fn lemma_st15_the_entry_goes_after_every_other_step(
+    events: Seq<RemovalEvent>,
+    begun: int,
+    to: int,
+    at: int,
+)
+    requires
+        spec_one_run(events, begun, to),
+        begun <= at < to,
+    ensures
+        events[begun] matches RemovalEvent::Begin { acct, facts } && {
+            let plan = spec_plan(facts.kind, facts.keep_settings);
+            &&& spec_handed_at(events, at) == Some((acct, RemovalStep::DeleteEntry)) ==> forall|
+                j: int,
+            |
+                0 <= j < plan.len() - 1 ==> exists|i: int|
+                    begun < i <= at && #[trigger] events[i] == (RemovalEvent::Done {
+                        acct,
+                        step: #[trigger] plan[j],
+                        ok: true,
+                    })
+            &&& to < events.len() && events[to] == (RemovalEvent::Done {
+                acct,
+                step: spec_steps_handed(events, begun, to).last(),
+                ok: false,
+            }) ==> {
+                &&& spec_run_after(events.take(to + 1)) is None
+                &&& forall|later: int|
+                    to <= later < events.len() && (forall|i: int|
+                        to < i <= later ==> !(#[trigger] events[i] is Begin))
+                        ==> #[trigger] spec_handed_at(events, later) is None
+            }
+        },
 {
 }
 

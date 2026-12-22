@@ -354,6 +354,64 @@ pub proof fn lemma_at9_what_is_processed(facts: ActionFacts, parse_ok: bool)
 {
 }
 
+/// AT-9. The action of each sniffed type, named one by one, without the
+/// class it falls in. With `privacy.attachments.strip` on:
+///
+/// - a still JPEG, PNG, WebP or GIF is re-encoded when original quality is
+///   not asked for, and stripped when it is and its parts were read; an
+///   animated one is stripped when its parts were read;
+/// - HEIC and AVIF are re-encoded, and MP4 and `QuickTime` stripped, exactly
+///   where there is an ffmpeg and the account connects directly or through a
+///   proxy;
+/// - Ogg, MP3, M4A, FLAC and WAV are stripped when their parts were read;
+/// - `WebM`, PDF, ZIP, plain text and a type without an entry are never
+///   touched.
+pub proof fn lemma_at9_the_action_of_each_type(facts: ActionFacts, inventory: InventoryModel)
+    requires
+        facts.strip,
+    ensures
+        ({
+            let action = spec_action(facts, inventory);
+            let read = inventory.parse_ok;
+            let ffmpeg = facts.ffmpeg && (facts.policy is Direct || facts.policy is Proxy);
+            match facts.mime {
+                Some(MimeKey::Jpeg)
+                | Some(MimeKey::Png)
+                | Some(MimeKey::Webp)
+                | Some(MimeKey::Gif) => {
+                    &&& !facts.animated && !facts.original_quality ==> action is ReEncode
+                    &&& !facts.animated && facts.original_quality && read ==> action is Strip
+                    &&& !facts.animated && facts.original_quality && !read ==> action is ReEncode
+                    &&& facts.animated && read ==> action is Strip
+                    &&& facts.animated && !read ==> action is Refuse
+                },
+                Some(MimeKey::Heic) | Some(MimeKey::Avif) => {
+                    &&& action is ReEncode <==> ffmpeg
+                    &&& !(action is Strip)
+                },
+                Some(MimeKey::Mp4) | Some(MimeKey::QuickTime) => {
+                    &&& action is Strip <==> ffmpeg
+                    &&& !(action is ReEncode)
+                },
+                Some(MimeKey::Ogg)
+                | Some(MimeKey::Mp3)
+                | Some(MimeKey::M4a)
+                | Some(MimeKey::Flac)
+                | Some(MimeKey::Wav) => if read {
+                    action is Strip
+                } else {
+                    action is Refuse
+                },
+                Some(MimeKey::Webm)
+                | Some(MimeKey::Pdf)
+                | Some(MimeKey::Zip)
+                | Some(MimeKey::Text)
+                | None => !(action is ReEncode) && !(action is Strip),
+            }
+        }),
+{
+}
+
 /// AT-10. The action of an item left as it is agrees with the permit. The
 /// item is uploaded with the inventory its parse gave, so what
 /// [`super::attachment_permit`] will answer is known when the action is

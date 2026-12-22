@@ -4,7 +4,8 @@
 //! non-interference (SR-2), tighten-only (SR-3), policy dominance (SR-4),
 //! what `inspect` records (SR-8), storage-order independence (SR-9),
 //! untrusted layers never loosen (SR-11), profile locality (SR-12), derived
-//! trust (SR-13), permission (SR-14) and non-empty scopes (SR-21).
+//! trust (SR-13), permission (SR-14), non-empty scopes (SR-21) and depths
+//! (SR-25).
 //!
 //! "Two stacks differ only in layers of a kind" is written with [`keep`]:
 //! the two stacks are equal once the layers of that kind are dropped.
@@ -34,8 +35,9 @@ use super::seqs::{keep, lemma_keep_contains, lemma_keep_push};
 #[cfg(verus_only)]
 use super::stack::{
     StackError, bound, first_error, holds, is_stack_of, pin_confirmed, pin_table, pins_match,
-    policy_block, repeats_key, shares_key, some_policy_block, some_repeats, some_unbound,
-    spec_trusted, strictly_ordered, trust_derived, well_formed,
+    policy_block, repeats_key, shares_key, some_policy_block, some_repeats, some_stray_depth,
+    some_stray_policy, some_unbound, spec_trusted, stray_depth, stray_policy, strictly_ordered,
+    trust_derived, well_formed,
 };
 #[cfg(verus_only)]
 use super::value::{ValueModel, index_of, is_empty_set, is_in, list_inter, same_members};
@@ -841,8 +843,32 @@ pub proof fn lemma_sr4_locked_means_a_policy_layer_set_it(
 
 /// SR-4. The three policy sources rank, from the highest: the derived
 /// policy values, then the machine policy file, then the user's lock file.
-/// The fold applies them in the reverse order, so the last applied wins.
-pub proof fn lemma_sr4_policy_sources_rank(user: LayerKey, machine: LayerKey, derived: LayerKey)
+/// The fold applies them in the reverse order, so the last applied wins. It
+/// holds of every stack, since a policy layer has no depth (SR-25). No layer
+/// of any scope or source comes after the derived values.
+pub proof fn lemma_sr4_policy_sources_rank(s: Seq<Placed>, chain: ChainModel)
+    requires
+        well_formed(s, chain),
+    ensures
+        forall|i: int, j: int|
+            #![trigger s[i], s[j]]
+            0 <= i < s.len() && 0 <= j < s.len() && s[i].layer.key.scope is Policy
+                && s[j].layer.key.scope is Policy && ((s[i].layer.key.source is File
+                && s[j].layer.key.source is MachinePolicy) || (s[i].layer.key.source is File
+                && s[j].layer.key.source is Derived) || (s[i].layer.key.source is MachinePolicy
+                && s[j].layer.key.source is Derived)) ==> i < j,
+        forall|d: int|
+            0 <= d < s.len() && (#[trigger] s[d]).layer.key.scope is Policy
+                && s[d].layer.key.source is Derived ==> d == s.len() - 1,
+{
+}
+
+/// SR-4. The ranks of the three policy sources, for keys of one depth.
+proof fn lemma_policy_sources_rank_at_one_depth(
+    user: LayerKey,
+    machine: LayerKey,
+    derived: LayerKey,
+)
     requires
         user.scope is Policy && user.source is File,
         machine.scope is Policy && machine.source is MachinePolicy,
@@ -2687,9 +2713,10 @@ pub proof fn lemma_sr21_layers_outside_the_scopes_cannot_grant(
 /// SR-0. `LayerStack::new` accepts a list of layers exactly when no two
 /// layers share `(scope, depth, condition, source)`, no layer defines a key
 /// twice, no policy layer holds a condition block, every space and room
-/// layer belongs to the chain's context, and every pinned hop of the chain
-/// matches the layers (SR-13). Each reason is given exactly when its check
-/// is the first to fail.
+/// layer belongs to the chain's context, every pinned hop of the chain
+/// matches the layers (SR-13), no layer has a depth its scope does not use
+/// (SR-25), and no policy layer has a source that is no policy (SR-26). Each
+/// reason is given exactly when its check is the first to fail.
 pub proof fn lemma_sr0_accepted_exactly_when_the_checks_pass(
     input: Seq<LayerModel>,
     chain: ChainModel,
@@ -2699,7 +2726,8 @@ pub proof fn lemma_sr0_accepted_exactly_when_the_checks_pass(
             let error = first_error(input, chain);
             &&& error is None <==> !shares_key(input) && !some_repeats(input) && !some_policy_block(
                 input,
-            ) && !some_unbound(input, chain) && pins_match(input, chain)
+            ) && !some_unbound(input, chain) && pins_match(input, chain) && !some_stray_depth(input)
+                && !some_stray_policy(input)
             &&& error == Some(StackError::DuplicateLayer) <==> shares_key(input)
             &&& error == Some(StackError::RepeatedKey) <==> !shares_key(input) && some_repeats(
                 input,
@@ -2716,6 +2744,18 @@ pub proof fn lemma_sr0_accepted_exactly_when_the_checks_pass(
                 input,
                 chain,
             )
+            &&& error == Some(StackError::StrayDepth) <==> !shares_key(input) && !some_repeats(
+                input,
+            ) && !some_policy_block(input) && !some_unbound(input, chain) && pins_match(
+                input,
+                chain,
+            ) && some_stray_depth(input)
+            &&& error == Some(StackError::StrayPolicy) <==> !shares_key(input) && !some_repeats(
+                input,
+            ) && !some_policy_block(input) && !some_unbound(input, chain) && pins_match(
+                input,
+                chain,
+            ) && !some_stray_depth(input) && some_stray_policy(input)
         }),
 {
 }
@@ -2820,6 +2860,95 @@ pub proof fn lemma_sr9_refusal_ignores_the_listing_order(
 {
     lemma_checks_of_a_rearrangement(a, b, b_from_a, chain);
     lemma_checks_of_a_rearrangement(b, a, a_from_b, chain);
+}
+
+/// SR-25. Which scopes have places, scope by scope: a list of one layer that
+/// passes every other check is accepted with a depth at the `profile` and
+/// `space` scopes, and at the other six only with depth 0.
+pub proof fn lemma_sr25_a_depth_by_scope(layer: LayerModel, chain: ChainModel)
+    requires
+        layer.entries.len() == 0,
+        !policy_block(layer),
+        !stray_policy(layer),
+        bound(layer, chain),
+        pins_match(seq![layer], chain),
+    ensures
+        ({
+            let error = first_error(seq![layer], chain);
+            let refused = Some(StackError::StrayDepth);
+            &&& layer.key.depth == 0 ==> error is None
+            &&& layer.key.scope is Profile ==> error is None
+            &&& layer.key.scope is Space ==> error is None
+            &&& layer.key.scope is Default && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Application && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Account && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Room && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Session && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Policy && layer.key.depth >= 1 ==> error == refused
+        }),
+{
+}
+
+/// SR-26. Which sources a policy layer has, source by source, and that the
+/// rule is about policy layers alone.
+pub proof fn lemma_sr26_a_policy_by_source(layer: LayerModel, chain: ChainModel)
+    requires
+        layer.entries.len() == 0,
+        !policy_block(layer),
+        !stray_depth(layer),
+        bound(layer, chain),
+        pins_match(seq![layer], chain),
+    ensures
+        ({
+            let error = first_error(seq![layer], chain);
+            let refused = Some(StackError::StrayPolicy);
+            &&& !(layer.key.scope is Policy) ==> error is None
+            &&& layer.key.scope is Policy && layer.key.source is File ==> error is None
+            &&& layer.key.scope is Policy && layer.key.source is MachinePolicy ==> error is None
+            &&& layer.key.scope is Policy && layer.key.source is Derived ==> error is None
+            &&& layer.key.scope is Policy && layer.key.source is BuiltIn ==> error == refused
+            &&& layer.key.scope is Policy && layer.key.source is Sync ==> error == refused
+            &&& layer.key.scope is Policy && layer.key.source is CommandLine ==> error == refused
+            &&& layer.key.scope is Policy && layer.key.source is Session ==> error == refused
+        }),
+{
+}
+
+/// SR-4, SR-25, in values: the user's lock file says that calls are on, and
+/// the derived policy values, for an account on Tor, that they are off. With
+/// a depth on the lock file's layer it would rank above the derived values,
+/// and the list is refused. Without one the list is accepted and the derived
+/// values rank above it. The same holds of the machine policy file.
+pub proof fn lemma_sr25_no_file_outranks_the_derived_values(
+    calls: Seq<char>,
+    depth: u8,
+    source: Source,
+)
+    requires
+        depth >= 1,
+        source is File || source is MachinePolicy,
+    ensures
+        ({
+            let chain = ChainModel { room: None, hops: Seq::empty() };
+            let policy = |depth: u8, source: Source, on: bool|
+                LayerModel {
+                    key: LayerKey { scope: Scope::Policy, depth, condition: None, source },
+                    table: None,
+                    settings_parent: None,
+                    entries: seq![(calls, ValueModel::Bool(on))],
+                };
+            let derived = policy(0, Source::Derived, false);
+            &&& first_error(seq![policy(depth, source, true), derived], chain) == Some(
+                StackError::StrayDepth,
+            )
+            &&& first_error(seq![derived, policy(depth, source, true)], chain) == Some(
+                StackError::StrayDepth,
+            )
+            &&& first_error(seq![policy(0, source, true), derived], chain) is None
+            &&& key_rank(policy(depth, source, true).key) > key_rank(derived.key)
+            &&& key_rank(policy(0, source, true).key) < key_rank(derived.key)
+        }),
+{
 }
 
 } // verus!

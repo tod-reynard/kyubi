@@ -40,6 +40,15 @@ pub open spec fn bound_to(facts: PanelFacts, a: AcctRef) -> bool {
     facts.accounts == PanelAccounts::One(a)
 }
 
+/// LT-32 (L1-1): every panel of the centre names account `a` alone, so
+/// that `close_account(a)` empties the centre and a start panel must take
+/// its panels' place. A start panel names no account (WF-10), so a centre
+/// that holds one is never emptied.
+pub open spec fn centre_bound_to(m: LayoutModel, a: AcctRef) -> bool {
+    forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m.panel_region(q) is Centre ==> bound_to(m.info[q].facts, a)
+}
+
 /// The jump-list entries that do not name account `a`.
 pub open spec fn facts_not_of(a: AcctRef) -> spec_fn(PanelFacts) -> bool {
     |f: PanelFacts| !bound_to(f, a)
@@ -844,9 +853,10 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// `Exhausted` when the centre is left empty and the panel counter is
-    /// spent, so no start panel can be made. The workspace is unchanged
-    /// (LT-2).
+    /// `Exhausted` exactly when every panel of the centre names `a` alone,
+    /// so that the centre is left empty, and the panel counter is spent, so
+    /// that no start panel can be made (`centre_bound_to`). Nothing else
+    /// refuses it. The workspace is unchanged (LT-2).
     pub fn close_account(&mut self, a: AcctRef) -> (r: Result<(), EditError>)
         ensures
             match r {
@@ -867,8 +877,18 @@ impl Layout {
                         final(self)@.next_panel,
                     )
                 },
-                Err(e) => final(self)@ == old(self)@ && e is Exhausted,
+                Err(e) => final(self)@ == old(self)@ && e is Exhausted && old(self)@.next_panel
+                    == u64::MAX && centre_bound_to(old(self)@.now, a),
             },
+            // L1-1, in literal terms: while the counter can give a start
+            // panel, and while the centre holds a panel that does not name
+            // one account alone (a start panel, a view of no account or of
+            // every account), the account is closed.
+            old(self)@.next_panel < u64::MAX ==> r is Ok,
+            forall|q: PanelId|
+                #![trigger old(self)@.now.info.contains_key(q)]
+                old(self)@.now.info.contains_key(q) && old(self)@.now.panel_region(q) is Centre
+                    && !(old(self)@.now.info[q].facts.accounts is One) ==> r is Ok,
     {
         proof {
             use_type_invariant(&*self);

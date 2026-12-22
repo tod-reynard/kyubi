@@ -450,7 +450,8 @@ pub struct LayerKey {
     /// The place in the scope's chain. For a `profile` layer, the profile's
     /// position in the profile chain, root first. For a `space` layer, the
     /// number of the space's entry in the context's space chain, nearest
-    /// first. Other scopes use 0.
+    /// first. Other scopes use 0, and a stack refuses another depth there
+    /// (SR-25).
     pub depth: u8,
     /// `None` for a section's plain values, and the conditions of a block.
     pub condition: Option<CondSet>,

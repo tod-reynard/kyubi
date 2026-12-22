@@ -27,8 +27,8 @@ use vstd::prelude::*;
 mod removal;
 
 pub use removal::{
-    DoneModel, RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalStep, RemovalTicket,
-    Removals, RunModel,
+    DoneModel, RemovalEvent, RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalStep,
+    RemovalTicket, Removals, RunModel,
 };
 
 verus! {

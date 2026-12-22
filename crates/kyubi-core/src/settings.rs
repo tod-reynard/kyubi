@@ -6,7 +6,7 @@
 //! `kyubi-settings` parses the files, validates them and converts them into
 //! the plain data of this module. The module decides: which layers apply and
 //! in what order, which may set a setting, which are trusted, and what the
-//! fold of configuration.md makes of them. Properties SR-0 to SR-24.
+//! fold of configuration.md makes of them. Properties SR-0 to SR-25.
 //!
 //! What the shell builds:
 //!
