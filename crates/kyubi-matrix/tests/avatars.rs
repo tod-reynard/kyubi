@@ -49,7 +49,10 @@ fn settings(autoload: &str, other_servers: bool) -> RoomSettingsLookups {
     let autoload = autoload.to_owned();
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
-        while let Some(lookup) = asked.recv().await {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
             let answer: Vec<Option<Value>> = lookup
                 .keys
                 .iter()
@@ -245,7 +248,10 @@ async fn a_request_that_waits_is_decided_again_before_it_goes_out() {
     let answered = tokio::spawn(async move {
         let mut autoload = "joined";
         let mut count = 0;
-        while let Some(lookup) = lookups.recv().await {
+        while let Some(request) = lookups.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
             let answer = vec![Some(json!(autoload)), Some(json!(true))];
             let _answered = lookup.reply.send(answer);
             autoload = "never";

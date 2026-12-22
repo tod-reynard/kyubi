@@ -1185,9 +1185,11 @@ pub struct NetworkDirect {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "network.tor", order = 810)]
 pub struct Tor {
-    /// # Detect Tails and Whonix
-    /// Detect Tails and Whonix at startup, and require Tor when either is
-    /// found.
+    /// # Use the system's Tor on Tails and Whonix
+    /// On Tails and Whonix, accounts connect through the Tor that the system
+    /// already runs. Kyubi never starts a second one there, and an account
+    /// set up to connect any other way does not start. When this is off,
+    /// kyubi treats them like any other system.
     #[setting(max_scope = "application", tags = ["network"], keywords = ["tails", "whonix"])]
     pub detect_environment: bool,
 }

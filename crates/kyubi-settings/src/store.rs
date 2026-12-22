@@ -48,6 +48,10 @@ pub enum FileId {
     Profile(String),
     /// `<config>/accounts/<acct-id>/settings.*`.
     Account(String),
+    /// An account's own room and space settings, which its actor keeps in a
+    /// sealed file under `<data>` (D146). The store holds what the actor
+    /// gave it and never reads or writes the file.
+    Rooms(String),
     /// `<config>/policy.*`, the user's lock file.
     UserPolicy,
     /// `policy.*` in the machine policy directory. It is never written.
@@ -60,7 +64,7 @@ impl FileId {
         match self {
             Self::Application => FileKind::Application,
             Self::Profile(_) => FileKind::Profile,
-            Self::Account(_) => FileKind::Account,
+            Self::Account(_) | Self::Rooms(_) => FileKind::Account,
             Self::UserPolicy | Self::MachinePolicy => FileKind::Policy,
         }
     }
@@ -70,7 +74,7 @@ impl FileId {
         match self {
             Self::Application => SchemaFile::Application,
             Self::Profile(_) => SchemaFile::Profile,
-            Self::Account(_) => SchemaFile::Account,
+            Self::Account(_) | Self::Rooms(_) => SchemaFile::Account,
             Self::UserPolicy | Self::MachinePolicy => SchemaFile::Policy,
         }
     }
@@ -438,6 +442,9 @@ pub struct Settings {
     options: Options,
     files: BTreeMap<FileId, ScopeFile>,
     accounts: BTreeMap<String, AccountInfo>,
+    /// Each account's sealed room settings, as its actor last gave them. No
+    /// entry: they were not given yet.
+    pub(crate) rooms: BTreeMap<String, ScopeFile>,
     session: BTreeMap<&'static str, Value>,
     command_line: BTreeMap<&'static str, Value>,
     validators: BTreeMap<SchemaKey, jsonschema::Validator>,
@@ -543,6 +550,31 @@ pub(crate) fn valid_profile_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
+/// The space that `table` is pinned to: the last of `files` to say so.
+fn pinned<'a>(files: &[&'a ScopeFile], table: &Table) -> Option<&'a String> {
+    files
+        .iter()
+        .rev()
+        .find_map(|file| file.read.settings_parents.get(table))
+}
+
+/// The warning on an account's settings file that names rooms or spaces: it
+/// still applies, but it keeps their IDs in plain text (D146).
+fn plain_rooms(file: &ScopeFile) -> Option<Diagnostic> {
+    let named = |table: &Table| *table != Table::Top;
+    let held = file.read.sections.keys().any(|s| named(&s.table))
+        || file.read.settings_parents.keys().any(named);
+    held.then(|| Diagnostic {
+        severity: Severity::Warning,
+        ..file_diagnostic(
+            "",
+            0..0,
+            "unsealed-rooms",
+            "this file names rooms or spaces in plain text; kyubi keeps their settings sealed",
+        )
+    })
+}
+
 fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
     move |source| SettingsError::Io { step, source }
 }
@@ -620,6 +652,7 @@ impl Settings {
             options,
             files: BTreeMap::new(),
             accounts: BTreeMap::new(),
+            rooms: BTreeMap::new(),
             session: BTreeMap::new(),
             command_line: BTreeMap::new(),
             validators,
@@ -708,6 +741,7 @@ impl Settings {
             FileId::Profile(name) => Some(config.join("profiles").join(name)),
             FileId::Account(acct) => Some(config.join("accounts").join(acct)),
             FileId::MachinePolicy => self.options.machine_policy.clone(),
+            FileId::Rooms(_) => None,
         }
     }
 
@@ -784,7 +818,6 @@ impl Settings {
             }
         };
         file.path = Some(path.clone());
-        file.format = Some(format);
         let bytes = std::fs::read(&path).map_err(io("file read"))?;
         let Ok(text) = String::from_utf8(bytes) else {
             file.diagnostics.push(file_diagnostic(
@@ -793,9 +826,30 @@ impl Settings {
                 "syntax",
                 "the file is not UTF-8 text",
             ));
+            file.format = Some(format);
             file.read = not_parsed();
             return Ok(file);
         };
+        self.read_into(&mut file, text, format, not_parsed)?;
+        if matches!(id, FileId::Account(_)) {
+            file.diagnostics.extend(plain_rooms(&file));
+            file.diagnostics
+                .sort_by_key(|d| (d.range.start, d.range.end));
+        }
+        Ok(file)
+    }
+
+    /// Reads `text` into `file` through the whole pipeline; `not_parsed` says
+    /// what stands in for a text that does not parse.
+    pub(crate) fn read_into(
+        &self,
+        file: &mut ScopeFile,
+        text: String,
+        format: FileFormat,
+        not_parsed: impl FnOnce() -> ReadFile,
+    ) -> Result<(), SettingsError> {
+        let id = file.id.clone();
+        file.format = Some(format);
         file.text = text;
         let (root, further) = match parse(&file.text, format) {
             Ok(parsed) => parsed,
@@ -807,7 +861,7 @@ impl Settings {
                     &e.message,
                 ));
                 file.read = not_parsed();
-                return Ok(file);
+                return Ok(());
             }
         };
         let validator = self
@@ -857,7 +911,7 @@ impl Settings {
         }
         file.diagnostics
             .sort_by_key(|d| (d.range.start, d.range.end));
-        Ok(file)
+        Ok(())
     }
 
     /// The registry.
@@ -876,6 +930,7 @@ impl Settings {
     pub fn unread_files(&self) -> impl Iterator<Item = &FileId> {
         self.files
             .values()
+            .chain(self.rooms.values())
             .filter(|f| f.base_lost || !f.read.unread.is_empty())
             .map(|f| &f.id)
     }
@@ -900,6 +955,7 @@ impl Settings {
     /// account context reaches until an account is recorded under its name.
     pub fn forget_account(&mut self, account: &str) {
         self.accounts.remove(account);
+        self.rooms.remove(account);
         let id = FileId::Account(account.to_owned());
         self.files.remove(&id);
         self.own_writes.remove(&id);
@@ -908,10 +964,10 @@ impl Settings {
     /// Every file section that sets `key`: the "also set in" line.
     pub fn occurrences(&self, key: &str) -> Vec<(FileId, Section)> {
         let mut out = Vec::new();
-        for (id, file) in &self.files {
+        for file in self.files.values().chain(self.rooms.values()) {
             for (section, values) in &file.read.sections {
                 if values.contains_key(key) {
-                    out.push((id.clone(), section.clone()));
+                    out.push((file.id.clone(), section.clone()));
                 }
             }
         }
@@ -982,8 +1038,23 @@ impl Settings {
         Ok(())
     }
 
+    /// The files that may hold `table` of `id`, in the order they apply. A
+    /// room's or space's table may stand in the account's settings file, as
+    /// before D146, and in its sealed room settings.
+    fn holders(&self, id: &FileId, table: &Table) -> Vec<&ScopeFile> {
+        let sealed = match (id, table) {
+            (FileId::Account(account), Table::Room(_) | Table::Space(_)) => self.rooms.get(account),
+            _ => None,
+        };
+        self.files.get(id).into_iter().chain(sealed).collect()
+    }
+
     /// The layers of one file table, as the core's layers beside the
-    /// store's record of them.
+    /// store's record of them. Of two files that hold the table, the later
+    /// one's values are set over the earlier one's, as an edit of it would
+    /// be. Where one of the two lost the whole table, the other says nothing
+    /// certain: a condition block nobody knows of might have applied after
+    /// its values. So every section then holds the safest values (D147).
     fn table_layers(
         &self,
         id: &FileId,
@@ -992,26 +1063,31 @@ impl Settings {
         origin: &Origin,
         out: &mut Vec<(core::Layer, Built)>,
     ) -> Result<(), SettingsError> {
-        let Some(file) = self.files.get(id) else {
-            return Ok(());
-        };
+        let files = self.holders(id, table);
         let table_id = match table {
             Table::Top => None,
             Table::Room(id) | Table::Space(id) => Some(id.as_bytes().to_vec()),
         };
-        let pin = file.read.settings_parents.get(table);
+        let pin = pinned(&files, table);
         let mut plain_seen = false;
         let nothing = BTreeMap::new();
-        let mut sections = file.read.unread.sections_of(table);
-        sections.extend(
-            file.read
-                .sections
-                .keys()
-                .filter(|s| s.table == *table)
-                .cloned(),
-        );
+        let mut sections = BTreeSet::new();
+        for file in &files {
+            sections.extend(file.read.unread.sections_of(table));
+            sections.extend(
+                file.read
+                    .sections
+                    .keys()
+                    .filter(|s| s.table == *table)
+                    .cloned(),
+            );
+        }
+        let plain = Section {
+            table: table.clone(),
+            condition: None,
+        };
+        let one_lost = files.len() > 1 && files.iter().any(|f| f.read.unread.whole(&plain));
         for section in &sections {
-            let values = file.read.sections.get(section).unwrap_or(&nothing);
             let condition = match &section.condition {
                 None => None,
                 Some(names) => match convert::conditions(names) {
@@ -1021,16 +1097,24 @@ impl Settings {
             };
             let key = core::LayerKey { condition, ..place };
             let mut layer = Values::default();
-            for (name, value) in values {
-                layer.read(self.meta_of(name)?, value)?;
+            for file in &files {
+                let values = file.read.sections.get(section).unwrap_or(&nothing);
+                for (name, value) in values {
+                    layer.read(self.meta_of(name)?, value)?;
+                }
+                if file.read.unread.whole(section) {
+                    for meta in self.registry.settings() {
+                        layer.lose(meta, &key)?;
+                    }
+                }
+                for name in file.read.unread.keys_of(section) {
+                    layer.lose(self.meta_of(name)?, &key)?;
+                }
             }
-            if file.read.unread.whole(section) {
+            if one_lost {
                 for meta in self.registry.settings() {
                     layer.lose(meta, &key)?;
                 }
-            }
-            for name in file.read.unread.keys_of(section) {
-                layer.lose(self.meta_of(name)?, &key)?;
             }
             plain_seen |= condition.is_none();
             out.push((
@@ -1147,16 +1231,15 @@ impl Settings {
         start: &str,
         kind: core::StartKind,
     ) -> core::SpaceGraph {
-        let file = self.files.get(&FileId::Account(account.to_owned()));
+        let file = FileId::Account(account.to_owned());
         let pin = |id: &[u8]| -> Option<Vec<u8>> {
             let id = std::str::from_utf8(id).ok()?.to_owned();
-            let parents = &file?.read.settings_parents;
             let table = if id == start && kind == core::StartKind::Room {
                 Table::Room(id)
             } else {
                 Table::Space(id)
             };
-            parents.get(&table).map(|p| p.as_bytes().to_vec())
+            pinned(&self.holders(&file, &table), &table).map(|p| p.as_bytes().to_vec())
         };
         core::SpaceGraph {
             rooms: graph
@@ -1410,11 +1493,13 @@ struct Values {
 }
 
 impl Values {
-    /// Adds a value that was read.
+    /// Adds a value that was read, in the place of one an earlier file holds
+    /// or lost.
     fn read(&mut self, meta: &SettingMeta, value: &Value) -> Result<(), ConvertError> {
         self.entries
             .insert(meta.key.to_owned(), convert::to_core(meta, value)?);
         self.values.insert(meta.key.to_owned(), value.clone());
+        self.unread.remove(meta.key);
         Ok(())
     }
 
@@ -1538,8 +1623,9 @@ impl Settings {
     /// The effective values of `keys` for one room of `account`, in `keys`
     /// order: the lookup the account actor asks for a room it holds
     /// (D54). `None` for a key that does not resolve: an unknown account
-    /// or key, or a value that does not convert. The caller decides what an
-    /// unresolved value means; a module flag counts as off.
+    /// or key, a value that does not convert, or an account whose sealed room
+    /// settings were not given yet ([`Settings::set_rooms`]). The caller
+    /// decides what an unresolved value means; a module flag counts as off.
     #[must_use]
     pub fn room_values(
         &self,
@@ -1549,6 +1635,9 @@ impl Settings {
         graph: &core::SpaceGraph,
         keys: &[String],
     ) -> Vec<Option<Value>> {
+        if !self.rooms.contains_key(account) {
+            return vec![None; keys.len()];
+        }
         let place = Place::Room {
             id: room,
             facts,

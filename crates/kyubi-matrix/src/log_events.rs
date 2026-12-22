@@ -50,6 +50,11 @@ pub const ACCOUNT_TIMELINE_CLOSED: &str = "account.timeline_closed";
 /// A watched room's room-scope settings were resolved (D54); `keys` is how
 /// many.
 pub const ACCOUNT_ROOM_SETTINGS: &str = "account.room_settings";
+/// The account's sealed room settings were read (D146); `outcome` is
+/// `missing`, `read` or `unread`.
+pub const ACCOUNT_ROOMS_READ: &str = "account.rooms_read";
+/// The account's sealed room settings were written, or could not be.
+pub const ACCOUNT_ROOMS_WRITTEN: &str = "account.rooms_written";
 /// A message could not be queued.
 pub const ACCOUNT_SEND_FAILED: &str = "account.send_failed";
 /// A verification flow moved on; `step` is its step's name.
@@ -367,6 +372,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_SETTINGS,
         level: "info",
         fields: &[("keys", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOMS_READ,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOMS_WRITTEN,
+        level: "info",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_SEND_FAILED,

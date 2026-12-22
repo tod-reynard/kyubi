@@ -11,7 +11,7 @@
 //! temporary file beside them and renaming it.
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chacha20poly1305::aead::{Aead as _, Generate as _, KeyInit as _, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -36,6 +36,8 @@ pub enum Purpose {
     /// under the account's store key: the store keeps custom values as given
     /// (matrix-sdk-sqlite 0.20.0 `set_custom_value`).
     ThreadMemory,
+    /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
+    RoomSettings,
 }
 
 impl Purpose {
@@ -45,6 +47,7 @@ impl Purpose {
             Self::WindowLayouts => b"kyubi session/windows.enc v1",
             Self::Session => b"kyubi session.enc v1",
             Self::ThreadMemory => b"kyubi thread memory v1",
+            Self::RoomSettings => b"kyubi rooms.enc v1",
         }
     }
 }
@@ -180,6 +183,62 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _removed = std::fs::remove_file(&temp);
     }
     result
+}
+
+/// The prefix of the names of `file`'s set-aside copies, before their
+/// numbers.
+fn rejected_prefix(file: &Path) -> Option<String> {
+    let name = file.file_name()?.to_str()?;
+    Some(format!("{name}.rejected-"))
+}
+
+/// The numbers of `file`'s set-aside copies.
+pub(super) fn rejected_numbers(file: &Path) -> std::io::Result<Vec<u32>> {
+    let (Some(dir), Some(prefix)) = (file.parent(), rejected_prefix(file)) else {
+        return Ok(Vec::new());
+    };
+    let mut numbers = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let name = entry?.file_name();
+        if let Some(n) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix(&prefix))
+            .and_then(|n| n.parse::<u32>().ok())
+        {
+            numbers.push(n);
+        }
+    }
+    Ok(numbers)
+}
+
+/// The path of `file`'s set-aside copy `n`.
+pub(super) fn rejected_copy(file: &Path, n: u32) -> PathBuf {
+    let mut name = file.as_os_str().to_owned();
+    name.push(format!(".rejected-{n}"));
+    PathBuf::from(name)
+}
+
+/// Renames `file` to `<name>.rejected-<n>` beside it, as
+/// [`aside_plan`](super::windows::aside_plan) numbers it, and deletes the
+/// oldest copies beyond `kept`. Answers the copy's path, or `None` when there
+/// was no file to set aside. The copy stays sealed.
+///
+/// # Errors
+///
+/// When the directory cannot be listed, no number is left, or the rename
+/// fails; a copy that cannot be deleted is left.
+pub(super) fn set_aside(file: &Path, kept: u32) -> std::io::Result<Option<PathBuf>> {
+    if !file.exists() {
+        return Ok(None);
+    }
+    let plan = super::windows::aside_plan(&rejected_numbers(file)?, kept)
+        .ok_or_else(|| std::io::Error::other("no number is left for a set-aside copy"))?;
+    let aside = rejected_copy(file, plan.next);
+    std::fs::rename(file, &aside)?;
+    for old in plan.delete {
+        let _removed = std::fs::remove_file(rejected_copy(file, old));
+    }
+    Ok(Some(aside))
 }
 
 #[cfg(test)]

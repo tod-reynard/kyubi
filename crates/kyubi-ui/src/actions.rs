@@ -99,6 +99,8 @@ actions!(
         ResetLayout,
         /// Open the panel closed last again, where it was.
         ReopenClosed,
+        /// Discard unread room settings: an account whose own room settings cannot be read starts again without them.
+        DiscardUnreadRoomSettings,
         /// Go back to the panel that had focus before this one.
         JumpBack,
         /// Go forward again after going back.

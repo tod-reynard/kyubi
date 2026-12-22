@@ -3670,3 +3670,41 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the keys are read once more when they are drawn, as the
   switcher's are since B313; a test with the walk's steps.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, compiling the sealed room settings, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --locked`, in the
+  cloud container.
+- **Change under test**: the sealed room settings (D146).
+- **What failed**: `unused_qualifications`, `redundant_closure`,
+  `map_unwrap_or` and an unused variable in the change's tests; and the
+  `kyubi` binary's new test, which did not compile.
+- **Cause**: style slips; the test took `NetworkPolicy` from a module
+  that does not export it and used a `Default` that `Facts` does not
+  have.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the end-to-end tests of room settings and thread receipts, slips
+
+- **Check**: the `e2e` job (real tier) of the shared landing run on
+  `3b69fcc4`, which held the sealed room settings (D146).
+- **Change under test**: the sealed room settings.
+- **What failed**:
+  `room_settings::a_rooms_own_flag_value_comes_back_by_room_key` hung
+  until the job's limit, and
+  `threads::a_thread_is_listed_read_replied_to_and_marked_read` found no
+  receipt on the peer's side.
+- **Cause**: both tests still relied on the old behaviour. An account
+  with a settings route now starts once the store has taken its sealed
+  text, and the first test served its requests only after the login. A
+  thread's receipt now asks for the room's setting (B98), and the second
+  test had no route to answer, so the receipt was private.
+- **Bug**: none in the app.
+- **Follow-up**: the first test serves before the login; the second
+  answers that receipts are public. Its first try answered nothing for
+  `composer.confirm_send`, so the test's own reply was refused. The real
+  tier had not been run on the branch, only the mock and gui tiers: a
+  change to the account's start or its receipts needs it before landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.

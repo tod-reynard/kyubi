@@ -242,8 +242,8 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/sdk/        matrix-sdk state and crypto stores, encrypted
   accounts/<acct-id>/media/      kyubi's own encrypted caches
   accounts/<acct-id>/session.enc session, when it does not fit the keyring
-  accounts/<acct-id>/rooms.enc   the account's room and space settings; sealed
-                                 (D146, not built)
+  accounts/<acct-id>/rooms.enc   the account's room and space settings; sealed (D146)
+  accounts/<acct-id>/rooms.enc.rejected-N ones that failed to load and the user discarded
   keys.enc                       passphrase-wrapped keys, where no keyring exists
   session/windows.enc            per-window layouts restored at start; sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
@@ -4847,6 +4847,15 @@ space tables change.
 - **Old tables** (**proposed**). `rooms` and `spaces` tables in an
   account's settings file keep applying, with a warning and an action
   that moves them into the sealed file.
+
+Built 2026-12-22, but for presets, the move of old tables and the menu
+([configuration.md](configuration.md#sealed-room-settings)). Two choices
+made while building it are **proposed**. A file that does not open stays
+in its place, so that every start finds it and the safest values hold,
+until the user discards it; setting it aside at once would loosen the
+rooms silently at the next start. And where an old table and the sealed
+file both hold a room, the sealed values are set over the old ones key
+by key; where one of the two is lost, the room takes the safest values.
 
 This supersedes the part of D32 that leaves the room IDs of an account's
 room tables readable, and narrows D9 and R7: room and space values are

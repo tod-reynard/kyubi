@@ -9,41 +9,234 @@
 //! reports them to `kyubi-ui` by `RoomKey`. The room ID stays between the
 //! actor and this loop: `kyubi-ui` never holds one.
 //!
+//! The loop also passes an account's own room settings between its actor,
+//! which keeps them sealed, and the store, which reads and edits their text
+//! ([D146](../../../docs/architecture.md#decision-records)). Requests are
+//! served in the order they come, so an account's settings are there before
+//! its first lookup.
+//!
 //! Before it resolves a lookup, the loop ends a timed "do not disturb" that
 //! the core's `dnd_holds` says no longer holds
 //! (`kyubi_ui::workspace::end_dnd_if_over`, NT-17), so a notification's
 //! settings are never read through a toggle whose minutes are over.
 
-use gpui::{App, AsyncApp};
-use kyubi_matrix::account::room_settings::RoomLookup;
+use gpui::{App, AsyncApp, BorrowAppContext as _};
+use kyubi_matrix::account::room_settings::{RoomEdit, RoomLookup, RoomRequest, RoomsGiven};
+use kyubi_matrix::storage::rooms::RoomsRead;
+use kyubi_settings::edit::EditOp;
+use kyubi_settings::rooms::RoomsText;
+use kyubi_settings::store::Settings;
+use kyubi_settings::write::{Edit, Target};
+use kyubi_ui::settings::SettingsGlobal;
 use tokio::sync::mpsc;
+use zeroize::Zeroizing;
 
-/// Answers every lookup that arrives on `lookups` against the window's
-/// settings store, until the route closes. A lookup before the store is
-/// installed resolves nothing.
-pub(crate) fn serve(mut lookups: mpsc::UnboundedReceiver<RoomLookup>, cx: &mut App) {
+/// Serves every request that arrives on `requests` against the window's
+/// settings store, until the route closes. Before the store is installed a
+/// lookup resolves nothing, and the rest goes unanswered.
+pub(crate) fn serve(mut requests: mpsc::UnboundedReceiver<RoomRequest>, cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
-        while let Some(lookup) = lookups.recv().await {
-            let values = cx.update(|cx| {
-                let _none_left = kyubi_ui::workspace::end_dnd_if_over(cx);
-                cx.try_global::<kyubi_ui::settings::SettingsGlobal>()
-                    .map_or_else(
+        while let Some(request) = requests.recv().await {
+            // A reply nobody waits for is dropped: the actor may have
+            // stopped meanwhile.
+            cx.update(|cx| match request {
+                RoomRequest::Lookup(lookup) => {
+                    let _none_left = kyubi_ui::workspace::end_dnd_if_over(cx);
+                    let values = cx.try_global::<SettingsGlobal>().map_or_else(
                         || vec![None; lookup.keys.len()],
-                        |settings| match &lookup.room_id {
-                            Some(room) => settings.0.room_values(
-                                &lookup.account,
-                                room.as_str(),
-                                lookup.facts,
-                                &lookup.graph,
-                                &lookup.keys,
-                            ),
-                            None => settings.0.account_values(&lookup.account, &lookup.keys),
-                        },
-                    )
+                        |settings| values(&settings.0, &lookup),
+                    );
+                    let _gone = lookup.reply.send(values);
+                }
+                RoomRequest::Given(given) if cx.has_global::<SettingsGlobal>() => {
+                    cx.update_global::<SettingsGlobal, _>(|settings, _| {
+                        take(&mut settings.0, given);
+                    });
+                }
+                RoomRequest::Edit(edit) => {
+                    if let Some(settings) = cx.try_global::<SettingsGlobal>() {
+                        let text = edited(&settings.0, &edit);
+                        let _gone = edit.reply.send(text);
+                    }
+                }
+                RoomRequest::Given(_) => {}
             });
-            // The actor may have stopped meanwhile.
-            let _gone = lookup.reply.send(values);
         }
     })
     .detach();
+}
+
+/// What a lookup resolves to.
+fn values(settings: &Settings, lookup: &RoomLookup) -> Vec<Option<serde_json::Value>> {
+    match &lookup.room_id {
+        Some(room) => settings.room_values(
+            &lookup.account,
+            room.as_str(),
+            lookup.facts,
+            &lookup.graph,
+            &lookup.keys,
+        ),
+        None => settings.account_values(&lookup.account, &lookup.keys),
+    }
+}
+
+/// Gives the store an account's room settings. The one error, a schema
+/// missing from the build, leaves them not taken, which the actor is told by
+/// the dropped answer.
+fn take(settings: &mut Settings, given: RoomsGiven) {
+    let rooms = match given.rooms {
+        RoomsRead::Missing => RoomsText::Missing,
+        RoomsRead::Text(text) => RoomsText::Text(text.to_string()),
+        RoomsRead::Unread => RoomsText::Unread,
+    };
+    if settings.set_rooms(&given.account, rooms).is_ok() {
+        let _gone = given.taken.send(());
+    }
+}
+
+/// The account's room settings with a change made to them, or why it is
+/// refused: a message that names no room and no value.
+fn edited(settings: &Settings, edit: &RoomEdit) -> Result<Zeroizing<String>, String> {
+    let account = edit.account.clone();
+    let id = edit.room_id.to_string();
+    let target = if edit.space {
+        Target::Space { account, space: id }
+    } else {
+        Target::Room { account, room: id }
+    };
+    let edits: Vec<Edit> = edit
+        .changes
+        .iter()
+        .map(|change| Edit {
+            target: target.clone(),
+            condition: None,
+            key: change.key.clone(),
+            op: match &change.value {
+                Some(value) => EditOp::Set(value.clone()),
+                None => EditOp::Remove,
+            },
+        })
+        .collect();
+    settings
+        .edit_rooms(&edit.account, &edits)
+        .map(Zeroizing::new)
+        .map_err(|refused| refused.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_core::egress::NetworkPolicy;
+    use kyubi_core::network::EnvFindings;
+    use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
+    use kyubi_matrix::account::room_settings::RoomChange;
+    use kyubi_settings::schema::FileFormat;
+    use kyubi_settings::store::{AccountInfo, Options};
+    use serde_json::{Value, json};
+    use tokio::sync::oneshot;
+
+    use super::*;
+
+    const ACCT: &str = "acct-00000000-0000-4000-8000-0000000000e1";
+    const KEY: &str = "privacy.receipts.public";
+
+    fn give(settings: &mut Settings, rooms: RoomsRead) {
+        let (taken, mut answer) = oneshot::channel();
+        take(
+            settings,
+            RoomsGiven {
+                account: ACCT.to_owned(),
+                rooms,
+                taken,
+            },
+        );
+        answer.try_recv().expect("the store took them");
+    }
+
+    /// A change of [`KEY`] in the first room.
+    fn to(value: Option<Value>) -> RoomEdit {
+        let (reply, _answer) = oneshot::channel();
+        RoomEdit {
+            account: ACCT.to_owned(),
+            room_id: "!one:example.org".try_into().expect("a room ID"),
+            space: false,
+            changes: vec![RoomChange {
+                key: KEY.to_owned(),
+                value,
+            }],
+            reply,
+        }
+    }
+
+    fn look(settings: &Settings, room: &str) -> Option<Value> {
+        let (reply, _answer) = oneshot::channel();
+        let lookup = RoomLookup {
+            account: ACCT.to_owned(),
+            room_id: Some(room.try_into().expect("a room ID")),
+            facts: Facts {
+                direct: false,
+                encrypted: true,
+                join_rule: JoinRule::Invite,
+                membership: Membership::Join,
+                low_priority: false,
+                favourite: false,
+                thread: false,
+            },
+            graph: SpaceGraph { rooms: Vec::new() },
+            keys: vec![KEY.to_owned()],
+            reply,
+        };
+        values(settings, &lookup).remove(0)
+    }
+
+    /// A change is made to the text the store holds and applies to its room
+    /// once the actor gives it back; a lost file refuses it.
+    #[test]
+    fn a_change_applies_once_it_is_given_back() {
+        let dir = std::env::temp_dir().join(format!("kyubi-serve-rooms-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the config directory");
+        let mut settings = Settings::load(Options {
+            config: dir.clone(),
+            machine_policy: None,
+            env: EnvFindings {
+                whonix_workstation_file: false,
+                whonix_marker_file: false,
+                tails_version_file: false,
+                tor_socks_vars: false,
+            },
+            new_file_format: FileFormat::Jsonc,
+        })
+        .expect("the store loads");
+        settings.set_account(
+            ACCT,
+            AccountInfo {
+                profile: "default".to_owned(),
+                network: NetworkPolicy::Direct,
+            },
+        );
+        edited(&settings, &to(Some(json!(true)))).expect_err("not given");
+        give(&mut settings, RoomsRead::Missing);
+        let without = look(&settings, "!one:example.org");
+        assert_eq!(without, Some(json!(false)), "the default");
+
+        let text = edited(&settings, &to(Some(json!(true)))).expect("allowed");
+        assert_eq!(look(&settings, "!one:example.org"), without);
+        give(&mut settings, RoomsRead::Text(text));
+        assert_eq!(look(&settings, "!one:example.org"), Some(json!(true)));
+        assert_eq!(look(&settings, "!two:example.org"), without);
+
+        let text = edited(&settings, &to(None)).expect("allowed");
+        give(&mut settings, RoomsRead::Text(text));
+        assert_eq!(look(&settings, "!one:example.org"), without);
+
+        let refused =
+            edited(&settings, &to(Some(json!("!one:example.org")))).expect_err("no boolean");
+        assert!(
+            !refused.contains("example.org"),
+            "names no value: {refused}"
+        );
+        give(&mut settings, RoomsRead::Unread);
+        edited(&settings, &to(Some(json!(true)))).expect_err("lost");
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
 }

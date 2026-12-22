@@ -114,42 +114,19 @@ fn in_room(settings: &Settings, key: &str, direct: bool) -> Value {
         .value
 }
 
-/// A set and a reset in a room table of a TOML account file: the store
-/// resolves the new value at once, and the reset takes the file back to
-/// what it was.
+/// A room's setting is not the store's to write: its text goes back to the
+/// account's actor, and no configuration file changes.
 #[test]
-fn set_and_reset_in_a_room_table() {
+fn a_rooms_settings_are_not_written_here() {
     let dir = config("room");
-    let original = "# my account\n[composer]\nsend_key = \"enter\" # mine\n";
+    let original = "[composer]\nsend_key = \"enter\"\n";
     write_file(&dir, "accounts/acct-a/settings.toml", original);
     let mut settings = load(&dir, FileFormat::Jsonc);
-    settings
-        .write(&set(room(), "composer.send_key", json!("ctrl-enter")))
-        .expect("writes");
-    assert_eq!(
-        in_room(&settings, "composer.send_key", false),
-        json!("ctrl-enter")
-    );
-    let text = read_file(&dir, "accounts/acct-a/settings.toml");
-    assert!(text.starts_with(original), "{text}");
-    assert!(
-        settings
-            .own_write(&FileId::Account("acct-a".to_owned()))
-            .is_some()
-    );
-    settings
-        .write(&reset(room(), "composer.send_key"))
-        .expect("resets");
-    assert_eq!(
-        in_room(&settings, "composer.send_key", false),
-        json!("enter")
-    );
-    // The table's lines go; the blank line the TOML adapter put before the
-    // new table stays.
-    assert_eq!(
-        read_file(&dir, "accounts/acct-a/settings.toml"),
-        format!("{original}\n")
-    );
+    assert!(matches!(
+        settings.write(&set(room(), "composer.send_key", json!("ctrl-enter"))),
+        Err(WriteError::Sealed)
+    ));
+    assert_eq!(read_file(&dir, "accounts/acct-a/settings.toml"), original);
 }
 
 /// A condition block in a YAML profile file.

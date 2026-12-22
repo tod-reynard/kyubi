@@ -23,6 +23,7 @@ pub mod groups;
 pub mod jsonc;
 pub mod read;
 mod registry;
+pub mod rooms;
 pub mod schema;
 pub mod shape;
 pub mod store;

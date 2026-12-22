@@ -20,14 +20,13 @@ use kyubi_core::send::{FocusFacts, PanelContext, ReceiptKind, receipt_permit};
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
 use kyubi_matrix::account::receipts::ReceiptCommand;
-use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::RowContent;
 use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
 use matrix_sdk::ruma::{OwnedEventId, RoomId, UserId};
 use serde_json::json;
 use tokio::sync::oneshot;
 
-use crate::real::{Kyubi, fixture};
+use crate::real::{Kyubi, fixture, settings_route};
 
 /// The event kyubi-a's public read receipt in `room` points at, as `peer`
 /// sees it after one sync.
@@ -64,24 +63,15 @@ async fn a_read_receipt_goes_only_from_the_focused_panel_at_its_tail() {
         .await
         .expect("peer-a creates the room");
 
-    // Public receipts in every room, so the peer sees kyubi-a's.
-    let (lookups, mut asked) = RoomSettingsLookups::channel();
-    tokio::spawn(async move {
-        while let Some(lookup) = asked.recv().await {
-            let answer = lookup
-                .keys
-                .iter()
-                .map(|k| (k == "privacy.receipts.public").then(|| json!(true)))
-                .collect();
-            let _answered = lookup.reply.send(answer);
-        }
-    });
     let mut kyubi = Kyubi::login_full(
         &fixture,
         "kyubi-a",
         "receipts",
         kyubi_matrix::account::Threading::Off,
-        Some(lookups),
+        Some(settings_route(vec![(
+            "privacy.receipts.public",
+            json!(true),
+        )])),
     )
     .await;
     kyubi

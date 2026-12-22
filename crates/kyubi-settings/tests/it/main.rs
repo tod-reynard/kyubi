@@ -23,6 +23,8 @@ mod derive;
 mod registry;
 #[path = "../resolve.rs"]
 mod resolve;
+#[path = "../rooms.rs"]
+mod rooms;
 #[path = "../schema.rs"]
 mod schema;
 #[path = "../shape.rs"]

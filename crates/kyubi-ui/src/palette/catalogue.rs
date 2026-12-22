@@ -564,6 +564,12 @@ pub(crate) const ROWS: &[Row] = &[
         "settings_editor::PrevTarget",
         "Edit the previous, broader scope",
     ),
+    one(
+        SETTINGS,
+        ANYWHERE,
+        "workspace::DiscardUnreadRoomSettings",
+        "Discard unread room settings",
+    ),
     // The log viewer.
     one(LOG, IN_LOG, "log::FocusFilter", "Filter the log"),
     each(LOG, IN_LOG, "log::SetLevel", log_levels),

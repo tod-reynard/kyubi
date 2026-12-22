@@ -202,12 +202,13 @@ restore through the app.
 - The content is padded to a multiple of 4 KiB before sealing, so the
   size gives only a coarse idea of how much is customised.
 - `<data>` does not roam on Windows, unlike `<config>`.
-- **If it does not open or parse**, it is set aside as
-  `rooms.enc.rejected-N`, as a bad layout file is, and the account says
-  so. The lost values may have been the stricter ones, such as "never
-  load media here". Until the user discards or replaces the file, every
-  room of that account takes the safe end of each security-ordered room
-  setting. This rule belongs in the core.
+- **If it does not open or parse**, the window says so. The lost values
+  may have been the stricter ones, such as "never load media here".
+  Until the user discards the file, every room of that account takes the
+  safe end of each security-ordered room setting (D147), and changes are
+  refused. The file stays in place until then, since setting it aside at
+  once would loosen the rooms at the next start; discarding renames it
+  to `rooms.enc.rejected-N`.
 - **Leaving a room keeps its values; forgetting it deletes them.** The
   settings editor lists the rooms with their own values, since no file
   shows them any more.
@@ -326,9 +327,12 @@ the sealed value.
    editor's row menu.
 4. Done 2026-12-22: the core's rule for what cannot be read, through the
    specifier, auditor and prover (D89), and the store that applies it
-   ([D147](../architecture.md#decision-records)). Next: `rooms.enc`, the
-   write path through the account actor, and the move of old tables.
-5. The editor's space and room targets, and the menu entries.
+   ([D147](../architecture.md#decision-records)). Then `rooms.enc` and
+   its write path through the account actor
+   ([configuration.md](../configuration.md#sealed-room-settings)).
+5. The editor's space and room targets, the menu entries, the move of
+   old tables, and what becomes of a room's values when the user leaves
+   or forgets it.
 6. Presets: the core's new layer source and its properties, the reader,
    the editor and the menu.
 7. Q424's test, then the appearance of two windows at once.
