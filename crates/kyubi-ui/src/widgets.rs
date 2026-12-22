@@ -153,7 +153,7 @@ impl WidgetKit for RowKit {
             // Bytes kyubi does not decode: the label stands in.
             Shown::Refused => div()
                 .text_color(self.tokens.text_muted)
-                .child(label.clone())
+                .child(crate::emoji::text(label.clone()))
                 .into_any_element(),
         };
         div()
@@ -192,7 +192,7 @@ impl WidgetKit for RowKit {
                     dispatch(&action, window, cx);
                 },
             )
-            .child(label)
+            .child(crate::emoji::text(label))
             .into_any_element()
     }
 
@@ -267,7 +267,7 @@ impl WidgetKit for RowKit {
                     .px(scaled(9.))
                     .py(scaled(5.))
                     .child(mark)
-                    .child(div().flex_1().min_w_0().child(text))
+                    .child(div().flex_1().min_w_0().child(crate::emoji::text(text)))
                     .children(detail.map(|detail| {
                         div()
                             .flex_none()

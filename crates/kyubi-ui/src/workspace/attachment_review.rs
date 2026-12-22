@@ -533,7 +533,7 @@ impl Workspace {
                 .role(Role::Paragraph)
                 .aria_label(text.label)
                 .accessibility_id(format!("{base}.{id}"))
-                .child(text.drawn)
+                .child(crate::emoji::text(text.drawn))
         };
         let mut lines: Vec<AnyElement> = Vec::new();
         let sent_as = Text::new(|reader| format!("Sent as {}", model.name(reader)));
@@ -608,7 +608,11 @@ impl Workspace {
                 .children(lines)
                 .child(line("status", status.into()))
                 .child(div().text_color(t.text_muted).child(quality))
-                .child(div().text_color(t.text_muted).child(name))
+                .child(
+                    div()
+                        .text_color(t.text_muted)
+                        .child(crate::emoji::text(name)),
+                )
                 .child(
                     div()
                         .key_context("AttachmentCaption")
