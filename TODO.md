@@ -1302,6 +1302,20 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The row readers' independent test (RD-2 to RD-6, component 78;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::readers`' specification functions (D77), in
+      `kyubi-ui`, written from
+      [D185](docs/architecture.md#decision-records): `readers_end` over
+      every pattern of up to eight drawn and undrawn rows against a walk
+      back from each row to the nearest drawn one, and `row_readers`
+      over random receipts, with few distinct times and some without
+      one, against the standard library's stable sort, with the number
+      of avatars for none to five readers. Done when it passes on the
+      proved bodies, fails on the frozen spec's stubs (`57675bb`), and
+      the row "Row readers" of that table says so.
+
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
       [D123, D124, D130](docs/architecture.md#decision-records)): the
@@ -10800,6 +10814,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       bound later), `tests/core/interface_zoom.rs` (the property test
       ZM-1 to ZM-5 asked for, which fails on the spec's stub), and
       `keymap::tests`.
+
+- [x] Read receipts as avatars and who is typing
+      ([D185, D186](docs/architecture.md#decision-records)). Done
+      2026-12-21: rooms and threads draw the avatars of those who have
+      read up to a row under its time, in a column every row keeps free,
+      and a timeline names the people typing above its composer.
+      `kyubi-core::readers` (component 78, RD-2 to RD-7) says who stands
+      where and is proved; automation protocol 38 has both numbers.
+      Tested: `kyubi-matrix`'s `tests/readers.rs` (one place a person, a
+      changed name, the sorting by thread, typing until the timeline
+      closes) and `kyubi-ui`'s `view_tests::readers`, `row_readers` and
+      `typing` (the column under the time at two widths, no row or
+      composer moved, no user ID said). The independent test of the core
+      is open under *Verified core*, and the "New messages" line is
+      [Q470](docs/open-questions.md#for-the-user).
 
 - [x] A message's `details` collapsed until opened
       ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:

@@ -65,7 +65,7 @@ found is answered under I or V, which would have come before it.
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 23: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 3: B7, B51, B141 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 4: B7, B51, B130, B141 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed) | 3: B6, B80, B127 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
@@ -2865,3 +2865,48 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `lemma_pi2_large_thumbnails_in_values`, and
   `kyubi-matrix`'s `previews::a_large_thumbnail_comes_first_on_a_click`.
 - **Fixed by**: the spec frozen in `ba97ed87` and its proof.
+
+### B130. 2026-12-22, somebody can stay "typing" after the timeline closed or the sync stopped
+
+- **Found by**: the shell-reviewer's review of the change that brings
+  the line in (D90, D186), before it landed.
+- **Where**: `kyubi-matrix::account::actor`'s forwarding task and
+  `kyubi-ui::accounts`, unverified shell.
+- **What goes wrong**: the forwarding task reads each typist's name from
+  the store before it sends the list. A list sent after the actor's
+  empty one for a closed timeline, or after the account went offline,
+  was drawn until the homeserver's next list, which may never come. A
+  room the account was removed from kept its last list likewise.
+- **Since**: the same change (D186).
+- **Would have caught it first**: every order of the events an account
+  sends for one room, with the end of the timeline and of the sync
+  placed between any two, judged by "nothing of an ended timeline is
+  drawn" ([C](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**: `typing::tests::a_list_after_the_end_is_not_sent`
+  and `readers::nobody_types_in_a_room_the_account_left` in
+  `kyubi-matrix`, and the last step of
+  `view_tests::readers::the_typing_line_moves_nothing_and_ends_with_the_sync`.
+- **Fixed by**: this entry's commit: a lock orders the end after the
+  last list, the model drops a list while the account does not sync, and
+  leaving the room empties the line.
+
+### B131. 2026-12-22, naming readers can repeat without end in a very large, busy room
+
+- **Found by**: the same review.
+- **Where**: `kyubi-matrix::account::readers`, unverified shell.
+- **What goes wrong**: the forwarding task took the room's sync updates
+  from a channel of eight between its other work. With thousands of
+  known readers one pass over their profiles outlasts eight updates; the
+  loss was answered by reading every profile again, which loses the next
+  ones. Rows and typing would lag behind it. Read in the source, not
+  measured.
+- **Since**: the same change (D185).
+- **Would have caught it first**: a room of thousands of members under a
+  steady stream of syncs, judged by the store reads for each update. It
+  does not exist.
+- **Regression test**: none for the load. The paths are covered by
+  `readers::a_reader_the_sync_left_out_is_named_by_the_member_list` and
+  `readers::a_reader_stands_at_the_last_message_they_read`.
+- **Fixed by**: this entry's commit: a task of its own takes the updates
+  and passes on only those that name a member, the forwarder answers all
+  that wait in one pass, and readers no row has any more are forgotten.

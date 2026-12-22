@@ -80,6 +80,7 @@ pub(super) fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 

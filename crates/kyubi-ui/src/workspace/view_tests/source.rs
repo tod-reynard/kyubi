@@ -64,6 +64,7 @@ pub(super) fn message(key: u64) -> TimelineRow {
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 

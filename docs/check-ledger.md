@@ -3289,6 +3289,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the names are plain code now, and `cargo doc` was run
   over the workspace before the next attempt.
+
+### 2026-12-21, `verusfmt --check` on the row readers' first proof, slip
+
+- **Check**: `verusfmt --check` (lint), in `check` run 50928128624 on
+  the pushed branch.
+- **Change under test**: `8e7c1d1`, the bodies and the first proof of
+  `kyubi-core::readers` (D185).
+- **What failed**: the layout of one clause.
+- **Cause**: the proof was written in a cloud container, which has no
+  `verusfmt`; clippy and Verus passed the same commit.
+- **Bug**: none.
+- **Follow-up**: `a961c32`, with the tool's own layout.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `ctl::snapshot_as_aria_text_is_ascii_and_names_refs`, slip
+
+- **Check**: the unit test in `kyubi-ctl`, on Linux, `on-ci.yml` run
+  50932433991: 1,458 of 1,459 passed.
+- **Change under test**: automation protocol 38, a row's `readers`
+  (D185).
+- **What failed**: the two rows' text now has `[readers=1]`, which the
+  expected text left out.
+- **Cause**: the fixture was given readers and the expectation was not
+  changed with it. The cloud container cannot link `kyubi-ctl`, so the
+  test first ran on CI.
+- **Bug**: none.
+- **Follow-up**: this entry's commit has the text.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, two keymap tests still held `secondary-0` free, wrong check

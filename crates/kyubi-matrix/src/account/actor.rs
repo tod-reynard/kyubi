@@ -75,11 +75,12 @@ use super::own_users::ProfileUsers;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
+use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
-use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
+use super::rows::{self, Keys, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
 use super::space_children::space_children;
@@ -89,6 +90,7 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::threads::{self, Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
+use super::typing::Typists;
 use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -742,6 +744,14 @@ pub enum AccountEvent {
         /// new row's key): a timeline built again gives its rows new keys
         /// (`Keys::carry`), so the UI moves what it held by the old keys.
         carried: Vec<(RowKey, RowKey)>,
+    },
+    /// The other people typing in a room whose timeline is open changed
+    /// (D186): everyone who is now, in the server's order.
+    Typing {
+        /// The room.
+        room: RoomKey,
+        /// Who.
+        people: Vec<Person>,
     },
     /// The joined spaces and the rooms the account knows that each lists as
     /// a direct child, when first read and when the space graph changes:
@@ -1584,6 +1594,8 @@ struct OpenTimeline {
     generation: u64,
     /// The forwarding task, stopped when the timeline is built again.
     forward: tokio::task::AbortHandle,
+    /// What that task says of the people typing, which ends with it.
+    typists: Arc<Typists>,
 }
 
 struct Actor {
@@ -2976,6 +2988,8 @@ impl Actor {
             generation = open.generation + 1;
             rebuilt = true;
             open.forward.abort();
+            // Who types is not known again until the next change.
+            open.typists.end();
             self.timelines.remove(&room);
             // Kept until the new timeline is in, so a build that fails
             // leaves the next opening this generation.
@@ -2990,13 +3004,14 @@ impl Actor {
         };
         // Every option explicit (skill gotcha 10): live focus, hiding thread
         // replies where the threads module is active for the account (its
-        // hook says so); no receipt tracking, so opening a room sends
-        // nothing.
+        // hook says so); other people's receipts at the message-like events
+        // (D185), which sends nothing: the timeline sends a receipt only
+        // when `receipts` asks it to.
         let Ok(timeline) = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Live {
                 hide_threaded_events: self.threads.hide_threaded(),
             })
-            .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .event_filter(filter::compose(claims.clone()))
             .build()
             .await
@@ -3007,6 +3022,7 @@ impl Actor {
         let (items, stream) = timeline.subscribe().await;
         tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
         let (resend, resends) = mpsc::unbounded_channel();
+        let typists = Arc::new(Typists::new(room, self.events.clone()));
         let forward = Forward {
             room,
             room_id,
@@ -3016,6 +3032,8 @@ impl Actor {
             seat: self.seat.clone(),
             polls: self.polls.watch(),
             roots: self.threads.roots(),
+            read_by: ReadBy::new(self.keys.clone()),
+            typists: Arc::clone(&typists),
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
             sdk_room: sdk_room.clone(),
             timeline: Arc::downgrade(&timeline),
@@ -3051,6 +3069,7 @@ impl Actor {
                 claims,
                 generation,
                 forward,
+                typists,
             },
         );
         // A rebuilt timeline's room is subscribed already.
@@ -3068,6 +3087,7 @@ impl Actor {
             return;
         };
         open.forward.abort();
+        open.typists.end();
         let generation = open.generation + 1;
         self.closed.insert(room, generation);
         tracing::info!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);
@@ -3323,6 +3343,10 @@ struct Forward {
     polls: PollWatch,
     /// Each row's place in a thread, and the thread roots' facts.
     roots: Roots,
+    /// The rows' readers (D185).
+    read_by: ReadBy,
+    /// Says who types in the room (D186).
+    typists: Arc<Typists>,
     /// The room's pinned events, which mark their rows; kept up to date
     /// from the room's info.
     pinned: std::sync::Mutex<Vec<OwnedEventId>>,
@@ -3398,6 +3422,7 @@ impl Forward {
         let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
         self.polls.attach(&self.room_id, item, &mut row);
         self.roots.attach(&self.room_id, item, &mut row);
+        self.read_by.attach(item, &mut row);
         if let Some(id) = item.as_event().and_then(|e| e.event_id()) {
             if let Some(earlier) = self.keys.carry(self.room, id, row.key) {
                 self.carried
@@ -3427,6 +3452,32 @@ impl Forward {
             return true;
         }
         self.send(self.reconvert(mirror, shown))
+    }
+
+    /// Reads the profiles of the rows' readers that are not known yet, and
+    /// sends the rows they stand at.
+    async fn name_readers(
+        &self,
+        mirror: &eyeball_im::Vector<Arc<TimelineItem>>,
+        shown: &mut eyeball_im::Vector<TimelineRow>,
+    ) -> bool {
+        if !self.read_by.learn(&self.sdk_room, mirror).await {
+            return true;
+        }
+        self.send(self.reconvert(mirror, shown))
+    }
+
+    /// Sends who types in the room, each as the account's store has them:
+    /// nobody in a room the account left, which says no more who stops.
+    async fn send_typing(&self, mut users: Vec<OwnedUserId>) -> bool {
+        if self.sdk_room.state() != RoomState::Joined {
+            users.clear();
+        }
+        let mut people = Vec::with_capacity(users.len());
+        for user in &users {
+            people.push(person_in(&self.sdk_room, &self.keys, user).await);
+        }
+        self.typists.say(people)
     }
 
     /// Tells the pool's asker how an event stands in the account's own
@@ -3485,6 +3536,13 @@ impl Forward {
         // sent after a row is converted would leave it stale.
         let mut changes = self.seat.as_ref().map(Seat::changes);
         let mut reports = self.seat.as_ref().map(Seat::reports);
+        // So is a change to the members, before any reader's profile is
+        // read.
+        let mut members = Some(MemberChanges::of(&self.sdk_room));
+        // Who types, which the server says anew at each change; the handler
+        // goes with the guard when this task ends.
+        let (_typing_guard, typing) = self.sdk_room.subscribe_to_typing_notifications();
+        let mut typing = Some(typing);
         let mut mirror = items;
         let mut shown: eyeball_im::Vector<TimelineRow> =
             mirror.iter().map(|i| self.convert(i)).collect();
@@ -3496,7 +3554,9 @@ impl Forward {
         }]) {
             return;
         }
-        if !self.refresh_roots(&mirror, &mut shown, false).await {
+        if !self.refresh_roots(&mirror, &mut shown, false).await
+            || !self.name_readers(&mirror, &mut shown).await
+        {
             return;
         }
         let mut poll_changes = self.polls.changes();
@@ -3515,6 +3575,8 @@ impl Forward {
             .roots
             .reads_facts()
             .then(|| self.sdk_room.subscribe_info());
+        // Whether the account is still in the room.
+        let mut membership = Some(self.sdk_room.subscribe_info().map(|info| info.state()));
         let mut stream = std::pin::pin!(stream);
         loop {
             tokio::select! {
@@ -3537,8 +3599,33 @@ impl Forward {
                     if reset {
                         self.refill(mirror.len());
                     }
-                    if !self.refresh_roots(&mirror, &mut shown, false).await {
+                    if !self.refresh_roots(&mirror, &mut shown, false).await
+                        || !self.name_readers(&mirror, &mut shown).await
+                    {
                         break;
+                    }
+                }
+                changed = next_members(&mut members) => {
+                    let Some(changed) = changed else {
+                        members = None;
+                        continue;
+                    };
+                    if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
+                        && !self.send(self.reconvert(&mirror, &mut shown))
+                    {
+                        break;
+                    }
+                }
+                users = next_typing(&mut typing) => {
+                    match users {
+                        Ok(users) => {
+                            if !self.send_typing(users).await {
+                                break;
+                            }
+                        }
+                        // The lists lost are older than the next one kept.
+                        Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => typing = None,
                     }
                 }
                 update = next_generic(&mut generic) => {
@@ -3557,6 +3644,17 @@ impl Forward {
                         info = None;
                     } else if !self.refresh_roots(&mirror, &mut shown, true).await {
                         break;
+                    }
+                }
+                state = next_info(&mut membership) => {
+                    match state {
+                        Some(RoomState::Joined) => {}
+                        Some(_) => {
+                            if !self.send_typing(Vec::new()).await {
+                                break;
+                            }
+                        }
+                        None => membership = None,
                     }
                 }
                 change = next_change(&mut changes) => {
@@ -3645,6 +3743,16 @@ pub(super) fn diff_values(diff: &VectorDiff<Arc<TimelineItem>>) -> Vec<&Arc<Time
 async fn next_info<S: futures_util::Stream + Unpin>(info: &mut Option<S>) -> Option<S::Item> {
     match info {
         Some(stream) => stream.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The next list of the people typing; without a receiver, never.
+async fn next_typing(
+    typing: &mut Option<broadcast::Receiver<Vec<OwnedUserId>>>,
+) -> Result<Vec<OwnedUserId>, broadcast::error::RecvError> {
+    match typing {
+        Some(rx) => rx.recv().await,
         None => std::future::pending().await,
     }
 }

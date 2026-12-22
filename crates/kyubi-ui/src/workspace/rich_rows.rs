@@ -2437,6 +2437,7 @@ mod tests {
             edited: false,
             reply: None,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let body = "the end: he was dead";
         for html in [
@@ -2528,6 +2529,7 @@ mod tests {
             edited: false,
             reply: None,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let spoiler = source("the end: <span data-mx-spoiler>he was dead</span>");
         let rich = Arc::new(

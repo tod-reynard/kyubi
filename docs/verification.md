@@ -101,6 +101,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [70. Room order](#70-room-order)
   - [74. Interface zoom](#74-interface-zoom)
   - [82. Image previews](#82-image-previews)
+  - [78. Row readers](#78-row-readers)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -179,6 +180,7 @@ attempt, successful or not, is recorded in
 | 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-8 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22 |
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
+| 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -490,6 +492,7 @@ existing one:
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
+| Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -23344,6 +23347,143 @@ body within the limit (`image::Limits`, Q355).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 78. Row readers
+
+**Purpose.** "The avatar of each person who has read up to a message, at
+the right beside it, under its time"
+([D185](architecture.md#decision-records);
+[ui-and-keyboard.md](ui-and-keyboard.md#read-receipts)). D185 leaves
+three choices over plain data, which under D15 are the core's: which row
+a reader stands at, the order of a row's readers, and how many of them
+are avatars. They are `kyubi-core::readers`, specified on 2026-12-21 by
+the verus-specifier, audited, frozen again the same day without RD-1,
+and proved by the verus-prover against that spec (ledger entries "Row
+readers").
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Receipt { pub user: u64, pub at: Option<u64> }
+pub struct Readers { pub order: Vec<usize>, pub faces: usize }
+pub fn readers_end(places: &[Option<usize>], at: usize) -> (end: usize)
+    ensures end as int == spec_readers_end(places@, at as int), /* and the clauses below */;
+pub fn row_readers(receipts: &[Receipt], sender: Option<u64>) -> (readers: Readers)
+    ensures spec_drawing_order(receipts@, sender, readers.order@), /* and the clauses below */;
+```
+
+**What the shell supplies**, and what is assumed of matrix-sdk and
+matrix-sdk-ui, read in their source at 0.20.1 on 2026-12-21:
+
+- `places`, one entry for each row of the timeline's list, `Some` for a
+  row the panel draws, as `kyubi-ui`'s `drawn_positions` gives it. For a
+  drawn row `at` the shell takes the receipts of rows
+  `at..readers_end(places, at)`.
+- The receipts of those rows, each with its user's interned key and its
+  `ts`, and the sender of row `at`.
+- Every receipt given counts for the timeline. The SDK sorts them by
+  thread before a timeline sees them: a room's timeline gets the
+  unthreaded and the `main` ones, a thread's its own, and any other
+  value is dropped (`EphemeralEvents::from_sync` for the sync's,
+  `load_read_receipts_for_event` for the stored ones).
+- The SDK makes up a receipt at every event it adds to a timeline, for
+  that event's sender, whether or not the timeline draws the event: also
+  at a thread reply the room's timeline hides, and at a change of
+  membership (`maybe_add_implicit_read_receipt`). Unless they have read
+  further, that user then stands at the last drawn message before the
+  event, which D185 accepts. The SDK moves the receipts of an event it
+  makes no row for to the row before, and `readers_end` does it for a
+  row the panel does not draw.
+- The SDK holds one place in a timeline for a user and a receipt type
+  (`latest_by_user`): it takes the old receipt away as it adds the new
+  one (`maybe_update_read_receipt`). `m.read` is the only type that says
+  something of somebody else, since a homeserver passes an
+  `m.read.private` on to nobody but its user. One that wrongly did could
+  give a user two places, and so two avatars, at two rows or at one:
+  `row_readers` does not look for a user given twice.
+- The account's own receipt is never among a row's: the SDK leaves it
+  off the items (`is_own_user_id` in `maybe_update_read_receipt`). So
+  `row_readers` does not ask who the account is.
+
+What is said of the SDK here is assumed, not proved. `kyubi-matrix`'s
+`tests/readers.rs`, written with the shell, pins the sorting by thread
+and the account's own receipt.
+
+**Properties.** RD-1, which receipts count for a timeline
+(`receipt_counts`), was withdrawn before it was proved: the audit found
+that the SDK sorts the receipts by thread first, so its answer would
+always have been yes. The other numbers stay.
+
+- RD-2. A row's range. The readers at a drawn row are its own and those
+  of the undrawn rows after it, up to the next drawn row or the end of
+  the list. At a row that is not drawn or not in the list stands nobody,
+  and the answer is `at`. Second statements: the literal clauses (the
+  range holds the row and no other drawn row, and ends at a drawn row or
+  with the list), which alone fix the answer, and
+  `lemma_rd2_ranges_in_values`.
+- RD-3. One place each. A row's readers stand at one drawn row exactly,
+  the nearest at or before it, and nowhere when no row up to it is
+  drawn. Second statement of where a reader stands, from the reader's
+  row back rather than from the drawn row on:
+  `lemma_rd3_readers_stand_at_the_nearest_drawn_row_before`.
+- RD-4. Who is a reader. Every receipt given makes its user a reader of
+  the row, but the sender's own; each is listed once. Second statements:
+  the literal clauses (no listed receipt is the sender's, every receipt
+  of somebody else is listed, no place twice, and as many readers as
+  receipts when the sender is not known), and
+  `lemma_rd5_an_order_in_values`, with the sender first, last, absent,
+  unknown and alone.
+- RD-5. The order. The newest receipt comes first, one without a time
+  after every one with a time, and two of one time, or both without, in
+  the order given. Second statements: three literal clauses over the
+  times as they are, where `spec_drawn_before` compares numbers;
+  `lemma_rd5_an_order_in_values` (times 10, none, 20, 10 and 0); and
+  `lemma_rd5_the_order_is_the_only_one`, that the contract leaves one
+  order.
+- RD-6. How many avatars. Up to three readers are all avatars; of more,
+  the first two are, and the rest are the count. Second statement: the
+  literal clauses for none, one, two, three, and four or more, and that
+  the count is never one.
+- RD-7. Totality. The two functions have no precondition and never
+  panic.
+
+The literal clauses determine each answer without the specification
+functions: RD-2's leave one end, RD-4's and RD-5's one order, RD-6's one
+number. The stubs of the frozen spec failed them: `at` for a drawn row,
+no readers for a receipt of somebody else.
+
+**Readings chosen**, where D185 is silent:
+
+- A row's place is not read, only whether it has one: `places` with
+  repeated or unordered places gives the same ranges.
+- The readers of undrawn rows before the first drawn one stand nowhere.
+  D185 puts a reader at a drawn row before theirs, and there is none;
+  the SDK does the same with the events it makes no row for.
+- The sender left out is the drawn row's. A reader whose receipt is at
+  an undrawn row they sent themselves stands at the drawn row before it,
+  unless they sent that one too.
+- A sender who is not known leaves nobody out.
+- A receipt without a time (the specification does not require `ts`)
+  comes last, after one with the time 0. A time in the future is a time
+  like any other.
+- Two receipts of one time keep the order they are given in, which is
+  the SDK's. The same list always gives the same avatars, but the SDK
+  can give the same receipts in another order: it takes one out of an
+  item's `IndexMap` with `swap_remove`, which puts the last one in its
+  place. So among receipts of one time, those drawn as avatars can
+  change when another reader moves on.
+- A user given twice would be listed twice.
+
+**Cost.** `readers_end` for every drawn row reads each row about once in
+all; `row_readers` orders a handful of receipts, and in a large room at
+most as many as the room has members.
+
+**Not proved.** That the shell converts the SDK's receipts one to one
+and gives `row_readers` the receipts of the range and the row's sender.
+What is assumed of the SDK above. Where the column stands and how
+avatars overlap (EX-1).
+
+**Effort.** Measured, not estimated: the ledger entries give it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -23533,6 +23673,7 @@ island lands.
 | Docks and the centre's edits | `kyubi-ui` | Built 2026-12-21 in `workspace/sidebar_tests.rs`, by neither Verus role (D77), from D160's text: over 1,000 random runs of the shell's edits, each group's answer against the region whose tree it is found in, through a `match` with no wildcard, and a split and an ID that names nothing any more run; `workspace/context_menu_tests.rs` holds what the shell does with the answer, each action D160 lists in the bottom dock and in the navigator's, and what still works in a dock |
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
+| Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

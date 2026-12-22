@@ -184,6 +184,8 @@ pub enum ModelSnap {
         room_name: String,
         /// The loaded rows, oldest first, without virtual rows.
         rows: Vec<RowSnap>,
+        /// How many other people are typing in the room (D186).
+        typing: usize,
         /// How many characters the draft holds.
         draft_chars: usize,
         /// The selected row's key.
@@ -804,6 +806,9 @@ pub struct RowSnap {
     /// What a timeline panel draws of its rich text; none in the other
     /// panels, which draw `body`.
     pub rich: Option<RichSnap>,
+    /// How many people have read up to it as its panel draws them (D185);
+    /// 0 in an event panel, which draws none.
+    pub readers: usize,
 }
 
 /// What a timeline row draws of its HTML body (ui-and-keyboard.md, Rich

@@ -36,6 +36,7 @@ pub mod pins;
 pub mod poll_start;
 pub mod polls;
 pub mod previews;
+mod readers;
 pub mod receipts;
 pub mod removal;
 pub mod reporting;
@@ -48,6 +49,7 @@ mod space_children;
 pub mod space_edits;
 pub mod spaces;
 pub mod threads;
+mod typing;
 pub mod wake;
 
 use std::fmt;
