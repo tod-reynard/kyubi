@@ -3492,3 +3492,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test scales the padding too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the end-to-end test of SAS with a peer device timed out again, unknown
+
+- **Check**: the end-to-end test
+  `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`,
+  in the `e2e` job 157849612959 of a landing's CI run on Linux.
+- **Change under test**: GPUI compiled with optimizations (D222) and the
+  merge of record additions (D221), which no end-to-end test of the
+  Matrix layer reaches.
+- **What failed**: the test timed out "waiting for the incoming
+  request", as on 2026-12-21; the 37 others passed.
+- **Cause**: not found.
+- **Bug**: none known.
+- **Follow-up**: landed again once, unchanged, as AGENTS.md allows; the
+  [TODO.md](../TODO.md) item on this test's timeout names this failure
+  too.
+- **Model**: `claude-opus-5-6`, in Claude Code.

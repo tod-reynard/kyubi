@@ -6158,7 +6158,8 @@ What M6 built is under Done. What is left of the rules in
       timed out once on Linux "waiting for the incoming request"
       (landing job 156837694474, 2026-12-21,
       [check-ledger.md](docs/check-ledger.md)) and passed when landed
-      again unchanged.
+      again unchanged. It failed the same way on 2026-12-22 (landing job
+      157849612959), as the only one of 38.
       `e2ee::a_second_device_verified_by_the_first_reads_old_messages`
       timed out the same way (landing job 157146473802, 2026-12-21),
       "waiting for the request at the first device". The cause is not
