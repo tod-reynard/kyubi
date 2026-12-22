@@ -146,7 +146,7 @@ attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified and proved 2026-12-22); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-9 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded; text inside a spoiler stays inside one |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 to AT-39 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day) |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 to AT-41 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36; AT-27 in part by AT-39 to AT-41) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)), and never begins with a space or holds a percent sign (AT-40 and AT-41, specified and proved on 2026-12-22); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-16 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only a sync response, never the service's `Running`, brings an account back from `Offline` or `Error` (AS-16, [D107](architecture.md#decision-records), specified 2026-12-18), and no sync report moves a `tor` account waiting for its bridge; only the user's unlock, resume or login starts an account that does not sync or send; after its bridge's `Down` a `tor` account is in none of the four states that reach the network (`Starting`, `Syncing`, `Offline`, `Error`) until its bridge's `Ready` or the user's start, which the actor follows with the bridge's state, and its `Ready` starts it (2026-12-19, the audit's V-1); no other account waits for Tor; a paused account sends nothing, and a stop keeps a paused, unsupported or locked account as it is (2026-12-19, V-3); an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels, the OS accessibility tree or the status line's text in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified and proved 2026-12-15 (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-18 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry, and a harness file never moves one; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
@@ -11667,7 +11667,7 @@ keep allow-lists; the orientation transform) is listed under
 (Since 2026-12-07 it is specified here too, as AT-9 to AT-17: "The
 processing step" below. The saved-file name of
 [Saved files and data directories](privacy-and-security.md#saved-files)
-follows it as AT-18 and AT-19, and since 2026-12-22 as AT-33 to AT-39,
+follows it as AT-18 and AT-19, and since 2026-12-22 as AT-33 to AT-41,
 and the size and the format of a re-encoded image as AT-20 to AT-23
 since 2026-12-12, the format as AT-32 since 2026-12-13.) `kyubi-media`
 sniffs, decodes, re-encodes and re-parses, and converts what the
@@ -12162,7 +12162,11 @@ AT-26).
   that kind for a type without an entry gets `.bin` appended, as AT-19
   has it for the six.
 - AT-27. Cleaning. *Superseded in part on 2026-12-22 by AT-39:* `<`,
-  `>`, `"`, `|`, `?` and `*` become `_` too. The offered name is cleaned
+  `>`, `"`, `|`, `?` and `*` become `_` too; *by AT-41:* so does `%`;
+  *and by AT-40:* a space with nothing before it in the cleaned name is
+  left out, so "every other character stays" holds of every character
+  but such a space, and "a name of plain characters is not changed" of a
+  name that does not begin with a space. The offered name is cleaned
   character by character and in order. A bidirectional control is left
   out: U+202A to U+202E (the embeddings, their pop and the overrides)
   and U+2066 to U+2069 (the isolates and their pop). A path separator
@@ -12198,15 +12202,20 @@ with the thirteen extensions as byte lists and what `.bin` is appended
 to. AT-27: `lemma_at27_cleaning` (which characters stay, as code points;
 a cleaned name holds only those and is never longer; a plain name is
 unchanged; cleaning two names and joining them is cleaning the joined
-name; one character alone) and `lemma_at27_cleaning_in_values` (six
-names, among them `gpj` behind a right-to-left override and a name with
-a left-to-right mark, which stays). AT-28:
-`lemma_at28_reserved_names_in_values` (twelve reserved names and ten
-that are not) and `lemma_at28_unreserved` (never reserved afterwards;
-unchanged when it was not; `_` and the name when it was; an extension
-changes nothing). AT-29: `lemma_at29_the_cut` (at most 240 bytes; a
-short name untouched; a cut name begins as the name did and ends in the
-extension kept; no longer beginning fits) and
+name; one character alone; restated on 2026-12-22 for AT-40 and AT-41:
+the clause on a plain name for one that does not begin with a space; a
+clause that a bidirectional control changes nothing, wherever it stands
+in a name; and the one on joined names for every pair, which says that
+they differ exactly where the first name's cleaned form is not empty and
+the second begins with a space, or with bidirectional controls and then
+a space) and `lemma_at27_cleaning_in_values` (eight names, among them
+`gpj` behind a right-to-left override and a name with a left-to-right
+mark, which stays). AT-28: `lemma_at28_reserved_names_in_values` (twelve
+reserved names and ten that are not) and `lemma_at28_unreserved` (never
+reserved afterwards; unchanged when it was not; `_` and the name when it
+was; an extension changes nothing). AT-29: `lemma_at29_the_cut` (at most
+240 bytes; a short name untouched; a cut name begins as the name did and
+ends in the extension kept; no longer beginning fits) and
 `lemma_at29_the_extension_kept` (what an extension is, without the
 recursion, and four values). AT-18 as it now stands:
 `lemma_at18_the_extension_is_the_sniffed_types`, restated over the name
@@ -12264,7 +12273,8 @@ silent, for the owner to confirm
   so, and no rule removes them.
 - **AT-18's "nothing is taken away" now holds of a name that needs no
   cleaning**: one of plain characters, no device name and at most 240
-  bytes. Of any other, what is kept is the cleaned and cut name.
+  bytes, and since AT-40 one that does not begin with a space. Of any
+  other, what is kept is the cleaned and cut name.
 
 **The extension a saved name keeps (added 2026-12-22).**
 [D300](architecture.md#decision-records) gives `saved_name` its first
@@ -12404,8 +12414,8 @@ AT-19.
   which Windows refuses in a name, become `_` as a separator does.
   Second statements: the literal clause of `saved_name` over the
   answer's characters, the restated `lemma_at27_cleaning` (which
-  characters stay, and one character alone), and the last value of
-  `lemma_at27_cleaning_in_values`.
+  characters stay, and one character alone), and the last value but one
+  of `lemma_at27_cleaning_in_values`.
 
 Readings made on 2026-12-22 where D300 is silent, or where a list was
 changed while it was specified; whether the owner wants another choice
@@ -12449,15 +12459,13 @@ is part of [Q335](open-questions.md#for-the-user):
   their names, and a program reads such a file too when it is saved into
   the folder that program looks in. No list of extensions tells one from
   any other file of settings, and the user picks the folder. So does a
-  name with a space or an invisible character before its first full
-  stop. On Linux that is another name. Windows is documented to drop a
-  leading space
-  ([Microsoft Learn](https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/file-folder-name-whitespace-characters),
-  found by the audit of 2026-12-22), so `.yarnrc.yml` may be written
-  there as `.yarnrc.yml`, and `NUL.txt` as a device's name; not tested,
-  and open in [TODO.md](../TODO.md). macOS's older file system, HFS+,
-  ignores some such characters when it compares names (from general
-  knowledge, not tested).
+  name with an invisible character before its first full stop, such as
+  U+200B or U+00A0: it is another name on Linux and on Windows, whose
+  save dialog keeps these characters (tested, see AT-40). macOS's older
+  file system, HFS+, ignores some such characters when it compares names
+  (from general knowledge, not tested). *Corrected on 2026-12-22:* this
+  reading said the same of a name with a space there, and the save
+  dialog of Windows drops that space, so AT-40 leaves it out.
 - **`ts` is not an extension of text.** It names a TypeScript source and
   also an MPEG video, and VLC takes any content that begins with
   `#EXTM3U` or holds a URL for a playlist, whatever the extension
@@ -12500,6 +12508,116 @@ is part of [Q335](open-questions.md#for-the-user):
 - **A typed name's list is not widened by the content's inside.** A ZIP
   archive offered as `report.docx` keeps that name whatever the archive
   holds; the sniffer does not open it.
+
+**No space at the beginning of a saved name (added 2026-12-22).** The
+rules on a first full stop (AT-36) and on device names (AT-28) judge the
+name kyubi offers, and the system's save dialog may change that name
+before the file is written. The audit of AT-36 raised it, and the
+session that builds the shell tested it the same day on Windows Server
+2025 (10.0.26100), through `on-ci.yml` (`␣` stands for one space, here
+and under AT-40):
+
+| Offered to the dialog | Answered |
+|---|---|
+| `␣.yarnrc.yml` | `.yarnrc.yml` |
+| `␣NUL.txt` | `NUL.txt` |
+| `␣␣␣.e.txt` | `.e.txt` |
+
+The dialog also drops a space at the end, which AT-37 already rules out,
+and keeps U+0085, U+00A0, U+2003, U+200B, U+3000 and U+FEFF at the
+beginning. It is the dialog and not the file system: `std::fs::write`
+and a rename made files of exactly the names `␣NUL.txt` and
+`␣.yarnrc.yml`. The dialog tested was .NET's `SaveFileDialog`, which
+wraps the `IFileSaveDialog` that GPUI uses; GPUI's own call was not run.
+The runs are 51163221157 for the dialog and 51162926656 for the file
+calls. Specified and frozen the same day (ledger entry "Attachment
+decisions (no space at the beginning of a saved name)"), and frozen
+again with AT-41 after the audit; proved the same day.
+
+- AT-40. No space at the beginning. While a name is cleaned, a space
+  (U+0020) with nothing before it in the cleaned name is left out. So
+  every space goes that the offered name begins with, or that only such
+  spaces and bidirectional controls stand before, and no other: a space
+  behind any character that stays or becomes `_` stays. It happens
+  before the cut (AT-29) and before a device name (AT-28), a first full
+  stop and the extension (AT-36) are looked at. So `␣.yarnrc.yml` sent
+  as text gives `.yarnrc.yml.txt`, `␣NUL.txt` gives `_NUL.txt`,
+  `␣photo.jpg` of a JPEG gives `photo.jpg`, and a name of spaces alone
+  the neutral name, as before. No answer of `saved_name` begins with a
+  space. Second statements: the clause `name@[0] != ' '` of
+  `saved_name`, said of the answer itself;
+  `lemma_at40_no_space_at_the_beginning`, over the cleaning without its
+  recursion (which names become empty, that spaces and bidirectional
+  controls before a name change nothing, that a space behind something
+  stays, and that a name of characters that stay loses exactly the
+  spaces it begins with);
+  `lemma_at40_a_space_before_a_name_changes_nothing`, the relation that
+  the whole rule answers the same with and without a space before the
+  offered name; and `lemma_at40_in_values`.
+
+Readings made for AT-40:
+
+- **The space is left out, not replaced by `_`.** The dialog would drop
+  it as well, so the user sees the name the file gets, and `␣photo.jpg`
+  is saved as `photo.jpg`. A `_` would have kept AT-36 and AT-28 from
+  being got round just as well.
+- **Every system gets the rule**, though only Windows' dialog was seen
+  to drop the space. The rest of the rule looks at no system either, and
+  a space at the beginning of a name helps nobody.
+- **Only U+0020 is left out.** The other characters that look like a
+  space or like nothing stay, as the dialog keeps them; the control
+  characters among them, U+0085 and the tab, become `_` (AT-27).
+
+**No percent sign in a saved name (added 2026-12-22).** The audit of
+AT-40 raised the percent sign. Windows' save dialog expands environment
+variables: it puts the value of a variable in the place of its name
+between two percent signs. Tested the same day with the same dialog on
+Windows Server 2025, through `on-ci.yml` (run 51168773354):
+
+| Offered to the dialog | Answered |
+|---|---|
+| `%APPDATA%.txt` | `AppData\Roaming.txt` in the user's folder, outside the folder shown |
+| `%OS%.txt` | `Windows_NT.txt` |
+| `a%OS%b.txt` | `aWindows_NTb.txt` |
+| `%HOMEDRIVE%.yarnrc.yml` | refused by the dialog |
+| `100%.txt`, `%NOSUCH%.txt`, `%5cx.txt` | unchanged |
+| `~.txt`, `$env.txt`, `a;b,c.txt`, `a...b.txt` | unchanged |
+
+So a sender could choose another folder than the one the user sees, and
+have a value of the user's environment written into the file's name.
+Firefox had the same bug
+([CVE-2022-31739](https://nvd.nist.gov/vuln/detail/cve-2022-31739)) and
+replaces `%` with `_` since (`SanitizeFileName` in its
+[nsExternalHelperAppService.cpp](https://github.com/mozilla-firefox/firefox/blob/main/uriloader/exthandler/nsExternalHelperAppService.cpp),
+read 2026-12-22).
+
+- AT-41. No percent sign. While a name is cleaned, each percent sign
+  (`%`, U+0025) becomes `_`, wherever it stands and on every system, as
+  the six characters of AT-39 do. It happens before the cut, a device
+  name, a first full stop and the extension are looked at, so
+  `%APPDATA%.txt` sent as text gives `_APPDATA_.txt`, `100%.txt` gives
+  `100_.txt`, and `photo.%jpg` of a JPEG gives `photo._jpg.jpg`. No
+  answer of `saved_name` holds a percent sign. Second statements: the
+  clause of `saved_name` that no character of the answer is `%`;
+  `lemma_at41_a_percent_sign_is_an_underscore`, the relation that a name
+  is cleaned, and saved, as the same name with `_` for each percent sign
+  is; the restated `lemma_at27_cleaning` (which characters stay, and one
+  character alone); and `lemma_at41_in_values`, the test's eleven names
+  and three more through the whole rule.
+
+Readings made for AT-41:
+
+- **Every percent sign is replaced, not only a pair around a variable's
+  name.** Which names are variables differs between machines, and the
+  core knows none of them. The price is that `100%.txt`, which the
+  dialog leaves alone, is saved as `100_.txt`.
+- **Every system gets the rule**, though only Windows' dialog was seen
+  to expand anything: the core answers one name for all.
+- **Only U+0025 is replaced.** Other percent signs, such as the
+  full-width U+FF05, stay; the dialog was not tried with them.
+- **`~`, `$`, `;` and `,` stay**, as does a row of full stops inside a
+  name, since the dialog of Windows gave them back unchanged. The
+  dialogs of macOS and Linux were not tried with any name.
 
 **The size and the format of a re-encoded image** (added 2026-12-12,
 ledger entry "Attachment decisions (the size and the format of a
@@ -12979,46 +13097,54 @@ AT-19: that a "Save as" exists and pre-fills what `saved_name` answers;
 that the type passed was sniffed from the file's own bytes; what the
 user then types over the name; that the operating system reads a name's
 extension as the rule does (the trimming of dots and spaces is
-Windows's, inferred and not tested); and every other way a name can
-mislead. For AT-26 to AT-29, which are proved: that each of the seven
-further extensions is one the shell interprets, and that thirteen are
-all of them; that the characters replaced and removed are all that can
-mislead or misplace a name (look-alike letters and the three directional
-marks stay); that Windows reads device names as Microsoft's page says;
-that 255 bytes is the bound of the file system saved to; and what the
-save dialog and the user then make of the name. For AT-33 to AT-39,
-which are proved: that no listed extension runs or fetches anything when
-it is opened (the readings name those that may), which programs open
-them, and that a file without a type is what its name says. For AT-24
-and AT-25, which are proved: that `kyubi-media` asks them, which it does
-not yet; that the flags it passes are `jpeg_benign`'s answers for the
-same segments in the same order, and that it passes none for another
-format; that it reports a finding for every place answered; that it runs
-the keep list over what the re-encoder wrote; that the seven bytes of a
-JFIF header a file is not asked about tell nothing that matters; and
-that no other part should have been benign. For AT-20, AT-21, AT-23 and
-AT-32, which are proved: that `kyubi-media` asks them, which it does not
-yet; that the width and the height it passes are the decoded image's
-after its orientation was applied; that the bound is the setting as it
-was read, and that a failed read is passed as one; that
-`original_quality` is the value `attachment_action` was asked with, and
-what is passed when that setting cannot be read; that the image is
-resized to exactly the size answered, written in the format answered and
-sent as `encoded_as` says; that `transparent` is what "When the shell
-asks, since 2026-12-13" says, taken from the samples that are written
-and after the resize (until 2026-12-13: that `has_alpha` is the colour
-type's of the image it writes); that an image stored with an alpha
-channel and without a transparent pixel comes out a JPEG and one with a
-transparent pixel a WebP, which only a test through the real decoders
-and encoders shows; that the WebP written holds one `VP8L` chunk and
-nothing else, which the re-parse of step 7 checks and no proof does;
-what a lossless WebP holds under its transparent pixels
-([Q305](open-questions.md#for-the-user)); the resampling filter, which
-no function decides; the JPEG quality, which is the setting's since D85
-and which no function decides, and what is passed when it could not be
-read ([Q306](open-questions.md#for-the-user)); what the encoder's tables
-and the output's size in bytes tell of kyubi; the ffmpeg routes for HEIC
-and AVIF images, which the account actor does not run yet; and that the
+Windows's, inferred; that its save dialog drops the spaces at both ends
+and expands environment variables was tested on 2026-12-22, see AT-40
+and AT-41); and every other way a name can mislead. For AT-26 to AT-29,
+which are proved: that each of the seven further extensions is one the
+shell interprets, and that thirteen are all of them; that the characters
+replaced and removed are all that can mislead or misplace a name
+(look-alike letters and the three directional marks stay); that Windows
+reads device names as Microsoft's page says; that 255 bytes is the bound
+of the file system saved to; and what the save dialog and the user then
+make of the name. For AT-40 and AT-41, which are proved: that the dialog
+GPUI opens does as the one tested; and that no system's dialog changes a
+name in a further way. (Corrected on 2026-12-22: this trusted that no
+dialog drops or changes another character than the space, and Windows'
+expands what stands between two percent signs.) Only names of the kinds
+listed at AT-40 and AT-41 were tried, on Windows Server 2025 alone; no
+dialog of macOS or Linux was. For AT-33 to AT-39, which are proved: that
+no listed extension runs or fetches anything when it is opened (the
+readings name those that may), which programs open them, and that a file
+without a type is what its name says. For AT-24 and AT-25, which are
+proved: that `kyubi-media` asks them, which it does not yet; that the
+flags it passes are `jpeg_benign`'s answers for the same segments in the
+same order, and that it passes none for another format; that it reports
+a finding for every place answered; that it runs the keep list over what
+the re-encoder wrote; that the seven bytes of a JFIF header a file is
+not asked about tell nothing that matters; and that no other part should
+have been benign. For AT-20, AT-21, AT-23 and AT-32, which are proved:
+that `kyubi-media` asks them, which it does not yet; that the width and
+the height it passes are the decoded image's after its orientation was
+applied; that the bound is the setting as it was read, and that a failed
+read is passed as one; that `original_quality` is the value
+`attachment_action` was asked with, and what is passed when that setting
+cannot be read; that the image is resized to exactly the size answered,
+written in the format answered and sent as `encoded_as` says; that
+`transparent` is what "When the shell asks, since 2026-12-13" says,
+taken from the samples that are written and after the resize (until
+2026-12-13: that `has_alpha` is the colour type's of the image it
+writes); that an image stored with an alpha channel and without a
+transparent pixel comes out a JPEG and one with a transparent pixel a
+WebP, which only a test through the real decoders and encoders shows;
+that the WebP written holds one `VP8L` chunk and nothing else, which the
+re-parse of step 7 checks and no proof does; what a lossless WebP holds
+under its transparent pixels ([Q305](open-questions.md#for-the-user));
+the resampling filter, which no function decides; the JPEG quality,
+which is the setting's since D85 and which no function decides, and what
+is passed when it could not be read
+([Q306](open-questions.md#for-the-user)); what the encoder's tables and
+the output's size in bytes tell of kyubi; the ffmpeg routes for HEIC and
+AVIF images, which the account actor does not run yet; and that the
 bound is one the user wants.
 
 **Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2
@@ -24997,7 +25123,7 @@ island lands.
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs; for RL-21 and RL-22 (2026-12-13, `tests/space_parent.rs`, by neither Verus role, D77), `parent_offered` and `space_add_permit` over eleven reports of the child room (none, another account's, not joined, below, at and above the level, creators with and without unlimited power) and both choices of the add dialog, against the answer to Q146 written as code, failing on the frozen spec's stubs and passing on the proved bodies; a child room with no level for `m.space.parent`, and whether an add that asks for a parent it may not send is refused whole, are left to [Q285](open-questions.md#for-the-user), and the actor test of one event or two waits until the actor sends them itself ([TODO.md](../TODO.md)). Partial since 2026-12-21: the tab of direct messages (RL-10, RL-11, RL-14, RL-23) is with the `TODO.md` item of the room order's row |
 | Keyboard tools | `kyubi-ui` | For the reserved chords (`conflict_tests::kt20_`, 2026-12-13, by neither Verus role): the design's five examples, each reserved on its system (`ctrl-space` on each) and found at the first keystroke of a binding whatever follows. Not written ([TODO.md](../TODO.md), "The chords the OS reserves"): the other rows of KT-20's table, the examples on the other systems and each row with one modifier more, until [Q273](open-questions.md#for-the-user) is answered; each row as a keystroke GPUI parses and every default binding of kyubi's on every system, with the loader's call. For the conflict findings (`conflict_tests`, written 2026-12-07 and again 2026-12-19 for the amended KT-15 and KT-17, by neither Verus role, from ui-and-keyboard.md's Conflict detection and `gpui-pre` 0.3.14's matcher; [TODO.md](../TODO.md), "The conflict findings' test after the amendment of 2026-12-19"): an oracle over a probe's lists, run over every small keymap of the four layers with `false` and `unbind` entries and every list the shell's conversion can give, a place the keymap does not hold included, and with two probes at once for KT-17; a second oracle from small real `gpui::Keymap`s of `g`, `g g` and `g x` in two depths of context, with the layers' `KeyBindingMetaIndex` and `NoAction` and `Unbind` entries, which asks the keymap what typing does, every probe held to the shell's conversion invariants; the design's and the amendments' situations with literal findings; and the severities against the table's two columns. Six readings the design does not settle were taken from the proved body (the pairing of clashes, the override past a binding of the same action, text rows on every match, places the keymap does not hold, the binding an ambiguity names, its owner from every match and longer binding); each is stated in the spec's readings. The test's ambiguity where only GPUI's flag shows it (bindings of `extending` bound after the winner) is the design's, against the body proved from the spec of c7ae3ea61; the spec follows it since 2026-12-19 (KT-15, amended again), and the proof is to be redone. Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter. For KT-19 (hint rows; `hint_tests::kt19_`, 2026-12-14, by neither Verus role): 500 random lists of targets with heights against rows grouped apart from the core's definition, by merging overlapping extents, and the two targets of Q145 by hand; they fail on the frozen spec's order by top and left edge and pass on the proved one (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q263](open-questions.md#for-the-user) is answered: a chain, touching edges, a target of no height and one left edge in a row ([TODO.md](../TODO.md)). `hint_tests` gives its targets a height less than the distance of its rows, so its sort by top and left is the row order too |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees. Built for the fuzzing (2026-12-06, the `formatted_body` target, [testing-and-automation.md](testing-and-automation.md)). Built for the corpus (2026-12-13, `kyubi_ui::html::corpus`, compiled locally and first run in CI): 28 synthetic bodies in the shapes clients send (a reply fallback, Matrix links, the five link schemes, lists and a table, unbalanced markup) and the shapes HTML sanitizers are attacked with (`javascript:` targets in mixed case, split by an entity and behind a space; `data:`, `vbscript:`, `file:` and protocol-relative targets; an unknown `matrix:` link; event handlers; script, style, frames, objects and forms; markup in entities and comments; links in SVG and `MathML`; remote images; messages past the nesting, span and text limits, one in two-byte characters), and the fuzzer's 12 seeds, each through html5ever and `sanitize` under a plain and a high-contrast theme. Each result is checked against HS-1 to HS-8 restated over the output (kept schemes, `mxc://` images only, depth, spans, text, character boundaries, and the kept text equal to the text outside `mx-reply`, `script` and `style`, or a start of it when shortened) and, for the 28, against the links, images and text the design keeps and whether it is shortened; colours and spoilers have tests of their own. The spec's examples are the hand-built token lists of `rich_text_tests`, not run through the parser |
-| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode stops with `Undecided`; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Built for AT-20, AT-21, AT-23 and AT-32 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-13, `tests/reencode.rs`), from steps 5 and 6 of privacy-and-security.md's Images and D85: every width and height up to 40 under every bound up to 40, read and not, with and without original quality, against the nearest whole number worked out in exact fractions; sides around 16,384 and around the largest; the design's cases; and both formats with the type each is sent as. Not yet through the real decoder and encoder, which waits on `kyubi-media`'s call and on Q305 and Q306 ([TODO.md](../TODO.md)). Built for AT-24 and AT-25 by neither Verus role (D77; 2026-12-13, `tests/found.rs`): the JFIF headers `image`'s and ffmpeg's encoders write, and the header's layout from the JFIF specification written out by hand, against `jpeg_benign`, beside a header holding a thumbnail and JFXX, EXIF, XMP, ICC, IPTC and comment segments; the corpus's camera and motion photos, files of known PNG, WebP and GIF parts and every list of up to five verdicts, their findings listed by hand, against `found_places`; and the parts `kept_places` names, which hold none. Not yet: a camera's own JFIF header, which the corpus lacks, and the cases that rest on Q297 ([TODO.md](../TODO.md)). Built for AT-26 to AT-29 by neither Verus role (D77; 2026-12-13, `tests/cleaned.rs`), from Microsoft's naming page and the owner's answer to Q162: each added extension in three spellings; paths, both separators, every C0 control character, DEL and the C1 controls; names behind an override or an isolate, answered exactly; each reserved device name in three spellings, bare and with one extension; names of 239 to 300 bytes with one-, two- and four-byte characters at the cut; each answer checked for what it may not hold, and created as a file in a folder of its own on Windows. Not yet: stream names (the colon) and device names before a second extension, which wait on Q296 ([TODO.md](../TODO.md)). For AT-33 to AT-39 (2026-12-22, `tests/saved.rs`), by the shell's author, who had read the specification ([D77](architecture.md#decision-records)), so only partly independent: the two lists of D300's section and the names left out on purpose, written out apart from the prose, with every listed and left-out extension in both cases, before and after another, alone behind a full stop and without one, under every sniffed type and none, against the rule written with the standard library; no extension on two lists; every listed extension behind a name of 400 bytes; and D300's cases |
+| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode stops with `Undecided`; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Built for AT-20, AT-21, AT-23 and AT-32 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-13, `tests/reencode.rs`), from steps 5 and 6 of privacy-and-security.md's Images and D85: every width and height up to 40 under every bound up to 40, read and not, with and without original quality, against the nearest whole number worked out in exact fractions; sides around 16,384 and around the largest; the design's cases; and both formats with the type each is sent as. Not yet through the real decoder and encoder, which waits on `kyubi-media`'s call and on Q305 and Q306 ([TODO.md](../TODO.md)). Built for AT-24 and AT-25 by neither Verus role (D77; 2026-12-13, `tests/found.rs`): the JFIF headers `image`'s and ffmpeg's encoders write, and the header's layout from the JFIF specification written out by hand, against `jpeg_benign`, beside a header holding a thumbnail and JFXX, EXIF, XMP, ICC, IPTC and comment segments; the corpus's camera and motion photos, files of known PNG, WebP and GIF parts and every list of up to five verdicts, their findings listed by hand, against `found_places`; and the parts `kept_places` names, which hold none. Not yet: a camera's own JFIF header, which the corpus lacks, and the cases that rest on Q297 ([TODO.md](../TODO.md)). Built for AT-26 to AT-29 by neither Verus role (D77; 2026-12-13, `tests/cleaned.rs`), from Microsoft's naming page and the owner's answer to Q162: each added extension in three spellings; paths, both separators, every C0 control character, DEL and the C1 controls; names behind an override or an isolate, answered exactly; each reserved device name in three spellings, bare and with one extension; names of 239 to 300 bytes with one-, two- and four-byte characters at the cut; each answer checked for what it may not hold, and created as a file in a folder of its own on Windows. Not yet: stream names (the colon) and device names before a second extension, which wait on Q296 ([TODO.md](../TODO.md)). For AT-33 to AT-39 (2026-12-22, `tests/saved.rs`), by the shell's author, who had read the specification ([D77](architecture.md#decision-records)), so only partly independent: the two lists of D300's section and the names left out on purpose, written out apart from the prose, with every listed and left-out extension in both cases, before and after another, alone behind a full stop and without one, under every sniffed type and none, against the rule written with the standard library; no extension on two lists; every listed extension behind a name of 400 bytes; and D300's cases. Not yet: AT-40, a name behind spaces, and AT-41, a name with a percent sign, for which neither file holds a case |
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
 | The marker position (MK-2, MK-3) | none | Retired with MK-1 to MK-3 by [D140](architecture.md#decision-records) (2026-12-21): `tests/core/markers.rs` (2026-12-07) and the test of `Marker::new` in `kyubi-ui`'s `accounts.rs` are removed with the functions they checked |
 | The n-th room (NV-6, NV-7) | `kyubi-ui` | Not built (2026-12-18, [TODO.md](../TODO.md), "The n-th room's test"), for neither Verus role ([D77](architecture.md#decision-records)), from D104 and Q344's interim reading: every list of up to eight rows, each a space or a room, under every `nth` from 0 to 10, against the rule written apart with the standard library (the `nth - 1`-th of the indices whose row is a room); and through `nav_rows`, a tree with folded and open subspaces and a room under two of them, and the filter's matches, where `alt-n` previews the room the user counts |

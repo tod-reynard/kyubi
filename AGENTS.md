@@ -309,8 +309,8 @@ its work upstream by pull request.
    feature lands its frozen spec first (D71): add
    `--first <spec commit> <message file>`.
 3. If it names a conflict, merge `origin/master` into your branch, run
-   `just merge-records` (it settles additions to TODO.md and the
-   ledgers, D221), resolve the rest, commit and land again. If a run of
+   `just merge-records` (it settles what both sides only added, D221,
+   D223, D224), resolve the rest, commit and land again. If a run of
    several features fails, it goes on by itself with half of them; if
    the failure is yours, `just land --withdraw`, fix it and land again.
    If it stops because local `master` has uncommitted changes or

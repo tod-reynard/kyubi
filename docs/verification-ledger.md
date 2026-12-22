@@ -44883,3 +44883,221 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   needs no lemma but the bound. BA-6 rests on a count tone by tone
   (`spec_drawn_of`), BA-8's three clauses on one lemma about an account
   left out and one drawn.
+
+### 2026-12-22, Attachment decisions (no space at the beginning of a saved name), verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  in `kyubi-core::attachment::saved`. AT-40, new: a saved name does not
+  begin with a space. It supersedes AT-27 in part, and the clauses on an
+  offered name that stays (AT-27, AT-36) are restated for it. Specified,
+  frozen and then proved the same day, against the second freeze (commit
+  `cad06248`): the whole contract of `saved_name`, those of `cleaned`
+  and `is_replaced`, and every lemma the freezes left failing. Not
+  proved: none. An amendment of the entries "Attachment decisions (the
+  extension a saved name keeps)". `saved_name` keeps its signature.
+  Frozen a second time the same day, after the audit of the first freeze
+  (commit `5c0cdcc5`): AT-41, new, a saved name holds no percent sign,
+  which supersedes AT-27 in a further part; and `lemma_at27_cleaning`
+  says again as much of joined names as is true.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that tested the dialog
+  (Claude Code harness), at a reasoning-effort setting of 8; the agent
+  definition names Opus 5.5 at `high`. No switch of model; no subagent
+  was started. The second freeze: the same model, role and setting, in
+  another subagent of that session. The proof: `claude-opus-5-6`, as the
+  verus-prover, a third subagent of that session, at the same setting.
+  No switch of model; no subagent was started; no escalation to the
+  specifier.
+
+- **Size**: 137 lines added and 39 removed in `attachment/saved.rs`, by
+  `git diff --numstat` after formatting. One specification function
+  changed (`spec_cleaned`), one clause of `saved_name` is new, and so
+  are three public lemmas with empty bodies. Restated:
+  `lemma_at27_cleaning`, `lemma_at27_cleaning_in_values` (one value
+  more), `lemma_at36_the_name_stays_or_gets_one_extension`, whose body
+  follows its condition, and the private `lemma_cleaned`,
+  `lemma_cleaned_concat`, `lemma_cleaned_front` and `lemma_cleaned_as`,
+  whose bodies are unchanged. No exec body changed. The second freeze,
+  counted the same way from the first: 130 lines added and 35 removed.
+  `spec_replaced` has one character more, `saved_name` one clause more,
+  and two public lemmas with empty bodies are new; `lemma_at27_cleaning`
+  and the private `lemma_cleaned_concat` are restated, their bodies
+  unchanged. No exec body changed. The proof, counted the same way from
+  the second freeze: 638 lines added and 20 removed. Exec: one condition
+  in `cleaned` and one comparison in `is_replaced`. Proof: the bodies
+  left open and, private, one specification function (`space_first`) and
+  28 lemmas, 18 of which show one name in values each.
+
+- **Effort**: one session, two focused runs of `attachment::saved` in
+  the cloud container, about 2 min each, with one result: well formed,
+  150 verified, 8 errors. Exec: the private `cleaned`, whose body is the
+  old rule (its loop invariant fails), and `saved_name`, on the new
+  clause alone. Lemmas: the three new ones; `lemma_cleaned_concat`, on
+  the joined names; and `lemma_at36_a_saved_name_stays` and
+  `lemma_value_blank`, whose statements are unchanged and whose bodies
+  do not yet use that no saved name begins with a space, or that a blank
+  name loses its first one. `lemma_at27_cleaning` and the other restated
+  lemmas verified with their old bodies, on `lemma_cleaned_concat`'s
+  statement. The gate with `--no-cheating` was not run on the frozen
+  spec, which fails it. The second freeze: one session, two focused runs
+  as before, the second after a change to a comment, both well formed
+  with 148 verified and 12 errors. Eight are those above;
+  `lemma_cleaned_concat` now fails on its new clause on joined names.
+  New are the private exec function `is_replaced`, whose body does not
+  replace `%`; `lemma_at27_cleaning`, on the clause that a bidirectional
+  control changes nothing; and the two lemmas of AT-41. `saved_name`
+  fails on AT-40's clause alone.
+
+  The proof: one session in the cloud container, six focused runs of the
+  module and two of the gate. Failed runs, with their causes:
+
+  1. 182 verified, 2 errors. `lemma_at40_in_values` lacked the literals
+     of three names; `lemma_at41_in_values` ran out of rlimit, since it
+     unfolded the cleaning beside 14 names through the whole rule. The
+     values of the cleaning went into lemmas of their own. The next run
+     passed with 186.
+  2. 183 verified, 3 errors, after a trim of several hints at once:
+     three facts on a name's characters by index were needed.
+  3. 183 verified, 3 errors, with these put back in part: one was still
+     missing, and `lemma_cleaned_concat` and `lemma_value_os`, the
+     latter unchanged since the run that passed, ran out of rlimit. So
+     both had been near it. The induction on joined names went into
+     `lemma_cleaned_joined`, where `space_first` is hidden, and the
+     values of AT-41 no longer unfold the rule (`lemma_value_cleaned`).
+  4. 187 verified, 1 error: with the two sorts of characters hidden, the
+     induction lacked that a space is of neither.
+
+  Then 188 verified, 0 errors. The dearest new function takes 2 million
+  units of the 30 million, `lemma_value_percent_dotfile`. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,803 verified, 0 errors. Clippy then refused `chars.len() == 0` in
+  `cleaned`; with `is_empty` the gate gave the same counts, and clippy,
+  `cargo doc` with warnings denied, a plain build, `verusfmt --check`
+  and `scripts/verus-api-check.py` (511 files, 0 findings) passed. No
+  function has an rlimit of its own.
+
+- **Exec bugs a failed proof exposed**: none by a proof. The rule before
+  this one let `␣.yarnrc.yml` and `␣NUL.txt` through (`␣` stands for a
+  space in this entry), which Windows' save dialog turns into a dotfile
+  and a device name; the audit of AT-36 raised it and a test showed it.
+  It let `%APPDATA%.txt` through as well, which that dialog saves in
+  another folder than the one it shows; the audit of AT-40 raised the
+  percent sign and a test showed it. The proof exposed none: the bodies
+  failed only where the frozen rule had changed.
+
+- **Second statements**: `saved_name`'s clause `name@[0] != ' '`;
+  `lemma_at40_no_space_at_the_beginning`, over the cleaning;
+  `lemma_at40_a_space_before_a_name_changes_nothing`, a relation over
+  the whole rule; and `lemma_at40_in_values`, six names through the
+  whole rule and eight through the cleaning. For AT-41: `saved_name`'s
+  clause that no character is `%`;
+  `lemma_at41_a_percent_sign_is_an_underscore`, a relation over the
+  cleaning and the whole rule; `lemma_at27_cleaning`, in code points;
+  and `lemma_at41_in_values`, 14 names through the whole rule and three
+  through the cleaning. All are proved.
+
+- **Mutants**: planned by the specifier, not run by the prover (D84).
+  Slips, each a change to an exec body alone: (1) `cleaned` drops one
+  space and not all; (2) it asks whether the character is the offered
+  name's first and not whether the cleaned name is empty, so a space
+  behind a bidirectional control stays. Misreadings, each applied to the
+  specification functions and the body together: (3) only one space is
+  dropped: `␣␣␣.e.txt` in `lemma_at40_in_values`, and `saved_name`'s
+  clause; (4) the space becomes `_`: the values and the relation; (5)
+  every space of a name is dropped: `my photo.jpg` there and the last
+  value of `lemma_at27_cleaning_in_values`; (6) spaces are dropped after
+  AT-28 and AT-36 have judged the name, at the end of the rule:
+  `␣.yarnrc.yml` and `␣NUL.txt`, and the clauses of `saved_name` on a
+  first full stop and on device names; (7) they are dropped after the
+  cut, so that they count towards its 240 bytes: the relation, which
+  says the same of names of any length; (8) a space behind a replaced
+  character is dropped too: `/␣.a` in the values; (9) U+00A0 or U+3000
+  is dropped as a space is: the values; (10) spaces before the
+  bidirectional controls are dropped and those behind them stay: the
+  values and `lemma_at40_no_space_at_the_beginning`; (11) a full stop at
+  the beginning is dropped with the spaces: the values. For AT-41, a
+  slip: (12) `is_replaced` leaves `%` out. Misreadings: (13) the percent
+  sign is left out and not replaced: the values, and
+  `lemma_at27_cleaning` on one character alone; (14) only one that
+  another follows later in the name is replaced: `100%.txt` and
+  `%5cx.txt` in `lemma_at41_in_values`, and `saved_name`'s clause; (15)
+  it is replaced at the end of the rule and not in the cleaning, which
+  gives the same saved names, so that only the statements on the
+  cleaning tell: `lemma_at27_cleaning`, the relation and the last
+  values; (16) the full-width U+FF05 is replaced too: the values. For
+  the restated join: (17) a bidirectional control behind other
+  characters stays or becomes `_`: `lemma_at27_cleaning`'s clause on one
+  more such control. None is expected to survive.
+
+- **Second check**: `at36_the_designs_cases` in `kyubi-media`'s
+  `tests/saved.rs` has eight cases of AT-40 and AT-41, written by the
+  session that launched the specifier and the prover, which is neither
+  Verus role (D77). No random check against a second statement of the
+  cleaning rule.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 17 is on the
+  high-stakes list, so the owner reads `saved_name`'s `ensures`; the new
+  clauses are `name@[0] != ' '` and
+  `forall|k: int| 0 <= k < name@.len() ==> #[trigger] name@[k] != '%'`.
+  Audited on 2026-12-22 (D89): the verus-auditor, Claude Fable 5.2, read
+  the first freeze and found no wrong rule in AT-40. It raised two
+  points. (1) The rule keeps `%`, and Windows' save dialog expands
+  environment variables in a name. Tested through `on-ci.yml` and
+  confirmed; answered with AT-41, and section 17 no longer trusts that
+  no dialog changes another character. (2) The clause of
+  `lemma_at27_cleaning` on joined names had come to say less than before
+  AT-40: it left out every second name that begins with a bidirectional
+  control. Answered with a clause that such a control changes nothing,
+  wherever it stands in a name, and with the clause on joined names for
+  every pair, which also says where the two sides differ. The same
+  auditor then read both freezes, as the session that started it
+  reported, and found no wrong rule; it named two slips in section 17's
+  prose, on what AT-27 still says of other characters and on how many
+  values `lemma_at27_cleaning_in_values` has, corrected with the proof.
+  The prover changed no `requires`, no `ensures` and no specification
+  function, by a script that compared each with those of `cad06248`,
+  found no statement false and noticed no new gap. Checked against the
+  tests of the save dialog that section 17 records, as the session that
+  ran them reported them: `on-ci.yml` runs 51163221157 (spaces) and
+  51168773354 (percent signs and other characters) for the dialog, and
+  51162926656 for the file calls. Checked outside Verus by a model of
+  the rule in Python, with shortened lists of extensions and not
+  committed: the six names in values, and over 300,000 random names,
+  23,000 of them behind a space, every clause of the new and the
+  restated lemmas and of `saved_name`. The model was run again for the
+  second freeze, with the test's eleven names and three more, and over
+  300,000 random names, 80,000 of them with a percent sign, with the
+  restated clauses and both of AT-41's relations; 18,000 of the pairs
+  joined were ones where the two sides differ. The old body fails the
+  new contract. The caller, `ReceivedFile::new` in `kyubi-matrix`,
+  passes the answer to the dialog as it is.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: that the dialog GPUI opens does as the one
+  tested, that the dialog changes no name in a further way than those
+  tried, and what the dialogs of macOS and Linux do with a name.
+
+- **Notes**: from the specifier, for the prover. The exec change is one
+  condition in `cleaned`. A cleaned name only grows as the offered one
+  does (`lemma_cleaned_concat`'s first clause), which gives AT-40's
+  first statements by the same induction; `lemma_saved_name_is_clean` is
+  the place to carry the first character through `lemma_cut_front`,
+  `lemma_unreserved_front`, `lemma_extended` and `lemma_neutral_front`.
+  For AT-41 the exec change is one comparison in `is_replaced`. The
+  relation of AT-41 follows from the one on the cleaning, which is an
+  induction over the name; so is the clause on one more bidirectional
+  control, over the second name.

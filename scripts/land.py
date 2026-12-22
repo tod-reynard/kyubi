@@ -33,8 +33,8 @@ that, once its CI run has been over for STALE_MINUTES. A landing whose script
 was cut off goes on from the CI run it has when it is started again, if neither
 the branch, the message nor master changed.
 
-Entries that both sides added to the project's records are merged here
-(scripts/merge_records.py, D221). Any other conflict stops the landing.
+What both sides only added is merged here
+(scripts/merge_records.py, D221, D223). Any other conflict stops the landing.
 
 `--first <rev> <file>` lands the tree of <rev>, an ancestor of HEAD, as a
 commit of its own before the rest: a Verus feature's frozen spec, then its
@@ -139,7 +139,7 @@ def gh_json(env: dict[str, str], *args: str) -> object:
     """gh's JSON output; None when the call failed, which a poll retries."""
     done = subprocess.run(["gh", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env=env)
     if done.returncode != 0:
-        say(f"gh {args[0]} {args[1]} failed, trying again: {done.stderr.strip().splitlines()[-1:]}")
+        say(f"gh {args[0]} {args[1]} failed: {done.stderr.strip().splitlines()[-1:]}")
         return None
     return json.loads(done.stdout)
 
@@ -150,13 +150,11 @@ def blob(oid: str) -> bytes:
 
 def merged_tree(base: str, rev: str) -> str:
     """The tree of `rev` merged into `base`, without touching the worktree,
-    with the records' additions merged (D221)."""
+    with what both only added merged (D221, D223)."""
     done = git("merge-tree", "--write-tree", "-z", "--no-messages", base, rev, check=False)
     if done.returncode not in (0, 1):
         raise Stop(2, f"git merge-tree failed: {done.stderr.strip()}")
     tree, *entries = done.stdout.split("\0")
-    if done.returncode == 0:
-        return tree
     versions: dict[str, dict[str, tuple[str, str]]] = {}
     for entry in filter(None, entries):
         info, path = entry.split("\t", 1)
@@ -166,20 +164,37 @@ def merged_tree(base: str, rev: str) -> str:
     left = []
     for path, stages in versions.items():
         try:
-            if path not in merge_records.RECORDS or len(stages) != 3:
-                raise merge_records.Unsettled("no record")
-            settled[path] = merge_records.merge(*(blob(stages[stage][1]) for stage in ("2", "1", "3")))
+            if len(stages) != 3:
+                raise merge_records.Unsettled("a file one side made or deleted")
+            settled[path] = merge_records.merge(path, *(blob(stages[stage][1]) for stage in ("2", "1", "3")))
         except merge_records.Unsettled:
             left.append(path)
     if left:
         raise Conflict("\n  ".join(sorted(left)))
+    modes = {path: stages["2"][0] for path, stages in versions.items()}
+    # Git may put two declarations at one place in the wrong order without a
+    # conflict, which the format check would find only on CI.
+    fork = out("merge-base", base, rev)
+    changed = [set(git("diff", "--name-only", "--no-renames", "--diff-filter=M", "-z", fork, side, "--", "*.rs").stdout.split("\0"))
+               for side in (base, rev)]
+    for path in sorted((changed[0] & changed[1]) - {""} - settled.keys()):
+        info, oid = out("ls-tree", tree, "--", path).split("\t")[0].rsplit(" ", 1)
+        before = blob(oid)
+        try:
+            after = merge_records.tidy(before, ".rs")
+        except merge_records.Unsettled:
+            continue
+        if after != before:
+            settled[path], modes[path] = after, info.split()[0]
+    if not settled:
+        return tree
     with tempfile.TemporaryDirectory() as tmp:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
         git("read-tree", tree, env=env)
         for path, data in settled.items():
             made = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=ROOT, input=data,
                                   capture_output=True, check=True).stdout.decode().strip()
-            git("update-index", "--cacheinfo", f"{versions[path]['2'][0]},{made},{path}", env=env)
+            git("update-index", "--cacheinfo", f"{modes[path]},{made},{path}", env=env)
         return git("write-tree", env=env).stdout.strip()
 
 
@@ -215,6 +230,18 @@ def remote(ref: str) -> str | None:
 def release(sha: str) -> bool:
     """Delete the lock if it is still at `sha`; whether this call did."""
     return git("push", f"--force-with-lease={LOCK}:{sha}", "origin", f":{LOCK}", check=False).returncode == 0
+
+
+def end_run(env: dict[str, str], sha: str) -> None:
+    """End the CI run of a commit that has lost the lock. The push that took it
+    cancelled that run already, but GitHub starts the next one only when it is
+    over, and a job that ignores the cancellation, or the `gate` that waits for
+    a runner, kept it open for 5 to 10 minutes (2026-12-22)."""
+    runs = gh_json(env, "run", "list", "--commit", sha, "--branch", "ci/landing", "--json",
+                   "databaseId,workflowName,status")
+    for run in runs if isinstance(runs, list) else []:
+        if run["workflowName"] == "ci" and run["status"] != "completed":
+            gh_json(env, "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run['databaseId']}/force-cancel", "-X", "POST")
 
 
 def age_minutes(stamp: str) -> float:
@@ -374,6 +401,7 @@ def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: st
             # (D142).
             done = git("push", f"--force-with-lease={LOCK}:{holder}", "origin", f"{sha}:{LOCK}", check=False)
             if done.returncode == 0:
+                end_run(env, holder)
                 return sha, base
             if remote(LOCK) == holder:
                 raise Stop(2, f"origin refused to move ci/landing to this landing:\n{done.stderr.strip()}")
