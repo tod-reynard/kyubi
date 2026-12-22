@@ -5905,10 +5905,12 @@ six that waited could share a run (D220). These are settled too:
 
 A number both sides took, code or words either side changed or took out,
 and every other file stay conflicts. `just land` uses it for the commits
-it makes, and `just merge-records` for a merge in a worktree. Of those
-six, three merge together now, and formatting, `rumdl` and clippy pass
-on the result; what keeps the others apart is code and prose that two of
-them changed.
+it makes, and `just merge-records` for a merge in a worktree. Up to
+three of those six merge together now; what keeps the others apart is
+code and prose that two of them changed. That two features merge does
+not say that they compile together: of the ten that waited, two pairs
+did not, since one side matched on every case of an `enum` to which the
+other had added one. CI finds that, at the cost of a run.
 
 Rejected: git's `union` merge driver, which keeps the lines of both
 sides and mixes two entries wherever they share a line, such as a blank
