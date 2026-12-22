@@ -48,7 +48,10 @@
 //! settings editor: which settings it lists under a query, and which scope a
 //! setting is set in ([`settings_search`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
-//! their order and how many are avatars ([`readers`]).
+//! their order and how many are avatars ([`readers`]). For adding an account:
+//! what an add that is not kept undoes and leaves on the server, whether a user
+//! has an account here already, what becomes of the page of a login through the
+//! browser, and what is warned of about a proxy's address ([`add_account`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -81,6 +84,8 @@ mod trusted;
 pub mod account_state;
 
 pub mod action_answer;
+
+pub mod add_account;
 
 pub mod announce;
 

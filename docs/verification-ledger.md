@@ -42835,3 +42835,148 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with those later than or as late as it, so receipts given oldest first
   take one comparison each, and a list given newest first a quadratic
   number.
+
+### 2026-12-22, Adding an account, not verified
+
+- **Component and properties**:
+  [98. Adding an account](verification.md#98-adding-an-account), a new
+  component, AA-1 to AA-10, in a new module, `kyubi-core::add_account`
+  (`may_drop`, `undo`, `left_behind`, `same_user`, `held_as`,
+  `login_page`, `hop_warnings` and their types). Specified and frozen;
+  not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the form in the
+  shell (Claude Code harness). The agent definition names Opus 5.5 at
+  `high`; the session ran as Opus 5.6 and is not shown its effort
+  setting. No switch of model; no subagent was started.
+
+- **Size**: `add_account.rs` 674 lines, 447 without blank and comment
+  lines: seven exec functions with stub bodies, eleven specification
+  functions, six types and seven lemmas with empty bodies. And `Debug`
+  of the six types in `fmt.rs`, and a re-export of `spec_link_action`
+  and two of its lemmas (LA-6, LA-7) from `egress`, for Verus alone.
+
+- **Effort**: one session. Two runs on CI through `on-ci.yml`, of drafts
+  pushed to a `ci/` branch: 51105283090 (Verus, the erasure build,
+  clippy and rustdoc of `kyubi-core`; only Verus failed) and 51106375167
+  (Verus again, with its errors printed, and verusfmt 0.7.4, whose
+  layout of one statement was taken). Both: well formed, 5,520 verified
+  and 13 errors, every one in `add_account.rs`: the seven stubs, each
+  failing its first clause and at least one literal one, and six lemmas
+  with empty bodies. The seventh lemma,
+  `lemma_aa4_the_answers_about_a_stage_agree`, verified as it is. No run
+  failed on a type, a mode, a trigger or a parse. A script outside the
+  tree took the literal clauses of every function but `held_as` over all
+  their inputs (all pairs of bytes for `same_user`): they leave exactly
+  one answer each, the specification function's, and it held the values
+  of AA-5's lemma and the clauses of AA-4's.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  Each contract's first clause is the mirror. AA-1: the literal clause
+  by the stages' names. AA-2: the five literal clauses, one a stage.
+  AA-3: the literal clauses on `Unknown` and `Device`. AA-4: relational,
+  `lemma_aa4_the_answers_about_a_stage_agree`. AA-5: the literal clause
+  on the bytes, `lemma_aa5_user_ids_in_values`. AA-6: the literal
+  clauses for an answer and for none, `lemma_aa6_accounts_in_values`,
+  `lemma_aa6_the_warning_is_about_the_user_signed_in`. AA-7: the four
+  literal clauses, `lemma_aa7_pages_in_values`. AA-8: relational,
+  `lemma_aa8_a_page_opens_only_where_a_link_does`. AA-9: the literal
+  clauses by policy and kind of host, `lemma_aa9_hops_in_values`. AA-10:
+  the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together, with what is to reject each: (1) AA-1, a login that
+  was sent may be dropped (`<=` for `<`): the literal clause of
+  `may_drop`, AA-4; (2) AA-1, an add with stores may not be dropped: the
+  same clause; (3) AA-2, the sign-out is due from `Sent` on: the clause
+  for `Sent`, AA-4; (4) AA-2, the stores are kept while the login's
+  answer is not known: the clause for `Sent`; (5) AA-2, the entry is
+  removed from `Accepted` on: the clause for `Accepted`; (6) AA-2, a
+  recorded account is not signed out: the clause for `Recorded`, AA-4;
+  (7) AA-3, a login with no answer left nothing: the clause on
+  `Unknown`, AA-4; (8) AA-3, an accepted login whose sign-out was not
+  confirmed is `Unknown`: both literal clauses, AA-4; (9) AA-3, a
+  refused login is `Unknown`: the clause on `Unknown`; (10) AA-5, IDs
+  compare exactly: the literal clause, the first value, and AA-6's `@A`;
+  (11) AA-5, a prefix is the same user: the literal clause and the value
+  `@Ann:x.or`; (12) AA-5, bytes compare without their bit 0x20: the
+  literal clause and the three pairs of bytes that are no letters; (13)
+  AA-6, the last account that is the user: the literal clause on the
+  places before, the values; (14) AA-7, `proxy` opens at once: the
+  clauses on `Open` and `AskFirst`, AA-8; (15) AA-7,
+  `network.require_tor` read only for `direct`: the clauses on
+  `AskFirst` and `ShowOnly`, AA-8; (16) AA-7, a Tor policy asks first:
+  the clauses on `AskFirst` and `ShowOnly`, AA-8; (17) AA-7, every
+  scheme a click confirms is opened: the clause on `Refuse`, the values
+  for `ftp`; (18) AA-7, `http` is refused: the clause on `Refuse`, the
+  value for `http`; (19) AA-7, an address of another scheme is shown
+  under a Tor policy: the clauses on `Refuse` and `ShowOnly`, the last
+  value; (20) AA-9, an `https` proxy is warned of as clear: the clause
+  on `https`, the values; (21) AA-9, a loopback endpoint in clear is
+  warned of: the clause on `Loopback`; (22) AA-9, an address kyubi
+  filled in is exempt from the warning of its name too: the clause on
+  `Name`, the values; (23) AA-9, an IP literal needs no warning at all:
+  the clauses on the hop, the values; (24) AA-9, `https` counts as
+  encrypted under `tor-external` too: the clause on `tor-external`.
+  Slips, the body alone: (25) AA-1, the answer negated; (26) AA-2,
+  `sign_out` and `remove_entry` swapped; (27) AA-3, `refused` and
+  `signed_out` swapped; (28) AA-5, only the common length compared; (29)
+  AA-6, the search starts at the second account; (30) AA-7,
+  `require_tor` ignored; (31) AA-9, `Address` taken for `Name`.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the component's row in verification.md's
+  *Property tests in the shell*, for neither Verus role (D77). Its
+  `TODO.md` item is for the session that started this task to add, which
+  is editing the tree's other files.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against
+  accounts-and-crypto.md, *Adding an account*, privacy-and-security.md,
+  *Network policies*, *DNS*, *Login without leaving Tor* and inventory
+  rows 2, 5, 7 and 9, D96 and the brief, with each wrong rule of
+  *Mutants* traced to the clause that rejects it. Two rules differ from
+  the brief, where *DNS* decides: `hop_warnings` takes whether kyubi
+  filled the address in, which exempts it from the warning of a clear
+  hop, and a `tor-external` hop is clear whatever its scheme. D310 was
+  not written yet. The shell's `login_password` and `add` were read
+  after the properties were chosen: they compare the user IDs only when
+  the text typed starts with `@`, and undo nothing but the registry
+  entry. matrix-sdk 0.20.1 was read for how it sends a login, what it
+  retries and where the login page's address comes from. The caller is
+  written in the same change against this API. The component decides
+  what leaves the machine, so it belongs on the high-stakes list of
+  docs/implementation/verus.md. Not audited (D89), and the owner has not
+  read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven bodies and six lemmas, the
+  verus-prover's; the stages the shell enters and the steps it carries
+  out; the classification of a proxy's host (EX-5); what is assumed of
+  the SDK.
+
+- **Notes**: for the prover. `same_folded`, `fold`, `https` and `http`
+  are closed in `network`, and
+  `lemma_np1_comparison_is_ascii_case_insensitive`,
+  `lemma_np1_comparison_is_an_equivalence` and
+  `lemma_np1_words_are_their_ascii_bytes` are the ways in; `utf8`,
+  `eq_folded`, `is_https` and `is_http` are the exec helpers to use.
+  `lemma_la7_the_answer_is_a_function_of_the_link` and
+  `lemma_la6_confirm_agrees_with_the_route` should give AA-8 without
+  anything of `egress` unfolded. `spec_held_from` recurs the way a loop
+  over the list walks.

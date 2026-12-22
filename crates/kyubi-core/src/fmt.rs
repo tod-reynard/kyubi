@@ -5581,3 +5581,67 @@ impl fmt::Debug for crate::readers::Readers {
             .finish()
     }
 }
+
+// How far an add got and what it undoes (AA-1 to AA-3): names and flags, which
+// hold nothing of the account.
+impl fmt::Debug for crate::add_account::Reached {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Nothing => "Nothing",
+            Self::Stores => "Stores",
+            Self::Sent => "Sent",
+            Self::Accepted => "Accepted",
+            Self::Recorded => "Recorded",
+        })
+    }
+}
+
+impl fmt::Debug for crate::add_account::Undo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Undo")
+            .field("sign_out", &self.sign_out)
+            .field("remove_entry", &self.remove_entry)
+            .field("delete_stores", &self.delete_stores)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::add_account::Left {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Nothing => "Nothing",
+            Self::Unknown => "Unknown",
+            Self::Device => "Device",
+        })
+    }
+}
+
+impl fmt::Debug for crate::add_account::PageStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Open => "Open",
+            Self::AskFirst => "AskFirst",
+            Self::ShowOnly => "ShowOnly",
+            Self::Refuse => "Refuse",
+        })
+    }
+}
+
+impl fmt::Debug for crate::add_account::HostKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Loopback => "Loopback",
+            Self::Address => "Address",
+            Self::Name => "Name",
+        })
+    }
+}
+
+impl fmt::Debug for crate::add_account::HopWarnings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HopWarnings")
+            .field("resolves_name", &self.resolves_name)
+            .field("clear_hop", &self.clear_hop)
+            .finish()
+    }
+}
