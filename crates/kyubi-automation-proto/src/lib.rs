@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 41;
+pub const PROTOCOL_VERSION: u32 = 42;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -346,14 +346,14 @@ pub struct NotificationsSnapshot {
     /// The latest notification's body, or a length marker.
     #[serde(default)]
     pub latest_body: Option<String>,
-    /// How many accounts are muted for a while (protocol 41, D340).
+    /// How many accounts are muted for a while (protocol 42, D340).
     #[serde(default)]
     pub muted_accounts: usize,
-    /// How many rooms are, over all accounts (protocol 41, D340).
+    /// How many rooms are, over all accounts (protocol 42, D340).
     #[serde(default)]
     pub muted_rooms: usize,
     /// The dialog of mutes and of "Does this notify?", while it is open
-    /// (protocol 41, D340, D342).
+    /// (protocol 42, D340, D342).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialog: Option<QuietDialogSnapshot>,
 }
@@ -655,6 +655,9 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// The question a link asks before it opens, while it waits.
+        #[serde(default)]
+        link: Option<Box<LinkAskSnapshot>>,
     },
     /// A members view of (account, room): the members of one membership,
     /// in the core's order under the filter.
@@ -715,6 +718,9 @@ pub enum PanelModel {
         /// the focused event's.
         #[serde(default)]
         selected: Option<String>,
+        /// The question a link asks before it opens, while it waits.
+        #[serde(default)]
+        link: Option<Box<LinkAskSnapshot>>,
     },
     /// A room's thread list, seen through one account.
     ThreadList {
@@ -1173,6 +1179,9 @@ pub struct SpaceEditSnapshot {
     pub offered: Vec<String>,
     /// Whether the room picker is open for it.
     pub picking: bool,
+    /// Whether the box that makes the space the home space of the room to
+    /// add is ticked; none while it is not shown.
+    pub home: Option<bool>,
 }
 
 /// A space browser's leave question.
@@ -1229,7 +1238,7 @@ pub struct SettingRowSnapshot {
     #[serde(default)]
     pub section: String,
     /// Its widget: `toggle`, `choice`, `number`, `text`, `words`,
-    /// `json` (protocol 34) or `set` (protocol 41).
+    /// `json` (protocol 34) or `set` (protocol 42).
     #[serde(default)]
     pub widget: String,
     /// Its value in the editor's context, as JSON, or a length marker.
@@ -1332,7 +1341,7 @@ pub struct EntrySnapshot {
     /// The badge's unread mentions (TH-6).
     #[serde(default)]
     pub mentions: u64,
-    /// Whether the room is muted for a while (protocol 41, D340).
+    /// Whether the room is muted for a while (protocol 42, D340).
     #[serde(default)]
     pub muted: bool,
     /// The account's membership where it is not joined: `invited`, or
@@ -1383,8 +1392,8 @@ pub struct RowSnapshot {
     /// thread panel.
     #[serde(default)]
     pub thread: Option<RowThreadSnapshot>,
-    /// What a timeline panel draws of its HTML body; none in the other
-    /// panels.
+    /// What its panel draws of its HTML body, in a timeline, thread or
+    /// event panel.
     #[serde(default)]
     pub rich: Option<RichSnapshot>,
     /// How many people have read up to it, as its panel draws them at

@@ -116,6 +116,9 @@ actions!(
         /// edited, pinned, the key pool's and its send state, as the icons
         /// before its time show them.
         ShowRowNotes,
+        /// Show who reacted to the selected row, and each reaction large,
+        /// or close that again.
+        ShowReactions,
         /// Pick a reaction to the selected row from a list.
         PickReaction,
     ]
@@ -264,6 +267,9 @@ pub mod navigator {
             /// account, as a preview in the navigator's target, and focus
             /// it. The next preview replaces it unless it is kept.
             Open,
+            /// Open the selected room as a preview and go to its composer,
+            /// ready to write. What a click on the room does.
+            Write,
             /// Open the selected room in a tab that is kept, in the
             /// navigator's target, or keep its preview. What a double click
             /// on the room does.

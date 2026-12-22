@@ -9,13 +9,17 @@
 //! accounts' actors stop what no panel shows, so a panel that comes back
 //! has its own account's actor, and no other (D11), asked for it again.
 
-use gpui::{Context, Window};
+use gpui::{
+    Context, IntoElement, MouseButton, MouseDownEvent, NavigationDirection, Styled as _, Window,
+    canvas,
+};
 use kyubi_core::layout::{EditError, Layout, PanelId, Region};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::ThreadCommand;
 
 use super::{PanelKind, Workspace};
+use crate::settings_editor::EditorState;
 use crate::views::ViewKind;
 
 impl Workspace {
@@ -64,22 +68,80 @@ impl Workspace {
 
     /// `workspace::ReopenClosed`.
     pub(super) fn reopen_closed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.bring_back(window, cx, |l| l.reopen_closed().map(Some));
+        let _back = self.bring_back(window, cx, |l| l.reopen_closed().map(Some));
     }
 
     /// `workspace::JumpBack` and `JumpForward`.
     pub(super) fn jump(&mut self, back: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.bring_back(window, cx, |l| l.jump(back));
+        let _there = self.bring_back(window, cx, |l| l.jump(back));
+    }
+
+    /// The mouse's back button, or its forward button (D205). A room arrived
+    /// at is ready to type in, as after a click on it; a jump that leads
+    /// nowhere leaves the keys where they are.
+    fn jump_by_mouse(&mut self, back: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !self.holds_the_keys() && self.bring_back(window, cx, |l| l.jump(back)) {
+            self.focus_composer(window, cx);
+        }
+    }
+
+    /// Whether something over the panels has the keys, or the focused panel
+    /// has a dialog open. A jump would send what is typed on to a room, and
+    /// drop the dialog of a preview it replaces. The account manager's
+    /// dialogs are not counted: what is typed in them does not keep that
+    /// view in place (D205).
+    fn holds_the_keys(&self) -> bool {
+        let panel = self.layout.focused_panel().raw();
+        self.palette.is_some()
+            || self.menu.is_some()
+            || self.viewer.is_some()
+            || self.room_picker.is_some()
+            || self.hints.running()
+            || self.navigator.create.is_some()
+            || self.editors.get(&panel).is_some_and(EditorState::choosing)
+            || self.reports.is_open(panel)
+            || self.invites.is_open(panel)
+            || self.poll_dialogs.dialogs.contains_key(&panel)
+            || self.review_dialogs.dialogs.contains_key(&panel)
+            || self.text_dialogs.is_open(panel)
+            || self.membership.question(panel).is_some()
+    }
+
+    /// An element without size that has the mouse's side buttons go back and
+    /// forward wherever in the window the pointer is (D205). It must be the
+    /// first the window draws: its listener then hears the press before the
+    /// panel under the pointer, which a press focuses, and stops it, since
+    /// focusing a room there would write it into the jump list first.
+    pub(super) fn side_buttons(cx: &Context<'_, Self>) -> impl IntoElement + use<> {
+        let me = cx.weak_entity();
+        canvas(
+            |_, _, _| {},
+            move |_, (), window, _| {
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                    let MouseButton::Navigate(way) = event.button else {
+                        return;
+                    };
+                    if !phase.capture() {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    let back = matches!(way, NavigationDirection::Back);
+                    let _gone = me.update(cx, |ws, cx| ws.jump_by_mouse(back, window, cx));
+                });
+            },
+        )
+        .absolute()
+        .size_0()
     }
 
     /// Runs an edit that focuses a panel or makes it again, and has a panel
-    /// made again show what it showed.
+    /// made again show what it showed. Whether it led to a panel.
     fn bring_back(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
         f: impl FnOnce(&mut Layout) -> Result<Option<PanelId>, EditError>,
-    ) {
+    ) -> bool {
         let before = self.layout.panels();
         let mut answer = None;
         self.edit(window, cx, |l| {
@@ -95,6 +157,7 @@ impl Workspace {
             // Focused, or the core refused and the status line says why.
             _ => {}
         }
+        matches!(answer, Some(Some(_)))
     }
 
     /// Asks for what `panel`, which came back, shows.
@@ -135,9 +198,7 @@ impl Workspace {
             PanelKind::Thread(account, room, key) => {
                 (account, thread(ThreadCommand::Open { room, thread: key }))
             }
-            PanelKind::ThreadList(account, room) => {
-                (account, thread(ThreadCommand::OpenList { room }))
-            }
+            PanelKind::ThreadList(account, room) => return self.ask_thread_list(account, room),
             _ => return,
         };
         if let Some(model) = self.accounts.get(account) {

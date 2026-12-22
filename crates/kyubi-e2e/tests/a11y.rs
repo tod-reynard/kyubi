@@ -985,7 +985,7 @@ fn invoke_reaches_an_on_click_in_a_minimized_window() {
     // Invocable in AccessKit's sense: Click, and no selected, toggled or
     // expanded state (`accesskit_consumer` 0.38 `Node::is_invocable`).
     let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
-    let wanted = format!("start-accounts-{start}");
+    let wanted = format!("kyubi.panel.start.{start}.accounts");
     let node = nodes(&dump)
         .and_then(|nodes| {
             nodes

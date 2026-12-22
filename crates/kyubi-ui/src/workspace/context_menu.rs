@@ -425,7 +425,7 @@ impl Workspace {
             Subject::Room { entry, under } => {
                 self.focus_navigator(window, cx);
                 if self.status.is_none() {
-                    self.select_entry(*entry, *under, cx);
+                    let _listed = self.select_entry(*entry, *under, cx);
                 }
             }
             Subject::Space { account, tab } => {
@@ -559,6 +559,9 @@ impl Workspace {
         items.on_chosen("reply", "Reply", accounts::Reply);
         items.module("thread", "Reply in thread", THREAD, window, cx);
         items.on_chosen("react", "React", accounts::PickReaction);
+        if !row.reactions.is_empty() {
+            items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
+        }
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {
             items.on_chosen("quote", "Quote", accounts::Quote);
@@ -616,7 +619,7 @@ impl Workspace {
             items.on_chosen("leave", "Leave space", membership::Leave);
             return true;
         }
-        items.on_chosen("open", "Open", navigator::Open);
+        items.on_chosen("open", "Open", navigator::Write);
         items.on_chosen("open_tab", "Open in new tab", navigator::OpenTab);
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);

@@ -11,12 +11,12 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px, transparent_black,
-    uniform_list,
+    StatefulInteractiveElement as _, Styled as _, StyledText, WeakEntity, Window, div, px,
+    transparent_black, uniform_list,
 };
 use gpui_base::input::Input;
 use gpui_component::tooltip::Tooltip;
-use kyubi_core::layout::{PanelId, Region};
+use kyubi_core::layout::{Axis, OpenKind, PanelId, Region, Side};
 use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
 use kyubi_matrix::account::actor::{AccountState, Tab};
@@ -30,11 +30,10 @@ use super::create_join::actions as create_join;
 use super::id_draw;
 use super::identity::Element;
 use super::key_tip::Words;
-use super::navigator::NavRow;
+use super::navigator::{NavRow, OpenRoom};
 use super::{PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
-use crate::actions;
 use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
 use crate::scroll::{scroll_bar, scrolled};
@@ -202,7 +201,7 @@ impl Workspace {
                                     .children(self.render_verify_banner(p))
                                     .children(self.render_nav_filter(p, cx))
                                     .child(self.render_tree(p, &label, cx))
-                                    .children(self.render_on_screen(p)),
+                                    .children(self.render_on_screen(p, cx)),
                             })
                             .children(self.render_leaving(p, "navigator"))
                             .children(self.render_navigator_report(p)),
@@ -869,10 +868,11 @@ impl Workspace {
         let list = uniform_list(
             SharedString::from(format!("tree-{p}-rows")),
             count,
-            cx.processor(move |this: &mut Self, range: Range<usize>, _window, _cx| {
+            cx.processor(move |this: &mut Self, range: Range<usize>, _window, cx| {
+                let me = cx.weak_entity();
                 range
                     .filter_map(|i| Some((i, rows.get(i)?)))
-                    .map(|(i, row)| this.render_tree_row(p, (i, count), row, here))
+                    .map(|(i, row)| this.render_tree_row(p, (i, count), row, here, &me))
                     .collect::<Vec<_>>()
             }),
         )
@@ -936,6 +936,7 @@ impl Workspace {
         (i, count): (usize, usize),
         row: &NavRow,
         here: Option<(usize, RoomKey)>,
+        me: &WeakEntity<Self>,
     ) -> AnyElement {
         let account = self.nav.account;
         let k = self.timeline_context(account, row.room).raw();
@@ -1062,29 +1063,36 @@ impl Workspace {
             )
             .map(|entry| {
                 let id = format!("kyubi.panel.navigator.{p}.entry.{place}");
-                let pick = select.clone();
-                // A click shows the room as a preview, as `p` does, and a
-                // second keeps it, as `shift-enter` does (D99). A subspace
-                // folds at once.
+                // Hint mode presses from inside an update of the workspace,
+                // so the press waits for its end.
+                let (me, pick) = (me.clone(), select.clone());
+                let open = move |how: OpenRoom, window: &mut Window, cx: &mut App| {
+                    let (me, pick) = (me.clone(), pick.clone());
+                    window.defer(cx, move |window, cx| {
+                        let _gone = me.update(cx, |ws, cx| ws.press_entry(&pick, how, window, cx));
+                    });
+                };
+                // A click shows the room as a preview, ready to type in, as
+                // `i` does (D200), and a second keeps it, as `shift-enter`
+                // does (D99), and ends in its composer too. A subspace folds
+                // at once.
+                let write = open.clone();
                 let click = move |event: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
-                    window.dispatch_action(Box::new(pick.clone()), cx);
-                    if space {
-                        window.dispatch_action(Box::new(navigator::ToggleFold), cx);
-                    } else if event.click_count() > 1 {
-                        window.dispatch_action(Box::new(navigator::OpenTab), cx);
+                    let how = if event.click_count() > 1 {
+                        OpenRoom::WriteTab
                     } else {
-                        window.dispatch_action(Box::new(navigator::Preview), cx);
-                    }
+                        OpenRoom::Write
+                    };
+                    write(how, window, cx);
                 };
                 if space {
                     entry.pressable(id, click)
                 } else {
                     // A room opens in a split right of the target, as `v`
                     // does: hint mode's label finished with `shift` (D122).
-                    let pick = select.clone();
                     entry.pressable_or_split(id, click, move |window, cx| {
-                        window.dispatch_action(Box::new(pick.clone()), cx);
-                        window.dispatch_action(Box::new(navigator::OpenRight), cx);
+                        let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
+                        open(OpenRoom::Keep(beside), window, cx);
                     })
                 }
             })
@@ -1178,7 +1186,7 @@ impl Workspace {
 
     /// What is on screen in the centre when it is split: each group's shown
     /// panel, the focused one marked. A click focuses it.
-    fn render_on_screen(&self, p: u64) -> Option<AnyElement> {
+    fn render_on_screen(&self, p: u64, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let t = &self.tokens;
         let in_centre = |panel: &PanelId| {
             let group = self.layout.group_of(*panel);
@@ -1193,7 +1201,10 @@ impl Workspace {
         if shown.len() < 2 {
             return None;
         }
-        let rows = shown.into_iter().map(|panel| self.render_shown(p, panel));
+        let me = cx.weak_entity();
+        let rows = shown
+            .into_iter()
+            .map(|panel| self.render_shown(p, panel, &me));
         let list = div()
             .id(SharedString::from(format!("onscreen-{p}")))
             .role(Role::Group)
@@ -1222,7 +1233,7 @@ impl Workspace {
     }
 
     /// One row of "On screen".
-    fn render_shown(&self, p: u64, panel: PanelId) -> AnyElement {
+    fn render_shown(&self, p: u64, panel: PanelId, me: &WeakEntity<Self>) -> AnyElement {
         let t = &self.tokens;
         let raw = panel.raw();
         let focused = panel == self.layout.focused_panel();
@@ -1231,14 +1242,18 @@ impl Workspace {
                 .debug_selector(|| format!("onscreen-{p}-{raw}-avatar"))
         });
         let name = self.tab_title(panel);
+        let me = me.clone();
+        let click = move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+            let me = me.clone();
+            window.defer(cx, move |window, cx| {
+                let _gone = me.update(cx, |ws, cx| ws.press_shown(raw, window, cx));
+            });
+        };
         let row = div().id(SharedString::from(format!("onscreen-{p}-{raw}")));
         self.draggable(row, What::Panel(raw), name.clone())
             .role(Role::Button)
             .aria_label(self.marked_title(panel))
-            .pressable(
-                format!("kyubi.panel.navigator.{p}.shown.{raw}"),
-                a11y::click_handler(None, Box::new(actions::ActivatePanel { panel: raw })),
-            )
+            .pressable(format!("kyubi.panel.navigator.{p}.shown.{raw}"), click)
             .menu_of(Subject::Panel { panel: raw })
             .cursor_pointer()
             .flex_none()

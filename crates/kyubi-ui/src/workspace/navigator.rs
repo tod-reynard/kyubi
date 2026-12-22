@@ -67,6 +67,10 @@ pub(super) enum OpenRoom {
     Peek,
     /// As a preview that takes focus (`navigator::Open`).
     Read,
+    /// As a preview whose composer takes focus (`navigator::Write`, D200).
+    Write,
+    /// In a kept tab whose composer takes focus: a double click (D205).
+    WriteTab,
     /// In a tab that is kept, where this open lands.
     Keep(OpenKind),
 }
@@ -475,11 +479,55 @@ impl Workspace {
         }
         match how {
             OpenRoom::Peek => self.preview_room(self.nav.account, row.room, false, window, cx),
-            OpenRoom::Read => self.preview_room(self.nav.account, row.room, true, window, cx),
+            OpenRoom::Read | OpenRoom::Write => {
+                self.preview_room(self.nav.account, row.room, true, window, cx);
+            }
+            OpenRoom::WriteTab => {
+                self.open_room(self.nav.account, row.room, OpenKind::Target, window, cx);
+            }
             OpenRoom::Keep(kind) => self.open_room(self.nav.account, row.room, kind, window, cx),
         }
         if !matches!(how, OpenRoom::Peek) {
             self.clear_nav_filter(window, cx);
+        }
+        // An open the core refused left another panel focused.
+        let there = Some((self.nav.account, row.room));
+        if matches!(how, OpenRoom::Write | OpenRoom::WriteTab)
+            && self.panel_room(self.layout.focused_panel()) == there
+        {
+            self.focus_composer(window, cx);
+        }
+    }
+
+    /// A press on the entry that `entry` names: selects it and opens its
+    /// room as `how` says, or folds or unfolds its space. An entry that the
+    /// navigator no longer lists opens nothing: the selection would be
+    /// another room, which the press did not choose, and what is typed next
+    /// would go there.
+    pub(super) fn press_entry(
+        &mut self,
+        entry: &crate::accounts::navigator::Select,
+        how: OpenRoom,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.select_entry(entry.entry, entry.under, cx) {
+            self.open_selected_room(how, window, cx);
+        }
+    }
+
+    /// A press on a panel of *On screen*: focuses the panel numbered `raw`,
+    /// and a room's composer, so that the room is ready to type in (D205).
+    pub(super) fn press_shown(
+        &mut self,
+        raw: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.activate_panel(raw, window, cx);
+        let focused = self.layout.focused_panel();
+        if focused.raw() == raw && matches!(self.panel_kind(focused), PanelKind::Timeline(..)) {
+            self.focus_composer(window, cx);
         }
     }
 
