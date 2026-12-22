@@ -2701,7 +2701,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 for 2026-12-22 to 2026-12-24)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -5871,6 +5871,49 @@ adds to D133's setting and faces; the rest of D133 and D211 stands.
 Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
+
+### D220. Features that wait land in one CI run (accepted)
+
+On 2026-12-22 about ten finished branches waited, landings went one at a
+time, and one took 25 to 43 minutes. The owner asked for as much work as
+possible in the days that followed, so the queue would only have grown.
+It amends D93, under which a landing checked one feature, and the owner
+accepted that on 2026-12-22 for the days until 25 December alone.
+
+- **It ends by itself.** From 2026-12-25, 00:00 UTC, `scripts/land.py`
+  lands one feature a run, as before. A run that is going by then ends
+  as it began. `scripts/land_together.py` holds what only shared runs
+  need, and goes after that day ([TODO.md](../TODO.md)).
+- **A landing is a request.** `just land` pushes `land/<branch>`, a
+  commit on the branch's head with the landing's message and no files,
+  so that no workflow runs for it. Whoever finds `ci/landing` free puts
+  the waiting requests there as one commit each, up to six, and CI
+  checks the last. Nobody coordinates: every script watches the run its
+  feature is in, and the first to see it pass pushes master, so a
+  feature lands although the machine that asked is gone.
+- **What is checked stays the same.** Every job runs, on the exact
+  commit master moves to. What changes is what is known of the commits
+  below it: they passed the full run together with what landed on top of
+  them, not alone. A bisection can meet such a commit that fails by
+  itself; the features of one run are then told apart by hand.
+- **A batch that fails is halved.** The next run takes at most half of
+  its features, then half of those, until the culprit is alone. Its
+  landing fails as before and the others land. A batch of six with one
+  culprit costs two or three failed runs, and a failed run ends at its
+  first failure. If a feature of the batch is withdrawn, it takes the
+  blame, and the others may share a run again.
+- **Six at most**, since a larger batch fails more often and takes more
+  runs to take apart. Six is a guess, to be changed by what the queue
+  shows.
+
+Rejected: checking several landings at once, each on top of the one
+before, as GitHub's merge queue does. GitHub runs at most 20 jobs at
+once for this account and a full run is 14, so two runs side by side
+take about as long as two in a row. The merge queue itself needs pull
+requests, which D93 decided against, and GitHub's documentation offers
+it to repositories owned by an organization, which this one is not
+([Managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue),
+read 2026-12-22).
 
 ### D221. Additions to the records merge by themselves (accepted)
 
