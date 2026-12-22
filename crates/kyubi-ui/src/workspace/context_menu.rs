@@ -31,6 +31,7 @@ use kyubi_matrix::account::rows::{RowContent, RowKey};
 
 use self::actions::{At, Subject};
 use super::navigator::tab_key;
+use super::status_bar::actions::Part;
 use super::{PanelKind, Workspace, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
 use crate::accounts::{self, navigator};
@@ -106,6 +107,8 @@ pub mod actions {
             /// Which.
             side: Side,
         },
+        /// The status bar.
+        StatusBar,
     }
 
     /// A place in the window, in pixels from its top left corner.
@@ -435,7 +438,7 @@ impl Workspace {
                 }
             }
             // Their actions name them.
-            Subject::Account { .. } | Subject::Dock { .. } => {}
+            Subject::Account { .. } | Subject::Dock { .. } | Subject::StatusBar => {}
         }
         cx.notify();
         self.status.is_none()
@@ -503,6 +506,16 @@ impl Workspace {
             Subject::Dock { side } => {
                 self.dock_items(&mut items, *side);
                 "Dock"
+            }
+            Subject::StatusBar => {
+                for part in Part::ALL {
+                    if part == Part::Shown {
+                        items.line();
+                    }
+                    let (id, label, _) = part.words(part.is_on(&self.status_bar));
+                    items.named(id, label, super::status_bar::actions::Toggle { part });
+                }
+                "Status bar"
             }
         };
         (label, items.all)
@@ -737,6 +750,7 @@ impl Workspace {
                 let name = region_name(Self::dock(*side));
                 ("kyubi.bar.dock", format!(".{name}"))
             }
+            Subject::StatusBar => ("kyubi.status", ".view".to_owned()),
         };
         let inside = |b: Bounds<Pixels>| {
             let inset = px(INSET);

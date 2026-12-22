@@ -23835,8 +23835,9 @@ same change):
 - `kind`, the `TextKind` that the place which put the text stated
   (component 19, AG-9). The shell calls a text a refusal when it starts
   with "Refused" and otherwise a result, unless the place says it is a
-  failure ([Q331](open-questions.md#for-the-user)), so a failure put as
-  plain text has a time limit;
+  failure ([Q331](open-questions.md#for-the-user)). Every place of
+  `kyubi-ui` that says something failed does since 2026-12-22; a new one
+  that forgets would give its failure a time limit;
 - `chars`, the number of characters of the message, or the largest `u32`
   when there are more: from 334 on the answer is the same;
 - `keep` and `shown`, the settings `appearance.status_bar.keep_messages`
@@ -23844,8 +23845,10 @@ same change):
 - `states` and `routes`, one entry for each account of the bar's list,
   those not drawn included, both in the order the accounts are drawn in.
 
-The time is counted by the shell: while the window is active, and from
-the start again when it becomes active or the message is uncovered.
+The time is counted by the shell (`Workspace::time_message`): while the
+window is active, and from the start again when it becomes active or the
+message is uncovered. View tests hold it to that
+(`workspace/view_tests/status_bar.rs`).
 
 **Properties.**
 
@@ -23902,9 +23905,10 @@ routes never said, no account drawn.
 - **The least time holds for an empty message too**, and the time is
   exact, not rounded to seconds. What a character is, is the shell's: a
   count of Unicode scalar values gives an emoji of several more time.
-- **Offline is trouble.** D420 gives the warning colour to an account
-  that "needs the user", which one that is offline may not;
-  ui-and-keyboard.md lists it, and the list is followed.
+- **Offline is trouble.** When the spec was written, D420 gave the
+  warning colour to an account that "needs the user", which one that is
+  offline may not; ui-and-keyboard.md lists it, and the list is
+  followed. D420 now says "when something is wrong".
 - **A paused account does not sync**, though the user paused it, so it
   is drawn before one that syncs.
 - **"Those that do not sync are never the ones left out" cannot hold for
@@ -23923,11 +23927,12 @@ routes never said, no account drawn.
   account in trouble does not: whether one is, is not an input.
 
 **Not proved.** That the shell counts the time as said above, takes the
-message away when it is up, and draws what is answered; that a failure
-is passed as one, since a failure put as plain text has a time limit;
-that what the bar announces is heard while the bar is hidden; the words
-for a state, which name it in full; that `routes` and `states` speak of
-the same accounts.
+message away when it is up, and draws what is answered, which its view
+tests check; that a failure is passed as one, since a failure put as
+plain text has a time limit; that the announcer is heard while the bar
+is hidden, for which it is drawn outside the bar; the words for a state,
+which name it in full; that `routes` and `states` speak of the same
+accounts.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

@@ -43,6 +43,7 @@ use kyubi_matrix::account::device::{
 
 use super::add_account::AddSnap;
 use super::removal::RemovalSnap;
+use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Text;
 use crate::views::ViewKind;
@@ -445,7 +446,7 @@ impl Workspace {
                 if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
                     dialog.stage = Stage::Naming;
                 }
-                self.status = Some(format!("Device not renamed: {e}").into());
+                self.status = Some(StatusLine::failed(format!("Device not renamed: {e}")));
             }
         }
         self.data_revision += 1;

@@ -3,7 +3,7 @@
 
 //! What frames the panels
 //! ([design-language.md, Window](../../../../docs/design-language.md#window)):
-//! the window bar, a tab group's tabs, the status line, and the icon
+//! the window bar, a tab group's tabs, and the icon
 //! buttons and key caps they share with the panels. Each button dispatches
 //! a named action that a key also reaches (D25), and says which in its
 //! tooltip.
@@ -15,10 +15,8 @@ use gpui::{
     Styled as _, Window, div, transparent_black,
 };
 use gpui_component::TitleBar;
-use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
-use kyubi_matrix::account::actor::AccountState;
 
 use super::context_menu::actions::Subject;
 use super::context_menu::{HasMenu as _, side_of};
@@ -28,10 +26,10 @@ use super::navigator_view::{id_text, id_tip};
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
-use crate::accounts::{self, Reader, Text};
+use crate::accounts::{self, Reader};
 use crate::actions::panel::What;
 use crate::actions::{self, Side};
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
@@ -42,17 +40,6 @@ const WINDOW_BAR: f32 = 36.;
 const BAR_ENDS: f32 = 240.;
 /// The height of a tab bar.
 const TAB_BAR: f32 = 32.;
-/// The height of the status line.
-const STATUS_LINE: f32 = 25.;
-
-/// How an account reaches its homeserver, as the status line says it.
-fn network_text(policy: NetworkPolicy) -> &'static str {
-    match policy {
-        NetworkPolicy::Tor | NetworkPolicy::TorExternal => "Tor",
-        NetworkPolicy::Proxy => "proxy",
-        NetworkPolicy::Direct => "direct",
-    }
-}
 
 impl Workspace {
     /// A button that is an icon alone: `label` is what a screen reader and
@@ -578,110 +565,6 @@ impl Workspace {
             })
             .items_center()
             .into_any_element()
-    }
-
-    /// The status line: the focused view, what the last action said or else
-    /// what is focused, the keys that lead on from here, and at the right
-    /// the accounts with how each reaches its server.
-    pub(super) fn render_status_line(&self, status: &Text) -> AnyElement {
-        let t = &self.tokens;
-        let focused = self.layout.focused_panel();
-        let view = self.focused_view_title(focused);
-        let hints = self.frame_keys.hints().iter().map(|(keys, what)| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(scaled(5.))
-                .child(self.key_cap(keys))
-                .child(*what)
-        });
-        let networks = self.live_accounts().into_iter().filter_map(|i| {
-            let model = self.accounts.get(i)?;
-            let syncing = model.state == AccountState::Syncing;
-            let text = if syncing {
-                network_text(model.policy)
-            } else {
-                accounts::state_name(model.state)
-            };
-            Some(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(scaled(5.))
-                    .child(
-                        self.account_avatar(i, 14., Element::StatusBarAvatar)
-                            .debug_selector(|| format!("status-{i}-avatar")),
-                    )
-                    .child(
-                        div()
-                            .font_family(MONO)
-                            .text_size(scaled(11.))
-                            .text_color(if syncing { t.text_muted } else { t.warning })
-                            .child(text),
-                    ),
-            )
-        });
-        div()
-            .flex_none()
-            .h(scaled(STATUS_LINE))
-            .px(scaled(9.))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(12.))
-            .bg(t.background)
-            .border_t_1()
-            .border_color(t.divider)
-            .text_size(scaled(11.5))
-            .text_color(t.text_muted)
-            .child(
-                div()
-                    .flex_none()
-                    .px(scaled(7.))
-                    .py(scaled(1.))
-                    .rounded(scaled(3.))
-                    .bg(t.accent)
-                    .text_color(t.on_accent)
-                    .font_family(MONO)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(scaled(10.5))
-                    .child(view),
-            )
-            .child(
-                div()
-                    .id("status-line")
-                    .role(Role::Status)
-                    .aria_label(status.label.clone())
-                    .accessibility_id("kyubi.status")
-                    .min_w_0()
-                    .truncate()
-                    .text_color(t.text)
-                    .child(crate::emoji::text(status.drawn.clone())),
-            )
-            .children(hints)
-            .child(self.render_announcer())
-            .child(div().flex_1())
-            .children(networks)
-            .into_any_element()
-    }
-
-    /// The focused view's name for the status line.
-    fn focused_view_title(&self, panel: PanelId) -> &'static str {
-        match self.panel_kind(panel) {
-            PanelKind::View(kind) => kind.title(),
-            PanelKind::Timeline(..) => "Timeline",
-            PanelKind::Settings(_) => "Settings",
-            PanelKind::SpaceBrowser(_) => "Space",
-            PanelKind::Thread(..) => "Thread",
-            PanelKind::ThreadList(..) => "Threads",
-            PanelKind::Event(..) => "Message",
-            PanelKind::Members(..) => "Members",
-            PanelKind::Verification(_) => "Verification",
-            PanelKind::Source(..) => "Source",
-            PanelKind::Kept(_) => "Unavailable",
-        }
     }
 
     /// The colour of a group's frame, as the core decides it (UC-12, D117,

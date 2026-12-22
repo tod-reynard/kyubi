@@ -65,6 +65,7 @@ use kyubi_matrix::account::spaces::{
 };
 
 use super::space_edit::EditUi;
+use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
@@ -1504,7 +1505,7 @@ impl Workspace {
                 if matches!(outcome, Ok(Ok(()))) {
                     this.notice = Some("Joined".into());
                 } else {
-                    this.status = Some("Join failed".into());
+                    this.status = Some(StatusLine::failed("Join failed"));
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1709,8 +1710,9 @@ impl Workspace {
                     // The SDK stops at the first failure: what came before
                     // it was left.
                     _ => {
-                        this.status =
-                            Some("Leave failed; rooms listed before the failure were left".into());
+                        this.status = Some(StatusLine::failed(
+                            "Leave failed; rooms listed before the failure were left",
+                        ));
                     }
                 }
                 this.data_revision += 1;

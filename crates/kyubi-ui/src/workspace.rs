@@ -37,9 +37,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendStat
 
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
-use crate::accounts::{
-    self, AccountModel, AccountsGlobal, Marker, Reader, Text, composer, pooled_row,
-};
+use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
 use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture};
 use crate::features::FeatureState;
@@ -156,6 +154,7 @@ mod source;
 mod space_browser;
 mod space_edit;
 mod status;
+pub(crate) mod status_bar;
 mod text_dialog;
 mod text_select;
 mod thread_rows;
@@ -314,10 +313,14 @@ pub struct Workspace {
     /// What the last action said, refused or not, shown in the status line.
     status: Option<StatusLine>,
     /// A notice that is not a refusal (the screen-capture notice, D42),
-    /// shown in the status line while no refusal is, until the next
-    /// successful edit. The automation endpoint never reports it as a
-    /// refusal.
-    notice: Option<SharedString>,
+    /// shown in the status line while no refusal is, until its time is over
+    /// or the next successful edit. The automation endpoint never reports it
+    /// as a refusal.
+    notice: Option<StatusLine>,
+    /// The time the message on screen has left (D420).
+    message_clock: status_bar::MessageClock,
+    /// `appearance.status_bar` (D420), as of the last read.
+    status_bar: kyubi_settings::groups::StatusBar,
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
@@ -506,6 +509,8 @@ impl Workspace {
             zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
+            message_clock: status_bar::MessageClock::default(),
+            status_bar: kyubi_settings::groups::StatusBar::default(),
             revision: 0,
             palette: None,
             menu: None,
@@ -596,11 +601,11 @@ impl Workspace {
             // Beside what the screen-capture setting had to say, never over
             // it. The line is cut at the window's width, so a failure comes
             // first and the long notice of a hidden window last.
-            self.notice = Some(match self.notice.take() {
-                None => UNREAD_SETTINGS.into(),
-                Some(said) if said == capture::NOTICE => format!("{UNREAD_SETTINGS} {said}").into(),
-                Some(said) => format!("{said}. {UNREAD_SETTINGS}").into(),
-            });
+            self.notice = Some(StatusLine::failed(match self.notice.take() {
+                None => UNREAD_SETTINGS.to_owned(),
+                Some(said) if *said == *capture::NOTICE => format!("{UNREAD_SETTINGS} {said}"),
+                Some(said) => format!("{said}. {UNREAD_SETTINGS}"),
+            }));
         }
     }
 
@@ -621,10 +626,9 @@ impl Workspace {
         let read = match read {
             Some(Ok(group)) => CaptureRead::Value(group.exclude),
             Some(Err(_)) => {
-                self.notice = Some(
-                    "The screen-capture setting could not be read; the window stays hidden from capture"
-                        .into(),
-                );
+                self.notice = Some(StatusLine::failed(
+                    "The screen-capture setting could not be read; the window stays hidden from capture",
+                ));
                 CaptureRead::Failed
             }
             None => CaptureRead::Absent {
@@ -640,7 +644,9 @@ impl Workspace {
             }
             Ok(Capture::Shown | Capture::Unsupported) => {}
             Err(_) => {
-                self.notice = Some("The window could not be hidden from screen capture".into());
+                self.notice = Some(StatusLine::failed(
+                    "The window could not be hidden from screen capture",
+                ));
             }
         }
         cx.notify();
@@ -650,17 +656,18 @@ impl Workspace {
     /// conversions of `WindowAppearance` and `appearance.mode` are the only
     /// shell part. Without a settings store, or where the setting cannot be
     /// read, the window follows the system, the setting's default. Reads
-    /// the identity colours' switches and the focused panel's border too
-    /// (D116, D117), each its default where it cannot be read. All of them
-    /// are the window's profile's (D145). The components' theme and the
-    /// emoji face are one per process, so of two windows the last one to
-    /// apply its own wins ([Q424](../../../docs/open-questions.md)).
+    /// the identity colours' switches, the focused panel's border and the
+    /// status bar's parts too (D116, D117, D420), each its default where it
+    /// cannot be read. All of them are the window's profile's (D145). The
+    /// components' theme and the emoji face are one per process, so of two
+    /// windows the last one to apply its own wins
+    /// ([Q424](../../../docs/open-questions.md)).
     fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let os = match window.appearance() {
             WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
             WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
         };
-        let (setting, identity) = {
+        let (setting, identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
                     .0
@@ -682,9 +689,14 @@ impl Workspace {
                             .ok()
                     })
                     .unwrap_or_default(),
+                stack
+                    .as_ref()
+                    .and_then(|stack| stack.group::<kyubi_settings::groups::StatusBar>().ok())
+                    .unwrap_or_default(),
             )
         };
         self.identity_colours = identity;
+        self.status_bar = status_bar;
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
         let expand = setting.expand_palette;
@@ -807,7 +819,7 @@ impl Workspace {
                         Ok(Err(e)) => e.to_string(),
                         _ => "the account has stopped".to_owned(),
                     };
-                    this.status = Some(format!("Recovery failed: {why}").into());
+                    this.status = Some(StatusLine::failed(format!("Recovery failed: {why}")));
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -872,26 +884,26 @@ impl Workspace {
                         if let Some(form) = form {
                             this.account_not_added(form, failure, window, cx);
                         }
-                        this.status = Some(match failure {
+                        this.status = Some(StatusLine::failed(match failure {
                             AddFailure::OtherUser | AddFailure::OtherUserSignedIn => {
                                 "Login refused: the homeserver logged in another user than the \
                                  one entered"
-                                    .into()
+                                    .to_owned()
                             }
                             AddFailure::SignedIn => {
                                 "The homeserver accepted the login, but the account could not be \
                                  set up here"
-                                    .into()
+                                    .to_owned()
                             }
-                            _ => format!("Login failed: {e}").into(),
-                        });
+                            _ => format!("Login failed: {e}"),
+                        }));
                         None
                     }
                     Err(_) => {
                         if let Some(form) = form {
                             this.account_not_added(form, AddFailure::Unclear, window, cx);
                         }
-                        this.status = Some("Login failed: the task ended".into());
+                        this.status = Some(StatusLine::failed("Login failed: the task ended"));
                         None
                     }
                 }
@@ -1164,12 +1176,17 @@ impl Workspace {
             ));
         }
         if failed {
-            self.status = Some("An account marker could not be read from the settings".into());
+            self.status = Some(StatusLine::failed(
+                "An account marker could not be read from the settings",
+            ));
         } else if mute_failed {
-            self.status = Some("An account's mute could not be read from the settings".into());
+            self.status = Some(StatusLine::failed(
+                "An account's mute could not be read from the settings",
+            ));
         } else if list_failed {
-            self.status =
-                Some("The navigator's order and rows could not be read from the settings".into());
+            self.status = Some(StatusLine::failed(
+                "The navigator's order and rows could not be read from the settings",
+            ));
         }
         // What reading `key_pool.enabled` gave for each profile with an
         // account here goes to the key pool (D46), which asks the core's
@@ -1195,8 +1212,9 @@ impl Workspace {
                     reads.push((profile, EnabledRead::Value(group.enabled)));
                 } else {
                     reads.push((profile, EnabledRead::Failed));
-                    self.status =
-                        Some("key_pool.enabled could not be read from the settings".into());
+                    self.status = Some(StatusLine::failed(
+                        "key_pool.enabled could not be read from the settings",
+                    ));
                 }
             }
             pool.set_enabled_all(&reads);
@@ -3057,26 +3075,7 @@ impl Render for Workspace {
         let bottom = self.render_dock(Region::Bottom, win, cx);
         let centre_root = self.layout.root(Region::Centre);
         let centre = centre_root.map(|root| self.render_node(root, win, cx));
-        let status = self
-            .status
-            .as_ref()
-            .map(StatusLine::text)
-            .or_else(|| self.notice.clone())
-            .map_or_else(
-                || {
-                    let region = self
-                        .layout
-                        .region_of(self.layout.focus())
-                        .map_or("centre", region_name);
-                    Text::new(|reader| {
-                        format!(
-                            "{region}  {}",
-                            self.title_for(reader, self.layout.focused_panel())
-                        )
-                    })
-                },
-                |text| Text::from(text.to_string()),
-            );
+        self.time_message(window, cx);
         Self::drag_root(div().id("workspace"), cx)
             .capture_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| {
                 this.held_keys.borrow_mut().released();
@@ -3672,6 +3671,14 @@ impl Render for Workspace {
                     this.set_theme_mode(a.mode, w, cx);
                 }),
             )
+            .on_action(cx.listener(|this, a: &status_bar::actions::Toggle, w, cx| {
+                this.toggle_status_part(a.part, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &status_bar::actions::Dismiss, _, cx| {
+                    this.dismiss_message(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &nav_actions::FindRoom, w, cx| {
                 this.find_room(w, cx);
             }))
@@ -4257,7 +4264,9 @@ impl Render for Workspace {
                     )
                     .children(right),
             )
-            .child(self.render_status_line(&status))
+            // Heard, and drawn as nothing, also while the bar is hidden.
+            .child(self.render_announcer())
+            .children(self.render_status_bar(cx))
             .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())

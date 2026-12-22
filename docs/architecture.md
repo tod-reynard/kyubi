@@ -5859,7 +5859,7 @@ every account and drew internal names such as `soft_logged_out`.
   of them goes another way than directly (**proposed**): "direct" under
   each of three direct accounts tells nobody anything, and beside one on
   Tor it matters. An account that does not sync says so in plain words,
-  in the warning colour when it needs the user. At most six are drawn,
+  in the warning colour when something is wrong. At most six are drawn,
   and those that do not sync are never the ones left out (**proposed**);
   a count stands for the rest and opens the accounts.
 - **Everything in it is a button** (D25, D200). The view's name opens

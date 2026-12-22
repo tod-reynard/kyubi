@@ -94,6 +94,7 @@ impl Workspace {
             direct: browsing && self.nav.tab != Tab::Direct,
             listed: browsing.then(|| self.nav_style()),
             docks,
+            status_bar: self.status_bar.clone(),
             groups: self.layout.reading_order(Region::Centre).len(),
             tabs,
             moves: DIRECTIONS.map(|to| self.can_move(to)),
@@ -178,6 +179,7 @@ impl Workspace {
         };
 
         needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
+        needs(self.has_message(), &["status_bar::Dismiss"]);
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
         needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
         needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);

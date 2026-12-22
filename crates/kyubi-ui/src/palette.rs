@@ -213,6 +213,8 @@ pub struct Offer {
     pub listed: Option<kyubi_settings::groups::Navigator>,
     /// The docks that hold something.
     pub docks: Vec<Side>,
+    /// The parts of the status bar that are on.
+    pub status_bar: kyubi_settings::groups::StatusBar,
     /// How many groups the centre has.
     pub groups: usize,
     /// The focused group's tabs that are not in front.

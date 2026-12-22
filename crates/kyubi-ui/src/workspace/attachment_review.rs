@@ -56,6 +56,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review};
 
 use super::send_as::PendingSend;
+use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Text};
 
@@ -218,7 +219,7 @@ impl Workspace {
                 if let Ok((bytes, name)) = read {
                     this.open_review(panel, bytes, name, window, cx);
                 } else {
-                    this.status = Some("The file could not be read".into());
+                    this.status = Some(StatusLine::failed("The file could not be read"));
                     this.data_revision += 1;
                     cx.notify();
                 }

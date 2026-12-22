@@ -447,6 +447,46 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.status_bar.accounts": {
+      "type": "boolean",
+      "title": "Show accounts",
+      "description": "Each account, with its state when it is not connected.",
+      "markdownDescription": "Each account, with its state when it is not connected.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.keep_messages": {
+      "type": "boolean",
+      "title": "Keep messages",
+      "description": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+      "markdownDescription": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.keys": {
+      "type": "boolean",
+      "title": "Show keys",
+      "description": "A few keys that lead on from where the keyboard is.",
+      "markdownDescription": "A few keys that lead on from where the keyboard is.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.shown": {
+      "type": "boolean",
+      "title": "Show the status bar",
+      "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+      "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.zoom": {
       "type": "integer",
       "minimum": 50,
@@ -1811,6 +1851,46 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "status_bar.accounts": {
+          "type": "boolean",
+          "title": "Show accounts",
+          "description": "Each account, with its state when it is not connected.",
+          "markdownDescription": "Each account, with its state when it is not connected.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.keep_messages": {
+          "type": "boolean",
+          "title": "Keep messages",
+          "description": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+          "markdownDescription": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.keys": {
+          "type": "boolean",
+          "title": "Show keys",
+          "description": "A few keys that lead on from where the keyboard is.",
+          "markdownDescription": "A few keys that lead on from where the keyboard is.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.shown": {
+          "type": "boolean",
+          "title": "Show the status bar",
+          "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+          "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "zoom": {
           "type": "integer",
           "minimum": 50,
@@ -2141,6 +2221,52 @@ expression: s
               "title": "Verification avatar",
               "description": "An account's fallback avatar in the verification panel.",
               "markdownDescription": "An account's fallback avatar in the verification panel.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "status_bar": {
+          "type": "object",
+          "properties": {
+            "accounts": {
+              "type": "boolean",
+              "title": "Show accounts",
+              "description": "Each account, with its state when it is not connected.",
+              "markdownDescription": "Each account, with its state when it is not connected.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "keep_messages": {
+              "type": "boolean",
+              "title": "Keep messages",
+              "description": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+              "markdownDescription": "A message stays until it is dismissed or another takes its place.\nOff, it leaves after 6 to 20 seconds, by its length; what failed\nalways stays.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "keys": {
+              "type": "boolean",
+              "title": "Show keys",
+              "description": "A few keys that lead on from where the keyboard is.",
+              "markdownDescription": "A few keys that lead on from where the keyboard is.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "shown": {
+              "type": "boolean",
+              "title": "Show the status bar",
+              "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+              "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",

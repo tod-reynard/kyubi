@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use eyeball_im::{Vector, VectorDiff};
 use gpui::{
     AnyElement, App, Bounds, Context, Element, ElementId, GlobalElementId, InspectorElementId,
-    IntoElement, LayoutId, ParentElement, Pixels, Role, SharedString, Task, Window, div,
+    IntoElement, LayoutId, Pixels, Role, SharedString, Task, Window, div,
 };
 use kyubi_core::announce::{
     Announcement, Announcer, CarriedRow, Focus, Heard, HeldRow, KeyMove, Politeness, RowDivider,
@@ -79,11 +79,9 @@ impl Element for LiveRegion {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, AnyElement) {
-        // Drawn as one small line of text, so a sighted user sees what a
-        // screen reader is told.
-        let mut inner = div()
-            .child(crate::emoji::text(self.text.clone()))
-            .into_any_element();
+        // Nothing is drawn: what a screen reader is told, a sighted user
+        // sees as the message itself (D420).
+        let mut inner = div().into_any_element();
         let layout = inner.request_layout(window, cx);
         (layout, inner)
     }

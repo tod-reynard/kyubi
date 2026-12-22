@@ -3258,3 +3258,39 @@ found is answered under I or V, which would have come before it.
   list. It does not exist.
 - **Regression test**: `emoji::tests::the_newest_emoji_are_emoji`.
 - **Fixed by**: this entry's commit (D212).
+
+### B360. 2026-12-22, a refusal stands in the status bar long after its cause
+
+- **Found by**: the owner, who asked for work on the bar, and an agent
+  that used the app and reported what stood in it.
+- **Where**: `kyubi-ui::workspace`, unverified shell.
+- **What goes wrong**: a message stays until the next action that edits
+  something. After `enter` on a filter that matches no room, "Refused:
+  no room selected" stands over the panel's name while the filter is
+  cleared, rooms are read and time goes by.
+- **Since**: the status line's first version.
+- **Would have caught it first**: an idle run judged by "what the window
+  says is true now": after each action, let an hour pass and compare the
+  bar with that of a fresh window over the same state. It does not
+  exist.
+- **Regression test**:
+  `view_tests::status_bar::a_message_leaves_after_its_time_and_a_failure_stays`.
+- **Fixed by**: this entry's commit (D420).
+
+### B361. 2026-12-22, the status bar draws the names the code has for an account's state
+
+- **Found by**: an agent reading the code for D420.
+- **Where**: `kyubi-ui::workspace::chrome`, unverified shell.
+- **What goes wrong**: an account that does not sync is drawn with its
+  state's name in the code, such as `soft_logged_out` or
+  `waiting_for_tor`, which tells the user neither what is wrong nor what
+  to do.
+- **Since**: not looked up.
+- **Would have caught it first**: a walk through every state of every
+  view model, judged by "no drawn text holds an underscore between two
+  letters" outside messages, identifiers and code. It does not exist.
+- **Regression test**: none of its own; the words are a match over every
+  state in `workspace/status_bar.rs`, and
+  `view_tests::status_bar::accounts_speak_up_only_with_something_to_say`
+  checks when one is drawn.
+- **Fixed by**: this entry's commit (D420).

@@ -10877,6 +10877,17 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] A status bar that says where you are, what just happened and how
+      each account is (the owner's request, 2026-12-22;
+      [D420](docs/architecture.md#decision-records),
+      [The status bar](docs/ui-and-keyboard.md#the-status-bar)). Done
+      2026-12-22: every part is a button, messages leave after 6 to 20
+      seconds and failures stay, an account speaks up only with
+      something to say, and a right click hides the keys, the accounts
+      or the bar. Rules in `kyubi_core::status_bar`, proved. Tested:
+      `view_tests/status_bar.rs`; looked at in the running app in light
+      and dark, from 500 to 2400 pixels, and with the server gone.
+
 - [x] Copies refused to automation outside a fixture session
       ([D156](docs/architecture.md#decision-records), Q440). Done
       2026-12-22: `kyubi_ui::clipboard::withhold`, which the endpoint

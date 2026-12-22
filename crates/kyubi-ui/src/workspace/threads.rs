@@ -1698,7 +1698,9 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 if !matches!(outcome, Ok(Ok(()))) {
-                    this.status = Some("The thread subscription could not be changed".into());
+                    this.status = Some(StatusLine::failed(
+                        "The thread subscription could not be changed",
+                    ));
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1751,7 +1753,7 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 if !matches!(outcome, Ok(Ok(()))) {
-                    this.status = Some("The thread could not be marked read".into());
+                    this.status = Some(StatusLine::failed("The thread could not be marked read"));
                 }
                 this.data_revision += 1;
                 cx.notify();
