@@ -3554,3 +3554,25 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed before the commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the end-to-end tests of room settings and thread receipts, slips
+
+- **Check**: the `e2e` job (real tier) of the shared landing run on
+  `3b69fcc4`, which held the sealed room settings (D146).
+- **Change under test**: the sealed room settings.
+- **What failed**:
+  `room_settings::a_rooms_own_flag_value_comes_back_by_room_key` hung
+  until the job's limit, and
+  `threads::a_thread_is_listed_read_replied_to_and_marked_read` found no
+  receipt on the peer's side.
+- **Cause**: both tests still relied on the old behaviour. An account
+  with a settings route now starts once the store has taken its sealed
+  text, and the first test served its requests only after the login. A
+  thread's receipt now asks for the room's setting (B98), and the second
+  test had no route to answer, so the receipt was private.
+- **Bug**: none in the app.
+- **Follow-up**: the first test serves before the login; the second
+  answers that receipts are public, as `receipts.rs` does. The real tier
+  had not been run on the branch, only the mock and gui tiers: a change
+  to the account's start or its receipts needs it before landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.

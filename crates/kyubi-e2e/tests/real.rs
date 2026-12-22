@@ -23,6 +23,7 @@ use kyubi_e2e_peer::{Fixture, Peer};
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, SessionWriter,
 };
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, SendState, TimelineRow};
 use kyubi_matrix::account::spaces::HierarchyUpdate;
 use kyubi_matrix::account::{AccountDirs, ClientSpec, login_password, url_parts};
@@ -30,6 +31,26 @@ use kyubi_matrix::storage::{
     AcctId, FileStore, NetworkPolicy, SecretStore, SessionPlace, StoreKey,
 };
 use tokio::sync::{mpsc, oneshot};
+
+/// A settings route that makes read receipts public in every room, so that
+/// a peer sees kyubi's. Without a route they are private.
+pub(crate) fn public_receipts() -> RoomSettingsLookups {
+    let (lookups, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let answer = lookup
+                .keys
+                .iter()
+                .map(|k| (k == "privacy.receipts.public").then(|| serde_json::json!(true)))
+                .collect();
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    lookups
+}
 
 pub(crate) fn fixture() -> Fixture {
     let path = std::env::var_os("KYUBI_E2E_FIXTURE")
@@ -201,7 +222,7 @@ impl Kyubi {
         role: &str,
         name: &str,
         threading: kyubi_matrix::account::Threading,
-        room_settings: Option<kyubi_matrix::account::room_settings::RoomSettingsLookups>,
+        room_settings: Option<RoomSettingsLookups>,
     ) -> Self {
         let user = fixture
             .user(role)
@@ -226,7 +247,7 @@ impl Kyubi {
         password: &str,
         name: &str,
         threading: kyubi_matrix::account::Threading,
-        room_settings: Option<kyubi_matrix::account::room_settings::RoomSettingsLookups>,
+        room_settings: Option<RoomSettingsLookups>,
     ) -> Self {
         let root =
             TempRoot(std::env::temp_dir().join(format!("kyubi-t1a-{name}-{}", fixture.run_id)));
