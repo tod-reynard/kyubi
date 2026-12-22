@@ -1462,6 +1462,33 @@ What M6 built is under Done. What is left of the rules in
       setting. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
 
+- [ ] Docks and the centre's edits, component 61 (DK-1 to DK-5;
+      [verification.md §61](docs/verification.md#61-docks-and-the-centres-edits),
+      [D160](docs/architecture.md#decision-records)): the spec of
+      `Layout::centre_answer` was frozen on 2026-12-21 (ledger entry
+      "Docks and the centre's edits, not verified"). The caller is
+      `kyubi-ui`'s `workspace.rs`, before each edit D160 lists. Left:
+      the verus-auditor's audit
+      ([D89](docs/architecture.md#decision-records)), the verus-prover's
+      body and the proof of DK-4's lemma, and the independent mutation
+      pass ([D84](docs/architecture.md#decision-records)) over the
+      misreadings and slips the ledger entry plans. Done when all three
+      are, with each finding and survivor answered.
+
+- [ ] The docks' property test (DK-1 to DK-4;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-ui`, written from D160's
+      sentences without reading `docks`' specification functions: with
+      focus in the centre and in each of the three docks (one tab,
+      several tabs, several groups; shown and auto-hidden; zoomed), each
+      action D160 lists either runs, or changes nothing and puts the
+      dock's name in the status line, the regions built through a
+      `match` with no wildcard; the close key in the navigator leaves
+      its dock shown; and in a dock, switching tabs, zooming, moving a
+      panel out and in, resizing, hiding, and closing a panel by its
+      name still work. Done when the test exists, fails on the frozen
+      spec's stub and passes on the proved body.
+
 - [ ] The room order's property test, and the tab of direct messages'
       (RO-1 to RO-8, RL-10, RL-11, RL-14, RL-23 and RT-8;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),

@@ -97,6 +97,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [50. Emoji presentation](#50-emoji-presentation)
   - [55. Settings search](#55-settings-search)
   - [58. The log table's order](#58-the-log-tables-order)
+  - [61. Docks and the centre's edits](#61-docks-and-the-centres-edits)
   - [70. Room order](#70-room-order)
   - [74. Interface zoom](#74-interface-zoom)
 - [Order of work](#order-of-work)
@@ -173,6 +174,7 @@ attempt, successful or not, is recorded in
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
+| 61 | Docks and the centre's edits | `kyubi-core::layout` | DK-1 to DK-5 | An edit meant for the centre's tab groups runs on no tab group of a dock, and the answer names the dock; on a group of the centre, and on an ID that names no live tab group, the layout's own rules decide ([D160](architecture.md#decision-records)); specified 2026-12-21, not verified yet |
 | 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-8 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22 |
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 
@@ -483,6 +485,7 @@ existing one:
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
+| Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 
 #### Decisions without a section yet
@@ -22678,6 +22681,102 @@ decides and D155 describes.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 61. Docks and the centre's edits
+
+**Purpose.** The owner reported on 2026-12-21 that the keys which close
+and split the centre's tab groups do the same in a dock, and that this
+surprises ([D160](architecture.md#decision-records)). While focus is in
+a dock, closing the focused tab, its group, the group's other tabs or
+the region's other groups, splitting, splitting out and collapsing now
+do nothing, and the status line names the dock. This component answers
+the one question behind that, over the layout of
+[component 1](#1-workspace-and-layout-tree): may an edit meant for the
+centre's groups run on this group, or which dock is the group in? It is
+`kyubi-core::layout`'s `docks` module. As with
+[component 43](#43-the-navigators-sidebar), no edit, invariant or proof
+of component 1 changes: `Layout` refuses nothing for a dock's sake, and
+the shell asks first.
+
+**Specified**, 2026-12-21, and not proved yet (ledger entry "Docks and
+the centre's edits, not verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub enum CentreAnswer { Run, Dock(Region) }
+
+impl Layout {
+    pub fn centre_answer(&self, group: NodeId) -> (r: CentreAnswer)
+        ensures r == spec_centre_answer(self@.now, group), /* and the clauses below */;
+}
+```
+
+**What a caller must give.** The shell asks about the tab group that
+holds focus, on the layout it runs the edit on, before each of the seven
+kinds of edit D160 lists, and before no other. On `Run` it runs the
+edit, and first asks `sidebar_answer` where it did before. On `Dock` it
+changes nothing and names the dock. `split_out` and the close of the
+focused tab name a panel; the group asked about is the one that holds
+it. An action that names the panel to close (`panel::Close { panel }`)
+does not ask.
+
+**Properties.**
+
+- DK-1. A dock's group is the dock's. The answer is `Dock(d)` exactly
+  when the ID names a live tab group in region `d` and `d` is not the
+  centre. Whether the dock is shown, hidden or set to auto-hide, how
+  many groups it has, and what they show make no difference. Second
+  statement: the clause of `centre_answer` that gives the answer region
+  by region.
+- DK-2. Everything else runs. A tab group of the centre is answered by
+  `Run`, and so is an ID that names no live tab group, a split's
+  included, which the layout then refuses (LT-10). Second statement: the
+  centre's case of the same clause, and the literal clause for an ID
+  that names no tab group.
+- DK-3. As the shell asks it. Asked about the focused group, the answer
+  is `Run` exactly when focus is in the centre: focus is always on a
+  live tab group (WF-8), so `Run` never stands for a stale ID there. Its
+  own literal clause, which follows from DK-1, DK-2 and the layout's
+  invariant.
+- DK-4. The navigator's sidebar is a dock's group. While the sidebar
+  stands (SB-1), its group is answered by the left dock, so the close
+  key in the navigator no longer reaches the answer that hides the dock
+  (SB-4). Stated by `lemma_dk4_the_sidebar_is_a_docks`, a second
+  statement of DK-1 on D160's own example.
+- DK-5. Totality. `centre_answer` has no precondition, changes nothing
+  and does not panic. The signature states it.
+
+**Readings chosen**, where the design is silent:
+
+1. The answer does not depend on which edit is asked about. D160 gives
+   one list, and every edit in it is refused alike, so the function
+   takes no edit, and the shell keeps the list.
+2. An ID that names no live tab group runs, so that the layout says why
+   it refuses it, as in SB-5. The shell asks about the focused group,
+   which is never stale (DK-3).
+3. An edit that would change nothing is refused too: closing the other
+   tabs of a dock's group that has one tab names the dock, where the
+   layout would have succeeded and changed nothing.
+4. A zoomed group of a dock is still the dock's.
+5. The type is named for the centre's edits. The glossary has panels and
+   no panes, so it is not `PaneAnswer`.
+
+**Not proved.**
+
+- That the shell asks before each of the seven kinds of edit and before
+  no other, carries out the answer, and asks about the group that holds
+  focus. The property test is to cover it
+  ([Property tests in the shell](#property-tests-in-the-shell)).
+- That an edit which runs on a group of the centre leaves the docks as
+  they are: that is component 1's (LT-15 for the edits that act on a
+  whole region).
+- That the second question is then settled. For a split, a split-out, a
+  collapse and a close of what is in the centre, `sidebar_answer` always
+  answers `Run`: by its literal clauses (SB-3, SB-4) it does otherwise
+  only for what is in the left dock. No lemma says so.
+
+**Effort.** Small; the ledger entry gives what was measured.
+
 ### 70. Room order
 
 **Purpose.** The navigator's rooms are sorted as the user chooses: by
@@ -23113,6 +23212,7 @@ island lands.
 | Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |
 | Settings search | `kyubi-ui` | Not built: `settings_listed` and `nearest_scope` are proved (2026-12-21). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The settings search's property test"), for neither Verus role ([D77](architecture.md#decision-records)): random queries of plain words and `@` words, parted by spaces and tabs, over random settings with small alphabets, against a reference written from D150 with the standard library (`split`, `str::contains`, `str::starts_with`); D150's tags typed one character at a time; and every list of up to five scopes with every edited place, one past the end included, against D150's sentence on the nearest scope that may hold a setting |
 | The log table's order | `kyubi-ui` | Planned, by neither Verus role ([D77](architecture.md#decision-records)): `log_order_tests.rs`, written from D155 and ui-and-keyboard.md's table of columns without reading the specification functions, against the standard library's stable sort: every column both ways, records of no account and of an empty one, equal texts, prefixes, text outside ASCII, equal sequence numbers; and the presses and steps from every sort. An open item of [TODO.md](../TODO.md) ("The second checks of the log table's order and of LR-13") |
+| Docks and the centre's edits | `kyubi-ui` | Not built: `centre_answer` is specified and frozen (2026-12-21) and not proved. The test is an open item of [TODO.md](../TODO.md) ("The docks' property test"), for neither Verus role ([D77](architecture.md#decision-records)), from D160: each action D160 lists, with focus in the centre and in each dock, and what still works in a dock |
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 
 Each trusted library specification of a verified island is exercised the
