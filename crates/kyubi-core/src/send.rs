@@ -4,7 +4,7 @@
 //! a typing notice, and whether an account's actor may send a message.
 //!
 //! Component 9 of [verification.md](../../../docs/verification.md),
-//! properties SA-1 to SA-15. Two decisions keep an account from acting in
+//! properties SA-1 to SA-17. Two decisions keep an account from acting in
 //! another account's name (D11), and both answers are capability tokens
 //! (D15):
 //!
@@ -15,7 +15,10 @@
 //!   active, a typing notice while the panel's composer has focus with a
 //!   draft that is not empty. `kyubi-ui` builds a [`FocusFacts`] from the
 //!   focused panel, asks, and hands the [`ReceiptPermit`] to the account's
-//!   actor, which takes it by value.
+//!   actor, which takes it by value. The actor then asks [`receipt_check`]
+//!   with its own account, and only the [`OwnReceipt`] it answers with says
+//!   what to send: a permit in the wrong actor's hands sends nothing
+//!   (SA-16).
 //! - [`send_check`]: an account's actor sends a message, reply, edit or
 //!   reaction only when the command names the actor's own account, that
 //!   account has joined the room, a relation's target event is of the same
@@ -39,15 +42,18 @@
 //! [`ReceiptWatch::step`] reads the focus after every change and hands out
 //! a read permit once for a context and its newest row, a typing permit
 //! when the focused draft changed, and the account whose typing notice has
-//! lost its permit and is to be ended.
+//! lost its permit and is to be ended. The end goes out as a
+//! [`TypingStop`], which names its account as a permit does, and the actor
+//! asks [`typing_end`] before it ends anything (SA-17).
 //!
 //! Which send waits behind a panel's confirmation is decided here too:
 //! [`hold_send`] keeps the send that waits there and hands back the one that
 //! arrives, as refused; with none waiting, the send that arrives waits
 //! (SA-15, D70).
 //!
-//! A panel's account is the layout's interned account, and an actor's
-//! account is its `acct-id`'s number, as the key pool names it. Rooms and
+//! A panel's account is the layout's interned account, by which `kyubi-ui`
+//! finds the actor, and an actor's account is its `acct-id`'s number, as
+//! the key pool names it. A panel's context carries both. Rooms and
 //! threads are the shell's interned keys: nothing here holds a Matrix
 //! identifier.
 use crate::key_pool::AcctId;
@@ -201,12 +207,32 @@ pub closed spec fn spec_read_after(focus: FocusFacts, newest: Option<u64>) -> Op
     }
 }
 
+/// SA-16. Whether an actor may spend a receipt permit: exactly when the
+/// `acct-id` the permit names is the actor's own.
+pub closed spec fn spec_own_receipt(permit: ReceiptModel, actor: AcctId) -> bool {
+    permit.context.acct == actor
+}
+
+/// SA-17. What an actor does about its typing notice, which is on in the
+/// room `on` or nowhere, when it is handed the end of one. An end that names
+/// another account does nothing. An end that names the actor's own account
+/// ends the notice that is on, whatever its room.
+pub closed spec fn spec_typing_end(on: Option<u64>, stop: StopModel, actor: AcctId) -> TypingEnd {
+    if stop.acct != actor {
+        TypingEnd::NotOwnAccount
+    } else if on is Some {
+        TypingEnd::End
+    } else {
+        TypingEnd::NoneOn
+    }
+}
+
 /// SA-14. The account and room a typing permit is issued for under a focus
 /// state, if one is: the focused panel's.
 pub closed spec fn spec_typing_here(focus: FocusFacts) -> Option<TypingOn> {
     match focus.panel {
         Some(panel) => if spec_receipt_allowed(focus, panel, ReceiptKind::Typing) {
-            Some(TypingOn { account: panel.account, room: panel.room })
+            Some(TypingOn { account: panel.account, acct: panel.acct, room: panel.room })
         } else {
             None
         },
@@ -242,7 +268,7 @@ pub closed spec fn spec_watch_step(
         },
         read: read is Some && read != watch.read,
         stop_typing: if stop {
-            Some(watch.typing->0.account)
+            Some(StopModel { account: watch.typing->0.account, acct: watch.typing->0.acct })
         } else {
             None
         },
@@ -324,8 +350,12 @@ pub enum ReceiptKind {
 /// timeline, or a thread panel.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PanelContext {
-    /// The panel's account.
+    /// The panel's account, as the layout interns it: what `kyubi-ui` finds
+    /// the account's actor by.
     pub account: AcctRef,
+    /// The same account by its `acct-id`: what the actor knows itself by
+    /// (SA-16).
+    pub acct: AcctId,
     /// The panel's room, as an interned key.
     pub room: u64,
     /// The thread a thread panel shows, as an interned key, and `None` for
@@ -361,6 +391,9 @@ pub ghost struct ReceiptModel {
 /// The permission to send one read receipt or one typing notice for a
 /// context. Its fields are private and it cannot be copied: the only way to
 /// one is [`receipt_permit`], and the actor's call takes it by value (SA-7).
+/// Outside this crate it says only which account it is for. The actor learns
+/// what to send from the [`OwnReceipt`] that [`receipt_check`] turns it into
+/// (SA-16).
 pub struct ReceiptPermit {
     /// The context the receipt or notice is for.
     context: PanelContext,
@@ -393,7 +426,8 @@ impl ReceiptPermit {
         spec_receipt_allowed(self._issued@, self@.context, self@.kind)
     }
 
-    /// The account that sends the receipt or notice.
+    /// The account that sends the receipt or notice, as the layout interns
+    /// it: whose actor the permit is handed to.
     ///
     /// SA-7: the permit satisfies its invariant.
     pub fn account(&self) -> (account: AcctRef)
@@ -408,7 +442,7 @@ impl ReceiptPermit {
     }
 
     /// The room the receipt or notice is for.
-    pub fn room(&self) -> (room: u64)
+    pub(crate) fn room(&self) -> (room: u64)
         ensures
             room == self@.context.room,
             spec_receipt_allowed(self.issued_under(), self@.context, self@.kind),
@@ -421,7 +455,7 @@ impl ReceiptPermit {
 
     /// The thread a read receipt marks read, and `None` for the room's main
     /// timeline (D61).
-    pub fn thread(&self) -> (thread: Option<u64>)
+    pub(crate) fn thread(&self) -> (thread: Option<u64>)
         ensures
             thread == self@.context.thread,
             spec_receipt_allowed(self.issued_under(), self@.context, self@.kind),
@@ -433,7 +467,7 @@ impl ReceiptPermit {
     }
 
     /// Whether the permit is for a read receipt or a typing notice.
-    pub fn kind(&self) -> (kind: ReceiptKind)
+    pub(crate) fn kind(&self) -> (kind: ReceiptKind)
         ensures
             kind == self@.kind,
             spec_receipt_allowed(self.issued_under(), self@.context, self@.kind),
@@ -443,6 +477,131 @@ impl ReceiptPermit {
         }
         self.kind
     }
+}
+
+/// A receipt permit in the hands of the account it names: what the actor's
+/// calls for a read receipt and a typing notice take (SA-16). Its fields are
+/// private and it cannot be copied: the only way to one is
+/// [`receipt_check`].
+pub struct OwnReceipt {
+    /// The permit it was made from.
+    permit: ReceiptPermit,
+    /// The actor's own account. It is ghost state, erased from the built
+    /// code; the underscore tells rustc the field is unread there on
+    /// purpose.
+    _actor: Ghost<AcctId>,
+}
+
+impl View for OwnReceipt {
+    type V = ReceiptModel;
+
+    closed spec fn view(&self) -> ReceiptModel {
+        self.permit@
+    }
+}
+
+impl OwnReceipt {
+    /// The focus state the permit was issued under.
+    pub closed spec fn issued_under(self) -> FocusFacts {
+        self.permit.issued_under()
+    }
+
+    /// The account whose actor holds the permit.
+    pub closed spec fn held_by(self) -> AcctId {
+        self._actor@
+    }
+
+    /// SA-16. The permit names the account of the actor that holds it.
+    #[verifier::type_invariant]
+    spec fn of_the_account_it_names(self) -> bool {
+        self@.context.acct == self._actor@
+    }
+
+    /// The room the receipt or notice is for.
+    ///
+    /// SA-7, SA-16: the permit was issued for the focused panel, and that
+    /// panel's account is the actor's own.
+    pub fn room(&self) -> (room: u64)
+        ensures
+            room == self@.context.room,
+            spec_receipt_allowed(self.issued_under(), self@.context, self@.kind),
+            self@.context.acct == self.held_by(),
+    {
+        // A stub (D77): the code and its proof are the verus-prover's.
+        0
+    }
+
+    /// The thread a read receipt marks read, and `None` for the room's main
+    /// timeline (D61).
+    pub fn thread(&self) -> (thread: Option<u64>)
+        ensures
+            thread == self@.context.thread,
+            spec_receipt_allowed(self.issued_under(), self@.context, self@.kind),
+            self@.context.acct == self.held_by(),
+    {
+        // A stub (D77).
+        None
+    }
+
+    /// Whether the permit is for a read receipt or a typing notice.
+    pub fn kind(&self) -> (kind: ReceiptKind)
+        ensures
+            kind == self@.kind,
+            spec_receipt_allowed(self.issued_under(), self@.context, self@.kind),
+            self@.context.acct == self.held_by(),
+    {
+        // A stub (D77).
+        ReceiptKind::Typing
+    }
+}
+
+/// What a [`TypingStop`] names.
+pub ghost struct StopModel {
+    /// The account, as the layout interns it.
+    pub account: AcctRef,
+    /// The account's `acct-id`.
+    pub acct: AcctId,
+}
+
+/// The end of an account's typing notice, for the account's actor to carry
+/// out (SA-14, SA-17). Its fields are private and it cannot be copied: only
+/// [`ReceiptWatch::step`] makes one, and [`typing_end`] takes it by value.
+pub struct TypingStop {
+    /// The account, as the layout interns it.
+    account: AcctRef,
+    /// The account's `acct-id`.
+    acct: AcctId,
+}
+
+impl View for TypingStop {
+    type V = StopModel;
+
+    closed spec fn view(&self) -> StopModel {
+        StopModel { account: self.account, acct: self.acct }
+    }
+}
+
+impl TypingStop {
+    /// The account whose notice is ended, as the layout interns it: whose
+    /// actor the end is handed to.
+    pub fn account(&self) -> (account: AcctRef)
+        ensures
+            account == self@.account,
+    {
+        // A stub (D77).
+        AcctRef::new(0)
+    }
+}
+
+/// What an actor does when it is handed the end of a typing notice (SA-17).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TypingEnd {
+    /// End the notice that is on.
+    End,
+    /// The account has no notice on: there is nothing to end.
+    NoneOn,
+    /// The end names another account: nothing is sent.
+    NotOwnAccount,
 }
 
 /// An (account, room) as an account's actor names it: the account by its
@@ -538,6 +697,8 @@ pub struct ReadMark {
 pub struct TypingOn {
     /// The account whose actor turned the notice on.
     pub account: AcctRef,
+    /// That account's `acct-id`.
+    pub acct: AcctId,
     /// The room, as an interned key.
     pub room: u64,
 }
@@ -557,7 +718,7 @@ pub ghost struct WatchStep {
     /// Whether a read permit is handed out.
     pub read: bool,
     /// The account whose typing notice is ended first.
-    pub stop_typing: Option<AcctRef>,
+    pub stop_typing: Option<StopModel>,
     /// Whether a typing permit is handed out.
     pub typing: bool,
 }
@@ -567,8 +728,9 @@ pub ghost struct WatchStep {
 pub struct ReceiptAsks {
     /// A read permit to hand to the actor of the account it names.
     pub read: Option<ReceiptPermit>,
-    /// The account whose actor is told to end its typing notice.
-    pub stop_typing: Option<AcctRef>,
+    /// The end of a typing notice, to hand to the actor of the account it
+    /// names.
+    pub stop_typing: Option<TypingStop>,
     /// A typing permit to hand to the actor of the account it names.
     pub typing: Option<ReceiptPermit>,
 }
@@ -786,6 +948,53 @@ pub fn receipt_permit(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind)
     } else {
         None
     }
+}
+
+/// Decides whether an actor may spend a receipt permit it was handed:
+/// `actor` is the actor's own account. The actor asks before it does
+/// anything else with the permit.
+///
+/// - SA-16: the answer is the permit to send by exactly when the `acct-id`
+///   the permit names is the actor's own, whatever its kind, its room and
+///   the layout's name for its account. It allows what the permit allows and
+///   nothing else. Otherwise there is none, the permit is spent, and the
+///   actor sends nothing.
+/// - SA-8: the function has no precondition and never panics.
+pub fn receipt_check(permit: ReceiptPermit, actor: AcctId) -> (own: Option<OwnReceipt>)
+    ensures
+        own is Some <==> spec_own_receipt(permit@, actor),
+        // SA-16. Exactly the account the permit names.
+        own is Some <==> permit@.context.acct == actor,
+        own matches Some(o) ==> o@ == permit@ && o.issued_under() == permit.issued_under()
+            && o.held_by() == actor,
+        // SA-16. What is sent is sent by the focused panel's account.
+        own is Some <==> (permit.issued_under().panel matches Some(panel) && panel.acct == actor),
+{
+    // A stub (D77): the code and its proof are the verus-prover's.
+    None
+}
+
+/// Decides what an actor does when it is handed the end of a typing notice.
+/// `on` is the room the account's notice is on in, as an interned key, or
+/// none, and `actor` is the actor's own account.
+///
+/// - SA-17: an end that names another account ends nothing, and nothing is
+///   sent. One that names the actor's own ends the notice that is on,
+///   whatever its room, and does nothing when none is.
+/// - SA-8: the function has no precondition and never panics.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the stop is spent, so that one end ends one notice"
+)]
+pub fn typing_end(on: Option<u64>, stop: TypingStop, actor: AcctId) -> (end: TypingEnd)
+    ensures
+        end == spec_typing_end(on, stop@, actor),
+        end is NotOwnAccount <==> stop@.acct != actor,
+        end is End <==> stop@.acct == actor && on is Some,
+        end is NoneOn <==> stop@.acct == actor && on is None,
+{
+    // A stub (D77).
+    TypingEnd::NotOwnAccount
 }
 
 /// Decides whether an account's actor may send a command: a message, or a
@@ -1046,12 +1255,18 @@ impl ReceiptWatch {
         ensures
             final(self)@ == spec_watch_step(old(self)@, focus, newest, draft_changed).watch,
             asks.read is Some == spec_watch_step(old(self)@, focus, newest, draft_changed).read,
-            asks.stop_typing == spec_watch_step(
+            asks.stop_typing is Some <==> spec_watch_step(
                 old(self)@,
                 focus,
                 newest,
                 draft_changed,
-            ).stop_typing,
+            ).stop_typing is Some,
+            asks.stop_typing matches Some(stop) ==> spec_watch_step(
+                old(self)@,
+                focus,
+                newest,
+                draft_changed,
+            ).stop_typing == Some(stop@),
             asks.typing is Some == spec_watch_step(old(self)@, focus, newest, draft_changed).typing,
             // SA-13. A read permit is the focused panel's, and is new.
             asks.read matches Some(permit) ==> focus.panel == Some(permit@.context)
@@ -1062,6 +1277,9 @@ impl ReceiptWatch {
             // of its draft.
             asks.typing matches Some(permit) ==> focus.panel == Some(permit@.context)
                 && permit@.kind is Typing && draft_changed,
+            // SA-14, SA-17. An end names the account whose notice was on.
+            asks.stop_typing matches Some(stop) ==> old(self)@.typing matches Some(on)
+                && stop@.account == on.account && stop@.acct == on.acct,
             // SA-14. The notice noted as on has its permit.
             final(self)@.typing is Some ==> final(self)@.typing == spec_typing_here(focus),
     {
@@ -1092,7 +1310,9 @@ impl ReceiptWatch {
         // The typing notice: ended where its permit is gone, and turned on
         // by a change of the focused draft.
         let here = match (&typing_permit, focus.panel) {
-            (Some(_), Some(panel)) => Some(TypingOn { account: panel.account, room: panel.room }),
+            (Some(_), Some(panel)) => Some(
+                TypingOn { account: panel.account, acct: panel.acct, room: panel.room },
+            ),
             _ => None,
         };
         let stop_typing = match self.typing {
@@ -1105,7 +1325,7 @@ impl ReceiptWatch {
                     None
                 } else {
                     self.typing = None;
-                    Some(on.account)
+                    Some(TypingStop { account: on.account, acct: on.acct })
                 }
             },
             None => None,
@@ -1168,8 +1388,9 @@ pub fn receipt_public(read: PrivacyRead) -> (public: bool)
 ///   that same room and is turned on again. So an account has at most one
 ///   typing notice on, none is turned on without a typing permit, and none
 ///   stays on once typing notices are off or their setting is unread.
+/// - SA-16: the permit is one [`receipt_check`] gave this account's actor.
 /// - SA-8: the function has no precondition and never panics.
-pub fn typing_step(on: Option<u64>, permit: &ReceiptPermit, read: PrivacyRead) -> (step: TypingStep)
+pub fn typing_step(on: Option<u64>, permit: &OwnReceipt, read: PrivacyRead) -> (step: TypingStep)
     ensures
         step == spec_typing_step(on, permit@, read),
         step.start <==> permit@.kind is Typing && read == PrivacyRead::Value(true),
@@ -1185,6 +1406,7 @@ pub fn typing_step(on: Option<u64>, permit: &ReceiptPermit, read: PrivacyRead) -
         PrivacyRead::Value(value) => value,
         PrivacyRead::Failed | PrivacyRead::Absent => false,
     };
+    let permit = &permit.permit;
     let start = allowed && matches!(permit.kind, ReceiptKind::Typing);
     let stop = match on {
         None => false,
@@ -1339,8 +1561,8 @@ pub proof fn lemma_sa1_focused_context_only(
             kind,
         ),
         spec_receipt_allowed(focus, asked, kind) ==> (focus.panel matches Some(panel)
-            && panel.account == asked.account && panel.room == asked.room && panel.thread
-            == asked.thread),
+            && panel.account == asked.account && panel.acct == asked.acct && panel.room
+            == asked.room && panel.thread == asked.thread),
         focus.panel is None ==> !spec_receipt_allowed(focus, asked, kind),
 {
 }
@@ -1375,7 +1597,7 @@ pub proof fn lemma_sa3_one_account(
             focus,
             second,
             second_kind,
-        ) ==> first == second && first.account == second.account,
+        ) ==> first == second && first.account == second.account && first.acct == second.acct,
 {
 }
 
@@ -1665,8 +1887,8 @@ pub proof fn lemma_sa14_no_typing_notice_outlives_its_permit(
             && spec_receipt_allowed(focus, panel, ReceiptKind::Typing) && changed),
         spec_watch_step(watch, focus, newest, changed).stop_typing is Some <==> watch.typing is Some
             && watch.typing != spec_typing_here(focus),
-        spec_watch_step(watch, focus, newest, changed).stop_typing matches Some(account)
-            ==> watch.typing matches Some(on) && on.account == account,
+        spec_watch_step(watch, focus, newest, changed).stop_typing matches Some(stop)
+            ==> watch.typing matches Some(on) && on.account == stop.account && on.acct == stop.acct,
         spec_watch_step(watch, focus, newest, changed).watch.typing is Some ==> spec_watch_step(
             watch,
             focus,
@@ -1680,8 +1902,8 @@ pub proof fn lemma_sa14_no_typing_notice_outlives_its_permit(
             changed,
         ).watch.typing is None,
         spec_typing_here(focus) matches Some(here) ==> focus.panel matches Some(panel)
-            && here.account == panel.account && here.room == panel.room && focus.composer_focused
-            && focus.draft_nonempty,
+            && here.account == panel.account && here.acct == panel.acct && here.room == panel.room
+            && focus.composer_focused && focus.draft_nonempty,
 {
 }
 
@@ -1702,6 +1924,102 @@ pub proof fn lemma_sa7_permits_record_their_facts(
         spec_send_permitted(issued, send) ==> send.account == issued.actor && send.account
             == issued.cmd.account && send.room == issued.cmd.room && issued.joined
             && spec_same_context(issued.cmd),
+{
+}
+
+/// SA-16. A permit is spent by the account it names and by no other, in
+/// values. Two accounts have a room 7 of their own, since room keys are an
+/// account's. A read receipt or a typing notice for room 7 of the account
+/// `own` is sent by the actor of `own`; in the hands of the actor of `other`
+/// it sends nothing, also when the layout's name for the account, by which
+/// `kyubi-ui` found the actor, is the same. Under the focus state a permit
+/// was issued in, the one actor that may spend it is the focused panel's.
+pub proof fn lemma_sa16_a_permit_in_the_wrong_hands_sends_nothing(
+    account: AcctRef,
+    own: AcctId,
+    other: AcctId,
+    kind: ReceiptKind,
+    focus: FocusFacts,
+    permit: ReceiptModel,
+    actor: AcctId,
+)
+    requires
+        own != other,
+    ensures
+        ({
+            let room_7 = |acct: AcctId|
+                ReceiptModel {
+                    context: PanelContext { account, acct, room: 7, thread: None },
+                    kind,
+                };
+            &&& spec_own_receipt(room_7(own), own)
+            &&& spec_own_receipt(room_7(other), other)
+            &&& !spec_own_receipt(room_7(own), other)
+            &&& !spec_own_receipt(room_7(other), own)
+        }),
+        !(spec_own_receipt(permit, own) && spec_own_receipt(permit, other)),
+        spec_receipt_allowed(focus, permit.context, permit.kind) ==> (spec_own_receipt(
+            permit,
+            actor,
+        ) <==> (focus.panel matches Some(panel) && panel.acct == actor)),
+{
+}
+
+/// SA-17. The end of a typing notice, in values: the account `own` types in
+/// its room 7, and the actor of `own` ends the notice, once. The actor of
+/// `other` ends nothing, whether it has a notice on in its own room 7 or
+/// none.
+pub proof fn lemma_sa17_an_end_in_the_wrong_hands_ends_nothing(
+    account: AcctRef,
+    own: AcctId,
+    other: AcctId,
+    room: u64,
+)
+    requires
+        own != other,
+    ensures
+        ({
+            let stop = StopModel { account, acct: own };
+            &&& spec_typing_end(Some(7), stop, own) == TypingEnd::End
+            &&& spec_typing_end(Some(room), stop, own) == TypingEnd::End
+            &&& spec_typing_end(None, stop, own) == TypingEnd::NoneOn
+            &&& spec_typing_end(Some(7), stop, other) == TypingEnd::NotOwnAccount
+            &&& spec_typing_end(None, stop, other) == TypingEnd::NotOwnAccount
+        }),
+{
+}
+
+/// SA-14, SA-16, SA-17. The start and the end of a typing notice reach one
+/// actor. A step hands out a typing permit for `panel`; a later step, with
+/// none in between, hands out an end. The actor that may carry out the end
+/// is the one that could spend the permit, and no other, whatever either is
+/// asked.
+pub proof fn lemma_sa17_who_may_start_a_notice_may_end_it(
+    watch: WatchModel,
+    focus: FocusFacts,
+    panel: PanelContext,
+    newest: Option<u64>,
+    later: FocusFacts,
+    later_newest: Option<u64>,
+    changed: bool,
+    actor: AcctId,
+)
+    requires
+        spec_receipt_allowed(focus, panel, ReceiptKind::Typing),
+    ensures
+        ({
+            let first = spec_watch_step(watch, focus, newest, true);
+            let next = spec_watch_step(first.watch, later, later_newest, changed);
+            let permit = ReceiptModel { context: panel, kind: ReceiptKind::Typing };
+            &&& first.typing
+            &&& next.stop_typing matches Some(stop) ==> {
+                &&& spec_typing_end(Some(panel.room), stop, actor) is End <==> spec_own_receipt(
+                    permit,
+                    actor,
+                )
+                &&& spec_typing_end(Some(panel.room), stop, actor) is End <==> actor == panel.acct
+            }
+        }),
 {
 }
 

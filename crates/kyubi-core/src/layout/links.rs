@@ -1512,7 +1512,9 @@ impl Layout {
     /// Makes a link (LT-17, LT-24). A target link replaces its source's
     /// previous one and ends the source's preview. `pair` is what the shell
     /// says about the two views of a filter link; it is not read for a
-    /// target link. Only the link set changes, and a preview mark.
+    /// target link. Only the link set changes, and a preview mark. A link
+    /// that is there already, made again while it ends no preview, changes
+    /// nothing: no undo entry, the redo stack kept (LT-36, L1-17).
     ///
     /// # Errors
     ///
@@ -1528,11 +1530,21 @@ impl Layout {
                 Ok(()) => {
                     &&& link_allowed(old(self)@.now, link, pair)
                     &&& link_post(old(self)@.now, final(self)@.now, link)
-                    &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
+                    &&& final(self)@ == pushed_unless_same(old(self)@, final(self)@.now)
                 },
                 Err(e) => final(self)@ == old(self)@ && !link_allowed(old(self)@.now, link, pair)
                     && link_err(old(self)@.now, link, pair, e),
             },
+            // L1-17, in literal terms: a link made again leaves the
+            // workspace as it was, unless a panel is still marked as its
+            // source's preview, whose mark a target link ends.
+            r is Ok && old(self)@.now.links.contains(link) && (link matches Link::Target {
+                from,
+                ..
+            } ==> forall|u: PanelId| #[trigger]
+                old(self)@.now.info.contains_key(u) ==> old(self)@.now.info[u].opened_by != Some(
+                    (from, OpenedAs::Preview),
+                )) ==> final(self)@ == old(self)@,
     {
         proof {
             use_type_invariant(&*self);

@@ -322,6 +322,60 @@ pub open spec fn passing(d: LayoutSpec, f: LayoutSpec) -> (bool, bool, bool, boo
     (c, l, r, b)
 }
 
+/// LT-37 (L2-7): the description region `r` is checked on: the regions of
+/// the session that passed before it in the order centre, left, right,
+/// bottom, `r` itself, and the fallback's other regions, without links
+/// ([`passing`]).
+pub open spec fn region_check(d: LayoutSpec, f: LayoutSpec, r: Region) -> LayoutSpec {
+    let p = passing(d, f);
+    match r {
+        Region::Centre => merged(d, f, (true, false, false, false), true),
+        Region::Left => merged(d, f, (p.0, true, false, false), true),
+        Region::Right => merged(d, f, (p.0, p.1, true, false), true),
+        Region::Bottom => merged(d, f, (p.0, p.1, p.2, true), true),
+    }
+}
+
+/// LT-12, LT-37 (L2-7): the reason the strict loader gives for a
+/// description that does not load: `BadIndex` when an index of it is out
+/// of range, and else `NotWellFormed`. Loading never runs out of panel
+/// numbers, so the reason is never `Exhausted`.
+pub open spec fn load_reason(d: LayoutSpec) -> LoadError {
+    if !refs_ok(d) {
+        LoadError::BadIndex
+    } else {
+        LoadError::NotWellFormed
+    }
+}
+
+/// The rejection of region `r`: none when it passed, and else the region
+/// with the reason its check gave.
+pub open spec fn rejection(d: LayoutSpec, f: LayoutSpec, r: Region) -> Seq<(Region, LoadError)> {
+    if kept(passing(d, f), r) {
+        Seq::empty()
+    } else {
+        seq![(r, load_reason(region_check(d, f, r)))]
+    }
+}
+
+/// LT-37 (L2-7): the rejection list of a session that is not well formed
+/// as written: each region that failed its check, once, in the order
+/// centre, left, right, bottom, with the reason that check gave.
+pub open spec fn rejection_list(d: LayoutSpec, f: LayoutSpec) -> Seq<(Region, LoadError)> {
+    rejection(d, f, Region::Centre) + rejection(d, f, Region::Left) + rejection(d, f, Region::Right)
+        + rejection(d, f, Region::Bottom)
+}
+
+/// The place of region `r` in the order the regions are checked in.
+pub open spec fn region_rank(r: Region) -> int {
+    match r {
+        Region::Centre => 0,
+        Region::Left => 1,
+        Region::Right => 2,
+        Region::Bottom => 3,
+    }
+}
+
 /// The rejection list names region `r`.
 pub open spec fn rejects(rejected: Seq<(Region, LoadError)>, r: Region) -> bool {
     exists|i: int| 0 <= i < rejected.len() && (#[trigger] rejected[i]).0 == r
@@ -332,7 +386,9 @@ pub open spec fn rejects(rejected: Seq<(Region, LoadError)>, r: Region) -> bool 
 ///
 /// A session that is well formed as written is loaded as written, and
 /// nothing is rejected. Otherwise the rejection list names exactly the
-/// regions that failed their check. When some region passed, the
+/// regions that failed their check, each once, in the order they were
+/// checked, with the reason its check gave ([`rejection_list`], L2-7).
+/// When some region passed, the
 /// workspace is the merge of the passing regions with the fallback's other
 /// regions if that is well formed, and else the plain merge, which always
 /// is. When no region passed, the workspace is the fallback's as written
@@ -352,6 +408,7 @@ pub open spec fn session_restored(
         case is AsWritten && loaded(l, d, start) && rejected.len() == 0
     } else {
         &&& forall|r: Region| rejects(rejected, r) <==> !kept(mask, r)
+        &&& rejected == rejection_list(d, f)
         &&& if any_kept(mask) {
             if desc_wf(main) {
                 case is Merged && loaded(l, main, start)
@@ -954,6 +1011,7 @@ pub(super) fn region_checks(d: &LayoutDesc, fallback: &LayoutDesc) -> (r: (
     ensures
         r.0 == passing(d@, fallback@),
         forall|x: Region| rejects(r.1@, x) <==> !kept(r.0, x),
+        r.1@ == rejection_list(d@, fallback@),
 {
     let mut rejected: Vec<(Region, LoadError)> = Vec::new();
     let centre = Arena::load(&merge(d, fallback, (true, false, false, false), true)).err();
@@ -1238,6 +1296,20 @@ impl Layout {
             reported(r.1, d@, fallback@),
             r.0@.profile == profile,
             r.1.dropped == (Dropped { panels: 0, other_profile: 0 }),
+            // L2-7, in literal terms: the list names no region twice and
+            // goes centre, left, right, bottom; no reason is `Exhausted`;
+            // and a centre whose check has an index out of range heads the
+            // list with `BadIndex`.
+            forall|i: int, j: int|
+                0 <= i < j < r.1.rejected@.len() ==> region_rank((#[trigger] r.1.rejected@[i]).0)
+                    < region_rank((#[trigger] r.1.rejected@[j]).0),
+            forall|i: int|
+                0 <= i < r.1.rejected@.len() ==> !((#[trigger] r.1.rejected@[i]).1 is Exhausted),
+            !desc_wf(d@) && !refs_ok(merged(d@, fallback@, (true, false, false, false), true))
+                ==> r.1.rejected@.len() > 0 && r.1.rejected@[0] == (
+                Region::Centre,
+                LoadError::BadIndex,
+            ),
     {
         hide(merged);
         hide(desc_wf);

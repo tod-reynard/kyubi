@@ -1569,6 +1569,12 @@ impl fmt::Debug for crate::network::SupervisorState {
     }
 }
 
+impl fmt::Debug for crate::network::GateOpening {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GateOpening").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for crate::network::SupervisorModel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SupervisorModel").finish_non_exhaustive()
@@ -1889,6 +1895,8 @@ debug_variants!(crate::settings::StackError {
     PolicyBlock,
     ChainMismatch,
     PinMismatch,
+    StrayDepth,
+    StrayPolicy,
 });
 debug_variants!(crate::settings::EditError { NoSuchLayer });
 debug_variants!(crate::settings::ProfileCut {
@@ -1933,6 +1941,8 @@ impl fmt::Display for crate::settings::StackError {
             Self::PolicyBlock => "a policy layer holds a condition block",
             Self::ChainMismatch => "a space or room layer does not belong to the space chain",
             Self::PinMismatch => "the space chain names a pin the layers do not hold",
+            Self::StrayDepth => "a layer has a depth its scope does not use",
+            Self::StrayPolicy => "a policy layer comes from a source that is no policy",
         })
     }
 }
@@ -2636,20 +2646,31 @@ impl fmt::Debug for crate::key_verification::CrossSignPermit {
     }
 }
 
-// No flow between own accounts (KV-13 to KV-16). The permit's user ID
+// No flow between own accounts (KV-13 to KV-17). The permit's user ID
 // prints its length.
-debug_variants!(crate::key_verification::Party {
+debug_variants!(crate::key_verification::PartyKind {
     SameUser,
     OwnAccount,
     Unread,
     Other
 });
+debug_variants!(crate::key_verification::RequestStep {
+    KeyQuery,
+    DirectRoom,
+    Request
+});
+
+impl fmt::Debug for crate::key_verification::Party {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Party").field(&self.kind()).finish()
+    }
+}
 
 impl fmt::Debug for crate::key_verification::RequestPermit<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RequestPermit")
             .field("other_len", &self.other().len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -3446,20 +3467,58 @@ impl fmt::Debug for crate::device_name::Verdict {
     }
 }
 
-// A typed name (DN-9 to DN-13): a refusal names a position of the avoid
-// list, and a permit prints the length of its name, never the name.
+// A typed name (DN-9 to DN-16): a flag names a position of the avoid list,
+// an ask and a permit print the length of their name, never the name, and
+// none prints the account.
 impl fmt::Debug for crate::device_name::NameRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::OtherAccount => f.write_str("OtherAccount"),
             Self::Empty => f.write_str("Empty"),
             Self::TooLong => f.write_str("TooLong"),
             Self::Blank => f.write_str("Blank"),
-            Self::Flagged(position) => f.debug_tuple("Flagged").field(position).finish(),
+            Self::Flagged(flag) => f.debug_tuple("Flagged").field(&flag.entry()).finish(),
         }
     }
 }
 
-impl fmt::Debug for crate::device_name::NamePermit<'_> {
+impl fmt::Debug for crate::device_name::NameAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NameAsk")
+            .field("name_len", &self.name().len())
+            .field("confirmed", &self.confirmed())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::device_name::NameFlag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NameFlag")
+            .field("entry", &self.entry())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::device_name::DialogStage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Warning => f.write_str("Warning"),
+            Self::Naming => f.write_str("Naming"),
+            Self::Flagged(entry) => f.debug_tuple("Flagged").field(entry).finish(),
+            Self::Sending => f.write_str("Sending"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::device_name::NameDialog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NameDialog")
+            .field("stage", &self.stage())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::device_name::NamePermit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NamePermit")
             .field("name_len", &self.name().len())
@@ -3818,6 +3877,7 @@ impl fmt::Debug for crate::send::PanelContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PanelContext")
             .field("account", &self.account)
+            .field("acct", &self.acct)
             .field("room", &self.room)
             .field("thread", &self.thread)
             .finish()
@@ -3847,6 +3907,30 @@ impl fmt::Debug for crate::send::ReceiptPermit {
     }
 }
 
+impl fmt::Debug for crate::send::OwnReceipt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OwnReceipt")
+            .field("room", &self.room())
+            .field("thread", &self.thread())
+            .field("kind", &self.kind())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::TypingStop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TypingStop")
+            .field("account", &self.account())
+            .finish()
+    }
+}
+
+debug_variants!(crate::send::TypingEnd {
+    End,
+    NoneOn,
+    NotOwnAccount,
+});
+
 impl fmt::Debug for crate::send::ReadMark {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ReadMark")
@@ -3860,6 +3944,7 @@ impl fmt::Debug for crate::send::TypingOn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TypingOn")
             .field("account", &self.account)
+            .field("acct", &self.acct)
             .field("room", &self.room)
             .finish()
     }

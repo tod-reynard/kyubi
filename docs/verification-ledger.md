@@ -45569,6 +45569,313 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   tried in `lemma_qt3_ends_in_values`. They stay, since both statements
   have changed sides between runs with an empty body.
 
+### 2026-12-22, Four specifications Fable's second look found weak, not verified
+
+- **Component and properties**: amendments to four components, after
+  Fable's second look
+  ([2026-12-19](audits/2026-12-19-fable-second-look.md)):
+  [2. Settings resolver](verification.md#2-settings-resolver), SR-0,
+  SR-4 and the new SR-25 (`LayerStack::new`; HS2-2);
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  SA-10 and SA-14 in their types and the new SA-16 and SA-17
+  (`receipt_check`, `typing_end`; HS9-2);
+  [13. Network decisions](verification.md#tor-helper-restart), the new
+  RS-10 (`schedule_opening`, `opening_port`, and `restart_step`'s round;
+  HS13-1); and
+  [25. Verification actions](verification.md#25-verification-actions),
+  KV-13 and KV-14 as amended and the new KV-17 (`request_permit`,
+  `RequestPermit::spend`, `Party`; HS25-2). New bodies are stubs, the
+  bodies the change makes wrong are left as they were, and new lemmas
+  have empty bodies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: the diff of the specification is the measure, about 980
+  lines added to `kyubi-core` and 140 removed; the proof's entry gives
+  the final one.
+
+- **Effort**: one session. Verus ran in the container:
+  - Focused on `send`, `network::restart`, `key_verification` with
+    `own`, `settings::stack` and `settings::props`: 245 verified, 23
+    errors. The whole crate, before two lint attributes were added:
+    5,549 verified, 23 errors, the same functions, so no other module
+    needs a new proof.
+  - The 23 are eleven stubs (`OwnReceipt`'s `room`, `thread` and `kind`,
+    `TypingStop::account`, `receipt_check`, `typing_end`,
+    `schedule_opening`, `opening_port`, `Party::kind`,
+    `RequestPermit::spend` and `request_permit`), five earlier bodies
+    (`receipt_permit`, `same_context` and `ReceiptWatch::step`, which do
+    not compare the `acct-id` yet; `bootstrap`, which does not count the
+    round; `LayerStack::new`, which does not look for a stray depth),
+    six new lemmas with empty bodies, and one earlier lemma,
+    `lemma_sr9_refusal_ignores_the_listing_order`, which must say that
+    the new check does not read the order either.
+  - The new lemmas on SA-16, SA-17 and KV-17 verify with empty bodies.
+  - In a copy of the tree, not kept, the six failing new lemmas, the
+    earlier one and the three bodies of RS-10 were proved: 142 verified,
+    0 errors in `network::restart` and `settings::props`. So none of
+    those statements is false. The run in values of RS-10 met the
+    resource limit until `spec_step` was hidden in the lemma that
+    composes runs.
+  - `scripts/verus-api-check.py`: 486 files, 0 findings. Clippy of the
+    erased crate warns only of what the stubs leave unused.
+
+- **Exec bugs a failed proof exposed**: none; the four weaknesses were
+  found by reading, on 2026-12-19, and none was a live bug.
+
+- **Second statements**: SA-16, `receipt_check`'s second and last clause
+  and `lemma_sa16_a_permit_in_the_wrong_hands_sends_nothing`. SA-17,
+  `typing_end`'s three literal clauses,
+  `lemma_sa17_an_end_in_the_wrong_hands_ends_nothing` and
+  `lemma_sa17_who_may_start_a_notice_may_end_it`. RS-10, the literal
+  clauses of `opening_port` and `restart_step`,
+  `lemma_rs10_an_opening_is_due_until_the_gates_close`,
+  `lemma_rs10_close_gates_voids_every_opening_before_it` and
+  `lemma_rs10_a_delay_that_outlasts_the_helper`. KV-14 and KV-17,
+  `spend`'s second clause and `lemma_kv17_one_account_and_one_step`.
+  SR-25, `LayerStack::new`'s two clauses that name the scopes,
+  `lemma_sr25_a_depth_by_scope` and
+  `lemma_sr25_no_file_outranks_the_derived_values`; SR-4,
+  `lemma_sr4_policy_sources_rank` over every accepted stack.
+
+- **Mutants**: planned, not run. Misreadings, each applied to the body
+  and the specification function together:
+  - SA-16: `spec_own_receipt` true for every read receipt (only typing
+    is checked); `spec_receipt_allowed` comparing the contexts without
+    `acct`.
+  - SA-17: `spec_typing_end` answers `NoneOn` before it looks at the
+    account; or `End` for any account while a notice is on; or
+    `NotOwnAccount` for the actor's own when the notice is on in another
+    room than 7.
+  - RS-10: `spec_opening_port` without the comparison of rounds, so that
+    an opening is due whenever the gates are open; `spec_next_round`
+    counted at `Exited` and `SpawnFailed` only, so that a `Listening`
+    event leaves the openings due; the port the opening was scheduled on
+    in place of the current one; `spec_next_round` begun at 0 again at
+    the limit, and the limit's round opening gates.
+  - KV-17: `spec_spends` comparing the account alone, or the step alone,
+    or taking a permit for `Request` for every step. KV-14:
+    `request_permit` issuing its permit for `KeyQuery` whatever step was
+    asked.
+  - SR-25: `stray_depth` for the policy scope alone; `stray_depth`
+    allowing the room scope a depth; the check placed before
+    `PinMismatch`.
+
+  Slips in the body alone: `receipt_check` comparing nothing;
+  `typing_end` with `NoneOn` and `NotOwnAccount` swapped; `same_context`
+  and `step`'s `kept` without the `acct-id`; `opening_port` with `>=` in
+  place of `==` on the round; `bootstrap` counting a round at a ready
+  event while already ready; `spend` ignoring `step`; `LayerStack::new`
+  stopping its search at the last layer but one.
+
+- **Second check**: none yet; the `TODO.md` item "The test of the four
+  repaired specifications", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the four findings
+  and their inputs, ui-and-keyboard.md's focus rules,
+  accounts-and-crypto.md's "Never sending from the wrong account" and
+  "Cross-verifying own accounts", privacy-and-security.md's Restart
+  steps, configuration.md's layer order, and the shell's callers
+  (`receipts.rs` of `kyubi-ui` and `kyubi-matrix`, `tor.rs` of
+  `kyubi-net`, `actor.rs`, `store.rs`), read for what they pass and rely
+  on. The stubs, which refuse everything, fail every new contract. No
+  existing `ensures` was weakened; those that changed name the new
+  types. The specifier proved the new lemmas of RS-10 and SR-25 itself
+  in the copy, so their proof is no independent look at them. Not yet
+  audited by the verus-auditor (D89). Not read by the owner: components
+  2, 9, 13 and 25 are on the high-stakes list.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: that both names in a panel's context are of one
+  account; that the actor passes its own `acct-id`; that the supervisor
+  asks `opening_port` with its state at the time and keeps each opening
+  with its gate; which flow a `Party` was asked about. All in the
+  *Not proved* paragraphs.
+
+- **Notes**: public signatures change, so the workspace does not build
+  until the shell's callers change with the proof. No Q-number and no
+  D-record was added. HS25-3 waits for
+  [Q258](open-questions.md#for-the-user) and is untouched.
+
+### 2026-12-22, Keep lists, SOCKS acceptance, the rename dialog and removal runs, not verified
+
+- **Component and properties**: repairs to four components, after
+  Fable's second look
+  ([2026-12-19](audits/2026-12-19-fable-second-look.md)):
+  [5. Device-name generator](verification.md#5-device-name-generator),
+  second statements of DN-6 (HS5-5), DN-12 amended and the new DN-14 to
+  DN-16 (`NameDialog`; HS5-2);
+  [7. kyubi-socks](verification.md#7-kyubi-socks), the new SX-12
+  (HS7-1), and *Not proved* completed (HS7-3);
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  second statements of AT-1, AT-9, AT-12, AT-13 and AT-14 (HS17-1); and
+  [20. Storage decisions](verification.md#20-storage-decisions), the
+  readings of ST-1 to ST-10 (HS20-6) and whole-run lemmas for ST-13 to
+  ST-15 (HS20-7). New exec functions are stubs and new lemmas have empty
+  bodies. `typed_permit` keeps its proved body, changed only where its
+  arguments did.
+
+- **Kind**: core (`kyubi-core` and `kyubi-socks`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier (Claude Code harness), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: the diff of the specification is the measure; the proof's
+  entry gives the final one.
+
+- **Effort**: one session, Verus run in a cloud container. Before the
+  change, a focused run of the `kyubi-core` modules touched gave 236
+  verified and 0 errors. After it, with `device_name::typed::dialog`
+  added: 242 verified and 18 errors, which are the six stubs of
+  `NameDialog` and twelve new lemmas with empty bodies. `kyubi-socks`'s
+  `handshake`: 74 verified and 2 errors, the two whole-handshake lemmas.
+  Two of the new lemmas, `lemma_at9_the_action_of_each_type` and
+  `lemma_sx12_acceptable_bytes_go_on`, verified with an empty body, and
+  no lemma or function proved before fails. To see that the rest is
+  true, the specifier proved it in a copy of the tree that was not kept:
+  all the lemmas of `attachment`, `device_name` and `kyubi-socks`, and
+  bodies for the six stubs. Of the three run lemmas, ST-13's and ST-14's
+  verified there from a helper lemma whose own proof reached the
+  resource limit; the helper's facts about each single step, and the
+  induction over them, verified. ST-15's reached the limit too and is
+  not confirmed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: DN-6,
+  `lemma_dn6_an_entry_is_a_piece_of_the_name` and
+  `lemma_dn6_names_in_values`. DN-12, the clauses for `Flagged` and the
+  permit and `lemma_dn12_what_a_confirmation_changes`. DN-14, a clause
+  of `ask` and `lemma_dn14_no_name_before_the_warning`. DN-15, clauses
+  of `ask` and `flagged`,
+  `lemma_dn15_a_confirmed_name_was_shown_flagged` over any past, and
+  `lemma_dn15_walks_through_the_dialog` in values. DN-16, literal
+  clauses of each step and the same walks. SX-12, its three lemmas, each
+  in literal bytes. AT-1, `lemma_at1_the_extension_of_each_type`. AT-9,
+  `lemma_at9_the_action_of_each_type`. AT-12 to AT-14,
+  `lemma_at12_png_keeps_only_the_listed_types`,
+  `lemma_at13_webp_keeps_only_the_listed_codes` and
+  `lemma_at14_gif_keeps_only_the_listed_blocks`, each over every type.
+  ST-13 to ST-15, `lemma_st13_a_whole_run_is_for_one_account`,
+  `lemma_st14_a_whole_run_hands_out_the_plan` and
+  `lemma_st15_the_entry_goes_after_every_other_step`.
+
+- **Mutants**: planned, not run. Misreadings, each in the body and the
+  specification function together:
+  - AT-12: `png_verdict` as a deny-list (`IEND` ends, the seven named
+    metadata types are dropped, everything else is kept); the list with
+    `sPLT` or with `caBX` added.
+  - AT-13: a deny-list of `EXIF`, `XMP` and `ICCP`; the list with `UNKN`
+    added.
+  - AT-14: an extension of an unknown label (`0xCE`) kept; a block of an
+    unknown introducer kept.
+  - AT-9: MP4 classed with WebM; Ogg classed with documents; HEIC
+    classed with JPEG. AT-1: `mov` and `mp4` exchanged.
+  - DN-6: the fold taken from `@` (`0x40`) on, or stopping before `Z`
+    (`0x5A`); only the name folded; the entry's letters found in parts.
+  - DN-14: `ask` allowed at the warning. DN-15: an ask confirmed
+    whenever the user chose to send anyway and some flag is shown,
+    whatever the text; a flag taken without comparing its account, or
+    its text; `offer` keeping the flag.
+  - DN-16: a second ask while the first is out.
+  - SX-12: the user name closing when its first byte is `0`; the
+    greeting closing for more than one method; the domain length closing
+    above 63; an IPv6 address taken as 16 bytes with no port.
+  - ST-13: `begin` replacing a run that is in progress. ST-14 and ST-15:
+    a failed step followed by the next; `DeleteEntry` before
+    `DeleteSettings`.
+
+  Slips, in the body alone: `jpg` written for PNG; an animated image
+  re-encoded; `fdAT` missing from the kept types, `ALPH` from the kept
+  codes, the application name compared over its first eight bytes;
+  `check_typed` stopping one place early; `typed_permit` not reading
+  whether the ask was confirmed; `ask` leaving the dialog's stage as it
+  was; `flagged` answering `true` and showing nothing; `failed` leaving
+  the dialog waiting; `feed` asking for one byte too few of a domain
+  name; `done` moving on by two places.
+
+- **Second check**: partial. AT-1 has `kyubi-media`'s
+  `tests/attachment.rs`, AT-9 and samples of AT-12 to AT-14 its
+  `tests/processing.rs`; DN-6 has the test of typed names; SX-12 has the
+  four handshakes recorded from reqwest; ST-13 to ST-15 have
+  `kyubi-matrix`'s `tests/removal.rs`, which runs whole removals. DN-14
+  to DN-16, random acceptable handshakes and the types no list names are
+  the `TODO.md` item "Tests for the specifications repaired on
+  2026-12-22".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against
+  privacy-and-security.md (device names, images, the SOCKS5 subset, file
+  permissions), accounts-and-crypto.md (removing an account), RFC 1928
+  and RFC 1929's message formats as verification.md gives them, and the
+  callers in the shell. Not audited yet (D89), and the owner has not
+  read the top-level statements; all four components are on the
+  high-stakes list. No new question: HS-5's doubt about what the warning
+  names is Q261 (6).
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's obligations, in the *Not proved*
+  paragraphs of the four sections.
+
+- **Notes**: `typed_permit`'s signature changes, so `kyubi-matrix`'s
+  `tests/typed_name.rs` does not build until its asks come from a
+  `NameDialog`. The dialog's move into the core follows D15 and needs no
+  record of its own. HS5-5 overstated the gap a little:
+  `lemma_dn6_what_occurs` already gave the fold of every byte.
+
+### 2026-12-22, The audit of the second look's repairs, not verified
+
+- **Component**: 2, 5, 7, 9, 13, 17, 20 and 25; the two entries above.
+- **Requirements**: the verus-auditor's findings (D89) on both frozen
+  specs.
+- **Result of the audit**: no wrong statement, and every new lemma true.
+  `lemma_st15_the_entry_goes_after_every_other_step`, which its author
+  could not confirm, was proved in a scratch copy.
+- **Answered in the spec**: a policy layer of a fourth source was
+  accepted and outranked the user's lock file, now SR-26; the account of
+  an ask was in no decision, so that a name confirmed for one account
+  could be sent by another's actor, now DN-17; the removal's run lemmas
+  were tied to `begin` and `done` by reading alone, now by their
+  contracts.
+- **Answered in the text**: when a dropped receipt is asked for again;
+  that a permit holds no time; what one matrix-sdk call does where the
+  other user left the direct room; that `key_storage` is not read; what
+  the rename dialog is not told.
+- **Left as readings for the owner**: a `Party` names neither its flow
+  nor its account; a stored device name has no way to a permit without
+  the dialog (Q261).
+- **Mutants**: planned. SR-26: `Sync` accepted as a policy source; the
+  check made for the `session` scope; the check placed before
+  `StrayDepth`. DN-17: the account not compared; compared only for a
+  confirmed ask; `OtherAccount` answered after `Empty`.
+- **Author**: `claude-opus-5-6`, in Claude Code; audited by
+  `claude-fable-5-2`.
+
 ### 2026-12-22, Attachment decisions (no space at the beginning of a saved name), verified
 
 - **Component and properties**:
@@ -45786,3 +46093,189 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   relation of AT-41 follows from the one on the cleaning, which is an
   induction over the name; so is the clause on one more bidirectional
   control, over the second name.
+
+### 2026-12-19, Workspace and layout tree (the edits' refusals, pass A of the audit's layout item), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  "The edits' refusals": LT-3, LT-5, LT-6, LT-7, LT-16, LT-21, LT-22,
+  LT-26, LT-32, LT-33, LT-36 and LT-37 tightened, LT-36 and LT-43
+  amended in place. Findings L1-1, L1-2 (what D99 left), L1-5, L1-6,
+  L1-7, L1-17, L2-3 and L2-7 of the
+  [one-time audit](audits/2026-12-16-core-specs/L1.md): each contract
+  named states success and each refusal as "exactly when", `Full` only
+  where `split_fits` allows the group, and a call with nothing to do
+  pushes no undo entry. L2-2 (`prune`) and `activate` were settled by
+  D110 and D99 and are unchanged. Specified and frozen in this entry's
+  commit; not yet audited (D89), not yet proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-5`, as the
+  verus-specifier, Claude Code subagent of the coordinating session (the
+  system turns gave a reasoning-effort setting of 15), in the
+  coordinator's worktree and branch. No switch of model; the advisor
+  tool was not called. The audit and the proof: not yet.
+
+- **Size**: `layout/edit.rs` +293 -63 (new `pushed_unless_same`,
+  `swap_err`, `collapse_refused`, `close_group_refused`,
+  `close_group_err`; contracts of `split_out`, `move_panel`, `swap`,
+  `swap_next`, `resize`, `collapse`, `restore`, `equalize`,
+  `set_dock_visibility`, `rotate`, `flip_axis`, `close_group`,
+  `close_other_tabs`, `close_others`, `toggle_dock_focus`),
+  `layout/account.rs` +24 -4 (`centre_bound_to`, `close_account`),
+  `layout/open.rs` +54 -9 (`room_for`, `open_err`, `thread_tab_err`,
+  `open`, `open_thread_tab`), `layout/shape.rs` +33 -3 (`lists_centre`,
+  `emptied_by_shape`, `shape_spent`, `shape_only`), `layout/restore.rs`
+  +73 -1 (`region_check`, `load_reason`, `rejection`, `rejection_list`,
+  `region_rank`, `session_restored`, `region_checks`,
+  `restore_session`), `layout/moves.rs` +9 -5 (`split_out_err`,
+  `split_out_op`), `layout/relocate.rs` +12 (`beside_fits`),
+  `layout/keyboard.rs` +13 -4 (`toward_post`, `resize_toward`). No exec
+  body changed; no signature changed but `split_out_err`'s, which takes
+  the axis.
+
+- **Effort**: one session, from about 11:09 UTC (the transcript's first
+  entry) to the freezing commit. Nothing compiled on the machine (D93);
+  only `verusfmt --check` and `just lint` ran here. Proof: not yet.
+
+- **Exec bugs a failed proof exposed**: none yet. No body was found
+  against the design. The bodies of `resize`, `resize_toward`,
+  `restore`, `equalize`, `set_dock_visibility`, `collapse`,
+  `close_other_tabs` and `close_others` push unconditionally and fail
+  the L1-17 clauses as frozen: the prover makes them push only when the
+  arrangement changed.
+
+- **Second statements**: literal `ensures` beside each contract, listed
+  in verification.md under "The edits' refusals": `swap` (two groups
+  under one split are swapped), `swap_next` (a refused group is its
+  region's root), `resize` (`child == 0` never refused; a zero delta
+  leaves the workspace as it was), `resize_toward` (a zero step across a
+  split leaves it as it was), `collapse` (a root refused; a group with a
+  split sibling not; a collapsed group keeps `undo` and `redo`),
+  `restore`, `equalize`, `set_dock_visibility` (the no-op cases leave
+  the workspace as it was), `rotate` and `flip_axis` (a group that is
+  not its region's root is never refused), `toggle_dock_focus` (focus
+  outside the centre, or a left dock with a tree, never refused),
+  `close_account` (a counter below its end, or a centre panel naming no
+  single account, never refused), `close_group` (a dock group or a group
+  with a parent never refused), `close_other_tabs` and `close_others` (a
+  live group never refused; a one-tab group, or a root for
+  `close_others`, leaves the workspace as it was), `split_out`, `move`
+  and `open` (beside a root only `Full`; beside a group under a split
+  along the axis with room, a weight below `2 * MIN_WEIGHT` gives
+  `TooSmall`), `open_thread_tab` (no room error), `shape_only` (a centre
+  without per-room panels is always shaped), `restore_session` (the list
+  ordered by region, no reason `Exhausted`, an out-of-range centre first
+  with `BadIndex`).
+
+- **Trivial bodies**: a body that always refuses (the stub's refusal,
+  with the workspace unchanged) fails, for each edit, the `Err` branch's
+  condition on a call that names live things: `swap_err` (and the
+  one-split clause), `swap_next`'s `parent is None`, `resize`'s
+  `child + 1 >= len` (and the `child == 0` clause), `collapse_refused`,
+  `rotate` and `flip_axis`'s `parent is None`, `toggle_dock_focus`'s
+  centre-and-no-dock test, `centre_bound_to` with the counter spent,
+  `close_group_err`, `group_err` for `close_other_tabs` and
+  `close_others`, `beside_err` for `split_out`, `move` and `open` (but
+  not when it answers `Full` where the group fits, see the audit),
+  `open_thread_tab`'s no-room clause with `thread_tab_err`'s `false` for
+  a tab plan, `shape_spent` for `shape_only`. A body that changes
+  nothing and answers `Ok` fails the existing `Ok` postconditions, which
+  name a changed arrangement. A body that pushes on a no-op fails the
+  L1-17 literal clauses. `restore_session` with a free rejection list
+  fails `rejection_list` and the ordering clause.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the spec function and the body together:
+  (1) `swap` judges `b` before `a` (a stale `b` with a non-group `a`
+  answers `Stale`): rejected by `swap_err`; (2) `swap` of two groups of
+  different regions answers `Alone`: rejected by `swap_err`; (3)
+  `swap_next` refuses a group with siblings only in other splits:
+  rejected by its literal clause; (4) `resize` refuses `child` equal to
+  the last index instead of past it: rejected by `OutOfRange`'s
+  condition; (5) `collapse` refuses when any sibling is collapsed rather
+  than every one, or counts a split sibling as collapsed: rejected by
+  `collapse_refused` and the split-sibling clause; (6) `rotate` and
+  `flip_axis` answer `NoSplit` for a group whose parent is a split of
+  one axis: rejected by `parent is None`; (7) `toggle_dock_focus`
+  answers `NoDock` from a dock: rejected by its literal clause; (8)
+  `close_account` refuses when the centre holds a panel of `All`:
+  rejected by `centre_bound_to` and its literal clause; (9)
+  `close_group` of a centre root without the start panel and with
+  counter left answers `LastPanel`: rejected by `close_group_err`; (10)
+  `close_others` refuses a root: rejected by `group_err` alone; (11)
+  `split_out`, `move` and `open` beside a root answer `TooSmall`:
+  rejected by `beside_err` and the root clauses; (12) a thread tab from
+  a docked timeline makes a group beside the centre: rejected by
+  `thread_tab_post` and the no-room clause; (13) `shape_only` counts
+  emptied dock groups as needing start panels: rejected by
+  `shape_spent`; (14) the rejection reason taken from the whole
+  session's load: rejected by `rejection_list` where a later region's
+  check differs; (15) the rejection list in the order checks failed
+  repeated per pass: rejected by the ordering clause; (16) a no-op call
+  pushes and clears `redo`: rejected by `pushed_unless_same` and the
+  L1-17 clauses. Slips, in the bodies alone: (a) `swap`'s region test
+  inverted; (b) `resize`'s bound check `child >= len` for
+  `child + 1 >= len`; (c) `collapse`'s sibling loop skips the last
+  child; (d) `close_group`'s start-panel test on the wrong group; (e)
+  `close_account`'s counter test `<` for `<=`; (f) `split_out` checks
+  the fit on the axis not taken; (g) `move` judges the fit before `p`
+  leaves; (h) `region_checks` pushes the centre's reason under `Left`;
+  (i) `shape_only` stops counting at the first emptied group; (j)
+  `restore` commits without comparing; each rejected by the contract it
+  breaks.
+
+- **Second check**: the row "Workspace and layout tree" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  exists for random edit sequences and some hand-drawn `open` answers,
+  but checks no refusal condition and no no-op undo case: partial. A
+  `TODO.md` item, "Hand-drawn refusals of the layout edits", asks for it
+  by neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked each contract against
+  ui-and-keyboard.md (Edit operations, Undo, Persistence), LT-3 to LT-43
+  and the audit's findings, and checked by hand that an always-refusing
+  and a do-nothing body fail each changed contract (above). L1-17 is
+  decided by the Undo rule's words, so no Q-number is asked. LT-43's
+  text, which allowed room errors from a docked timeline, contradicted
+  `default_target` (a panel outside the centre always gets a centre
+  group): amended in place. `restore.rs` (D110's file) was changed only
+  for L2-7's reasons. The D89 audit is owed before the proof; the
+  auditor's model, findings and answers go here when it runs.
+  `shape_only` has no shell caller (the describe path calls it only in
+  properties).
+
+- **Left for pass B**: places and frames (L1-3, L1-8, L1-9, L1-12,
+  L2-1), marks kept (L1-10, L1-11, L2-10), L1-13 and L1-14.
+
+- **Ported**: 2026-12-22. The eight core files did not differ from the
+  ones this freeze was written on, so the specification came over
+  unchanged; the prose is as it was. Verus had not run on it before: a
+  focused run of `kyubi-core`'s layout modules gives 1,127 verified, 21
+  errors, all unproved obligations of the changed contracts.
+
+- **Audit (D89)**: the `verus-auditor` (Fable 5.2, `high`), on
+  2026-12-22, on the ported freeze. One WRONG, one WEAK, one DOUBT, one
+  NOTE; no false clause, and LT-43's amendment held.
+  1. WRONG, taken: the rule for a call with nothing to do left out
+     `link` (the same target link made again, which hint mode reaches by
+     picking the group already targeted) and `move_panel` to the tab
+     index the panel has. `link` is now `pushed_unless_same`, that move
+     is `Plan::Noop`, and each has a literal clause.
+  2. WEAK, recorded: a body that answers `Full` wherever a new group
+     fits meets `split_out`, `open` and `move_panel` (run for
+     `split_out`). The claim under "Trivial bodies" is corrected, and
+     `TODO.md` keeps L1-2 and L1-7 open for `Full`.
+  3. DOUBT, recorded: what `ctrl-w shift-c` does on a collapsed group is
+     Q333 (a); the reading is now listed.
+  4. NOTE, taken: `BadIndex` is told by `refs_ok`, not by indices alone.
