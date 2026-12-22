@@ -10803,7 +10803,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       room claims is asked of the homeserver when its link is followed;
       "Remove account" warns where key backup is off; on Linux a
       notification's body is escaped
-      ([D321](docs/architecture.md#decision-records), NT-25, verified)
+      ([D321](docs/architecture.md#decision-records), NT-26, verified)
       and a merged one is not posted beside the first; own accounts that
       have not started count as own; and a thread's rule covers replies
       of every type. K-7 and K-8 had been fixed with the pool's

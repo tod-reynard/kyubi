@@ -6,7 +6,7 @@
 //! the badge total.
 //!
 //! Component 10 of [verification.md](../../../docs/verification.md),
-//! properties NT-1 to NT-25. The shell gathers plain facts of the event, the
+//! properties NT-1 to NT-26. The shell gathers plain facts of the event, the
 //! settings resolved for its (account, room) and the records of the
 //! notifications already shown, asks [`decide_notification`], and posts
 //! what it returns (D15):

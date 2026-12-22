@@ -3466,9 +3466,9 @@ found is answered under I or V, which would have come before it.
   draws (family [U](#checks-the-entries-call-for)); for the second
   notification, the notifier's own tests against a notification server
   on each OS (family [O](#checks-the-entries-call-for)). Neither exists.
-- **Regression test**: `kyubi-matrix`'s `nt25_a_body_reads_as_itself`
-  and `nt25_a_link_in_a_body_is_shown_and_not_made`; and `kyubi-ui`'s
+- **Regression test**: `kyubi-matrix`'s `nt26_a_body_reads_as_itself`
+  and `nt26_a_link_in_a_body_is_shown_and_not_made`; and `kyubi-ui`'s
   notifier test of a merge.
 - **Fixed by**: this entry's commit: the core escapes the body where the
-  desktop reads markup (NT-25, D321), and a merge posts nothing where it
+  desktop reads markup (NT-26, D321), and a merge posts nothing where it
   cannot replace.

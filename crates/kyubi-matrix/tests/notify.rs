@@ -1067,10 +1067,10 @@ fn read_markup(markup: &str) -> Option<String> {
     Some(text)
 }
 
-/// NT-25 (D321): a body that holds a link, an image or an entity of its own
+/// NT-26 (D321): a body that holds a link, an image or an entity of its own
 /// is posted as text that shows them.
 #[test]
-fn nt25_a_link_in_a_body_is_shown_and_not_made() {
+fn nt26_a_link_in_a_body_is_shown_and_not_made() {
     for (body, markup) in [
         ("plain, é 日本", "plain, é 日本"),
         (
@@ -1086,10 +1086,10 @@ fn nt25_a_link_in_a_body_is_shown_and_not_made() {
 }
 
 proptest! {
-    /// NT-25: whatever the body holds, its markup has no tag and no entity
+    /// NT-26: whatever the body holds, its markup has no tag and no entity
     /// but the three, and reads as the body.
     #[test]
-    fn nt25_a_body_reads_as_itself(body in "([&<>;a-z\"é日]|&amp;|&lt;|&gt;|<b>){0,40}") {
+    fn nt26_a_body_reads_as_itself(body in "([&<>;a-z\"é日]|&amp;|&lt;|&gt;|<b>){0,40}") {
         prop_assert_eq!(read_markup(&body_as_markup(&body)), Some(body));
     }
 }

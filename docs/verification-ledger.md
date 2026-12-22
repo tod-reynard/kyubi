@@ -42971,7 +42971,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [10. Notification decision](verification.md#10-notification-decision),
-  NT-25, for D321 (audit finding M-1): `body_as_markup` in
+  NT-26, for D321 (audit finding M-1): `body_as_markup` in
   `kyubi-core::notify::report`. Specified and frozen; not proved. No
   other property, and no statement of NT-1 to NT-24, changed.
 
@@ -42996,8 +42996,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `>` is left, that each `&` starts one of the three entities, that the
   answer read by `spec_read_as_markup` is the body, and that a body with
   none of the three is unchanged;
-  `lemma_nt25_the_escape_is_the_only_one`, that these leave one answer;
-  `lemma_nt25_bodies_in_values`.
+  `lemma_nt26_the_escape_is_the_only_one`, that these leave one answer;
+  `lemma_nt26_bodies_in_values`.
 
 - **Mutants**: planned for the independent mutation pass (D84).
   Misreadings, applied to `spec_escaped` and the body together: (1) `&`
@@ -43011,7 +43011,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   every one, at the proof of an exec clause that does not name
   `spec_escaped`, and at both lemmas.
 
-- **Second check**: missing for NT-25; the component's row in
+- **Second check**: missing for NT-26; the component's row in
   verification.md's *Property tests in the shell* says what is owed, by
   neither Verus role. Its `TODO.md` item is for the session that started
   this task to add.
@@ -43068,14 +43068,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with empty bodies, one of which verifies so, five exec functions, of
   which `new` and `failures` have their bodies and three are stubs of
   two lines. In `account_state::edges` the words of one lemma's comment.
-  No statement of component 45 or of NT-25 changed.
+  No statement of component 45 or of NT-26 changed.
 
 - **Effort**: one session. Verus ran on Linux in the session's
   container, on `send_queue`, `notify::report`, `sync_restart` and
   `account_state::edges`. The first run found the spec well formed: 106
   verified and 16 errors, 13 of them here (the three stubs, and every
   lemma but `lemma_sq6_only_syncing_or_error_sends_again`) and three
-  NT-25's, as in its entry. To know that the statements can be proved,
+  NT-26's, as in its entry. To know that the statements can be proved,
   the specifier wrote bodies and proofs in a copy outside the tree: 127
   verified, 0 errors. That copy is not committed and was not given to
   the prover. Clippy with warnings denied, rustdoc, rustfmt, verusfmt
@@ -43164,7 +43164,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   know, and the user's own retry on a queue that is off. Added to
   *Not proved*, after the specifier read those lines of matrix-sdk
   0.20.1 again. (f) A server's `retry_after` and the account-wide count
-  are the owner's to decide: the section cites Q621. NT-25, frozen in
+  are the owner's to decide: the section cites Q621. NT-26, frozen in
   the same commit, got no finding and is as it was; its entry's "Not
   audited yet" is answered by this one. The specifier also checked the
   amended text against D320, clause by clause, and against
@@ -43509,11 +43509,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [10. Notification decision](verification.md#10-notification-decision),
-  NT-25, against the spec frozen in `42fda68` (the entry "Notification
+  NT-26, against the spec frozen in `42fda68` (the entry "Notification
   decision (a body as markup), not verified" of this date). Proved: the
   whole contract of `body_as_markup`,
-  `lemma_nt25_the_escape_is_the_only_one` and
-  `lemma_nt25_bodies_in_values`. Not proved: none.
+  `lemma_nt26_the_escape_is_the_only_one` and
+  `lemma_nt26_bodies_in_values`. Not proved: none.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -43529,7 +43529,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Effort**: the session of the entry above, and its runs:
   - First run: `body_as_markup` and the lemma that the escape is the
-    only one verified; `lemma_nt25_bodies_in_values` met the resource
+    only one verified; `lemma_nt26_bodies_in_values` met the resource
     limit. Unfolding `spec_as_markup` by fuel proves each value alone in
     about 1 to 4 million units, and the four in one lemma not in 30
     million, whatever the fuel; each value has a lemma of its own since.
@@ -43552,7 +43552,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Mutants**: planned, not run by the prover (D84). The plan stands as
   the specifier wrote it.
 
-- **Second check**: missing for NT-25, as in the entry of the frozen
+- **Second check**: missing for NT-26, as in the entry of the frozen
   text.
 
 - **Human help**: none.

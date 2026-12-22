@@ -86,7 +86,7 @@ pub(crate) const REPLACES: bool = !FREEDESKTOP;
 
 /// The body to post for the plain text `body`: escaped by the core where
 /// the desktop may read a body as markup, so that nobody's message or name
-/// puts a link into a notification (NT-25, D321), and as it is elsewhere.
+/// puts a link into a notification (NT-26, D321), and as it is elsewhere.
 pub(crate) fn body_text(body: String) -> SharedString {
     if FREEDESKTOP {
         body_as_markup(&body).into()

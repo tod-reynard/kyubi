@@ -6,7 +6,7 @@
 //! count as, and the text that is posted.
 //!
 //! Component 10 of [verification.md](../../../../docs/verification.md),
-//! properties NT-10 to NT-16, NT-20 and NT-23 to NT-25. The account's actor
+//! properties NT-10 to NT-16, NT-20 and NT-23 to NT-26. The account's actor
 //! and the window's notifier pass what they read, as it is, and the core
 //! picks what an
 //! unknown, unread or missing fact counts as (D15):
@@ -32,7 +32,7 @@
 //!   title holds the room's name where the notification names its room
 //!   (NT-24).
 //! - [`body_as_markup`] writes a finished body so that a desktop which reads
-//!   it as markup shows the text it was (NT-25, D321).
+//!   it as markup shows the text it was (NT-26, D321).
 use super::{ContentLevel, Notification, NotifySettings};
 #[cfg(verus_only)]
 use super::{
@@ -232,7 +232,7 @@ pub closed spec fn spec_body(sender: Option<Seq<char>>, text: Seq<char>) -> Seq<
     }
 }
 
-/// NT-25. One character of a body as markup that reads as it: `&`, `<` and
+/// NT-26. One character of a body as markup that reads as it: `&`, `<` and
 /// `>` as `&amp;`, `&lt;` and `&gt;`, and every other character as it is.
 pub closed spec fn spec_escaped(c: char) -> Seq<char> {
     if c == '&' {
@@ -246,7 +246,7 @@ pub closed spec fn spec_escaped(c: char) -> Seq<char> {
     }
 }
 
-/// NT-25. A body as markup that reads as it: each character of the body in
+/// NT-26. A body as markup that reads as it: each character of the body in
 /// turn, so an entity written for one is not escaped again.
 pub closed spec fn spec_as_markup(body: Seq<char>) -> Seq<char>
     decreases body.len(),
@@ -258,14 +258,14 @@ pub closed spec fn spec_as_markup(body: Seq<char>) -> Seq<char>
     }
 }
 
-/// NT-25. Whether `part` stands in `text` at place `at`.
+/// NT-26. Whether `part` stands in `text` at place `at`.
 pub open spec fn spec_stands_at(text: Seq<char>, at: int, part: Seq<char>) -> bool {
     &&& 0 <= at
     &&& at + part.len() <= text.len()
     &&& text.subrange(at, at + part.len()) == part
 }
 
-/// NT-25. What a reader of markup shows of a text without tags, from the
+/// NT-26. What a reader of markup shows of a text without tags, from the
 /// left: `&amp;`, `&lt;` and `&gt;` as the character each names, and
 /// anything else as it is. It is written as the reader and not as the
 /// inverse of the writer, `spec_as_markup`.
@@ -285,7 +285,7 @@ pub open spec fn spec_read_as_markup(markup: Seq<char>) -> Seq<char>
     }
 }
 
-/// NT-25. Whether a text is markup without a tag and without another entity
+/// NT-26. Whether a text is markup without a tag and without another entity
 /// than the three: no `<` or `>` stands in it, and at every `&` stands
 /// `&amp;`, `&lt;` or `&gt;`.
 pub open spec fn spec_plain_markup(markup: Seq<char>) -> bool {
@@ -813,7 +813,7 @@ pub fn posted_text(notification: &Notification<'_>, labels: &[Option<String>]) -
 /// the freedesktop.org Desktop Notifications specification). `body` is
 /// [`posted_text`]'s, sender's name included, and is not markup itself.
 ///
-/// NT-25: `&`, `<` and `>` become `&amp;`, `&lt;` and `&gt;`, and every
+/// NT-26: `&`, `<` and `>` become `&amp;`, `&lt;` and `&gt;`, and every
 /// other character stays as and where it is. So the answer holds no tag,
 /// and with it no link and no image; every `&` in it starts one of the
 /// three entities; and a reader that turns those back has the body again,
@@ -824,7 +824,7 @@ pub fn posted_text(notification: &Notification<'_>, labels: &[Option<String>]) -
 pub fn body_as_markup(body: &str) -> (markup: String)
     ensures
         markup@ == spec_as_markup(body@),
-        // NT-25. No tag, and no entity but the three.
+        // NT-26. No tag, and no entity but the three.
         forall|i: int| 0 <= i < markup@.len() ==> #[trigger] markup@[i] != '<' && markup@[i] != '>',
         forall|i: int|
             0 <= i < markup@.len() && #[trigger] markup@[i] == '&' ==> spec_stands_at(
@@ -832,9 +832,9 @@ pub fn body_as_markup(body: &str) -> (markup: String)
                 i,
                 "&amp;"@,
             ) || spec_stands_at(markup@, i, "&lt;"@) || spec_stands_at(markup@, i, "&gt;"@),
-        // NT-25. It reads as the body.
+        // NT-26. It reads as the body.
         spec_read_as_markup(markup@) == body@,
-        // NT-25. A body with none of the three is as it was.
+        // NT-26. A body with none of the three is as it was.
         (forall|i: int|
             0 <= i < body@.len() ==> #[trigger] body@[i] != '&' && body@[i] != '<' && body@[i]
                 != '>') ==> markup@ == body@,
@@ -870,7 +870,7 @@ pub fn body_as_markup(body: &str) -> (markup: String)
     markup
 }
 
-/// NT-25. The three entities, character by character.
+/// NT-26. The three entities, character by character.
 proof fn lemma_entities()
     ensures
         "&amp;"@ == seq!['&', 'a', 'm', 'p', ';'],
@@ -882,7 +882,7 @@ proof fn lemma_entities()
     reveal_strlit("&gt;");
 }
 
-/// NT-25. The escape of two texts together is their escapes together.
+/// NT-26. The escape of two texts together is their escapes together.
 proof fn lemma_as_markup_of_two(a: Seq<char>, b: Seq<char>)
     ensures
         spec_as_markup(a + b) == spec_as_markup(a) + spec_as_markup(b),
@@ -894,7 +894,7 @@ proof fn lemma_as_markup_of_two(a: Seq<char>, b: Seq<char>)
     }
 }
 
-/// NT-25. The escape of one character.
+/// NT-26. The escape of one character.
 proof fn lemma_as_markup_of_one(c: char)
     ensures
         spec_as_markup(seq![c]) == spec_escaped(c),
@@ -903,7 +903,7 @@ proof fn lemma_as_markup_of_one(c: char)
     assert(spec_as_markup(Seq::empty()) =~= Seq::<char>::empty());
 }
 
-/// NT-25. A text with none of the three characters is its own escape.
+/// NT-26. A text with none of the three characters is its own escape.
 proof fn lemma_nothing_to_escape(body: Seq<char>)
     requires
         forall|i: int|
@@ -917,7 +917,7 @@ proof fn lemma_nothing_to_escape(body: Seq<char>)
     }
 }
 
-/// NT-25. An escaped character ahead of a text reads as that character ahead
+/// NT-26. An escaped character ahead of a text reads as that character ahead
 /// of what the text reads as.
 proof fn lemma_an_escaped_character_reads(c: char, rest: Seq<char>)
     ensures
@@ -932,7 +932,7 @@ proof fn lemma_an_escaped_character_reads(c: char, rest: Seq<char>)
     assert(all.len() >= 4 ==> all.subrange(0, 4)[1] == all[1]);
 }
 
-/// NT-25. An escaped character ahead of a text without tags is a text
+/// NT-26. An escaped character ahead of a text without tags is a text
 /// without tags.
 proof fn lemma_an_escaped_character_is_plain(c: char, rest: Seq<char>)
     requires
@@ -962,7 +962,7 @@ proof fn lemma_an_escaped_character_is_plain(c: char, rest: Seq<char>)
     }
 }
 
-/// NT-25. The escape of a text holds no tag and no entity but the three,
+/// NT-26. The escape of a text holds no tag and no entity but the three,
 /// and reads as the text.
 proof fn lemma_the_escape_is_plain_and_reads_back(body: Seq<char>)
     ensures
@@ -981,7 +981,7 @@ proof fn lemma_the_escape_is_plain_and_reads_back(body: Seq<char>)
     }
 }
 
-/// NT-25. What follows the first `n` characters of a text without tags is
+/// NT-26. What follows the first `n` characters of a text without tags is
 /// one too.
 proof fn lemma_plain_after(markup: Seq<char>, n: int)
     requires
@@ -1284,10 +1284,10 @@ pub proof fn lemma_nt24_the_title_with_a_room(labels: Seq<Seq<char>>, name: Seq<
     assert("work"@ + ", "@ + "home"@ + ": "@ + "Den"@ =~= "work, home: Den"@);
 }
 
-/// NT-25. The escape is the only one: a text without a tag and without
+/// NT-26. The escape is the only one: a text without a tag and without
 /// another entity than the three, that reads as the body, is the escape of
 /// the body. So nothing the escape adds or leaves is a matter of taste.
-pub proof fn lemma_nt25_the_escape_is_the_only_one(body: Seq<char>, markup: Seq<char>)
+pub proof fn lemma_nt26_the_escape_is_the_only_one(body: Seq<char>, markup: Seq<char>)
     requires
         spec_plain_markup(markup),
         spec_read_as_markup(markup) == body,
@@ -1308,13 +1308,13 @@ pub proof fn lemma_nt25_the_escape_is_the_only_one(body: Seq<char>, markup: Seq<
         };
         let rest = markup.skip(n);
         lemma_plain_after(markup, n);
-        lemma_nt25_the_escape_is_the_only_one(spec_read_as_markup(rest), rest);
+        lemma_nt26_the_escape_is_the_only_one(spec_read_as_markup(rest), rest);
         lemma_as_markup_of_two(seq![c], spec_read_as_markup(rest));
         lemma_as_markup_of_one(c);
     }
 }
 
-/// NT-25. The escape of a link, in values. It and the three after it are
+/// NT-26. The escape of a link, in values. It and the three after it are
 /// lemmas of their own, since one that unfolds all four values exceeds the
 /// solver's limit.
 proof fn lemma_a_link_in_values()
@@ -1326,7 +1326,7 @@ proof fn lemma_a_link_in_values()
     reveal_with_fuel(spec_as_markup, 19);
 }
 
-/// NT-25. The escape of an image, in values.
+/// NT-26. The escape of an image, in values.
 proof fn lemma_an_image_in_values()
     ensures
         spec_as_markup("<img src='x'/>"@) == "&lt;img src='x'/&gt;"@,
@@ -1336,7 +1336,7 @@ proof fn lemma_an_image_in_values()
     reveal_with_fuel(spec_as_markup, 15);
 }
 
-/// NT-25. The escape of a text that holds an entity, in values.
+/// NT-26. The escape of a text that holds an entity, in values.
 proof fn lemma_an_entity_in_values()
     ensures
         spec_as_markup("&lt;b&gt;"@) == "&amp;lt;b&amp;gt;"@,
@@ -1346,7 +1346,7 @@ proof fn lemma_an_entity_in_values()
     reveal_with_fuel(spec_as_markup, 10);
 }
 
-/// NT-25. The escape of a name and a text, in values.
+/// NT-26. The escape of a name and a text, in values.
 proof fn lemma_a_name_and_a_text_in_values()
     ensures
         spec_as_markup("A&B: 1 < 2"@) == "A&amp;B: 1 &lt; 2"@,
@@ -1356,11 +1356,11 @@ proof fn lemma_a_name_and_a_text_in_values()
     reveal_with_fuel(spec_as_markup, 11);
 }
 
-/// NT-25. Bodies in values: a link and an image as another person could
+/// NT-26. Bodies in values: a link and an image as another person could
 /// write them, a text that holds an entity already, a name and a text with
 /// `&` and `<`, and a text with none of the three, quotes and a line break
 /// among it.
-pub proof fn lemma_nt25_bodies_in_values()
+pub proof fn lemma_nt26_bodies_in_values()
     ensures
         spec_as_markup("<a href=\"x\">Hi</a>"@) == "&lt;a href=\"x\"&gt;Hi&lt;/a&gt;"@,
         spec_as_markup("<img src='x'/>"@) == "&lt;img src='x'/&gt;"@,
