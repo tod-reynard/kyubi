@@ -21,6 +21,7 @@ use super::Workspace;
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
 use crate::actions;
+use crate::live_region;
 use crate::palette::fold;
 use crate::theme::{Tokens, scaled};
 
@@ -139,6 +140,16 @@ impl RoomPicker {
     }
 }
 
+/// An entry's name and what it is, as it is drawn and read.
+fn entry_words(room: &JoinedRoom) -> (String, &'static str) {
+    let name = if room.name.is_empty() {
+        "Unnamed room".to_owned()
+    } else {
+        room.name.clone()
+    };
+    (name, if room.is_space { "space" } else { "room" })
+}
+
 impl Focusable for RoomPicker {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.input.read(cx).focus_handle(cx)
@@ -158,12 +169,7 @@ impl Render for RoomPicker {
             .filter_map(|(row, i)| {
                 let room = self.rooms.get(*i)?;
                 let selected = row == self.selected;
-                let kind = if room.is_space { "space" } else { "room" };
-                let name = if room.name.is_empty() {
-                    "Unnamed room".to_owned()
-                } else {
-                    room.name.clone()
-                };
+                let (name, kind) = entry_words(room);
                 Some(
                     div()
                         .id(SharedString::from(format!("room-picker-entry-{row}")))
@@ -201,6 +207,18 @@ impl Render for RoomPicker {
                 )
             })
             .collect();
+        // The keys stay in the field, so what they chose is spoken here.
+        let chosen = self.order.get(self.selected);
+        let chosen = chosen.and_then(|i| self.rooms.get(*i)).map(|room| {
+            let (name, kind) = entry_words(room);
+            format!("{name}, {kind}")
+        });
+        let chosen = live_region::selection(
+            "kyubi.room_picker.selection",
+            chosen.as_deref(),
+            self.selected,
+            shown,
+        );
         div()
             .id("room-picker")
             .role(Role::Dialog)
@@ -246,5 +264,6 @@ impl Render for RoomPicker {
                     .flex_col()
                     .children(rows),
             )
+            .children(chosen)
     }
 }

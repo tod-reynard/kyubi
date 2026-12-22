@@ -30,12 +30,14 @@ use kyubi_matrix::account::rows::{RowContent, TimelineRow};
 
 use crate::theme::Tokens;
 use crate::widgets::RowKit;
+use crate::workspace::labels;
 
 /// A drawn row: its accessible label and its element. A hidden row is not
-/// drawn at all. The label is the sender, then the module's own label
-/// where its renderer gives one, else the event type.
+/// drawn at all. The label is the sender and the time, as a message's is,
+/// then the module's own label where its renderer gives one, else the event
+/// type.
 pub(crate) struct DrawnRow {
-    /// The row's label: sender, then what it shows.
+    /// The row's label: sender, time, then what it shows.
     pub(crate) label: String,
     /// The row's body.
     pub(crate) body: AnyElement,
@@ -144,8 +146,13 @@ fn draw_fallback(row: &TimelineRow, lines: FallbackLines, tokens: &Tokens) -> Dr
     let mut label = if stub {
         text.clone()
     } else {
-        format!("{}, {text}", crate::accounts::sender_label(row))
+        labels::row_head(crate::accounts::sender_label(row), row.time, &text)
     };
+    // A stub's text names the sender itself, so its time comes after it.
+    if stub && let Some(time) = row.time.and_then(labels::moment) {
+        label.push_str(", ");
+        label.push_str(&time);
+    }
     label.push_str(", ");
     label.push_str(&tag);
     if let Some(note) = fallback.note {
@@ -272,7 +279,7 @@ pub(crate) fn prepare_in(
                 formatted,
             );
             Some(DrawnRow {
-                label: format!("{}, {what}", crate::accounts::sender_label(row)),
+                label: labels::row_head(crate::accounts::sender_label(row), row.time, &what),
                 body: RendererRow {
                     row: row.clone(),
                     entry: *entry,

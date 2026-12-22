@@ -737,6 +737,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `font` read as a coloured `span`), and HS-2 says so. *Done when*
       the spec is frozen, audited and proved.
 
+- [ ] A mute waits behind what its account is doing. The account's actor
+      takes one command at a time, and opening a room, joining one or
+      preparing an attachment waits for the homeserver, so a mute set
+      meanwhile is kept only afterwards (found by reading the code,
+      2026-12-22; the wait was not measured). Intended: commands that
+      only touch what is stored do not wait for the network. Done when a
+      test with a slow homeserver sees a mute kept while a room opens.
+
 ## Design language
 
 - [ ] Draw the bundled emoji faces in colour on macOS and Linux
@@ -1063,50 +1071,6 @@ What M6 built is under Done. What is left of the rules in
       2026-12-21
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#reconcile-into-gpui-entities)).
 
-- [ ] Labels that need data the models lack: the time in a timeline
-      row's label ("sender, time, text"), which `TimelineRow` does not
-      carry, and the unread count in a room entry's, which the navigator
-      model does not carry. Done when both are in the labels and the GUI
-      tier reads them. Built 2026-12-13 (M6 task 11B): `TimelineRow`
-      carries `time` (the event's `origin_server_ts`) and `RoomEntry`
-      the room's unread messages and notifications beside its mentions;
-      `kyubi_ui::workspace::labels` formats the time in the local zone
-      (`YYYY-MM-DD HH:MM`, left out when no calendar holds it) and the
-      entry's badge through the core's `room_badge` without threads; the
-      snapshot (protocol 21) carries `time` on rows and `unread`,
-      `count` and `mentions` on room entries. Tested by `labels::tests`
-      (the wording, two zones, times past the calendar) and
-      `view_tests::labels` (the snapshot's times and badges, and each
-      entry's label from its own counts); not yet run. Built 2026-12-14
-      (M6 task 16C): the GUI tier reads both labels from GPUI's tree
-      (`kyubi-e2e/tests/gui.rs`, `entry_and_row_labels`, in
-      `with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read`):
-      once account 1's `archive` entry counts something unread, its
-      label is "archive, N unread, M mentions, as ..." with the
-      snapshot's badge, and the row of the last message reads "sender,
-      time, text", the time's minute agreeing with the snapshot's `time`
-      up to a quarter-hour zone offset (the test reads no zone). Passed
-      in CI run 49186555229 (2026-12-14), gui-linux and gui-windows.
-      Left: the time in a module row's label (a poll's), which the
-      module builds (`module_rows::prepare`).
-
-- [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
-      GPUI's fallback (a synthesized mouse click at the node's centre)
-      in a minimized window. Done when a control is invocable in
-      AccessKit's sense (clickable, with no selected, toggled or
-      expanded state), and the `a11y` tier presses it. Built 2026-12-07
-      (M6 R11-C), not yet run: the start panel's "Open accounts" button
-      (`kyubi.panel.start.<p>.accounts`, an `on_click` that dispatches
-      `workspace::OpenAccountManager` and no accessibility Click
-      handler), which the Invoke test (`kyubi-e2e/tests/a11y.rs`,
-      `invoke_reaches_an_on_click_in_a_minimized_window`) presses
-      through the OS tree and then waits for an account manager in the
-      snapshot. Left: a run of the `a11y` tier on Windows
-      (`just e2e --tier a11y`), whose result is Q88's answer; if Invoke
-      does not reach `on_click` in a minimized window, give the button
-      an accessibility Click handler that dispatches the action, as
-      `a11y::select_handler` does, and record that.
-
 - [ ] `privacy.clipboard.mark_messages` read when message text is copied
       ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
       The setting is registered (room scope, safe end `true`,
@@ -1233,51 +1197,20 @@ What M6 built is under Done. What is left of the rules in
       Since 2026-12-13 (M6 task 8A) a focused thread panel gives the
       core its account and room, as a timeline panel of the room does
       (view test `thread_rows_and_entries_are_selected_by_key`, not yet
-      run). Left: send failures and a lost Tor connection are not fed to
-      it. Which rows of a timeline batch are newly failed sends is the
-      core's AN-10, specified and proved 2026-12-14, and the window's
-      call is held on the owner's answer to
-      [Q317](docs/open-questions.md#for-the-user) (Verified core, "Which
-      timeline rows are newly failed sends"; held by M6 task 20A); when
-      a Tor connection is lost has no rule, because the design does not
-      say what a loss is, and waits on the owner's answer to
-      [Q315](docs/open-questions.md#for-the-user) (the same item, which
-      says what `AccountEvent::State` carries). The text names a sender
-      without a display name by what the row shows, the user ID, which
-      the owner should confirm; the test runs in the T1b tier, which has
-      a peer, not the `a11y` tier; and the owner's word on the readings
-      section 34 lists (messages that waited for a room the focus left
-      are dropped; assertive announcements are not rate-limited; typing
-      is never announced).
-
-- [ ] The in-process contract layer over gpui-base's `test_support`
-  ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)): the
-  live-window test covers roles, labels and IDs, but runs only under
-  `just e2e`. Done when `just test` checks role and label per view
-  without a window, or when Q75 is answered no.
-
-  Found on 2026-12-13 (M6 task 7C), for the owner's answer to Q75, by
-  reading gpui-base 0.11.0's and gpui-pre 0.3.14's sources and one run
-  of `cargo deny check` with the feature on; nothing was built, and no
-  kyubi test has called `snapshots`. First, `test_support::snapshots`
-  exists only with gpui-base 0.11.0's `test-support` feature. Turning it
-  on for `kyubi-ui`'s tests also turns on gpui-base's optional `image`
-  0.25 with its default features, whose AVIF encoder brings `rav1e`
-  0.8.1, and `cargo deny check` then fails: `bans` refuses the build
-  scripts of `rav1e`, `av-scenechange` 0.14.1 and `libfuzzer-sys`
-  0.4.13, and `licenses` refuses `libfuzzer-sys`' `NCSA`. The lockfile
-  also gains `gpui-fast` 0.1.19 and two of its crates, named by the
-  feature's `gpui-fast?/test-support` and not built. Admitting them is a
-  `deny.toml` and licence decision. Second, `snapshots` lists only
-  elements that call `.test_support()`. gpui-base's own widgets do, its
-  `Input` among them, which kyubi's text fields use; kyubi's views call
-  it nowhere, against 110 `.role(..)` sites in 22 `kyubi-ui` files, and
-  under the feature the call changes the element's type. Third, an
-  `ElementSnapshot` has role, label, value, states and bounds but no
-  `accessibility_id`, so IDs stay with the live-window test. Fourth,
-  `TestWindow` does not implement `a11y_init` (gpui-pre 0.3.14), so
-  `debug_a11y_tree_json` stays `None` in view tests, and AccessKit's own
-  tree is no alternative.
+      run). Since 2026-12-22 the window feeds it failed sends (AN-10,
+      from a room's timeline and an open thread's, on both readings of
+      [Q317](docs/open-questions.md#for-the-user)) and a lost Tor
+      connection (AN-11, on a reading of
+      [Q315](docs/open-questions.md#for-the-user)), and the same words
+      said twice are spoken twice (B340). Left: a source for a lost Tor
+      connection, since nothing reports a bridge down at run time
+      (Verified core, "Which timeline rows are newly failed sends"). The
+      text names a sender without a display name by what the row shows,
+      the user ID, which the owner should confirm; the test runs in the
+      T1b tier, which has a peer, not the `a11y` tier; and the owner's
+      word on the readings section 34 lists (messages that waited for a
+      room the focus left are dropped; assertive announcements are not
+      rate-limited; typing is never announced).
 
 - [ ] Orca's flat review reaches nothing in kyubi's window
       ([Q131](docs/open-questions.md#settled-by-a-test-or-prototype),
@@ -1295,6 +1228,17 @@ What M6 built is under Done. What is left of the rules in
       timeline rows, with a pin that carries the fix.
 
 ## Verified core
+
+- [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
+      and QT-12, component 101;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::quiet`'s specification functions (D77), in `kyubi-ui`
+      and, for the push rules, `kyubi-matrix`, written from
+      [D340, D341 and D342](docs/architecture.md#decision-records). What
+      it compares with what is in the row "Quiet and its reasons" of
+      that table. Done when it passes on the proved bodies, fails on the
+      frozen spec's stubs, and the row says so.
 
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1532,6 +1476,21 @@ What M6 built is under Done. What is left of the rules in
       cover. Done when the test exists, fails on the frozen spec's stubs
       and passes on the proved bodies with the store's caller.
 
+- [ ] An independent look at the tests of the four repaired
+      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
+      SR-25 and SR-26;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      rows "Sending-account checks", "Network decisions", "Verification
+      actions" and "Settings resolver"). The tests exist since
+      2026-12-22 (`kyubi-matrix`'s `tests/send.rs`, `receipts.rs`,
+      `own_accounts.rs` and `verify_direct_room.rs`, `kyubi-net`'s
+      `tests/gates.rs`, `kyubi-settings`'s `tests/stack.rs`), and four
+      mutants of the bodies and callers each failed one. Their author
+      had read the specification, which
+      [D77](docs/architecture.md#decision-records) does not want. Done
+      when someone in neither Verus role has checked their expected
+      values against the design documents alone.
+
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
       [D150](docs/architecture.md#decision-records)): the spec of
@@ -1705,7 +1664,15 @@ What M6 built is under Done. What is left of the rules in
   panels' marks (part of L1-10). Since D102, the same day, the contract
   of `move_group` states its place, its frame and every refusal but
   `Full` (L1-4), and is proved; the weights round the group it makes
-  stay open, as L1-9 has it for every edit that makes one.
+  stay open, as L1-9 has it for every edit that makes one. Since
+  2026-12-19 the refusals (the first bullet, L2-7 and L1-17) are frozen
+  (ledger entry "Workspace and layout tree (the edits' refusals, pass A
+  of the audit's layout item)"), and since 2026-12-22 audited and
+  proved. An always-refusing body that answers `Full` still meets
+  `split_out`, `open` and `move_panel` (L1-2, L1-7): only the tests in
+  `tests/layout/refusals.rs` refuse it, until the contracts name the
+  node table's free places. The second and third bullets, L1-13 and
+  L1-14 stay open.
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -1980,54 +1947,14 @@ What M6 built is under Done. What is left of the rules in
   and with them HS10-2, HS10-3 and HS10-9; the entries "Five
   specifications that hid live bugs" of the verification ledger.
 
-  Not reached today:
-  - HS2-2: `LayerStack::new` accepts a policy layer with a depth, and
-    `key_rank` puts the depth above the source, so a machine-file layer
-    at depth 1 outranks the derived values. "The three policy sources
-    rank, from highest: the derived policy values, then the machine
-    policy file, then the user lock file" (SR-4).
-  - HS5-2: `typed_permit` attests neither the public-names warning nor
-    that the dialog passed it. "A name goes out only after the user
-    generated or typed it and saw the spec's warning"
-    (privacy-and-security.md); §5's "Not proved" leaves it out.
-  - HS5-5 (low): what flags a name (`spec_fold`, `spec_occurs_at`,
-    `spec_flags`) is stated once, and DN-12's second statements sit on
-    `spec_flags`. D77 does not require older components to be brought
-    up.
-  - HS7-1: the accepted side of the SOCKS5 subset is stated once: no
-    lemma says that a whole handshake of the subset for a registered
-    pair ends in `Connect`, so a `spec_feed` that closes on some
-    acceptable input passes. "The subset accepted: SOCKS version 5,
-    method `X'02'` username/password only, command `CONNECT` only,
-    address types IPv4, domain name and IPv6" (§7). It fails closed.
-    HS7-3: §7's "Not proved" lacks what the ledger's "Left unverified"
-    names, and the table from slot ID to isolated client (`tor::Slots`).
-  - HS9-2: a receipt permit names an `AcctRef` that the actor cannot
-    compare with itself, so nothing checks that the actor that spends it
-    is the account it names. "The rules below are layered, so that no
-    single bug sends from the wrong account" (accounts-and-crypto.md).
-  - HS13-1: a gate opening scheduled before `CloseGates` is void, a rule
-    only the shell holds (`close_gates`, `open_due`), unproved and
-    untested. "The decisions in these steps are `kyubi-core`'s, not the
-    supervisor's (D15): ... the per-account gate state after each helper
-    event" (privacy-and-security.md, Restart).
-  - HS17-1: the PNG, WebP and GIF keep lists are allow-lists in their
-    spec functions only, and `lemma_at12_metadata_chunks_are_dropped`
-    admits a deny-list. Original quality "removes metadata by
-    allow-list, never by deny-list" (privacy-and-security.md, Images).
-    Smaller: `spec_class` and `spec_extension` have no lemma in values.
-  - HS20-6 and HS20-7: §20 lists no readings for ST-1 to ST-10 (ACE
-    flags and mask not read, an empty protected DACL acceptable, the
-    owner no input, the least free label reused, a key missing from the
-    chosen store read as lost, the fixture store over `key_storage`,
-    `session_place` blind to the store); "Not proved" omits that
-    `acl_acceptable` and `session_place` have no caller; and ST-13 to
-    ST-15's whole-run sentences are proved a step at a time (a trace
-    lemma; low).
-  - HS25-2: `RequestPermit` names neither the asking account nor the
-    step, and a `Party` can be built by anyone; KV-11's permits name
-    both accounts in their direction. "A permit is not kept across the
-    wait" (§25).
+  Done the same day, none of them reached by the shell as it was (the
+  ledger's "The second look's repairs, verified"): HS2-2 (SR-25, SR-26),
+  HS5-2 (DN-14 to DN-17; its wiring waits on
+  [Q261](docs/open-questions.md#for-the-user)), HS5-5, HS7-1 and HS7-3
+  (SX-12), HS9-2 (SA-16, SA-17), HS13-1 (RS-10), HS17-1, HS20-6, HS20-7
+  and HS25-2 (KV-14, KV-17).
+
+  Left:
   - HS25-3: which accounts count, and when the list counts as not read,
     are folded in the shell (`own_users.rs`, `actor.rs`), since `party`
     and `request_permit` take a list; whatever
@@ -2037,6 +1964,32 @@ What M6 built is under Done. What is left of the rules in
   Done when each is corrected and proved, or the design is changed to
   match it with the owner's word, and for HS2-1, HS19-1 and HS20-1 when
   the shell's item is done too.
+
+- [ ] Tests for the specifications repaired on 2026-12-22 (the ledger
+      entry "Keep lists, SOCKS acceptance, the rename dialog and removal
+      runs"). Verus checks them against their author's reading alone
+      (D77). Written by neither Verus role, from the design documents
+      and not from the specification functions: (1) the rename dialog
+      (`NameDialog`,
+      [verification.md §5](docs/verification.md#5-device-name-generator),
+      DN-14 to DN-16) in `kyubi-matrix`'s `tests/typed_name.rs`: random
+      runs of its steps against a model written from
+      privacy-and-security.md's sentences (a name goes out only after
+      the warning, a flagged one only when the user confirmed that very
+      name), with late flags of another dialog's account and text among
+      them; fixed walks through the dialog are there since 2026-12-22,
+      by the shell's author. (2) SOCKS acceptance (SX-12, §7) in
+      `kyubi-tor`'s `tests/socks_properties.rs`: random handshakes of
+      RFC 1928 and RFC 1929 with 1 to 255 methods, names, passwords and
+      domain names of any bytes and lengths, 1 and 255 among them, and
+      all three address types, each ending in `Connect` with its host
+      and port. The four recorded handshakes are the only accepted ones
+      today. (3) The keep lists (AT-12 to AT-14, §17) in `kyubi-media`'s
+      `tests/processing.rs`: every chunk type the PNG and WebP
+      registries name and random others, and every GIF introducer and
+      label, dropped unless privacy-and-security.md lists them; today's
+      test samples a few. Done when the three exist and pass on the
+      proved bodies.
 
 - [ ] Property tests for LR-10 to LR-12 of the log redactor (no match is
       cut, encoded aliases, `Authorization` spellings;
@@ -4516,46 +4469,43 @@ What M6 built is under Done. What is left of the rules in
       a send which fails is heard once, and that a row failed already or
       never seen is not, is this item's and rests on none of them. The
       shell asks for one timeline where a send is drawn in two (a
-      room's and a thread's). Held: the first two readings are
-      [Q317](docs/open-questions.md#for-the-user)'s, filed 2026-12-14,
-      and the call waits on the owner's answer to it (M6 task 20A left it
-      unwired, with its independent test below).
+      room's and a thread's). The first two readings are
+      [Q317](docs/open-questions.md#for-the-user)'s. Wired 2026-12-22 on
+      both (`kyubi-ui`'s `announcer::failed_in`, test
+      `a_send_is_heard_when_it_fails_and_not_again`): either corner can
+      be changed when the owner says so, and an unheard failure helps
+      nobody.
 
-      Open, by neither Verus role
-      ([D77](docs/architecture.md#decision-records)): the independent
-      test in `kyubi-ui`, its expected values written from this item and
-      the design's sentence, not from the specification functions: for
-      every list of up to two held rows and up to three carried rows
-      over two keys and the four send states, the answer against a rule
-      written as a walk that keeps each key's last state in a map and a
-      set of the keys heard; and the runs named above one by one (a
-      send that fails, a failed row redrawn, a first load with a failed
-      echo, a rebuilt timeline's new keys, an echo that arrives and
-      fails in one batch).
+      The independent test, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), was built
+      2026-12-22 in `kyubi-ui`'s `announce_runs_tests.rs`: every list of
+      up to two held rows (a key once, since a row's key is its identity
+      in its timeline) and up to three carried rows over two keys and the
+      four send states, 23,985 cases, against a walk that keeps each
+      key's last state in a map, and the runs named here one by one. It
+      passes.
 
-      A lost Tor connection: not specified. The verus-specifier stopped
-      on it on 2026-12-14 (M6 task 18B) because no design document says
-      what a loss is, and every way to say it is a choice a user would
-      hear; it waits on the owner's answer to
-      [Q315](docs/open-questions.md#for-the-user), filed 2026-12-14, and
-      nothing about it was built by M6 task 20A. What was found
-      is in
-      [verification.md §34](docs/verification.md#34-announcements) ("A
-      lost Tor connection has no rule"). In short: `AccountEvent::State`
-      carries the new state alone, but the actor publishes every step in
-      order and the window keeps the state it heard last, so a rule over
-      the account's policy and its state before and after needs no new
-      event, and tells a restored or resumed account (`Starting` to
-      `WaitingForTor`) from a syncing one. Not decided: whether a change
-      from `Offline` or `Error` is a loss (the sync service may report
-      its network error before the bridge reports, and a waiting account can read
-      `Offline`, Q192); what a `tor-external` account's loss is, since
-      it never waits for Tor (AS-11) and kyubi does not supervise the
-      user's Tor, which is the one case that may need a new source in
-      the actor; and whether a loss is said once for an outage. Nothing
-      reports a bridge down at run time today: the restore is the one
-      caller of `after_bridge`, and the app does not start the
-      `kyubi-tor` helper.
+      A lost Tor connection, specified 2026-12-22 by the verus-specifier
+      and proved the same day by the verus-prover:
+      `kyubi_core::announce::TorWatch`
+      ([verification.md §34](docs/verification.md#34-announcements),
+      AN-11; ledger entries "Announcements (a lost Tor connection)"). One
+      watch for each account, stepped with the account's policy and every
+      state its actor publishes, says when a state is a loss: a `tor`
+      account that synced now waits for Tor, once for an outage. It is a
+      reading of [Q315](docs/open-questions.md#for-the-user), which stays
+      open for the owner to change it. Left:
+
+      - a source: nothing reports a bridge down at run time, since the
+        restore is the one caller of `after_bridge` and the app does not
+        start the `kyubi-tor` helper, so no loss can be heard yet.
+
+      Its independent test, by neither Verus role, is in the same file:
+      every policy and every run of up to four account states, 64,420
+      cases, against a search back from each `WaitingForTor`, and the
+      runs of a sync that reports its error first, a restore into
+      waiting, a pause and a resume, a state told twice, and two outages
+      with a sync between them.
 
 - [ ] The size and format of a re-encoded image, for the verus-specifier
       (from "The privacy-and-security batch", now under Done). Two
@@ -6406,20 +6356,17 @@ What M6 built is under Done. What is left of the rules in
   And `iterations = 50` in CI: the `test` job runs `just test-ui` again
   with `ITERATIONS=50` (`kyubi-ui`'s 190 tests passed that way locally
   in 113 s; the CI step itself has not run yet). Left:
-      - view tests: the accessibility contract test every view gets
-      (layer 4), the item "The in-process contract layer" above
-      ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype));
-      the drift test over the feature-module crates' actions, which
-      `kyubi-ui`'s tests do not link; - snapshots: the keymap schema,
-      once the user keymap loader generates one; golden snapshots of
-      the other views (settings editor, account manager, space
-      browser, thread panel, log); `kyubi-net`'s log-event list (insta
-      is not a dev-dependency there yet) and `kyubi-tor`'s (`tor/`'s
-      workspace has no insta); - fuzz targets for the other parsers
-      the design names: the keymap parser, once the user keymap file
-      and its loader exist (`kyubi-ui/src/keymap.rs`: "come later"; a
-      target needs its parse in a file without GPUI, as
-      `formatted_body` includes `html.rs`), and saved layouts and
+      - view tests: the drift test over the feature-module crates'
+      actions, which `kyubi-ui`'s tests do not link; - snapshots: the
+      keymap schema, once the user keymap loader generates one; golden
+      snapshots of the other views (settings editor, account manager,
+      space browser, thread panel, log); `kyubi-net`'s log-event list
+      (insta is not a dev-dependency there yet) and `kyubi-tor`'s
+      (`tor/`'s workspace has no insta); - fuzz targets for the other
+      parsers the design names: the keymap parser, once the user
+      keymap file and its loader exist (`kyubi-ui/src/keymap.rs`:
+      "come later"; a target needs its parse in a file without GPUI,
+      as `formatted_body` includes `html.rs`), and saved layouts and
       `session/windows.enc` once they exist. Built on 2026-12-12 (M6
       task 1C): `settings_jsonc`, `settings_yaml`, `settings_toml`,
       `helper_stdout` and `attachment`
@@ -9836,8 +9783,10 @@ What is left:
       forget or keep it; KV-14's walk-through keeps it when the last
       permit is refused); whether a leave, a ban or a declined invite
       ends the wait, and with what the panel says; a time limit (D47
-      names none); whether a direct room the SDK already finds but the
-      other user has only been invited to counts as none; whether a
+      names none); whether a direct room
+      the SDK already finds but the other user has only been invited to,
+      or has left, counts as none (for one who left, matrix-sdk 0.20.1
+      invites and sends in one call); whether a
       second request to the same user joins the running wait; and
       whether a wait outlives the actor's stop. A leave on cancel would
       be a request to the homeserver, which egress row 42 of
@@ -10687,6 +10636,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Timed mutes, quiet hours and "Did this notify?"
+      ([D340 to D342](docs/architecture.md#decision-records), proposed;
+      [Quiet](docs/ui-and-keyboard.md#quiet)). Done 2026-12-22: a room
+      or an account can be muted for a while on this machine, quiet
+      hours are settings with days, and one command says why a message
+      did or did not notify and leads to the setting. Decided by
+      `kyubi-core::quiet` (component 101, verified). Tested:
+      `workspace/quiet_tests.rs`, `kyubi-matrix`'s `tests/quiet.rs` and
+      `tests/notify.rs`, and tried in the running app on Linux over a
+      local fixture server. To take it out again: the three `quiet`
+      modules and the calls of them, with the settings
+      `notifications.quiet_*`. Left: the independent test (below
+      "Verified core") and whether a mention gets through (Q640).
+
+- [x] Hand-drawn refusals of the layout edits. Done 2026-12-22:
+      `kyubi-ui`'s `tests/layout/refusals.rs`, 20 cases with the errors
+      taken from
+      [Edit operations](docs/ui-and-keyboard.md#edit-operations): for
+      each edit one call it must carry out and one it must refuse, and
+      for LT-36 the calls with nothing to do, after which `redo` is as
+      it was. They run in CI's test job. Their author had read the
+      specification, which D77 would rather not; the ledger says so.
+
 - [x] Links, spoilers and `details` act in thread panels and the event
       panel ([D382](docs/architecture.md#decision-records)). Done
       2026-12-22: the three `timeline::` actions act on the focused
@@ -10744,6 +10716,50 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `threads::an_unknown_rooms_list_fails` and `kyubi-ui`'s
       `view_tests::threads::a_list_that_fails_at_once_drops_the_waiting_move`
       and `a_press_after_a_refused_list_asks_again`.
+
+- [x] Labels that need data the models lack: the time in a timeline
+      row's label ("sender, time, text"), which `TimelineRow` does not
+      carry, and the unread count in a room entry's, which the navigator
+      model does not carry. Done when both are in the labels and the GUI
+      tier reads them. Built 2026-12-13 (M6 task 11B): `TimelineRow`
+      carries `time` (the event's `origin_server_ts`) and `RoomEntry`
+      the room's unread messages and notifications beside its mentions;
+      `kyubi_ui::workspace::labels` formats the time in the local zone
+      (`YYYY-MM-DD HH:MM`, left out when no calendar holds it) and the
+      entry's badge through the core's `room_badge` without threads; the
+      snapshot (protocol 21) carries `time` on rows and `unread`,
+      `count` and `mentions` on room entries. Tested by `labels::tests`
+      (the wording, two zones, times past the calendar) and
+      `view_tests::labels` (the snapshot's times and badges, and each
+      entry's label from its own counts); not yet run. Built 2026-12-14
+      (M6 task 16C): the GUI tier reads both labels from GPUI's tree
+      (`kyubi-e2e/tests/gui.rs`, `entry_and_row_labels`, in
+      `with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read`):
+      once account 1's `archive` entry counts something unread, its
+      label is "archive, N unread, M mentions, as ..." with the
+      snapshot's badge, and the row of the last message reads "sender,
+      time, text", the time's minute agreeing with the snapshot's `time`
+      up to a quarter-hour zone offset (the test reads no zone). Passed
+      in CI run 49186555229 (2026-12-14), gui-linux and gui-windows.
+      Done 2026-12-22: a module row's label, a poll's among them, and
+      that of a row whose module is off are written by the same function
+      as a message's (`labels::row_head`), so they say the time too, and
+      a count reads "1 mention" and leaves none out.
+
+- [x] The accessibility contract held in process, over every view
+      ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)):
+      the live-window test covers roles, labels and IDs, but runs only
+      under `just e2e`. Done 2026-12-22, without gpui-base's
+      `test_support`, which `cargo deny` refuses: gpui 0.3.0's test
+      window gives GPUI's own tree. `kyubi-ui`'s
+      `workspace/contract_tests.rs` judges every frame each view test
+      draws, and each step of the workspace walk
+      ([testing-and-automation.md §4](docs/testing-and-automation.md#4-gpui-view-tests)).
+      Its first run found B341, and the walk B342
+      ([bug-ledger.md](docs/bug-ledger.md)). Checked: `kyubi-ui`'s tests
+      and 300 walks of another seed in the cloud container. What the
+      dump does not carry, the `accessibility_id`s, stays with the
+      live-window test.
 
 - [x] Saving received files, and the media viewer
       ([D300, D301](docs/architecture.md#decision-records),
