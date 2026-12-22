@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Merge the project's records when both sides only added to them (D221, D223; `just merge-records`).
+"""Merge the project's records when both sides only added to them (D221 to D225; `just merge-records`).
 
     git merge origin/master    (stops on a conflict)
     just merge-records         (settles what it can, and stages it)
@@ -16,7 +16,11 @@ conflict alone. In the documents of RECORDS:
 - both sides added bugs to the same rows of the family table of
   docs/bug-ledger.md: the rows get the bugs of both, counted anew;
 - both sides added rows to a table or items to a list, one line each: both are
-  kept, by their numbers where each has one.
+  kept, by their numbers where each has one;
+- each side took out whole entries that the other left as they were, such as
+  the open items of TODO.md that each finished: all of them go (D224);
+- each side changed other rows of a table, whose first cells stay: each row is
+  as the side that changed it has it (D225).
 
 In LISTS, documents that list the verified components or the actions in
 sentences and tables, in rows of a record's table, and in the comments of Rust
@@ -145,6 +149,24 @@ def lines(ours: str, theirs: str) -> str:
     return "".join(line for _, line in (sorted(both, key=lambda entry: entry[0]) if ordered else both))
 
 
+def removed(ours: str, base: str, theirs: str) -> str:
+    """Neighbouring entries of which each side took out others, and changed
+    none: those that both left."""
+    sides = []
+    for text in (ours, base, theirs):
+        entries = re.split(rf"(?m)^(?={ENTRY.pattern})", text)
+        # The conflict holds whole entries, the last with the empty line after it.
+        if entries.pop(0) or not all(entry.endswith("\n\n") for entry in entries):
+            raise Unsettled("lines both sides changed")
+        sides.append(entries)
+    mine, before, other = sides
+    if len(set(before)) != len(before) or any(side != [e for e in before if e in side] for side in (mine, other)):
+        raise Unsettled("lines both sides changed")
+    if set(before) - set(mine) - set(other):
+        raise Unsettled("an entry both sides took out")
+    return "".join(entry for entry in before if entry in mine and entry in other)
+
+
 def adds(base: str, *sides: str) -> None:
     """Refuse a side that took a word of the base out, or moved one. The "and"
     of a list moves when the list grows."""
@@ -211,7 +233,13 @@ def words(ours: str, base: str, theirs: str, kind: str) -> str:
 
 
 def cells(ours: str, base: str, theirs: str) -> str:
-    """Rows of a table to which both sides added words, or rows beside them."""
+    """Rows of a table of which each side changed others, or to which both
+    added words, or rows beside them."""
+    sides = [text.splitlines(keepends=True) for text in (ours, base, theirs)]
+    if len(sides[1]) > 1 and all([row.split("|")[1] for row in side] == [row.split("|")[1] for row in sides[1]]
+                                 for side in sides):
+        return "".join(other if mine == before else mine if other == before else cells(mine, before, other)
+                       for mine, before, other in zip(*sides))
     adds(base, ours, theirs)
     sides = ["".join(f"{json.dumps(part)}\n" for part in re.findall(r"\S+|\s+", text)).encode()
              for text in (ours, base, theirs)]
@@ -292,7 +320,7 @@ def merge(path: str, ours: bytes, base: bytes, theirs: bytes) -> bytes:
             return cells(mine, before, other)
         if path in RECORDS:
             if before.strip():
-                raise Unsettled("lines both sides changed")
+                return removed(mine, before, other)
             whole = ENTRY.match(mine.lstrip("\n"))
             return added(mine, other) if whole or not LINE.match(mine) else lines(mine, other)
         reworded = True

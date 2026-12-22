@@ -29,6 +29,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
         crate::keymap::bind_preset(cx, KeymapPreset::VimLike);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
+    super::contract_tests::hold(&workspace, cx);
     cx.run_until_parked();
     (workspace, cx)
 }

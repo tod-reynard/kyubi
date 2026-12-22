@@ -34,6 +34,7 @@ from functools import cached_property
 from pathlib import Path
 
 import land
+import origin_repo
 
 # A landing's request, `land/<branch>`, on origin and as fetched.
 REQUESTS = "refs/heads/land/"
@@ -159,11 +160,12 @@ def withdraw(asked: Request) -> None:
 
 
 def let_go(sha: str) -> None:
-    """Free a lock whose run nobody waits for any more. Where branches cannot
-    be deleted from here it is moved to master, which ends the run, and
+    """Free a lock whose run nobody waits for any more, and end the run. Where
+    branches cannot be deleted from here the lock is moved to master, and
     landing-lock.yml deletes it."""
-    if not land.release(sha):
-        land.git("push", f"--force-with-lease={land.LOCK}:{sha}", "origin", f"{land.MASTER}:{land.LOCK}", check=False)
+    if land.release(sha) or land.git("push", f"--force-with-lease={land.LOCK}:{sha}", "origin",
+                                     f"{land.MASTER}:{land.LOCK}", check=False).returncode == 0:
+        land.end_run(origin_repo.environment(), sha)
 
 
 def give_up(asked: Request) -> None:
@@ -328,6 +330,8 @@ def acquire(own: Request, env: dict[str, str], head: str, branch: str, known: di
         done = land.git("push", f"--force-with-lease={land.LOCK}:{holder or ''}", "origin", f"{sha}:{land.LOCK}",
                         check=False)
         if done.returncode == 0:
+            if holder is not None:
+                land.end_run(env, holder)
             for other in batch[1:]:
                 land.say(f"with it: {other.ref.removeprefix('refs/heads/')}, \"{other.who[-1].splitlines()[0]}\"")
             return Run(sha, base, frozenset(r.who for r in batch), mine=True)

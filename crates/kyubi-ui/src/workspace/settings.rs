@@ -11,9 +11,7 @@ use gpui::{
     Styled as _, Window, div,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
-use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
-};
+use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_settings::schema::FileFormat;
 
 use super::key_tip::Words;
@@ -96,8 +94,8 @@ impl Workspace {
         self.open_editor(of, window, cx);
     }
 
-    /// Opens the settings editor of `of`. One already open for it is focused
-    /// (LT-16).
+    /// Opens the settings editor of `of` as the navigator's preview (D205).
+    /// One already open for it is focused (LT-16).
     pub(super) fn open_editor(
         &mut self,
         of: SettingsOf,
@@ -107,8 +105,7 @@ impl Workspace {
         let Some(facts) = self.settings_facts(of) else {
             return;
         };
-        let from = self.layout.focused_panel();
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_in_preview(facts, window, cx);
         // The editor's state exists from its opening, not from its first
         // frame: a minimized window may not draw before the next action.
         self.reconcile_composers(window, cx);

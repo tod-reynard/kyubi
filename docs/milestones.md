@@ -500,9 +500,11 @@ beyond the T1a ones, in "The end-to-end harness".
 - Q106 (HEIC and AVIF attachments);
 - Q112 (the EXIF parser).
 
-**Scope still open:** whether the gaps for someone who uses only the
-mouse belong to this milestone ([Q501](open-questions.md#for-the-user),
-2026-12-22).
+**Counted in for now:** the gaps for someone who uses only the mouse,
+which are the items "One place that a click opens into" and "What the
+mouse cannot do yet" in [TODO.md](../TODO.md). This is a working choice
+of 2026-12-22, not yet the user's answer
+([Q501](open-questions.md#for-the-user)).
 
 **State: under way since 2026-12-03, not done on 2026-12-18.** The six
 blocking questions were answered on 2026-12-03 (`aa9d12534`). The owner
@@ -538,8 +540,8 @@ Each deliverable stands as follows.
   and the a11y tier runs in CI on every landing and nightly
   (`a11y-linux.yml`). Open: every item under *Accessibility* in
   [TODO.md](../TODO.md), among them the split dividers as `Splitter`s,
-  the live-region announcer, masked inputs for login, the in-process
-  contract layer (Q75) and Orca's flat review (Q131).
+  the live-region announcer, masked inputs for login, and Orca's flat
+  review (Q131).
 - **The rest of the verified components: most are verified, the rest and
   the audit's findings are open.**
   [verification.md's summary](verification.md#summary) lists 44

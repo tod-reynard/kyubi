@@ -82,6 +82,7 @@ mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
 mod focused;
+mod focused_row;
 #[cfg(test)]
 mod golden_tests;
 #[cfg(test)]
@@ -103,7 +104,7 @@ pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
 mod invite_tests;
 pub(crate) mod key_tip;
-mod labels;
+pub(crate) mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
@@ -127,6 +128,8 @@ mod navigator_view;
 mod new_tab;
 mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
+#[cfg(test)]
+mod open_by_mouse_tests;
 #[cfg(test)]
 mod palette_tests;
 mod people;
@@ -166,6 +169,7 @@ mod slash;
 mod source;
 mod space_browser;
 mod space_edit;
+mod start;
 mod status;
 pub(crate) mod switcher;
 mod text_dialog;
@@ -178,6 +182,8 @@ mod trust_mark;
 mod typing;
 mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
+#[cfg(test)]
+mod contract_tests;
 #[cfg(test)]
 mod verification_tests;
 mod view_place;
@@ -1412,10 +1418,12 @@ impl Workspace {
     /// since the last frame does not have yet.
     fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
-        // The page of an invitation has no composer to write in.
+        // The page of an invitation has no composer to write in, so the page
+        // takes the keys.
         if let PanelKind::Timeline(account, room) = self.panel_kind(panel)
             && self.not_joined_yet(account, room)
         {
+            self.sync_focus(window, cx);
             return;
         }
         self.activate_sidebar(panel.raw(), false);
@@ -2004,6 +2012,28 @@ impl Workspace {
         self.edit(window, cx, |l| l.open(from, kind.facts(), OpenKind::Target));
     }
 
+    /// Opens the view of `facts` as the navigator's preview and focuses it,
+    /// so that it takes the place of the room last looked at and the next
+    /// room takes its place (D205). A view that is open is brought forward
+    /// and focused. In a window without a navigator it lands where any open
+    /// from the focused panel does.
+    fn open_in_preview(
+        &mut self,
+        facts: PanelFacts,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let focused = self.layout.focused_panel();
+        let navigator = self.layout.find(ViewKind::Navigator.key());
+        self.edit(window, cx, |l| {
+            let Some(navigator) = navigator else {
+                return l.open(focused, facts, OpenKind::Target).map(|_| ());
+            };
+            let panel = l.open(navigator, facts, OpenKind::Preview)?;
+            l.group_of(panel).map_or(Ok(()), |g| l.focus_group(g))
+        });
+    }
+
     /// One `RESIZE_STEP` (5 % of the parent) toward `dir` (LT-41).
     fn resize_toward(&mut self, dir: Direction, window: &mut Window, cx: &mut Context<'_, Self>) {
         let g = self.layout.focus();
@@ -2349,7 +2379,7 @@ impl Workspace {
             PanelKind::Settings(of) => self.settings_model(panel.raw(), of, cx),
             PanelKind::SpaceBrowser(context) => self.browser_model(context),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
-            PanelKind::Event(_, _, focus) => self.focused_model(focus),
+            PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
             PanelKind::Members(..) => self.members_model(panel, cx),
             PanelKind::Verification(_) => {
                 self.verification_model(panel).map(ModelSnap::Verification)
@@ -2493,6 +2523,18 @@ impl Workspace {
         }
     }
 
+    /// A tab group's name to a reader: its place among the window's groups,
+    /// in the layout's order, where there are several.
+    fn group_label(&self, id: NodeId) -> String {
+        let panels = self.layout.panels().into_iter();
+        let mut groups: Vec<NodeId> = panels.filter_map(|p| self.layout.group_of(p)).collect();
+        groups.dedup();
+        match groups.iter().position(|group| *group == id) {
+            Some(at) if groups.len() > 1 => format!("Tab group {} of {}", at + 1, groups.len()),
+            _ => "Tab group".to_owned(),
+        }
+    }
+
     fn render_group(
         &mut self,
         id: NodeId,
@@ -2511,7 +2553,7 @@ impl Workspace {
         let mut group = div()
             .id(SharedString::from(format!("group-{group_name}")))
             .role(Role::Group)
-            .aria_label(format!("Tab group {group_name}"))
+            .aria_label(self.group_label(id))
             .accessibility_id(format!("kyubi.group.{group_name}"))
             .key_context("TabGroup")
             .relative()
@@ -2603,8 +2645,10 @@ impl Workspace {
                 PanelKind::Thread(..) if self.thread_send_confirming(panel.raw()) => {
                     "ThreadPanel send_confirming"
                 }
+                PanelKind::Thread(..) if self.link_asking(panel.raw()) => "ThreadPanel link_asking",
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
+                PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
                 PanelKind::Event(..) => "EventPanel",
                 PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
                     "Navigation Members chat_asking"
@@ -2774,47 +2818,6 @@ impl Workspace {
         group.into_any_element()
     }
 
-    /// The start panel's accounts button, which opens the account manager
-    /// through `workspace::OpenAccountManager`, as `space o a` does. It is
-    /// invocable in AccessKit's sense (clickable, with no selected,
-    /// toggled or expanded state), so UIA gives it `InvokePattern`; it
-    /// registers no accessibility Click handler of its own, so Invoke
-    /// takes GPUI's fallback, a mouse click synthesized at the node's
-    /// centre, which reaches `on_click` (Q88).
-    fn render_start_accounts(&self, p: u64) -> AnyElement {
-        div()
-            .id(SharedString::from(format!("start-accounts-{p}")))
-            .role(Role::Button)
-            .aria_label("Open accounts")
-            .when_some(
-                self.frame_keys.start_accounts(p),
-                StatefulInteractiveElement::aria_keyshortcuts,
-            )
-            .mt(scaled(6.))
-            .px(scaled(14.))
-            .py(scaled(6.))
-            .rounded(crate::theme::RADIUS_CONTROL)
-            .border_1()
-            .border_color(self.tokens.divider)
-            .bg(self.tokens.surface_raised)
-            .hover(|d| d.border_color(self.tokens.border))
-            .cursor_pointer()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .pressable(
-                format!("kyubi.panel.start.{p}.accounts"),
-                |_, window, cx| {
-                    window.dispatch_action(Box::new(actions::OpenAccountManager), cx);
-                },
-            )
-            .tooltip(self.key_tip(
-                key_tip::Words::OnButton("Open accounts".into()),
-                Some(p),
-                Box::new(actions::OpenAccountManager),
-            ))
-            .child("Open accounts")
-            .into_any_element()
-    }
-
     /// Account `account`'s marker (accounts-and-crypto.md, Account
     /// markers): a swatch beside `text`, so the marker never rests on colour
     /// (WCAG 2.2 SC 1.4.1). The swatch, and a strong marker's border, are in
@@ -2914,7 +2917,7 @@ impl Workspace {
                         .id(SharedString::from(format!("account-{p}-{i}")))
                         .role(Role::ListItem)
                         .aria_label(format!("{}, {state}{marks}", a.label))
-                        .aria_selected(chosen)
+                        .keys_on(chosen)
                         .aria_position_in_set(place + 1)
                         .aria_size_of_set(live.len())
                         .flex()
@@ -3594,6 +3597,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &log_actions::SelectTo, _, cx| {
                 this.select_log_to(a.seq, cx);
             }))
+            .on_action(cx.listener(|this, a: &log_actions::SelectField, _, cx| {
+                this.select_log_field(a.field, cx);
+            }))
             .on_action(cx.listener(|this, _: &log_actions::ToggleFollow, _, cx| {
                 this.toggle_log_follow(cx);
             }))
@@ -3651,7 +3657,7 @@ impl Render for Workspace {
             )
             .on_action(
                 cx.listener(|this, _: &crate::features::actions::Open, w, cx| {
-                    this.open_view(ViewKind::Features, w, cx);
+                    this.open_in_preview(ViewKind::Features.facts(), w, cx);
                 }),
             )
             .on_action(cx.listener(|this, a: &actions::OpenLayout, w, cx| {
@@ -3759,10 +3765,13 @@ impl Render for Workspace {
                 this.find_room(w, cx);
             }))
             .on_action(cx.listener(|this, a: &nav_actions::Select, _, cx| {
-                this.select_entry(a.entry, a.under, cx);
+                let _listed = this.select_entry(a.entry, a.under, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::Open, w, cx| {
                 this.open_selected_room(OpenRoom::Read, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::Write, w, cx| {
+                this.open_selected_room(OpenRoom::Write, w, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::OpenTab, w, cx| {
                 this.open_selected_room(OpenRoom::Keep(OpenKind::Target), w, cx);
@@ -4318,6 +4327,7 @@ impl Render for Workspace {
                     this.review_step(attachment_review::ReviewStep::ConfirmFindings, w, cx);
                 },
             ))
+            .child(Self::side_buttons(cx))
             .child(self.render_window_bar(window, cx))
             .child(
                 div()
@@ -4403,6 +4413,13 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let this = self;
+        // The announcer hears what failed to send, read against the rows
+        // held before the event, and a lost Tor connection (`announcer.rs`).
+        let failed = this.failed_sends(index, &event);
+        let state = match &event {
+            kyubi_matrix::account::actor::AccountEvent::State(state) => Some(*state),
+            _ => None,
+        };
         // A space browser's hierarchy belongs to the browser,
         // not to the account's mirror.
         let event = match event {
@@ -4536,6 +4553,10 @@ impl Workspace {
             if let Some((room, rows)) = heard {
                 this.heard_rows(index, room, &rows, cx);
             }
+        }
+        this.heard_failed(index, failed, cx);
+        if let Some(state) = state {
+            this.hear_tor(index, state, cx);
         }
         this.data_revision += 1;
         cx.notify();

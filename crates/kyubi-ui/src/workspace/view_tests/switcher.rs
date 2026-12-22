@@ -348,7 +348,8 @@ fn a_space_a_panel_and_a_view_are_gone_to(cx: &mut TestAppContext) {
     assert_eq!(focused(&workspace, cx).0, settings);
     press(cx, "secondary-k");
     cx.simulate_input("garden");
-    press(cx, "enter");
+    // A tab of its own: a preview would take the settings' place (D205).
+    press(cx, "shift-enter");
 
     // Open now, so it is listed as the panel it is, and once.
     press(cx, "secondary-k");

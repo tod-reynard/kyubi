@@ -210,6 +210,7 @@ impl Workspace {
             room.is_some(),
             &[
                 "navigator::Preview",
+                "navigator::Write",
                 "navigator::OpenRight",
                 "navigator::OpenBelow",
             ],
