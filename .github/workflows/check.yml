@@ -15,8 +15,9 @@ name: check
 
 on:
   push:
-    # Every branch but the ones ci.yml checks whole.
-    branches-ignore: [main, master, "ci/**"]
+    # Every branch but the ones ci.yml checks whole, and the requests of
+    # `just land`, whose branch was checked when it was pushed (D220).
+    branches-ignore: [main, master, "ci/**", "land/**"]
 
 permissions:
   contents: read

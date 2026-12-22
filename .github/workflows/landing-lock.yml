@@ -9,7 +9,8 @@
 #
 # It asks scripts/land.py, which judges a landing for `just land` too: the lock
 # goes if its commit is on master, or if CI failed on it. A run that finds
-# neither changes nothing, so extra runs do no harm.
+# neither changes nothing, so extra runs do no harm. The requests `land/*` of
+# features that have landed or were withdrawn go with it (D220).
 #
 # A `workflow_run` workflow is read from master, and so is the script it runs:
 # the commit being landed never gets the token that can write.

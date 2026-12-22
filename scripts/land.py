@@ -1,23 +1,26 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check a finished feature on CI, update local master, then push it (D93, D103, D142; `just land`).
+"""Check a finished feature on CI, update local master, then push it (D93, D103, D142, D220; `just land`).
 
     just land -F <message file>
     just land --first <rev> <message file> -F <message file>
+    just land --withdraw
     python3 scripts/land.py --free    (landing-lock.yml, on GitHub)
 
 HEAD's commits become one commit on the latest origin/master, merged with
 whatever landed since the branch began. That commit is pushed to the branch
 `ci/landing`, CI checks it, and once it passes local `master` is updated to
-that commit first and then pushed to `origin/master`, so every commit on
-master passed as it is and local `master` never trails `origin/master`.
+that commit first and then pushed to `origin/master`, so what master is moved
+to passed as it is and local `master` never trails `origin/master`.
 When landing from another branch, local `master` must be an ancestor of
 `origin/master` and its checked-out worktree (if any) must have no
 uncommitted changes to tracked files; otherwise the landing stops without
 pushing. The landing worktree and its branch stay as they are unless HEAD
 itself is `master`.
 
-One thread lands at a time. `ci/landing` is the lock: it is created only
+Until TOGETHER_UNTIL the features that wait share one CI run, which
+scripts/land_together.py describes (D220), and `--withdraw` takes one back.
+From then on, one thread lands at a time. `ci/landing` is the lock: it is created only
 where it does not exist, which the server decides, and deleted at the end,
 whatever the end is. Another thread waits for it here, then starts from the
 new origin/master. A machine that may push but not delete branches, as a
@@ -35,7 +38,7 @@ Entries that both sides added to the project's records are merged here
 
 `--first <rev> <file>` lands the tree of <rev>, an ancestor of HEAD, as a
 commit of its own before the rest: a Verus feature's frozen spec, then its
-proof (D71). CI checks the second.
+proof (D71). CI checks the last.
 
 After a landing it lists what GitHub has found on master that no landing waits
 for (scripts/attention.py). That changes nothing about the landing.
@@ -68,6 +71,11 @@ import origin_repo  # noqa: E402
 
 ROOT = origin_repo.ROOT
 LOCK = "refs/heads/ci/landing"
+MASTER = "refs/remotes/origin/master"
+# Until then, features that wait share a CI run (D220, scripts/land_together.py).
+# The owner allowed that for these days alone; afterwards every commit that a
+# landing makes has a run of its own again, a frozen spec's aside (D71).
+TOGETHER_UNTIL = dt.datetime(2026, 12, 25, tzinfo=dt.timezone.utc)
 POLL_SECONDS = 20
 # How often a thread that waits asks how the landing before it does. GitHub
 # answers an account 5000 calls an hour, whatever the number of threads.
@@ -86,6 +94,15 @@ class Stop(Exception):
     def __init__(self, status: int, reason: str) -> None:
         super().__init__(reason)
         self.status = status
+
+
+class Conflict(Stop):
+    """A branch that does not merge, and the files."""
+
+    def __init__(self, files: str) -> None:
+        super().__init__(2, "the branch conflicts with origin/master; merge origin/master into it, resolve and "
+                            f"commit, then land again:\n  {files}")
+        self.files = files
 
 
 def say(text: str) -> None:
@@ -155,9 +172,7 @@ def merged_tree(base: str, rev: str) -> str:
         except merge_records.Unsettled:
             left.append(path)
     if left:
-        files = "\n  ".join(sorted(left))
-        raise Stop(2, "the branch conflicts with origin/master; merge origin/master into it, resolve and "
-                      f"commit, then land again:\n  {files}")
+        raise Conflict("\n  ".join(sorted(left)))
     with tempfile.TemporaryDirectory() as tmp:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
         git("read-tree", tree, env=env)
@@ -209,7 +224,7 @@ def age_minutes(stamp: str) -> float:
 
 def landed(sha: str) -> bool:
     """Whether `sha` is on origin/master as last fetched."""
-    return git("merge-base", "--is-ancestor", sha, "refs/remotes/origin/master", check=False).returncode == 0
+    return git("merge-base", "--is-ancestor", sha, MASTER, check=False).returncode == 0
 
 
 def current_branch() -> str:
@@ -329,7 +344,7 @@ def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: st
     judged = 0.0
     while True:
         online("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master")
-        base = out("rev-parse", "refs/remotes/origin/master")
+        base = out("rev-parse", MASTER)
         check_local_master(base, head, branch, status_code=2)
         sha = build(args, head, base)
         # `--force-with-lease=<ref>:` (an empty expected value) lets the push
@@ -449,7 +464,13 @@ def free() -> int:
     return 0
 
 
-def land(args: argparse.Namespace) -> int:
+def together() -> bool:
+    """Whether features that wait still share a CI run (D220)."""
+    return dt.datetime.now(dt.timezone.utc) < TOGETHER_UNTIL
+
+
+def prepare(args: argparse.Namespace) -> tuple[dict[str, str], str, str]:
+    """What a landing needs: gh's environment, the branch and HEAD."""
     for message in (args.message, *(args.first[1:] if args.first else ())):
         if not Path(message).is_file() or not Path(message).read_text(encoding="utf-8").strip():
             raise Stop(2, f"{message} is not a commit message file")
@@ -457,7 +478,12 @@ def land(args: argparse.Namespace) -> int:
         raise Stop(2, "the worktree has uncommitted changes, which would not land; commit them first")
     env = origin_repo.environment()
     branch = current_branch()
-    head = out("rev-parse", "HEAD")
+    return env, branch, out("rev-parse", "HEAD")
+
+
+def land_feature(args: argparse.Namespace) -> int:
+    """Land HEAD with a CI run of its own."""
+    env, branch, head = prepare(args)
     sha, base = acquire(args, env, head, branch)
     try:
         say(f"CI checks {sha[:9]} on master {base[:9]} in {env['GH_REPO']}")
@@ -474,6 +500,12 @@ def land(args: argparse.Namespace) -> int:
         if not release(sha):
             say("ci/landing was not deleted from here. Leave it: landing-lock.yml deletes it on GitHub once "
                 "this commit is on master or its CI run has ended in a failure (D142)")
+    finish(sha, env, head, branch)
+    return 0
+
+
+def finish(sha: str, env: dict[str, str], head: str, branch: str) -> None:
+    """Tidy up after a landing, and say what there is to know."""
     copy = remote(f"refs/heads/{branch}") if branch not in ("", "master", "main") else None
     # Origin's copy of the branch goes, if all it holds has landed.
     if copy is not None and git("merge-base", "--is-ancestor", copy, head, check=False).returncode == 0:
@@ -483,20 +515,28 @@ def land(args: argparse.Namespace) -> int:
     if branch != "master":
         say("to go on in this worktree: git reset --keep origin/master")
     attention.show(env)
-    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog="just land", description=(__doc__ or "").splitlines()[0])
     what = ap.add_mutually_exclusive_group(required=True)
     what.add_argument("-F", "--message", metavar="FILE", help="the commit message")
+    what.add_argument("--withdraw", action="store_true",
+                      help="take back the landing of this branch while it waits or CI checks it (D220)")
     what.add_argument("--free", action="store_true",
                       help="land nothing; delete ci/landing if its landing is over (landing-lock.yml, D142)")
     ap.add_argument("--first", nargs=2, metavar=("REV", "FILE"),
                     help="land this ancestor of HEAD as a commit of its own first (a frozen spec, D71)")
     args = ap.parse_args()
+    import land_together  # noqa: PLC0415  (it imports this module)
+
     try:
-        return free() if args.free else land(args)
+        if args.withdraw:
+            return land_together.take_back()
+        if args.free:
+            land_together.free()
+            return free()
+        return (land_together.land_feature if together() else land_feature)(args)
     except Stop as stop:
         print(f"land: {stop}", file=sys.stderr, flush=True)
         return stop.status
@@ -505,4 +545,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # As the module that land_together.py imports, so that there is one of it.
+    import land
+
+    sys.exit(land.main())
