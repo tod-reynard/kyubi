@@ -26,7 +26,7 @@ use kyubi_matrix::storage::{AccountBook, DEFAULT_PROFILE, FileStore, NetworkPoli
 use kyubi_net::tor::{HelperCommand, TorConfig, TorDirs};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path};
-use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
 
 /// The homeserver's name, which only the SOCKS recorder knows.
 const HS: &str = "http://hs.test";
@@ -39,6 +39,49 @@ struct Temp(PathBuf);
 impl Drop for Temp {
     fn drop(&mut self) {
         let _removed = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The file whose appearance ends the first helper: a step of the test, not
+/// a time, since a login takes a slow machine longer than any short one
+/// (docs/check-ledger.md).
+struct HelperEnd(PathBuf);
+
+impl HelperEnd {
+    fn new(name: &str) -> Self {
+        let file =
+            std::env::temp_dir().join(format!("kyubi-tor-end-{name}-{}", std::process::id()));
+        let _old = std::fs::remove_file(&file);
+        Self(file)
+    }
+
+    fn helper(&self) -> [&str; 3] {
+        [
+            "--exit-only-first",
+            "--exit-once-exists",
+            self.0.to_str().expect("a readable temporary directory"),
+        ]
+    }
+
+    fn end(&self) {
+        std::fs::write(&self.0, "").expect("the file is written");
+    }
+}
+
+impl Drop for HelperEnd {
+    fn drop(&mut self) {
+        let _removed = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Ends the helper at the first request, and refuses it once the helper is
+/// gone.
+struct EndsHelper(Arc<HelperEnd>);
+
+impl Respond for EndsHelper {
+    fn respond(&self, _: &Request) -> ResponseTemplate {
+        self.0.end();
+        ResponseTemplate::new(403).set_delay(Duration::from_secs(6))
     }
 }
 
@@ -164,12 +207,8 @@ async fn until(started: &mut Started, wanted: AccountState) {
 /// login's and the account's take different circuits.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tor_account_logs_in_waits_out_a_dead_helper_and_lets_it_go() {
-    let fixture = fixture(
-        "life",
-        Environment::Plain,
-        &["--exit-after-ready-ms", "4000", "--exit-only-first"],
-    )
-    .await;
+    let end = HelperEnd::new("life");
+    let fixture = fixture("life", Environment::Plain, &end.helper()).await;
     assert_eq!(*fixture.tor.status().borrow(), None, "nothing runs yet");
     let mut started = tokio::time::timeout(STEP, fixture.login().outcome)
         .await
@@ -182,6 +221,7 @@ async fn a_tor_account_logs_in_waits_out_a_dead_helper_and_lets_it_go() {
     ));
     until(&mut started, AccountState::Syncing).await;
     // The helper dies, and comes back on the same port.
+    end.end();
     until(&mut started, AccountState::WaitingForTor).await;
     until(&mut started, AccountState::Starting).await;
     until(&mut started, AccountState::Syncing).await;
@@ -225,18 +265,13 @@ async fn tails_never_starts_the_helper() {
 /// here.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_kept_account_is_there_while_it_waits_for_tor() {
-    let fixture = fixture_with_delay(
-        "kept",
-        Environment::Plain,
-        &["--exit-after-ready-ms", "4000", "--exit-only-first"],
-        3600,
-    )
-    .await;
-    // The first request after the account is kept is answered once the
-    // helper is gone.
+    let end = Arc::new(HelperEnd::new("kept"));
+    let fixture = fixture_with_delay("kept", Environment::Plain, &end.helper(), 3600).await;
+    // The first request after the account is kept ends the helper and is
+    // answered once it is gone.
     Mock::given(method("POST"))
         .and(path("/_matrix/client/v3/keys/query"))
-        .respond_with(ResponseTemplate::new(403).set_delay(Duration::from_secs(6)))
+        .respond_with(EndsHelper(Arc::clone(&end)))
         .with_priority(1)
         .mount(fixture.server.server())
         .await;

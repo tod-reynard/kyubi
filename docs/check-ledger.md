@@ -3867,3 +3867,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none on master; fixed before the first commit of the code.
 - **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, two `tor` login tests on Windows
+
+- **Check**: `ci`'s `test (windows-2025)` on a shared landing run; Linux
+  passed.
+- **Change under test**: adding accounts over Tor (D312).
+- **What failed**: in `kyubi-e2e`'s `tor_login`, one login ended with
+  "Tor is not there", and one account never came to wait for Tor.
+- **Cause**: the tests gave the fake helper 4 s to live. A login on the
+  busy Windows runner took longer, so the helper died during the login
+  in the one, and before the account first synced in the other.
+- **Bug**: none in the app: a helper lost during a login ends it, and
+  nothing goes out by another route.
+- **Follow-up**: `kyubi-fake-tor --exit-once-exists FILE` ends the
+  helper at a step the test chooses. A test of an order of events does
+  not set it by a time.
+- **Model**: `claude-opus-5-6`, in Claude Code.
