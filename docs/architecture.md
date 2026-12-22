@@ -5127,3 +5127,54 @@ and spaces from the navigator. D98 had placed the button.
 
 Reason: the owner's request. Reusing the link's way for addresses keeps
 one join, one chat and one parser.
+
+### D170. The interface zoom, and a button's key in its tooltip (accepted; the choices listed as proposed are proposed)
+
+On 2026-12-21 the owner reported that everything renders very small, and
+asked for `ctrl-+`, `ctrl--` and `ctrl-0` to control a zoom kept in the
+settings, for no image to turn jagged at any zoom or window size, and
+for button tooltips to show the keyboard shortcut. D119 had kept
+`secondary-0` free for it.
+
+- **One percentage, `appearance.zoom`,** a whole number from 50 to 300,
+  100 by default. The window's text size is 16 logical pixels times it,
+  and everything the interface draws is measured in that text size
+  (`theme::scaled`): text, icons, avatars, spacing, rows, docks and the
+  frame. Hairlines, which are one pixel by design, and the distances a
+  pointer must travel stay as they are. The display's own scale factor
+  applies on top.
+- **Three actions,** `app::ZoomIn`, `app::ZoomOut` and `app::ResetZoom`,
+  on `secondary-=` and `secondary-+`, `secondary--` and `secondary-0`,
+  in every preset and in text too.
+- **Steps are levels** (*proposed*): 50, 60, 70, 80, 90, 100, 110, 125,
+  150, 175, 200, 250 and 300. Zooming in goes to the nearest level above
+  the zoom in force and zooming out to the nearest below, so a zoom
+  typed into the settings that is no level joins them at the first step;
+  at an end the zoom stays at 300 or 50. The core decides the next zoom
+  (`appearance::zoom_after`).
+- **Kept in the window's profile** (*proposed*): the setting's max scope
+  is `profile`, and an action writes the profile's settings file, so
+  that a profile can hold its own zoom and a press always takes effect
+  over the application's value. A policy or `--set` that holds the
+  setting still wins, and the status line says so.
+- **Images follow.** D143 draws each raster image one image pixel to one
+  device pixel, from the bounds it is painted at; those bounds now
+  follow the zoom, so every zoom gets its own resize of the decoded
+  image.
+- **A button's tooltip ends with its key,** as a key cap, read from the
+  keymap in force when the tooltip opens and where the button acts: its
+  panel, or the focused panel for a button of the window. A button whose
+  action no key reaches shows its words alone, and one with its word
+  drawn on it has a tooltip only when it has a key.
+- **A reset is to 100 %** (*proposed*), not to the application's value
+  where that differs: the audit of the zoom's specification asked, and
+  this is what the owner's `ctrl-0` does in most programs.
+
+**Zoom, the word.** A zoomed *tab group* (`tab_group::ToggleZoom`) fills
+the window; this record's zoom is the *interface zoom*, and the glossary
+tells them apart.
+
+Reason: the owner's request. Text units rather than a changed scale
+factor because GPUI lets an application set the first (`set_rem_size`)
+and not the second, and because docks are sized in text units already
+(D17).
