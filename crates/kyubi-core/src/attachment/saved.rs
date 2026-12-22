@@ -3,23 +3,31 @@
 //! The saved-file name: what the save dialog offers for a file someone sent.
 //!
 //! Component 17 of [verification.md](../../../../docs/verification.md),
-//! properties AT-18, AT-19 and AT-26 to AT-29. The sender chooses an inbound file's name and
-//! extension, so "Save as" never takes them as given
+//! properties AT-18, AT-19, AT-26 to AT-29 and AT-33 to AT-39. The sender
+//! chooses an inbound file's name and extension, so "Save as" never takes
+//! them as given
 //! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#saved-files)).
 //! The operating system decides by a name's extension what a file is, and
 //! for some extensions it reads the file as soon as a folder shows it: a
 //! shortcut whose icon lives on another machine makes Windows contact that
 //! machine and offer the user's credentials. [`saved_name`] gives the name
 //! the dialog pre-fills, from the type sniffed from the file's bytes and
-//! the name the sender offered: its extension is the sniffed type's own
-//! where the type is on the allow-list of [`super::MimeKey`], and it never
-//! ends in an extension the shell interprets. Since the owner's answer to
-//! Q162 the name is also cleaned: it holds no path separator, colon,
-//! control character or bidirectional control, is no reserved device name
-//! of Windows, and has at most 255 bytes.
+//! the name the sender offered.
 //!
-//! Names are compared as their UTF-8 bytes, ASCII case-insensitively, as
-//! the file systems kyubi runs on compare extensions.
+//! Since D300 the rule is a list of what is let through. An offered name
+//! keeps its extension where that is one the sniffed type is known by, or,
+//! for a type kyubi does not know, one of a fixed list of data that opening
+//! does not run; any other name gets the type's own extension, or `.bin`,
+//! after it. A name that begins with a full stop never stays as it is, since
+//! programs read such a file by its name alone. So the last extension of
+//! every saved name is on a list here, and none of those is one the shell
+//! interprets. Since the owner's answer
+//! to Q162 the name is also cleaned: it holds no character Windows refuses,
+//! no control character and no bidirectional control, is no reserved device
+//! name of Windows, and has at most 255 bytes.
+//!
+//! Extensions are compared ASCII case-insensitively, as the file systems
+//! kyubi runs on compare them, and kept as they were written.
 #![expect(
     clippy::manual_range_contains,
     reason = "the comparisons are the code-point ranges, written as their spec functions write them"
@@ -171,12 +179,21 @@ pub closed spec fn spec_bidi(c: char) -> bool {
     (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069)
 }
 
-/// AT-27. Whether a character is replaced in a saved name: a path
+/// AT-27, AT-39. Whether a character is replaced in a saved name: a path
 /// separator (`/`, `\`), the colon, which separates a drive and a stream
-/// from a name on Windows, and the control characters, U+0000 to U+001F
-/// and U+007F to U+009F.
+/// from a name on Windows, the control characters, U+0000 to U+001F and
+/// U+007F to U+009F, and, since D300, the six other characters Windows
+/// refuses in a name (`spec_refused`).
 pub closed spec fn spec_replaced(c: char) -> bool {
-    c == '/' || c == '\\' || c == ':' || (c as u32) < 0x20 || (0x7f <= c as u32 <= 0x9f)
+    c == '/' || c == '\\' || c == ':' || spec_refused(c) || (c as u32) < 0x20 || (0x7f <= c as u32
+        <= 0x9f)
+}
+
+/// AT-39. Whether a character is one Windows refuses in a name besides the
+/// separators, the colon and the control characters: `<`, `>`, `"`, `|`,
+/// `?` and `*`.
+pub closed spec fn spec_refused(c: char) -> bool {
+    c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*'
 }
 
 /// AT-27. Whether a character stays in a saved name as it is: it is neither
@@ -186,8 +203,9 @@ pub closed spec fn spec_plain(c: char) -> bool {
 }
 
 /// AT-27. A name cleaned, character by character and in order: a
-/// bidirectional control is left out, a separator or a control character
-/// becomes `_`, and every other character stays.
+/// bidirectional control is left out, a separator, a control character or
+/// another character Windows refuses becomes `_`, and every other character
+/// stays.
 pub closed spec fn spec_cleaned(name: Seq<char>) -> Seq<char>
     decreases name.len(),
 {
@@ -371,34 +389,244 @@ pub closed spec fn spec_unreserved(name: Seq<char>) -> Seq<char> {
     }
 }
 
-/// AT-18, AT-19. A name with the sniffed type's extension. For a type on
-/// the allow-list it is the name when that already ends in the type's
-/// extension, and the name with a full stop and the extension appended
-/// otherwise. For any other type it is the name, with `.bin` appended when
-/// the shell would interpret it.
-pub closed spec fn spec_extended(sniffed: Sniffed, name: Seq<char>) -> Seq<char> {
-    let bytes = vstd::utf8::encode_utf8(name);
-    match sniffed.mime {
-        Some(mime) => if ends_folded(bytes, spec_dot_extension(mime)) {
-            name
+/// AT-33. The extension of a name: what follows its last full stop, when
+/// that full stop is not the name's first character. A name without a full
+/// stop, a name that only begins with one (`.bashrc`) and a name that ends
+/// in one have the empty extension, which is on no list. Spaces at the end
+/// belong to it, so an extension with a space behind it is on no list
+/// either.
+pub closed spec fn spec_name_extension(name: Seq<char>) -> Seq<char> {
+    match spec_last_dot(name) {
+        Some(at) => if at > 0 {
+            name.subrange(at + 1, name.len() as int)
         } else {
-            (name + seq!['.']) + spec_extension(mime)
+            Seq::empty()
         },
-        None => if spec_shell_interpreted(bytes) {
-            name + ".bin"@
-        } else {
-            name
-        },
+        None => Seq::empty(),
     }
 }
 
-/// AT-18, AT-19 and AT-26 to AT-29. The name the save dialog pre-fills, in
-/// this order. The offered name is cleaned (AT-27) and cut (AT-29). A name
-/// that is then empty once its trailing dots and spaces are gone gives the
-/// neutral name of the sniffed type (AT-1). Any other is kept from being a
-/// reserved device name (AT-28) and gets the sniffed type's extension
-/// (AT-18), or `.bin` when it has no entry and the shell would interpret
-/// the name (AT-19, AT-26).
+/// AT-33. An ASCII capital as its small letter, and any other character as
+/// it is.
+pub closed spec fn spec_lower(c: char) -> char {
+    if 'A' <= c && c <= 'Z' {
+        ((c as u8) + 0x20) as char
+    } else {
+        c
+    }
+}
+
+/// AT-33. An extension as the lists are asked about it: each ASCII capital
+/// as its small letter.
+pub closed spec fn spec_folded(ext: Seq<char>) -> Seq<char> {
+    Seq::new(ext.len(), |i: int| spec_lower(ext[i]))
+}
+
+/// AT-34. The extensions a sniffed type is known by, in small letters: its
+/// own (`spec_extension`) first, and then further spellings and the formats
+/// whose files are of that type, as a word processor's document is a ZIP
+/// archive.
+pub closed spec fn spec_type_extension(mime: MimeKey, ext: Seq<char>) -> bool {
+    match mime {
+        MimeKey::Jpeg => ext == "jpg"@ || ext == "jpeg"@ || ext == "jpe"@ || ext == "jfif"@,
+        MimeKey::Png => ext == "png"@ || ext == "apng"@,
+        MimeKey::Gif => ext == "gif"@,
+        MimeKey::Webp => ext == "webp"@,
+        MimeKey::Heic => ext == "heic"@ || ext == "heif"@ || ext == "hif"@,
+        MimeKey::Avif => ext == "avif"@,
+        MimeKey::Mp4 => ext == "mp4"@ || ext == "m4v"@,
+        MimeKey::Webm => ext == "webm"@ || ext == "weba"@,
+        MimeKey::QuickTime => ext == "mov"@ || ext == "qt"@,
+        MimeKey::Ogg => ext == "ogg"@ || ext == "oga"@ || ext == "ogv"@ || ext == "opus"@,
+        MimeKey::Mp3 => ext == "mp3"@,
+        MimeKey::M4a => ext == "m4a"@ || ext == "m4b"@,
+        MimeKey::Flac => ext == "flac"@,
+        MimeKey::Wav => ext == "wav"@ || ext == "wave"@,
+        MimeKey::Pdf => ext == "pdf"@ || ext == "ai"@,
+        MimeKey::Zip => {
+            ||| ext == "zip"@
+            ||| ext == "docx"@
+            ||| ext == "xlsx"@
+            ||| ext == "pptx"@
+            ||| ext == "odt"@
+            ||| ext == "ods"@
+            ||| ext == "odp"@
+            ||| ext == "odg"@
+            ||| ext == "epub"@
+            ||| ext == "cbz"@
+            ||| ext == "3mf"@
+        },
+        MimeKey::Text => spec_written_extension(ext) || spec_source_extension(ext),
+    }
+}
+
+/// AT-34. The extensions of text that is no program's source: notes,
+/// tables, records and settings.
+pub closed spec fn spec_written_extension(ext: Seq<char>) -> bool {
+    ||| ext == "txt"@
+    ||| ext == "md"@
+    ||| ext == "markdown"@
+    ||| ext == "csv"@
+    ||| ext == "tsv"@
+    ||| ext == "log"@
+    ||| ext == "json"@
+    ||| ext == "jsonl"@
+    ||| ext == "yaml"@
+    ||| ext == "yml"@
+    ||| ext == "toml"@
+    ||| ext == "cfg"@
+    ||| ext == "conf"@
+    ||| ext == "srt"@
+    ||| ext == "vtt"@
+    ||| ext == "ics"@
+    ||| ext == "vcf"@
+    ||| ext == "tex"@
+    ||| ext == "bib"@
+    ||| ext == "diff"@
+    ||| ext == "patch"@
+    ||| ext == "asc"@
+    ||| ext == "rtf"@
+}
+
+/// AT-34. The extensions of source text that no system runs on opening:
+/// it is compiled first, or shown. A script's is not here (AT-35).
+pub closed spec fn spec_source_extension(ext: Seq<char>) -> bool {
+    ||| ext == "rs"@
+    ||| ext == "c"@
+    ||| ext == "h"@
+    ||| ext == "cpp"@
+    ||| ext == "hpp"@
+    ||| ext == "cc"@
+    ||| ext == "go"@
+    ||| ext == "java"@
+    ||| ext == "kt"@
+    ||| ext == "swift"@
+    ||| ext == "css"@
+    ||| ext == "sql"@
+    ||| ext == "obj"@
+    ||| ext == "stl"@
+}
+
+/// AT-35. The extensions a file of a type kyubi does not know keeps besides
+/// those of the known types: documents, archives, media and other data that
+/// opening does not run.
+pub closed spec fn spec_data_extension(ext: Seq<char>) -> bool {
+    spec_packed_extension(ext) || spec_recorded_extension(ext) || spec_other_extension(ext)
+}
+
+/// AT-35. Bare data, documents and archives, `.bin` first: it is what a
+/// type kyubi does not know has for its own extension.
+pub closed spec fn spec_packed_extension(ext: Seq<char>) -> bool {
+    ||| ext == "bin"@
+    ||| ext == "dat"@
+    ||| ext == "doc"@
+    ||| ext == "xls"@
+    ||| ext == "ppt"@
+    ||| ext == "7z"@
+    ||| ext == "rar"@
+    ||| ext == "gz"@
+    ||| ext == "tgz"@
+    ||| ext == "bz2"@
+    ||| ext == "xz"@
+    ||| ext == "zst"@
+    ||| ext == "tar"@
+    ||| ext == "lz4"@
+}
+
+/// AT-35. Video, sound and images.
+pub closed spec fn spec_recorded_extension(ext: Seq<char>) -> bool {
+    ||| ext == "mkv"@
+    ||| ext == "avi"@
+    ||| ext == "flv"@
+    ||| ext == "mpg"@
+    ||| ext == "mpeg"@
+    ||| ext == "m2ts"@
+    ||| ext == "3gp"@
+    ||| ext == "3g2"@
+    ||| ext == "ts"@
+    ||| ext == "aac"@
+    ||| ext == "mid"@
+    ||| ext == "amr"@
+    ||| ext == "aiff"@
+    ||| ext == "ape"@
+    ||| ext == "bmp"@
+    ||| ext == "tif"@
+    ||| ext == "tiff"@
+    ||| ext == "ico"@
+    ||| ext == "psd"@
+    ||| ext == "cr2"@
+    ||| ext == "nef"@
+    ||| ext == "arw"@
+    ||| ext == "dng"@
+    ||| ext == "exr"@
+    ||| ext == "hdr"@
+    ||| ext == "jxl"@
+}
+
+/// AT-35. Fonts, databases, models, captures and signatures.
+pub closed spec fn spec_other_extension(ext: Seq<char>) -> bool {
+    ||| ext == "ttf"@
+    ||| ext == "otf"@
+    ||| ext == "woff"@
+    ||| ext == "woff2"@
+    ||| ext == "sqlite"@
+    ||| ext == "db"@
+    ||| ext == "parquet"@
+    ||| ext == "blend"@
+    ||| ext == "gltf"@
+    ||| ext == "glb"@
+    ||| ext == "pcap"@
+    ||| ext == "pcapng"@
+    ||| ext == "gpg"@
+    ||| ext == "sig"@
+}
+
+/// AT-36. Whether a name keeps an extension, given in small letters, under
+/// what was sniffed: a type on the allow-list keeps those it is known by,
+/// and a file of any other type keeps those of every type and of the
+/// further data.
+pub closed spec fn spec_listed(mime: Option<MimeKey>, ext: Seq<char>) -> bool {
+    match mime {
+        Some(mime) => spec_type_extension(mime, ext),
+        None => (exists|any: MimeKey| spec_type_extension(any, ext)) || spec_data_extension(ext),
+    }
+}
+
+/// AT-36. The extension a name gets when it keeps none: the sniffed type's
+/// own, or `bin` for a type without an entry.
+pub closed spec fn spec_own_extension(mime: Option<MimeKey>) -> Seq<char> {
+    match mime {
+        Some(mime) => spec_extension(mime),
+        None => "bin"@,
+    }
+}
+
+/// AT-36. Whether a name's first character is a full stop. Programs read
+/// their settings from files so named without anyone opening them:
+/// `.bashrc`, and just so `.tmux.conf`, `.alacritty.toml` and `.yarnrc.yml`,
+/// whose extensions are listed for text.
+pub closed spec fn spec_dotfile(name: Seq<char>) -> bool {
+    name.len() > 0 && name[0] == '.'
+}
+
+/// AT-36. A name with an extension its content allows: the name itself when
+/// its first character is no full stop and its extension is listed for what
+/// was sniffed, in any ASCII case, and otherwise the name with a full stop
+/// and the type's own extension, or `.bin`, appended.
+pub closed spec fn spec_extended(sniffed: Sniffed, name: Seq<char>) -> Seq<char> {
+    if !spec_dotfile(name) && spec_listed(sniffed.mime, spec_folded(spec_name_extension(name))) {
+        name
+    } else {
+        (name + seq!['.']) + spec_own_extension(sniffed.mime)
+    }
+}
+
+/// AT-18, AT-26 to AT-29 and AT-33 to AT-39. The name the save dialog
+/// pre-fills, in this order. The offered name is cleaned (AT-27, AT-39) and
+/// cut (AT-29). A name that is then empty once its trailing dots and spaces
+/// are gone gives the neutral name of the sniffed type (AT-1). Any other is
+/// kept from being a reserved device name (AT-28), and keeps its extension
+/// or gets one after it (AT-36).
 pub closed spec fn spec_saved_name(sniffed: Sniffed, offered: Seq<char>) -> Seq<char> {
     let cut = spec_cut(spec_cleaned(offered));
     if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0 {
@@ -844,8 +1072,10 @@ fn text(chars: &[char]) -> (text: String)
     text
 }
 
-/// A name with the sniffed type's extension, or with `.bin` where the
-/// shell would interpret it (AT-18, AT-19).
+/// A name that keeps its extension or gets one after it (AT-36). The body is
+/// still the rule of AT-18 and AT-19 before D300, so it fails its contract:
+/// the ledger's entry "Attachment decisions (the extension a saved name
+/// keeps)".
 fn extended(sniffed: Sniffed, name: String) -> (extended: String)
     ensures
         extended@ == spec_extended(sniffed, name@),
@@ -890,29 +1120,34 @@ fn extended(sniffed: Sniffed, name: String) -> (extended: String)
 /// Gives the name the save dialog pre-fills for an inbound file, from the
 /// type sniffed from its bytes and the name its sender offered.
 ///
-/// - AT-18: for a type on the allow-list the name ends in the type's own
-///   extension: the offered name when it already does, in any ASCII case,
-///   and the offered name with the extension appended otherwise. An offered
-///   name with nothing but dots and spaces gives the neutral name of the
-///   type. Nothing is taken away from the offered name.
-/// - AT-19: the name is never one the shell interprets. For a type without
-///   an entry, an offered name that ends in `.lnk`, `.url`, `.library-ms`,
-///   `.searchconnector-ms`, `.scf` or `.desktop`, in any ASCII case and
-///   whatever dots and spaces follow, gets `.bin` appended; any other is
-///   offered as it is.
-/// - AT-26 (since the owner's answer to Q162): the shell also interprets
-///   `.pif`, `.website`, `.theme`, `.search-ms`, `.appref-ms`, `.webloc` and
-///   `.inetloc`, thirteen extensions in all.
-/// - AT-27: the name holds no path separator, no colon, no control
-///   character and no bidirectional override, embedding or isolate: each
-///   separator, colon and control character of the offered name is replaced
-///   by `_`, and each bidirectional control is left out. This supersedes
-///   AT-18's "nothing is taken away from the offered name".
+/// - AT-33: a name's extension is what follows its last full stop, when that
+///   is not its first character; it is compared ASCII case-insensitively and
+///   kept as written.
+/// - AT-36: a name whose first character is a full stop never stays as it
+///   is: it always gets the type's own extension, or `.bin`, after it.
+/// - AT-34, AT-36: for a type on the allow-list any other name stays when its
+///   extension is one the type is known by, and gets a full stop and the
+///   type's own extension after it otherwise. This supersedes AT-18's "it
+///   is the offered name when that already ends in the type's extension".
+/// - AT-35, AT-36: for a type without an entry it stays when its extension
+///   is one of any type's or of the further data, and gets `.bin` after it
+///   otherwise. This supersedes AT-19's and AT-26's "any other is offered
+///   as it is".
+/// - AT-18: an offered name with nothing but dots and spaces gives the
+///   neutral name of the type.
+/// - AT-37, AT-19, AT-26: so the last extension of every answer is listed,
+///   and no answer is a name the shell interprets, by any of the thirteen
+///   extensions of AT-19 and AT-26.
+/// - AT-27, AT-39: the name holds no path separator, no colon, none of `<`,
+///   `>`, `"`, `|`, `?` and `*`, no control character and no bidirectional
+///   override, embedding or isolate: each of these characters in the offered
+///   name is replaced by `_`, and each bidirectional control is left out.
 /// - AT-28: the name is no reserved device name of Windows (`CON`, `PRN`,
 ///   `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or without an
 ///   extension): such a name gets a `_` before it.
-/// - AT-29: the name has at most 255 bytes of UTF-8. An offered name of
-///   more than 240 is cut between two characters and keeps its extension.
+/// - AT-29, AT-38: the name has at most 255 bytes of UTF-8. An offered name
+///   of more than 240 is cut between two characters, and an extension it
+///   would have kept is kept through the cut.
 /// - AT-8: no precondition, no panic.
 pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
     ensures
@@ -923,19 +1158,28 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
         // and without the rule's own functions where a literal says it.
         // The name is not blank.
         spec_trimmed(vstd::utf8::encode_utf8(name@)).len() > 0,
-        // AT-18. It ends in the sniffed type's extension.
-        sniffed.mime matches Some(mime) ==> ends_folded(
-            vstd::utf8::encode_utf8(name@),
-            spec_dot_extension(mime),
-        ),
-        // AT-27. No separator, no colon, no control character, no
-        // bidirectional control.
+        // AT-37. Its extension is on the list for what was sniffed.
+        spec_listed(sniffed.mime, spec_folded(spec_name_extension(name@))),
+        // AT-36. An answer that begins with a full stop ends in the type's own
+        // extension, whatever other extension is listed, and an offered name
+        // that begins with one and is not cut is never the answer.
+        name@[0] == '.' ==> (seq!['.'] + spec_own_extension(sniffed.mime)).is_suffix_of(name@),
+        offered@.len() > 0 && offered@[0] == '.' && vstd::utf8::encode_utf8(offered@).len() <= 240
+            ==> name@ != offered@,
+        // AT-27, AT-39. No separator, no colon, no other character Windows
+        // refuses, no control character, no bidirectional control.
         forall|k: int|
             0 <= k < name@.len() ==> {
                 let c = #[trigger] name@[k];
                 &&& c != '/'
                 &&& c != '\\'
                 &&& c != ':'
+                &&& c != '<'
+                &&& c != '>'
+                &&& c != '"'
+                &&& c != '|'
+                &&& c != '?'
+                &&& c != '*'
                 &&& c as u32 >= 0x20
                 &&& !(0x7f <= c as u32 <= 0x9f)
                 &&& !(0x202a <= c as u32 <= 0x202e)
@@ -948,7 +1192,7 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
 {
     proof {
         lemma_at19_never_a_name_the_shell_interprets(sniffed, offered@);
-        lemma_at18_the_extension_is_the_sniffed_types(sniffed, offered@);
+        lemma_at36_the_name_stays_or_gets_one_extension(sniffed, offered@);
         lemma_saved_name_is_clean(sniffed, offered@);
     }
     let cut = cut(cleaned(offered));
@@ -964,33 +1208,31 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
     extended(sniffed, text(kept.as_slice()))
 }
 
-/// AT-18, as it stands since AT-27 to AT-29. The saved name keeps the name
-/// that was cleaned, cut and kept from being a device name, and ends in
-/// the sniffed type's extension. With `kept` that name: when it is not
-/// blank, the saved name begins with it and is `kept`, `kept` with a full
-/// stop and the type's extension, or, for a type without an entry, `kept`
-/// with `.bin`; and for a type on the allow-list its bytes end in the
-/// extension either way. A name that is blank once cleaned and cut gives
-/// the neutral name. And nothing is taken away from an offered name that
-/// needs no cleaning: one whose every character is plain, that is no
-/// device name and has at most 240 bytes is the beginning of its saved
-/// name, as AT-18 had it for every name before 2026-12-12.
-pub proof fn lemma_at18_the_extension_is_the_sniffed_types(sniffed: Sniffed, offered: Seq<char>)
+/// AT-36, and AT-18 as it stands since D300. With `kept` the name that was
+/// cleaned, cut and kept from being a device name: when it is not blank, the
+/// saved name is `kept` exactly when `kept` does not begin with a full stop
+/// and its extension is listed for what was sniffed, and otherwise `kept`, a
+/// full stop and the type's own extension, or `bin` for a type without an
+/// entry; nothing else is added and nothing is put in an extension's place. A
+/// name that is blank once cleaned and cut gives the neutral name. And
+/// nothing is taken away from an
+/// offered name that needs no cleaning: one whose every character is plain,
+/// that is no device name and has at most 240 bytes is the beginning of its
+/// saved name.
+pub proof fn lemma_at36_the_name_stays_or_gets_one_extension(sniffed: Sniffed, offered: Seq<char>)
     ensures
         ({
             let cut = spec_cut(spec_cleaned(offered));
             let kept = spec_unreserved(cut);
             let saved = spec_saved_name(sniffed, offered);
             let blank = spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0;
+            let listed = spec_listed(sniffed.mime, spec_folded(spec_name_extension(kept)));
             &&& blank ==> saved == spec_neutral(sniffed)
-            &&& !blank ==> kept.is_prefix_of(saved)
-            &&& sniffed.mime matches Some(mime) ==> ends_folded(
-                vstd::utf8::encode_utf8(saved),
-                spec_dot_extension(mime),
-            )
-            &&& !blank ==> (sniffed.mime matches Some(mime) ==> saved == kept || saved == (kept
-                + seq!['.']) + spec_extension(mime))
-            &&& !blank && sniffed.mime is None ==> saved == kept || saved == kept + ".bin"@
+            &&& !blank ==> (saved == kept <==> kept[0] != '.' && listed)
+            &&& !blank && (kept[0] == '.' || !listed) ==> match sniffed.mime {
+                Some(mime) => saved == (kept + seq!['.']) + spec_extension(mime),
+                None => saved == kept + ".bin"@,
+            }
         }),
         (forall|k: int| 0 <= k < offered.len() ==> spec_plain(#[trigger] offered[k]))
             && !spec_reserved(offered) && vstd::utf8::encode_utf8(offered).len() <= 240
@@ -998,21 +1240,365 @@ pub proof fn lemma_at18_the_extension_is_the_sniffed_types(sniffed: Sniffed, off
             spec_saved_name(sniffed, offered),
         ),
 {
-    let cut = spec_cut(spec_cleaned(offered));
-    let kept = spec_unreserved(cut);
-    if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0 {
-        lemma_neutral(sniffed);
-    } else {
-        lemma_extended(sniffed, kept);
-    }
-    if (forall|k: int| 0 <= k < offered.len() ==> spec_plain(#[trigger] offered[k]))
-        && !spec_reserved(offered) && vstd::utf8::encode_utf8(offered).len() <= 240 && spec_trimmed(
-        vstd::utf8::encode_utf8(offered),
-    ).len() > 0 {
-        lemma_cleaned(offered);
-        lemma_at29_the_cut(offered, offered);
-        lemma_extended(sniffed, offered);
-    }
+}
+
+/// AT-36. A saved name offered again for the same content, unless the cut
+/// would shorten it: one that does not begin with a full stop is saved as it
+/// is, so the rule adds an extension to it once, and one that does gets the
+/// type's own extension once more.
+pub proof fn lemma_at36_a_saved_name_stays(sniffed: Sniffed, offered: Seq<char>)
+    ensures
+        ({
+            let saved = spec_saved_name(sniffed, offered);
+            let again = spec_saved_name(sniffed, saved);
+            vstd::utf8::encode_utf8(saved).len() <= 240 ==> {
+                &&& saved[0] != '.' ==> again == saved
+                &&& saved[0] == '.' ==> again == (saved + seq!['.']) + spec_own_extension(
+                    sniffed.mime,
+                )
+            }
+        }),
+{
+}
+
+/// AT-36. An offered name that begins with a full stop never stays, whatever
+/// its extension is and whatever was sniffed. Cleaned and cut it still begins
+/// with that full stop, and when it is not blank its saved name is it, a full
+/// stop and the type's own extension. So one of at most 240 bytes is never its
+/// own saved name.
+pub proof fn lemma_at36_a_dotfile_never_stays(sniffed: Sniffed, offered: Seq<char>)
+    ensures
+        offered.len() > 0 && offered[0] == '.' ==> ({
+            let cut = spec_cut(spec_cleaned(offered));
+            let saved = spec_saved_name(sniffed, offered);
+            &&& cut.len() > 0
+            &&& cut[0] == '.'
+            &&& spec_trimmed(vstd::utf8::encode_utf8(cut)).len() > 0 ==> saved == (cut + seq!['.'])
+                + spec_own_extension(sniffed.mime)
+            &&& vstd::utf8::encode_utf8(offered).len() <= 240 ==> saved != offered
+        }),
+{
+}
+
+/// AT-36. No other step of the rule gives a name a full stop at its beginning
+/// or takes one away: the cut keeps a name's first character, a device name
+/// does not begin with a full stop and gets a `_`, and no neutral name begins
+/// with one. So a saved name begins with a full stop exactly when the cleaned
+/// name does and is not blank after the cut.
+pub proof fn lemma_at36_only_a_dotfile_gives_one(sniffed: Sniffed, name: Seq<char>)
+    ensures
+        name.len() > 0 ==> {
+            &&& spec_cut(name).len() > 0
+            &&& spec_cut(name)[0] == name[0]
+            &&& spec_unreserved(name)[0] == '.' <==> name[0] == '.'
+        },
+        spec_neutral(sniffed)[0] != '.',
+        ({
+            let cleaned = spec_cleaned(name);
+            spec_saved_name(sniffed, name)[0] == '.' <==> {
+                &&& cleaned.len() > 0
+                &&& cleaned[0] == '.'
+                &&& spec_trimmed(vstd::utf8::encode_utf8(spec_cut(cleaned))).len() > 0
+            }
+        }),
+{
+}
+
+/// AT-36 in values: D300's own examples first, and then one name for each
+/// way a name keeps its extension or gets another, whole through the rule
+/// and whatever the file is sent as.
+pub proof fn lemma_at36_saved_names_in_values(stem: super::Stem)
+    ensures
+        ({
+            let known = |mime: MimeKey| Sniffed { stem, mime: Some(mime) };
+            let unknown = Sniffed { stem, mime: None };
+            // D300's examples.
+            &&& spec_saved_name(known(MimeKey::Jpeg), "photo.jpeg"@) == "photo.jpeg"@
+            &&& spec_saved_name(known(MimeKey::Zip), "report.docx"@) == "report.docx"@
+            &&& spec_saved_name(known(MimeKey::Text), "notes.md"@) == "notes.md"@
+            &&& spec_saved_name(unknown, "setup.exe"@) == "setup.exe.bin"@
+            &&& spec_saved_name(unknown, "photo.jpg.scr"@) == "photo.jpg.scr.bin"@
+            &&& spec_saved_name(unknown, ".bashrc"@)
+                == ".bashrc.bin"@
+            // Kept as written, in any ASCII case.
+            &&& spec_saved_name(known(MimeKey::Jpeg), "photo.JPG"@) == "photo.JPG"@
+            &&& spec_saved_name(unknown, "film.MkV"@)
+                == "film.MkV"@
+            // Another type's extension, a page's, an image's that runs scripts.
+            &&& spec_saved_name(known(MimeKey::Jpeg), "photo.png"@) == "photo.png.jpg"@
+            &&& spec_saved_name(known(MimeKey::Text), "page.html"@) == "page.html.txt"@
+            &&& spec_saved_name(known(MimeKey::Text), "drawing.svg"@) == "drawing.svg.txt"@
+            &&& spec_saved_name(known(MimeKey::Zip), "app.apk"@)
+                == "app.apk.zip"@
+            // A type without an entry keeps a known type's extension too.
+            &&& spec_saved_name(unknown, "notes.md"@) == "notes.md"@
+            &&& spec_saved_name(unknown, "a.tar.gz"@)
+                == "a.tar.gz"@
+            // A first full stop: the type's own extension always comes after
+            // it, also where the name has a listed one or that very one.
+            &&& spec_saved_name(known(MimeKey::Text), ".tmux.conf"@) == ".tmux.conf.txt"@
+            &&& spec_saved_name(known(MimeKey::Text), ".alacritty.toml"@) == ".alacritty.toml.txt"@
+            &&& spec_saved_name(known(MimeKey::Text), ".yarnrc.yml"@) == ".yarnrc.yml.txt"@
+            &&& spec_saved_name(known(MimeKey::Text), ".bashrc"@) == ".bashrc.txt"@
+            &&& spec_saved_name(known(MimeKey::Text), ".notes.txt"@) == ".notes.txt.txt"@
+            &&& spec_saved_name(known(MimeKey::Text), "tmux.conf"@) == "tmux.conf"@
+            &&& spec_saved_name(known(MimeKey::Text), "/.tmux.conf"@) == "_.tmux.conf"@
+            &&& spec_saved_name(unknown, ".tmux.conf"@)
+                == ".tmux.conf.bin"@
+            // Phones' sound and video, and what one list each costs.
+            &&& spec_saved_name(known(MimeKey::Webm), "voice.weba"@) == "voice.weba"@
+            &&& spec_saved_name(unknown, "clip.3gp"@) == "clip.3gp"@
+            &&& spec_saved_name(known(MimeKey::Mp4), "song.m4a"@) == "song.m4a.mp4"@
+            &&& spec_saved_name(known(MimeKey::Text), "track.gpx"@)
+                == "track.gpx.txt"@
+            // No extension, and one behind which a name ends in a dot or a
+            // space.
+            &&& spec_saved_name(known(MimeKey::Jpeg), "photo"@) == "photo.jpg"@
+            &&& spec_saved_name(known(MimeKey::Jpeg), ".jpg"@) == ".jpg.jpg"@
+            &&& spec_saved_name(unknown, "photo"@) == "photo.bin"@
+            &&& spec_saved_name(unknown, "x.pdf."@) == "x.pdf..bin"@
+            &&& spec_saved_name(unknown, "x.pdf "@)
+                == "x.pdf .bin"@
+            // With the cleaning, a device name and a blank one.
+            &&& spec_saved_name(known(MimeKey::Png), "what?.png"@) == "what_.png"@
+            &&& spec_saved_name(known(MimeKey::Text), "NUL.txt"@) == "_NUL.txt"@
+            &&& spec_saved_name(unknown, "x.lnk"@) == "x.lnk.bin"@
+            &&& spec_saved_name(unknown, " . "@) == "file.bin"@
+        }),
+{
+}
+
+/// AT-33, without the search for the last full stop. A name that is a stem,
+/// a full stop and then characters that are none has those characters for
+/// its extension, and none when the stem is empty; a name without a full
+/// stop has none.
+pub proof fn lemma_at33_what_a_names_extension_is(stem: Seq<char>, ext: Seq<char>)
+    ensures
+        (forall|k: int| 0 <= k < ext.len() ==> #[trigger] ext[k] != '.') ==> {
+            &&& spec_name_extension(ext) == Seq::<char>::empty()
+            &&& spec_name_extension((stem + seq!['.']) + ext) == if stem.len() > 0 {
+                ext
+            } else {
+                Seq::<char>::empty()
+            }
+        },
+{
+}
+
+/// AT-33 in values. The last extension of several counts; a name that only
+/// begins with a full stop, ends in one or has none has no extension; a
+/// space belongs to it. Small and capital ASCII letters are one, and no
+/// other character is taken for a letter: not the Kelvin sign for a `k`.
+pub proof fn lemma_at33_extensions_in_values()
+    ensures
+        spec_name_extension(seq!['a', '.', 'p', 'n', 'g']) == seq!['p', 'n', 'g'],
+        spec_name_extension(seq!['a', '.', 't', 'a', 'r', '.', 'g', 'z']) == seq!['g', 'z'],
+        spec_name_extension(seq!['.', 'a', '.', 'g', 'z']) == seq!['g', 'z'],
+        spec_name_extension(seq!['a', '.', 'g', 'z', ' ']) == seq!['g', 'z', ' '],
+        spec_name_extension(seq!['.', 'g', 'z']) == Seq::<char>::empty(),
+        spec_name_extension(seq!['a', '.', 'g', 'z', '.']) == Seq::<char>::empty(),
+        spec_name_extension(seq!['g', 'z']) == Seq::<char>::empty(),
+        spec_folded(seq!['J', 'p', 'G', '7', 'Z']) == seq!['j', 'p', 'g', '7', 'z'],
+        spec_folded(seq!['m', '\u{212a}', 'v']) == seq!['m', '\u{212a}', 'v'],
+        spec_folded(seq!['@', '[', '\u{c4}']) == seq!['@', '[', '\u{c4}'],
+{
+}
+
+/// AT-34, AT-35. What the lists are made of. Each type is known by its own
+/// extension, and `bin` is on the list of the further data; every extension
+/// listed has one to eight characters, each a small ASCII letter or a digit;
+/// and each stands on one list alone.
+pub proof fn lemma_at34_the_lists_are_well_formed(a: MimeKey, b: MimeKey, ext: Seq<char>)
+    ensures
+        spec_type_extension(a, spec_extension(a)),
+        spec_data_extension("bin"@),
+        spec_listed(None, ext) ==> {
+            &&& 1 <= ext.len() <= 8
+            &&& forall|k: int|
+                0 <= k < ext.len() ==> {
+                    let c = #[trigger] ext[k];
+                    ('a' <= c && c <= 'z') || ('0' <= c && c <= '9')
+                }
+        },
+        spec_type_extension(a, ext) && spec_type_extension(b, ext) ==> a == b,
+        spec_data_extension(ext) ==> !spec_type_extension(a, ext),
+{
+}
+
+/// AT-34, AT-35 in values: every further extension of the types that are not
+/// text, letter by letter, and some of text and of the further data.
+pub proof fn lemma_at34_extensions_in_values()
+    ensures
+        spec_type_extension(MimeKey::Jpeg, seq!['j', 'p', 'e', 'g']),
+        spec_type_extension(MimeKey::Jpeg, seq!['j', 'p', 'e']),
+        spec_type_extension(MimeKey::Jpeg, seq!['j', 'f', 'i', 'f']),
+        spec_type_extension(MimeKey::Png, seq!['a', 'p', 'n', 'g']),
+        spec_type_extension(MimeKey::Heic, seq!['h', 'e', 'i', 'f']),
+        spec_type_extension(MimeKey::Heic, seq!['h', 'i', 'f']),
+        spec_type_extension(MimeKey::Mp4, seq!['m', '4', 'v']),
+        spec_type_extension(MimeKey::Webm, seq!['w', 'e', 'b', 'a']),
+        spec_type_extension(MimeKey::QuickTime, seq!['q', 't']),
+        spec_type_extension(MimeKey::Ogg, seq!['o', 'g', 'a']),
+        spec_type_extension(MimeKey::Ogg, seq!['o', 'g', 'v']),
+        spec_type_extension(MimeKey::Ogg, seq!['o', 'p', 'u', 's']),
+        spec_type_extension(MimeKey::M4a, seq!['m', '4', 'b']),
+        spec_type_extension(MimeKey::Wav, seq!['w', 'a', 'v', 'e']),
+        spec_type_extension(MimeKey::Pdf, seq!['a', 'i']),
+        spec_type_extension(MimeKey::Zip, seq!['d', 'o', 'c', 'x']),
+        spec_type_extension(MimeKey::Zip, seq!['x', 'l', 's', 'x']),
+        spec_type_extension(MimeKey::Zip, seq!['p', 'p', 't', 'x']),
+        spec_type_extension(MimeKey::Zip, seq!['o', 'd', 't']),
+        spec_type_extension(MimeKey::Zip, seq!['o', 'd', 's']),
+        spec_type_extension(MimeKey::Zip, seq!['o', 'd', 'p']),
+        spec_type_extension(MimeKey::Zip, seq!['o', 'd', 'g']),
+        spec_type_extension(MimeKey::Zip, seq!['e', 'p', 'u', 'b']),
+        spec_type_extension(MimeKey::Zip, seq!['c', 'b', 'z']),
+        spec_type_extension(MimeKey::Zip, seq!['3', 'm', 'f']),
+        spec_type_extension(MimeKey::Text, seq!['m', 'd']),
+        spec_type_extension(MimeKey::Text, seq!['c', 's', 'v']),
+        spec_type_extension(MimeKey::Text, seq!['j', 's', 'o', 'n']),
+        spec_type_extension(MimeKey::Text, seq!['y', 'a', 'm', 'l']),
+        spec_type_extension(MimeKey::Text, seq!['s', 'r', 't']),
+        spec_type_extension(MimeKey::Text, seq!['i', 'c', 's']),
+        spec_type_extension(MimeKey::Text, seq!['r', 's']),
+        spec_type_extension(MimeKey::Text, seq!['h']),
+        spec_type_extension(MimeKey::Text, seq!['c', 'p', 'p']),
+        spec_data_extension(seq!['d', 'o', 'c']),
+        spec_data_extension(seq!['7', 'z']),
+        spec_data_extension(seq!['r', 'a', 'r']),
+        spec_data_extension(seq!['g', 'z']),
+        spec_data_extension(seq!['t', 'a', 'r']),
+        spec_data_extension(seq!['m', 'k', 'v']),
+        spec_data_extension(seq!['a', 'v', 'i']),
+        spec_data_extension(seq!['3', 'g', 'p']),
+        spec_data_extension(seq!['3', 'g', '2']),
+        spec_data_extension(seq!['b', 'm', 'p']),
+        spec_data_extension(seq!['t', 'i', 'f', 'f']),
+        spec_data_extension(seq!['t', 't', 'f']),
+        spec_data_extension(seq!['s', 'q', 'l', 'i', 't', 'e']),
+        spec_data_extension(seq!['g', 'p', 'g']),
+{
+}
+
+/// AT-35. What is left out on purpose, whatever was sniffed: pages and
+/// images a browser runs scripts in, scripts, programs and packages, disk
+/// images, documents that carry macros, and names the shell interprets;
+/// then, found when this was specified, other files the system runs, XML
+/// under other names, and what fetches, without asking, from an address the
+/// file names, as its main function: sound and video that can ask for a
+/// licence, a map that loads what it links to, a torrent, and playlists.
+pub proof fn lemma_at35_left_out_on_purpose(mime: Option<MimeKey>)
+    ensures
+        !spec_listed(mime, "html"@),
+        !spec_listed(mime, "htm"@),
+        !spec_listed(mime, "svg"@),
+        !spec_listed(mime, "xml"@),
+        !spec_listed(mime, "gpx"@),
+        !spec_listed(mime, "ini"@),
+        !spec_listed(mime, "js"@),
+        !spec_listed(mime, "py"@),
+        !spec_listed(mime, "sh"@),
+        !spec_listed(mime, "bat"@),
+        !spec_listed(mime, "cmd"@),
+        !spec_listed(mime, "ps1"@),
+        !spec_listed(mime, "rb"@),
+        !spec_listed(mime, "ps"@),
+        !spec_listed(mime, "eps"@),
+        !spec_listed(mime, "iso"@),
+        !spec_listed(mime, "img"@),
+        !spec_listed(mime, "dmg"@),
+        !spec_listed(mime, "jar"@),
+        !spec_listed(mime, "apk"@),
+        !spec_listed(mime, "docm"@),
+        !spec_listed(mime, "xlsm"@),
+        !spec_listed(mime, "exe"@),
+        !spec_listed(mime, "scr"@),
+        !spec_listed(mime, "com"@),
+        !spec_listed(mime, "msi"@),
+        !spec_listed(mime, "lnk"@),
+        !spec_listed(mime, "url"@),
+        !spec_listed(mime, "scf"@),
+        !spec_listed(mime, "desktop"@),
+        !spec_listed(mime, "pif"@),
+        !spec_listed(mime, "website"@),
+        !spec_listed(mime, "theme"@),
+        !spec_listed(mime, "library-ms"@),
+        !spec_listed(mime, "searchconnector-ms"@),
+        !spec_listed(mime, "search-ms"@),
+        !spec_listed(mime, "appref-ms"@),
+        !spec_listed(mime, "webloc"@),
+        !spec_listed(mime, "inetloc"@),
+        !spec_listed(mime, "xhtml"@),
+        !spec_listed(mime, "mht"@),
+        !spec_listed(mime, "hta"@),
+        !spec_listed(mime, "vbs"@),
+        !spec_listed(mime, "wsf"@),
+        !spec_listed(mime, "cpl"@),
+        !spec_listed(mime, "reg"@),
+        !spec_listed(mime, "chm"@),
+        !spec_listed(mime, "command"@),
+        !spec_listed(mime, "app"@),
+        !spec_listed(mime, "pkg"@),
+        !spec_listed(mime, "deb"@),
+        !spec_listed(mime, "rpm"@),
+        !spec_listed(mime, "appimage"@),
+        !spec_listed(mime, "pptm"@),
+        !spec_listed(mime, "vhd"@),
+        !spec_listed(mime, "vhdx"@),
+        !spec_listed(mime, "wma"@),
+        !spec_listed(mime, "wmv"@),
+        !spec_listed(mime, "asf"@),
+        !spec_listed(mime, "asx"@),
+        !spec_listed(mime, "kml"@),
+        !spec_listed(mime, "kmz"@),
+        !spec_listed(mime, "torrent"@),
+        !spec_listed(mime, "m3u"@),
+        !spec_listed(mime, "m3u8"@),
+        !spec_listed(mime, "pls"@),
+        // A text named as a video, which a player reads as a playlist.
+        !spec_listed(Some(MimeKey::Text), "ts"@),
+{
+}
+
+/// AT-37. Why no saved name is one the shell interprets: no name whose
+/// extension is listed is, for anything sniffed. It ends in none of the
+/// thirteen extensions, and in no dot or space that could hide one.
+pub proof fn lemma_at37_no_listed_extension_is_interpreted(mime: Option<MimeKey>, name: Seq<char>)
+    ensures
+        spec_listed(mime, spec_folded(spec_name_extension(name))) ==> {
+            &&& !spec_shell_interpreted(vstd::utf8::encode_utf8(name))
+            &&& spec_trimmed(vstd::utf8::encode_utf8(name)) == vstd::utf8::encode_utf8(name)
+        },
+{
+}
+
+/// AT-38. A cut never turns an extension into another. A name whose
+/// extension has at most 15 bytes, as every listed one has, has the same
+/// extension after the cut. So where the cleaned name's extension is listed
+/// for what was sniffed, the saved name has that extension, as it was
+/// written, and nothing after it; where the name begins with a full stop, it
+/// is the cut name and the type's own extension after it (AT-36).
+pub proof fn lemma_at38_a_cut_keeps_the_extension(sniffed: Sniffed, offered: Seq<char>)
+    ensures
+        ({
+            let ext = spec_name_extension(offered);
+            0 < ext.len() && vstd::utf8::encode_utf8(ext).len() <= 15 ==> spec_name_extension(
+                spec_cut(offered),
+            ) == ext
+        }),
+        ({
+            let cleaned = spec_cleaned(offered);
+            let saved = spec_saved_name(sniffed, offered);
+            spec_listed(sniffed.mime, spec_folded(spec_name_extension(cleaned))) ==> {
+                &&& cleaned[0] != '.' ==> {
+                    &&& saved == spec_unreserved(spec_cut(cleaned))
+                    &&& spec_name_extension(saved) == spec_name_extension(cleaned)
+                }
+                &&& cleaned[0] == '.' ==> saved == (spec_cut(cleaned) + seq!['.'])
+                    + spec_own_extension(sniffed.mime)
+            }
+        }),
+{
 }
 
 /// AT-19. No saved name is one the shell interprets, whatever was sniffed
@@ -1287,7 +1873,7 @@ proof fn lemma_neutral_not_interpreted(sniffed: Sniffed)
     }
 }
 
-/// AT-27. Cleaning, said without `spec_cleaned`'s recursion. Which
+/// AT-27, AT-39. Cleaning, said without `spec_cleaned`'s recursion. Which
 /// characters stay is a list of code points. A cleaned name holds only
 /// characters that stay, is never longer than the name, and is the name
 /// when that held only such characters. Cleaning goes character by
@@ -1299,6 +1885,12 @@ pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
             &&& c != '/'
             &&& c != '\\'
             &&& c != ':'
+            &&& c != '<'
+            &&& c != '>'
+            &&& c != '"'
+            &&& c != '|'
+            &&& c != '?'
+            &&& c != '*'
             &&& c as u32 >= 0x20
             &&& !(0x7f <= c as u32 <= 0x9f)
             &&& !(0x202a <= c as u32 <= 0x202e)
@@ -1312,6 +1904,9 @@ pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
             == Seq::<char>::empty(),
         c == '/' || c == '\\' || c == ':' || (c as u32) < 0x20 || (0x7f <= c as u32 <= 0x9f)
             ==> spec_cleaned(seq![c]) == seq!['_'],
+        c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*' ==> spec_cleaned(
+            seq![c],
+        ) == seq!['_'],
         spec_plain(c) ==> spec_cleaned(seq![c]) == seq![c],
 {
     lemma_cleaned(a);
@@ -1322,8 +1917,9 @@ pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
     assert(Seq::<char>::empty().push(c) =~= seq![c]);
 }
 
-/// AT-27 in values. A path loses its separators, a stream name its colon, a
-/// line break and a delete character become `_`, a name written behind a
+/// AT-27 and AT-39 in values. A path loses its separators, a stream name its
+/// colon, a line break, a delete character and the six other characters
+/// Windows refuses become `_`, a name written behind a
 /// right-to-left override is read in the order it is stored in, and a
 /// left-to-right mark, which reorders nothing by itself, stays.
 pub proof fn lemma_at27_cleaning_in_values()
@@ -1343,7 +1939,16 @@ pub proof fn lemma_at27_cleaning_in_values()
             'a',
             'b',
         ],
-        spec_cleaned(seq!['a', '\u{200e}', ' ', '?', 'b']) == seq!['a', '\u{200e}', ' ', '?', 'b'],
+        spec_cleaned(seq!['a', '\u{200e}', ' ', '&', 'b']) == seq!['a', '\u{200e}', ' ', '&', 'b'],
+        spec_cleaned(seq!['<', 'a', '>', '"', '|', '?', '*']) == seq![
+            '_',
+            'a',
+            '_',
+            '_',
+            '_',
+            '_',
+            '_',
+        ],
 {
     reveal_with_fuel(spec_cleaned, 8);
 }
@@ -1824,21 +2429,26 @@ proof fn lemma_extension_chars(mime: MimeKey)
     }
 }
 
-/// A name with the sniffed type's extension, or with `.bin`: it begins with
-/// the name, ends as AT-18 and AT-19 say, is none the shell interprets, adds
-/// only characters that stay and at most five bytes, is a device name
-/// exactly when the name is, and is not blank when the name is not.
+/// A name that kept its extension or got one after it: it begins with the
+/// name, and is it, which it is not when the name begins with a full stop,
+/// or it with a full stop and the type's own extension. Its extension is
+/// listed, it is none the shell interprets, adds only characters that stay
+/// and at most five bytes, is a device name exactly when the name is, and is
+/// not blank when the name is not.
 proof fn lemma_extended(sniffed: Sniffed, name: Seq<char>)
     ensures
         ({
             let extended = spec_extended(sniffed, name);
             let bytes = vstd::utf8::encode_utf8(name);
             &&& name.is_prefix_of(extended)
-            &&& sniffed.mime matches Some(mime) ==> ends_folded(
-                vstd::utf8::encode_utf8(extended),
-                spec_dot_extension(mime),
-            ) && (extended == name || extended == (name + seq!['.']) + spec_extension(mime))
-            &&& sniffed.mime is None ==> extended == name || extended == name + ".bin"@
+            &&& extended == name || extended == (name + seq!['.']) + spec_own_extension(
+                sniffed.mime,
+            )
+            &&& name.len() > 0 && name[0] == '.' ==> extended != name
+            &&& name.len() > 0 ==> spec_listed(
+                sniffed.mime,
+                spec_folded(spec_name_extension(extended)),
+            )
             &&& !spec_shell_interpreted(vstd::utf8::encode_utf8(extended))
             &&& (forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k])) ==> forall|
                 k: int,
@@ -1851,63 +2461,6 @@ proof fn lemma_extended(sniffed: Sniffed, name: Seq<char>)
             ).len() > 0
         }),
 {
-    let bytes = vstd::utf8::encode_utf8(name);
-    let extended = spec_extended(sniffed, name);
-    assert(name.subrange(0, name.len() as int) =~= name);
-    match sniffed.mime {
-        Some(mime) => {
-            lemma_dot_extension_tail(mime);
-            if ends_folded(bytes, spec_dot_extension(mime)) {
-                lemma_tail_not_interpreted(bytes, spec_dot_extension(mime));
-            } else {
-                let tail = seq!['.'] + spec_extension(mime);
-                lemma_extension_chars(mime);
-                lemma_appended_extension(name, mime);
-                lemma_ends_in_itself(bytes, spec_dot_extension(mime));
-                lemma_tail_not_interpreted(
-                    bytes + spec_dot_extension(mime),
-                    spec_dot_extension(mime),
-                );
-                assert(extended =~= name + tail);
-                assert(extended.subrange(0, name.len() as int) =~= name);
-                lemma_until_dot_append(name, spec_extension(mime));
-                vstd::utf8::is_ascii_chars_encode_utf8(tail);
-                if forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k]) {
-                    assert forall|k: int| 0 <= k < extended.len() implies spec_plain(
-                        #[trigger] extended[k],
-                    ) by {
-                        if k >= name.len() {
-                            assert(extended[k] == tail[k - name.len()]);
-                        }
-                    }
-                }
-            }
-        },
-        None => {
-            if spec_shell_interpreted(bytes) {
-                reveal_strlit(".bin");
-                reveal_strlit("bin");
-                let bin = vstd::utf8::encode_utf8(".bin"@);
-                lemma_bin_tail();
-                vstd::utf8::encode_utf8_concat(name, ".bin"@);
-                lemma_ends_in_itself(bytes, bin);
-                lemma_tail_not_interpreted(bytes + bin, bin);
-                assert(".bin"@ =~= seq!['.'] + "bin"@);
-                lemma_until_dot_append(name, "bin"@);
-                vstd::utf8::is_ascii_chars_encode_utf8(".bin"@);
-                assert(extended.subrange(0, name.len() as int) =~= name);
-                if forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k]) {
-                    assert forall|k: int| 0 <= k < extended.len() implies spec_plain(
-                        #[trigger] extended[k],
-                    ) by {
-                        if k >= name.len() {
-                            assert(extended[k] == ".bin"@[k - name.len()]);
-                        }
-                    }
-                }
-            }
-        },
-    }
 }
 
 /// What a stem's base is: the stem itself, which has no full stop and ends
@@ -1933,8 +2486,7 @@ proof fn lemma_stem_base(stem: super::Stem, rest: Seq<char>)
 
 /// The neutral name of a sniffed type is clean: its characters stay, it is
 /// no device name, it has at most 18 bytes, it is not blank, the shell does
-/// not interpret it, and for a type on the allow-list it ends in the type's
-/// extension.
+/// not interpret it, and its extension is listed for what was sniffed.
 proof fn lemma_neutral(sniffed: Sniffed)
     ensures
         ({
@@ -1945,7 +2497,7 @@ proof fn lemma_neutral(sniffed: Sniffed)
             &&& bytes.len() <= 18
             &&& spec_trimmed(bytes).len() > 0
             &&& !spec_shell_interpreted(bytes)
-            &&& sniffed.mime matches Some(mime) ==> ends_folded(bytes, spec_dot_extension(mime))
+            &&& spec_listed(sniffed.mime, spec_folded(spec_name_extension(neutral)))
         }),
 {
     let neutral = spec_neutral(sniffed);
