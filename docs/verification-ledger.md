@@ -40606,3 +40606,140 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   token by token, and `lemma_one_list` against the table less what
   passes gives the second statement. The closures of the lemma's
   statement were taken as the same terms as the helpers'.
+
+### 2026-12-21, Settings search, not verified
+
+- **Component and properties**:
+  [55. Settings search](verification.md#55-settings-search), a new
+  component, SE-1 to SE-8, in a new module,
+  `kyubi-core::settings_search` (`settings_listed`, `nearest_scope` and
+  `SettingEntry`), from [D150](architecture.md#decision-records).
+  Specified and frozen; not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D150 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started.
+
+- **Size**: `settings_search.rs` 389 lines, 238 without blank and
+  comment lines: 13 specification functions (two of them for the lemmas'
+  examples), six lemmas with empty bodies, two exec functions, stubs of
+  two lines each that list nothing and answer no scope. A `Debug` impl
+  in `fmt.rs` that prints the text's length and the number of tags.
+
+- **Effort**: one session, 22:15 to 22:35 UTC. Verus ran in the cloud
+  container and not on CI: a focused run of the module took 101 s cold,
+  well formed at the first try. The gate on the frozen text
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`):
+  5,223 verified and 8 errors, every error in `settings_search.rs` and
+  expected: the two stubs and the six lemmas. Clippy, rustdoc and the
+  plain build of `kyubi-core` are clean with warnings denied, and the
+  API scan has 0 findings. verusfmt is not installed there, so the
+  layout was written by hand after the crate's other modules and is not
+  checked. A scratch copy, not kept, proved
+  `lemma_se6_typing_on_only_narrows` and two of the value cases
+  (`" \t "`, and the no-break space) in 1.4 s, to see that the
+  statements and the string literals can be worked with.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  The contract of `settings_listed` starts with `spec_listed`, that of
+  `nearest_scope` with `spec_nearest_scope`. SE-1: two literal clauses
+  and `lemma_se1_the_list_is_the_only_one`. SE-2 and SE-3:
+  `lemma_se2_a_cut_query_lists_what_both_parts_list`, with the queries
+  of several words in the two value lemmas. SE-4 and SE-5: a literal
+  clause each for a query of one word, and `lemma_se4_filters_in_values`
+  (19 cases) and `lemma_se5_words_in_values` (19 cases). SE-6: a literal
+  clause and `lemma_se6_typing_on_only_narrows`. SE-7: five literal
+  clauses and `lemma_se7_scopes_in_values` (12 cases). SE-8: the
+  signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together: (1) SE-2, a setting is listed when some word finds
+  it: the lemma on a cut and `dark light`; (2) SE-2, the whole query
+  looked for as one phrase: the same lemma and `dark color`; (3) SE-2,
+  the words found only in the order typed: the same; (4) SE-2, the last
+  word alone read, or the first alone: `light dark` and `dark light`;
+  (5) SE-3, a tab does not part words: SE-6's clause, the lemma on a cut
+  and the queries with tabs; (6) SE-3, every white space parts words:
+  SE-5's clause and the no-break space and line feed cases; (7) SE-4, a
+  filter looked for anywhere in a tag: SE-4's clause and `@b` against
+  `@a@b`; (8) SE-4, a filter that must be the whole tag: SE-4's clause
+  and `@mod`; (9) SE-4, a tag that begins the word, the wrong way round:
+  `@modified2`; (10) SE-4, a filter that also reads the text: SE-4's
+  clause and `@b` against `a@b`; (11) SE-4, a word with `@` anywhere
+  taken as a filter: SE-5's clause and `a@b`; (12) SE-4, `@` alone taken
+  as no word: SE-4's clause and `@` without tags; (13) SE-4, one tag
+  that must meet every filter: `@mod @scope`; (14) SE-4, the first tag
+  alone read, in `spec_tags`: SE-4's clause and `@scope:r`; (15) SE-5, a
+  word that also reads the tags: SE-5's clause and `modified`; (16)
+  SE-5, a word only at the start of a word of the text: SE-5's clause
+  and `hem`; (17) SE-5, the word's code points with others between them:
+  SE-5's clause and `clr`; (18) SE-6, a query without a word lists
+  nothing: SE-6's clause; (19) SE-1, the settings with the word in front
+  first: the clause on rising places; (20) SE-7, narrower before
+  broader: the clause on a narrower answer and `[true, false, true]`;
+  (21) SE-7, the nearest by distance: the same clause and
+  `[true, false, false, true]` from 2; (22) SE-7, the broadest and not
+  the nearest broader: the clause on a broader answer and
+  `[true, true, false]`; (23) SE-7, the narrowest and not the nearest
+  narrower: the clause on a narrower answer and
+  `[false, false, true, true]`; (24) SE-7, the edited scope never
+  answered: its clause and `[true, true, true]`; (25) SE-7, an `edited`
+  past the end answers none: the clause on none, and `[true, true]` from
+  2. Slips, the body alone: (26) the query's last word dropped when no
+  space follows it: SE-4's and SE-5's clauses; (27) the last place a
+  word can stand at not tried (`<` for `<=`): SE-5's clause; (28) `@`
+  compared with `0x41`: SE-4's clause; (29) the first or the last
+  setting left out: SE-6's clause; (30) a place pushed once for each
+  word: the clause on rising places; (31) the search for a broader
+  scope begun at `edited` itself without a test of the end: refused
+  as an index out of bounds; (32) `edited + 1` for an `edited` of
+  `usize::MAX`: refused as an overflow; (33) the scope just before
+  the edited one skipped: the clause on a broader answer.
+
+- **Second check**: none yet. The component's row in verification.md's
+  *Property tests in the shell* asks for it, and it is a `TODO.md` item,
+  "The settings search's property test".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D150 and the brief
+  of the session that wrote it, with each wrong rule traced to the
+  clause that rejects it (*Mutants*). A transcription of the
+  specification in Python, not kept, agreed with a rule written apart
+  (split, `startswith`, `in`) on the 156 queries of up to three
+  characters over five, against 30 settings, and there the lemmas on a
+  cut and on typing on held; the value cases over the example setting
+  hold; and SE-7's literal clauses alone gave one answer for each of the
+  504 inputs of up to five scopes and `edited` up to 7. The caller,
+  `kyubi-ui`'s `settings_editor`, is being written in parallel and was
+  read as it stood before: `Subject::targets` gives the scope files
+  broadest first, as `nearest_scope` takes them, and
+  `convert::file_permits` says what each may hold. Not on the
+  high-stakes list: it decides what the editor lists, not what leaves
+  the machine, what is shown in clear or what is kept secret. Not yet
+  audited (D89). Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the bodies of the two functions and the six
+  lemmas, the verus-prover's; the folding of case (EX-3) and what the
+  shell puts into a setting's text and tags.
+
+- **Notes**: until the proof lands the stubs list no setting and answer
+  no scope, so an editor that calls them shows an empty list.
+  [configuration.md](configuration.md#the-settings-ui) lists three more
+  filters, `@stored:homeserver`, `@managed` and `@deprecated`; each is
+  one more tag, and needs no change here.

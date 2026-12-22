@@ -1378,6 +1378,34 @@ What M6 built is under Done. What is left of the rules in
       Done when the test exists, fails on the frozen spec's stub and
       passes on the proved body.
 
+- [ ] Settings search, component 55 (SE-1 to SE-8;
+      [verification.md §55](docs/verification.md#55-settings-search),
+      [D150](docs/architecture.md#decision-records)): the spec of
+      `kyubi-core::settings_search` (`settings_listed` and
+      `nearest_scope`) was frozen on 2026-12-21 (ledger entry "Settings
+      search"), with stubs that list nothing and answer no scope. The
+      shell's caller is `kyubi-ui`'s `settings_editor`. Left: the audit
+      by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)), the proof by the
+      verus-prover, and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the gate
+      passes with the two bodies and the six lemmas proved, and the
+      mutation pass has run with each survivor fixed or explained.
+
+- [ ] The settings search's property test (SE-1 to SE-7;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-ui`, written from D150
+      without reading `settings_search`'s specification functions:
+      random queries of plain words and `@` words, parted by spaces and
+      tabs, over random settings with small alphabets, against a
+      reference written with the standard library (`split`,
+      `str::contains`, `str::starts_with`); D150's tags typed one
+      character at a time, the list never growing; and every list of up
+      to five scopes with every edited place, one past the end included,
+      against D150's sentence on the button that goes to the nearest
+      scope. Done when the test exists, fails on the frozen spec's stubs
+      and passes on the proved bodies.
+
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
   L1-12, and [L2](docs/audits/2026-12-16-core-specs/L2.md), L2-1 to

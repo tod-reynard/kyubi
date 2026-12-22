@@ -5449,3 +5449,14 @@ impl fmt::Debug for crate::emoji::Run {
             .finish()
     }
 }
+
+// A setting as the settings editor's search reads it (SE-1 to SE-6): its
+// text's length and its number of tags.
+impl fmt::Debug for crate::settings_search::SettingEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SettingEntry")
+            .field("text_len", &self.text.len())
+            .field("tags", &self.tags.len())
+            .finish()
+    }
+}
