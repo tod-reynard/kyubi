@@ -118,6 +118,7 @@ mod pins;
 mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
+mod previews;
 pub use poll_dialog::PollDraftSnap;
 mod receipts;
 mod removal;
@@ -181,6 +182,7 @@ pub use members::actions as members_actions;
 use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
+pub use previews::actions as preview_actions;
 pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
@@ -326,6 +328,8 @@ pub struct Workspace {
     navigator: navigator::NavUi,
     /// The avatars' images (`avatars.rs`).
     avatars: avatars::AvatarsUi,
+    /// The previews of images in messages (`previews.rs`).
+    previews: previews::PreviewsUi,
     /// The window's size in text units in this frame (`window_units`).
     window_units: (u32, u32),
     /// Each timeline panel's composer, by `PanelId`.
@@ -496,6 +500,7 @@ impl Workspace {
             },
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
+            previews: previews::PreviewsUi::new(cx),
             window_units: window_units(window),
             composers: HashMap::new(),
             timeline_ui: HashMap::new(),
@@ -1172,8 +1177,10 @@ impl Workspace {
             }
             pool.set_enabled_all(&reads);
         }
-        // A setting may have held an avatar back (`privacy.media`).
+        // A setting may have held an avatar or an image back
+        // (`privacy.media`).
         self.avatars.ask_again(None);
+        self.previews.ask_again(None);
         self.data_revision += 1;
         cx.notify();
     }
@@ -3739,6 +3746,11 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
+                cx.listener(|this, a: &previews::actions::ShowImage, _, cx| {
+                    this.show_image(a, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &link_opener::actions::Confirm, w, cx| {
                     this.link_confirm(w, cx);
                 }),
@@ -4238,6 +4250,14 @@ impl Workspace {
                 this.avatar_loaded(index, avatar, &image);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::Preview {
+                preview,
+                room,
+                answer,
+            } => {
+                this.preview_answered(index, room, preview, answer);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
                 this.pins.apply(index, event);
                 None
@@ -4321,6 +4341,7 @@ impl Workspace {
             // What failed while the account was away may load now.
             if synced {
                 this.avatars.ask_again(Some(index));
+                this.previews.ask_again(Some(index));
                 // A restored panel that waits for this account is
                 // asked about again (D110).
                 this.account_synced(index, cx);

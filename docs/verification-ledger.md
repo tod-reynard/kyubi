@@ -42062,6 +42062,529 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Mutants**: still planned for the independent pass (D84).
 - **Human help**: none.
 
+### 2026-12-21, Image previews, not verified
+
+- **Component and properties**:
+  [82. Image previews](verification.md#82-image-previews), a new
+  component, PI-1 to PI-9, in a new module,
+  `kyubi-core::egress::preview` (`preview_fetch`, `preview_limit`,
+  `preview_over` and their types). Specified and frozen (PI-1 to PI-7),
+  audited, frozen again the same day with PI-8 and PI-9, audited again,
+  and frozen for the third time with PI-9 told the body's length; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the image
+  previews in the shell (Claude Code harness); the reasoning-effort
+  setting was not shown to the task. The revisions after the two audits,
+  the same model in the same role, in a second and a third session. No
+  switch of model; no subagent was started.
+
+- **Size**: `preview.rs` as frozen 584 lines, 371 without blank and
+  comment lines: three exec functions with stub bodies, four
+  specification functions, two constants, five types and nine lemmas
+  with empty bodies. And `Debug` of the five types in `fmt.rs`.
+
+- **Effort**: three sessions. Runs on CI, of `90bb2dcb`, the first
+  commit of this spec: `check-verus` 50915611785, well formed, 5,233
+  verified and 2 errors, both in `preview.rs`: `preview_fetch`, whose
+  stub fails its first clause and PI-1's, and `preview_limit`, whose
+  stub fails its first clause and PI-6's for the auto limit. The six
+  lemmas verified with their empty bodies, and the erasure stage built.
+  `check` 50915611759: clippy passed; the lint stage failed on verusfmt
+  0.7.4's layout of two lines of `lemma_pi3_previews_in_values`, since
+  verusfmt is not installed where the spec was written. `10ce6fdd`
+  applied that layout and changed nothing else in the code. Of
+  `5e9d0139`, the spec as revised after the audit: `check-verus`
+  50924999693, well formed, 5,236 verified and 3 errors, the three
+  stubs, each failing its first clause and one more: PI-4's `NeedsClick`
+  clause for `preview_fetch`, PI-6's first for `preview_limit`, PI-9's
+  `NeedsClick` clause for `preview_over`; the eight lemmas verified with
+  their empty bodies, and the erasure stage built. `check` 50924999857:
+  clippy passed; the lint stage failed on verusfmt's layout of one line
+  of `lemma_pi3_previews_in_values`, which `4018c80f` applied, changing
+  nothing else in the code. Of `4018c80f`: `check-verus` 50926541993,
+  5,236 verified and the same 3 errors; `check` 50926541989 passed. Of
+  `6a74ddb5`, the spec as revised after the second audit: `check-verus`
+  50929659059, well formed, 5,237 verified and 3 errors, the three
+  stubs, failing the same clauses; the nine lemmas verified with their
+  empty bodies, and the erasure stage built. `check` 50929658979: clippy
+  passed; the lint stage failed on verusfmt's layout of the two literal
+  clauses of `preview_over`, which the commit that holds this paragraph
+  applies, changing nothing else in the code.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  Each contract's first clause is the mirror
+  (`answer == spec_preview_fetch(*image)`,
+  `limit == spec_preview_limit(fetch, clicked)`,
+  `over == spec_preview_over(fetch, clicked, body)`). PI-1: the clause
+  on `ServerThumbnail`,
+  `lemma_pi1_a_plain_image_is_never_fetched_whole`. PI-2: the clause on
+  `SenderThumbnail`, `lemma_pi2_a_plain_thumbnail_counts_for_nothing`.
+  PI-3: the clause on `Image`, `lemma_pi3_previews_in_values`. PI-4: the
+  clauses on `NeedsClick` and `TooLarge`, and the same values. PI-5:
+  `lemma_pi5_a_click_only_adds`. PI-6: the three literal clauses,
+  `lemma_pi6_limits_in_values`,
+  `lemma_pi6_a_declared_size_is_within_the_limit`. PI-7: the signatures.
+  PI-8: the clause on `Stored`,
+  `lemma_pi8_a_pending_upload_is_read_from_the_store`, and the values.
+  PI-9: the two literal clauses of `preview_over`,
+  `lemma_pi9_a_click_is_asked_for_once`,
+  `lemma_pi9_a_refused_body_is_answered_as_if_declared`,
+  `lemma_pi6_limits_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together, with what is to reject each: (1) PI-1, a plain
+  image with a sender's thumbnail is previewed from that: the clauses on
+  `ServerThumbnail` and `SenderThumbnail`, and
+  `lemma_pi1_a_plain_image_is_never_fetched_whole`; (2) PI-1, a plain
+  image declared small is fetched whole: the clauses on
+  `ServerThumbnail` and `Image`, and the same lemma; (3) PI-2, a plain
+  thumbnail of an encrypted image is used: the clause on
+  `SenderThumbnail` and
+  `lemma_pi2_a_plain_thumbnail_counts_for_nothing`; (4) PI-2, a
+  thumbnail of undeclared size is not used: the clause, and
+  `thumb(None)` in `lemma_pi3_previews_in_values`; (5) PI-2, a
+  thumbnail's size is held to the click limit on a click: the clause,
+  and the clicked `thumb(Some(8_388_609))` case; (6) PI-3, an image of
+  undeclared size waits for a click (the first frozen spec): the clauses
+  on `Image` and `NeedsClick`, and the `size: None` cases; (7) PI-3, `<`
+  for `<=` at the auto limit: the clause on `Image` and the 8,388,608
+  case; (8) PI-4, a click fetches an image of any size: the clause on
+  `TooLarge`, and the clicked 67,108,865 case; (9) PI-4, `TooLarge`
+  tested before the sender's thumbnail: the clause on `SenderThumbnail`,
+  and the case of a thumbnail beside 67,108,865 bytes; (10) PI-4, an
+  unclicked image above the click limit answers `NeedsClick`: the
+  clauses on both answers, and `lemma_pi5_a_click_only_adds`; (11) PI-5,
+  a click fetches the image in place of the sender's thumbnail: the
+  clause on `SenderThumbnail`, and `lemma_pi5_a_click_only_adds`; (12)
+  PI-6, a thumbnail's limit rises on a click: the second literal clause
+  of `preview_limit`, `lemma_pi6_limits_in_values`, and the clauses of
+  `preview_over`; (13) PI-6, the click limit without a click: the same
+  three; (14) the limits as 8,000,000 and 64,000,000 bytes (the
+  constants alone): the two lemmas in values; (15) PI-8, a pending
+  upload that is encrypted, or that has a sender's thumbnail, is
+  answered as any other image: the clause on `Stored`,
+  `lemma_pi8_a_pending_upload_is_read_from_the_store` and the pending
+  cases; (16) PI-8, a pending upload declared above the click limit is
+  `TooLarge`: the same three; (17) PI-8, a pending upload is held to the
+  auto limit without a click: the first literal clause of
+  `preview_limit`, `lemma_pi8_a_pending_upload_is_read_from_the_store`
+  and `lemma_pi6_limits_in_values`; (18) PI-9, a clicked image over its
+  limit waits for a click again: the clauses of `preview_over`,
+  `lemma_pi9_a_click_is_asked_for_once` and
+  `lemma_pi6_limits_in_values`; (19) PI-9, any unclicked body over its
+  limit waits for a click: the clauses of `preview_over` and the
+  thumbnail cases of `lemma_pi6_limits_in_values`. Slips, the body
+  alone: (20) PI-1, `encrypted` read the wrong way round; (21) PI-2, the
+  thumbnail's size ignored; (22) PI-3, the image's size compared in
+  place of the thumbnail's; (23) PI-4, `NeedsClick` and `TooLarge`
+  swapped; (24) PI-6, `clicked` ignored; (25) PI-8, `pending` tested
+  after `encrypted`; (26) PI-9, `clicked` ignored in `preview_over`.
+  Each fails the mirror clause inside its function. Added with the third
+  freeze, two more misreadings: (27) PI-9, the body's length ignored, so
+  that an unclicked image over both limits waits for a click (the second
+  frozen spec): the clauses of `preview_over`, both PI-9 lemmas and the
+  67,108,865 case of `lemma_pi6_limits_in_values`; (28) PI-9, `<` for
+  `<=` at the click limit: the same clauses,
+  `lemma_pi9_a_refused_body_is_answered_as_if_declared` and the
+  67,108,864 case. And a slip: (29) PI-9, the body compared with the
+  auto limit, so that nothing over it ever waits: the mirror clause.
+
+- **Second check**: none yet. The component's row in verification.md's
+  *Property tests in the shell* is new and points to the `TODO.md` item
+  "The image preview's property test", for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against plans/media.md
+  (sections 1 and 8 and its egress review), inventory row 3, EG-24 and
+  EG-27, the actor's `previews.rs` as it is being written, and
+  matrix-sdk 0.20.1's `media.rs` and `send_queue/upload.rs`. Each
+  contract determines its answer, with every answer's condition as
+  `<==>`, so a function that always waits for a click, always fetches or
+  always refuses fails it, and so does a limit of 0. On the high-stakes
+  list, since it decides which media request goes to the homeserver; the
+  top-level clauses are quoted in the specifier's report, and the owner
+  has not read them.
+
+  First audit (D89): the `verus-auditor`, Fable 5.2 at high, on
+  2026-12-21, on the spec of `10ce6fdd`. The findings, and what became
+  of each, as the specifier was given them by the session that builds
+  the shell:
+
+  1. *An encrypted image of undeclared size with no usable thumbnail
+     waited for a click.* kyubi's uploads declare no size, so every
+     image between two kyubi users in an encrypted room would have
+     waited, and the wait stopped no hostile sender. Changed: such an
+     image is fetched, clicked or not, and held to its limit afterwards
+     (PI-3, PI-4). Put to the owner in
+     [Q355](open-questions.md#for-the-user), with a `TODO.md` item for
+     the size kyubi's uploads should declare.
+  2. *An upload still being sent was answered with the homeserver's
+     thumbnail*, of a server that does not exist, since its source is
+     the SDK's local URI. Changed: the fact `pending` and the answer
+     `Stored` (PI-8). `preview_limit` now takes the whole answer in
+     place of the file, so that the core and not the shell says which
+     limit a stored image has.
+  3. *The bound was stated as one on the download.* Changed in PI-6, the
+     summary row and the constants' documentation: it is a bound on the
+     declared size of what is fetched and on the true size of what is
+     kept and decoded.
+  4. *`lemma_pi2_a_plain_thumbnail_counts_for_nothing` was satisfied by
+     any answer where the thumbnail was encrypted.* Changed: its second
+     case names the answer.
+  5. *A body over its limit had no answer in the core.* Changed:
+     `preview_over` (PI-9). Its cost, one more download of a body over
+     both limits, was accepted as a reading, and removed after the
+     second audit.
+
+  Two things are put to the owner: the limits and what a false or
+  missing size lets a sender do
+  ([Q355](open-questions.md#for-the-user)), and an image that is not
+  encrypted in an encrypted room
+  ([Q482](open-questions.md#for-the-user)).
+
+  Second audit (D89): the `verus-auditor`, Fable 5.2 at high, on
+  2026-12-21, on the spec of `4018c80f`, read as a whole and
+  brute-forced over 1,144 edge inputs. It found nothing wrong and
+  nothing that holds the proof up. Its three remarks, all accepted:
+
+  1. *Weak: `preview_over` was not told the body's length*, so for a
+     body over the click limit fetched unclicked it asked for a click
+     that could only be refused. Changed: the parameter `body`, PI-9
+     with the auditor's clauses, and its second statement,
+     `lemma_pi9_a_refused_body_is_answered_as_if_declared`, which the
+     specifier states for `TooLarge` too. The reading about a second
+     download is gone.
+  2. *Weak: the spec did not say that the caller remembers the length of
+     a refused image body and passes it as `size`*, and two readings
+     said that a click always downloads the file again. Changed: the
+     documentation of `size`, *What the shell supplies*, *Not proved*
+     and those readings. No new input.
+  3. *Doubt: the user's own image is shown while it is being sent, and
+     may go back to waiting for a click once it is sent.* Put to the
+     owner in [Q480](open-questions.md#for-the-user), with a
+     recommendation; the spec is unchanged.
+
+  The specifier evaluated the revised contract and the two PI-9 lemmas
+  in a throwaway Python model, over 11,440 combinations of edge sizes,
+  lengths, kinds and clicks, clicked images among them, and found no
+  counterexample. The third freeze was not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies, the verus-prover's; the shell's
+  calls (TODO.md, "Image previews, component 82").
+
+- **Notes**: the planned caller is the account's actor in
+  `kyubi-matrix`, written at the same time on the same branch.
+
+### 2026-12-22, Image previews, verified
+
+- **Component and properties**:
+  [82. Image previews](verification.md#82-image-previews), PI-1 to PI-9,
+  against the spec frozen in `ae941c6b`. Proved: the whole contracts of
+  `preview_fetch`, `preview_limit` and `preview_over`, whose stubs
+  failed before. The nine lemmas verified before with their empty bodies
+  and are unchanged. Not proved: none. The entry of the specification is
+  ["Image previews, not verified"](#2026-12-21-image-previews-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the image previews in the shell (Claude Code
+    harness); the reasoning-effort setting was not shown to the task. No
+    switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: the three bodies are 43 lines of exec code and one comment,
+  in place of 16 lines of stubs. No proof line is added: no lemma,
+  invariant, assert or helper specification function. The specification
+  and the nine lemmas with empty bodies are unchanged.
+
+- **Effort**: one session, from about 00:10 to 00:35 UTC. The proof went
+  through at the first run; no run failed. Of `9457a303`, the commit of
+  the bodies: `check-verus` 50932922733,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  5,240 verified, 0 errors (5,237 and 3 errors with the stubs), and the
+  erasure stage built; `check` 50932922683 passed: clippy, verusfmt
+  0.7.4's layout, and the API scan (442 files, 0 findings). The
+  verification time was not measured: the whole Verus step of the crate,
+  with the build of vstd, took about 3 minutes. The first commit of this
+  entry, in `9457a303`, was titled "proof attempt, not verified", since
+  the run came after it.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier and the audits wrote it.
+
+- **Second check**: partial. `kyubi-matrix`'s `tests/preview_rules.rs`
+  (six tests over 960 images) was written from the plan and the prose of
+  section 82, but by the prover, at the request of the session that
+  launched it, and after reading the specification functions. D77 gives
+  this test to neither Verus role, so it does not count as the
+  independent check, and the `TODO.md` item "The image preview's
+  property test" stays open for one. In a scratch workspace holding
+  `kyubi-core` and the test alone, all six pass on `9457a303`; on the
+  stubs of `ae941c6b` five fail, and
+  `pi6_a_true_declared_size_is_within_the_limit` passes, since the stub
+  fetches nothing.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature. The reviews are in the
+  entry above; the owner has not read the top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's calls (TODO.md, "Image previews,
+  component 82").
+
+- **Notes**: `preview_fetch` and `preview_limit` have the shape of their
+  specification functions. `preview_over` asks `preview_limit` for both
+  limits, so the table of limits is written once in exec code.
+
+### 2026-12-22, Image previews, a large thumbnail comes first on a click, not verified
+
+- **Component and properties**:
+  [82. Image previews](verification.md#82-image-previews), PI-2 to PI-6
+  and PI-9 changed, PI-1, PI-7 and PI-8 as they were. A sender's
+  encrypted thumbnail declared over 8 MiB and at most 64 MiB is fetched
+  on a click, before the image, unless the image is known to have 8 MiB
+  or fewer. Specified and frozen for the fourth time; not proved. The
+  entries before are
+  ["Image previews, not verified"](#2026-12-21-image-previews-not-verified)
+  and ["Image previews, verified"](#2026-12-22-image-previews-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the image
+  previews in the shell (Claude Code harness), which proposed the rule;
+  the reasoning-effort setting was not shown to the task. No switch of
+  model; no subagent was started.
+
+- **Size**: `preview.rs` as frozen 770 lines, 521 without blank and
+  comment lines: three exec functions with stub bodies, five
+  specification functions (`spec_sender_thumbnail_waits` is new) and
+  eleven lemmas with empty bodies (two are new).
+
+- **Effort**: one session. Runs on CI, of `878f1dc1`, the first commit
+  of this spec, since neither Verus nor verusfmt is installed where it
+  was written: `check-verus` 51011023111, well formed, 5,333 verified
+  and 3 errors, the three stubs, each failing its first clause and one
+  more: PI-8's for `preview_fetch`, PI-6's on `Stored` for
+  `preview_limit`, PI-9's `NeedsClick` clause for `preview_over`; the
+  eleven lemmas verified with their empty bodies. `check` 51011023056:
+  clippy passed; the lint stage failed on verusfmt 0.7.4's layout of
+  three places in `preview.rs`, which the commit that holds this
+  paragraph applies, changing nothing else in the code.
+
+- **Exec bugs a failed proof exposed**: none. No body is written: the
+  three proved ones are stubs again, since the contract of each changed.
+
+- **Second statements**: as in the first entry, with these changes.
+  PI-2: the clause on `SenderThumbnail`, and new,
+  `lemma_pi2_the_image_is_never_the_larger_download`, a relation that
+  names neither limit for the image, and
+  `lemma_pi2_large_thumbnails_in_values`. PI-3 and PI-4: the clauses on
+  `Image`, `NeedsClick` and `TooLarge`, each now written out by the
+  thumbnail's size and not by the other answer, and both values lemmas.
+  PI-5: `lemma_pi5_a_click_only_adds`, which says which of the two files
+  a click fetches. PI-6: six literal clauses, one for each kind of
+  answer, and `lemma_pi6_limits_in_values`. PI-9: the two literal
+  clauses, and `lemma_pi9_a_refused_body_is_answered_as_if_declared`,
+  weakened: a body over the click limit, of an image falsely declared to
+  be within the auto limit, beside an encrypted thumbnail that a click
+  may fetch, is `TooLarge`, while the image with that length declared is
+  `NeedsClick`, or on a click its thumbnail. The lemma states that case
+  exactly and the old equivalence everywhere else.
+
+- **Mutants**: planned for the independent mutation pass (D84), in
+  addition to the first entry's, of which (5), (11) and (12) are
+  withdrawn, being now in whole or in part the rule, and (19) holds for
+  the homeserver's thumbnail and a stored image only. Misreadings,
+  applied to the specification functions and the body together: (30)
+  PI-2, a thumbnail over the auto limit counts as none on a click (the
+  third frozen spec): the clause on `SenderThumbnail`,
+  `lemma_pi2_the_image_is_never_the_larger_download` and
+  `lemma_pi2_large_thumbnails_in_values`; (31) PI-2, such a thumbnail is
+  fetched on a click also beside a small image: the clauses on
+  `SenderThumbnail` and `Image`, `lemma_pi5_a_click_only_adds` and the
+  200,000 cases; (32) PI-2, it is fetched without a click: the clauses
+  on `SenderThumbnail` and `NeedsClick`,
+  `lemma_pi6_a_declared_size_is_within_the_limit` and the unclicked
+  cases; (33) PI-3, an image of undeclared size beside it is fetched
+  without a click: the clauses on `Image` and `NeedsClick`,
+  `lemma_pi2_the_image_is_never_the_larger_download` and the `None`
+  cases; (34) PI-4, an image over the click limit is `TooLarge` before
+  such a thumbnail is looked at: the clause on `TooLarge`,
+  `lemma_pi2_the_image_is_never_the_larger_download` and the 67,108,865
+  cases; (35) PI-2, `<` for `<=` at the click limit: the clause and the
+  67,108,864 thumbnails; (36) PI-6, the sender's thumbnail is held to
+  the auto limit on a click too: the clauses of `preview_limit`,
+  `lemma_pi6_a_declared_size_is_within_the_limit` and
+  `lemma_pi6_limits_in_values`; (37) PI-6, the homeserver's thumbnail's
+  limit rises on a click: the clauses of `preview_limit` and
+  `preview_over`, and `lemma_pi6_limits_in_values`; (38) PI-9, an
+  unclicked thumbnail's body over the auto limit is `TooLarge`: the
+  clauses of `preview_over` and `lemma_pi6_limits_in_values`. Slips, the
+  body alone: (39) PI-2, the image's size compared with the click limit;
+  (40) PI-3, an undeclared image size taken for a small one beside a
+  large thumbnail; (41) PI-9, the homeserver's thumbnail named in place
+  of the sender's. Each fails the mirror clause inside its function.
+
+- **Second check**: none of the new rule. `kyubi-matrix`'s
+  `tests/preview_rules.rs`, the prover's (D77), holds the old rule's
+  values for a thumbnail over the auto limit, and fails on it. The
+  `TODO.md` item "The image preview's property test" stays open, for
+  neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: two independent audits of an older freeze,
+  `claude-fable` and `claude-opus`, each reported as its first finding
+  that on a click a 9 MiB encrypted thumbnail gives way to a 60 MiB
+  image, and to nothing beside an image over 64 MiB, although the plan
+  puts the thumbnail first. Accepted, and the rule changed. The first
+  audit's fifth finding, that section 82 described the SDK's own media
+  fetcher and not kyubi's, is accepted too: *What the shell supplies*
+  and [Q355](open-questions.md#for-the-user) now say that a fetch has 60
+  seconds. The specifier checked the revised specification against the
+  plan, `account/previews.rs` and `account/avatars.rs`, and evaluated
+  the literal clauses, every lemma and the new values in a throwaway
+  Python model over 1,344 images and 11 lengths of body each, with no
+  counterexample. That the relation of the weakened lemma fails in one
+  case only was found the same way. This freeze was not audited. The
+  component is on the high-stakes list; the owner has not read the
+  top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the three bodies, the verus-prover's; the shell's
+  calls (TODO.md, "Image previews, component 82").
+
+- **Notes**: no signature or type changed, so the shell compiles as it
+  is. Until the proof lands, the stubs show no preview of any image.
+
+### 2026-12-22, Image previews, a large thumbnail comes first on a click, verified
+
+- **Component and properties**:
+  [82. Image previews](verification.md#82-image-previews), PI-1 to PI-9,
+  against the spec frozen in `ba97ed87`. Proved: the whole contracts of
+  `preview_fetch`, `preview_limit` and `preview_over`, whose stubs
+  failed before. The eleven lemmas verified before with their empty
+  bodies and are unchanged. Not proved: none. The entry of the
+  specification is
+  ["Image previews, a large thumbnail comes first on a click, not verified"](#2026-12-22-image-previews-a-large-thumbnail-comes-first-on-a-click-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the image previews in the shell (Claude Code
+    harness); the reasoning-effort setting was not shown to the task. No
+    switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: the three bodies are 58 lines of exec code and four of
+  comment, in place of the stubs. No proof line is added: no lemma,
+  invariant, assert or helper specification function. The eleven lemmas
+  keep their empty bodies.
+
+- **Effort**: one session, from 08:40 UTC. The proof went through at the
+  first run. Of `9aab3e03`, the commit of the bodies: `check-verus`
+  51013564797,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  5,336 verified, 0 errors (5,333 and 3 errors with the stubs), and the
+  erasure stage built. The Verus step of the crate, with the build of
+  vstd, took about 4 minutes; the verification time alone was not
+  measured. `scripts/verus-api-check.py`, run where the proof was
+  written, found nothing in 453 files. One check failed: `check`
+  51013564774, clippy passed and the lint stage failed on verusfmt
+  0.7.4's layout, which wants an empty line between a comment and the
+  `let` with a `match` after it in `preview_fetch`. The commit that
+  holds this paragraph adds that line and changes nothing else in the
+  code. The first commit of this entry, in `9aab3e03`, was titled "proof
+  attempt", since the runs came after it.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none. `kyubi-matrix`'s `tests/preview_rules.rs` was
+  not touched or run by the prover, and the `TODO.md` item "The image
+  preview's property test" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `ba97ed87` was audited by the verus-auditor (Fable
+  5.2) before this proof (D89), as the session that launched both
+  reports it. It found nothing that stops the proof. It raised one
+  doubt, that a sender's thumbnail refused for its size is downloaded
+  again at each new ask, which that session answers in the shell: the
+  length of a refused thumbnail is passed as the thumbnail's own `size`
+  from then on, as an image's is as `size`. It also found one error in
+  the text of a reading, which is corrected. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  in `preview.rs` corrected the module's comment and those of the two
+  sizes to say what the shell now passes. The owner has not read the
+  top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's calls (TODO.md, "Image previews,
+  component 82"), and so that the shell passes the measured lengths.
+
+- **Notes**: `preview_limit` has the shape of its specification
+  function, and `preview_over` asks it for both limits, as before.
+  `preview_fetch` asks of a thumbnail over the auto limit only whether a
+  click may fetch it, since the smaller ones have been answered by then.
+
 ### 2026-12-22, Settings resolver (what could not be read), not verified
 
 - **Component and properties**:

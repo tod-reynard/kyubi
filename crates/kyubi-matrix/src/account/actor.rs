@@ -74,6 +74,7 @@ use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
 use super::own_users::ProfileUsers;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
+use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
@@ -212,6 +213,13 @@ pub enum Command {
     LoadAvatars {
         /// The avatars, and the room each is shown for.
         wants: Vec<AvatarWant>,
+    },
+    /// Load the previews of images the UI draws. Each is loaded only as
+    /// `kyubi_core::egress::preview_fetch` and `media_loads` allow, and is
+    /// answered with [`AccountEvent::Preview`], also when it does not load.
+    LoadPreviews {
+        /// The previews, and the room each is shown in.
+        wants: Vec<PreviewWant>,
     },
     /// Show this tab's rooms in [`AccountEvent::TabRooms`]: the rooms
     /// outside any space, or one joined space's rooms (the navigator, D38).
@@ -748,6 +756,16 @@ pub enum AccountEvent {
         avatar: AvatarKey,
         /// The image.
         image: AvatarImage,
+    },
+    /// What came of a preview the UI asked for with
+    /// [`Command::LoadPreviews`].
+    Preview {
+        /// Which.
+        preview: PreviewKey,
+        /// The room it was asked for in.
+        room: RoomKey,
+        /// The image, or why there is none.
+        answer: PreviewAnswer,
     },
     /// A verification flow moved on.
     Verification {
@@ -1495,6 +1513,13 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
     );
+    let previews = Previews::new(
+        client.clone(),
+        acct,
+        keys.clone(),
+        events.clone(),
+        options.room_settings.clone(),
+    );
     tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
     tokio::spawn(
         serve(Actor {
@@ -1536,6 +1561,7 @@ pub async fn start_prepared(
             receipts,
             send_checks,
             avatars,
+            previews,
             items: Items::default(),
             own_users: options.own_users.clone(),
             finds: super::saved::Finds::default(),
@@ -1618,6 +1644,8 @@ struct Actor {
     send_checks: SendChecks,
     /// The avatars the UI asks for.
     avatars: Avatars,
+    /// The image previews the UI asks for.
+    previews: Previews,
     /// The prepared attachments, by handle.
     items: Items,
     /// The user IDs of the profile's accounts, read at each verification
@@ -1860,6 +1888,7 @@ async fn serve(mut actor: Actor) {
                 let _sent = actor.tabs.send(tab);
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
+            Command::LoadPreviews { wants } => actor.previews.load(wants),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
@@ -2352,6 +2381,7 @@ async fn serve(mut actor: Actor) {
     actor.members.stop();
     actor.focused.stop();
     actor.avatars.stop().await;
+    actor.previews.stop().await;
     actor.gate.stop_all();
     stop_sync(&actor.sync).await;
     // The session task is stopped, and waited for, before the pool hears of

@@ -5288,3 +5288,59 @@ Reason: the owner's request. Text units rather than a changed scale
 factor because GPUI lets an application set the first (`set_rem_size`)
 and not the second, and because docks are sized in text units already
 (D17).
+
+### D190. Images in messages show a preview the verified core chose (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for basic image previews in the timeline,
+where an image message showed only its file's name. This builds the
+first part of [plans/media.md](plans/media.md) §1; the viewer, video,
+spoilers, galleries and downloads stay in the plan.
+
+- **The core chooses the file.** `kyubi_core::egress::preview_fetch`
+  ([verification.md §82](verification.md#82-image-previews)) answers
+  which one file a preview is fetched from, that it waits for a click,
+  or that it is too large; `preview_limit` says how large the fetched
+  body may be, and `preview_over` what a larger one means. An encrypted
+  image is never previewed from a file the homeserver could read or
+  swap. The limits of 8 MiB, and 64 MiB on a click, are **proposed**
+  ([Q355](open-questions.md#for-the-user)).
+- **The media rules stay the avatars'.** `media_loads` is asked for the
+  server of the very file that would be fetched, before the wait and
+  again just before the request. Avatars and previews share the code
+  that reads the settings, the membership and the homeserver's
+  configuration (`kyubi-matrix`, `media_rules.rs`).
+- **The actor hands over pixels.** Fetching, decrypting, decoding and
+  shrinking are the account actor's. The decode reads the four formats
+  avatars may have, under limits of 8192 pixels a side, 192 MiB of
+  pixels and 16 MiB for what a PNG packs beside them, one at a time over
+  all accounts. The window gets RGBA of at most 640 pixels a side, which
+  fills 320 design pixels at 200 % scale, and an interned key in place
+  of the URI.
+- **What is kept.** A file goes to the account's own media store only
+  after it was decoded, so one that breaks the decoder is not read again
+  at the next start. The store tells files apart by URI, and a server
+  chooses the URIs of the files it has; so a decrypted file is kept
+  under a hash of its keys and its own hash, and one message's image is
+  never drawn as another's.
+- **Drawing.** At the declared size within 320 by 320 design pixels
+  (**proposed**), one pixel to one device pixel as D143 has it. A
+  timeline scrolls while images come, so a preview is resized on GPUI's
+  background executor, unlike an avatar, and its last size stands in
+  until the new one is made. A window keeps 128 MiB of them
+  (**proposed**; Q355's budget).
+- **Asking for one.** A tile stands for an image that is not shown and
+  says why. `timeline::ShowImage` (`g i`, or a click on the tile) loads
+  it.
+- **Egress (D16).** No new host and no new kind of request: inventory
+  row 3 in [privacy-and-security.md](privacy-and-security.md) now names
+  previews. What is new is when requests go out, which the row and the
+  section on media say.
+
+Not decided here: whether an unencrypted image in an encrypted room gets
+a mark ([Q482](open-questions.md#for-the-user)), and whether the
+account's own images stay shown once sent
+([Q480](open-questions.md#for-the-user)).
+
+Reason: the owner's request. Previews by the server's thumbnail cost the
+least to fetch, and where encryption rules them out the file's size
+decides, since a download cannot be stopped at a limit today.
