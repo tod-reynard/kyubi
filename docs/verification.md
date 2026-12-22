@@ -98,6 +98,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [55. Settings search](#55-settings-search)
   - [58. The log table's order](#58-the-log-tables-order)
   - [70. Room order](#70-room-order)
+  - [74. Interface zoom](#74-interface-zoom)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -173,6 +174,7 @@ attempt, successful or not, is recorded in
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-8 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22 |
+| 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -481,6 +483,7 @@ existing one:
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
+| The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -22852,6 +22855,77 @@ of RO-6.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 74. Interface zoom
+
+**Purpose.** D170 gives the interface one zoom, the setting
+`appearance.zoom` in percent, and three actions that change it:
+`app::ZoomIn`, `app::ZoomOut` and `app::ResetZoom`. Which zoom an action
+sets, from the zoom in force, is a choice over plain data, so under D15
+the core makes it: `kyubi-core::appearance::zoom_after`, specified and
+frozen on 2026-12-21 by the verus-specifier; its body is a stub.
+
+*Sketch (as frozen):*
+
+```rust
+pub const ZOOM_MIN: u32 = 50;
+pub const ZOOM_MAX: u32 = 300;
+pub const ZOOM_DEFAULT: u32 = 100;
+pub enum ZoomStep { In, Out, Reset }
+pub fn zoom_after(current: u32, step: ZoomStep) -> (r: u32);
+```
+
+**The caller** is `kyubi-ui`, in the same milestone: it reads
+`appearance.zoom`, calls `zoom_after` for the action and writes the
+answer to the profile's settings file; where the answer is the zoom in
+force it says that the zoom is at its end. The setting's type takes its
+bounds and its default from the three constants, and its reader refuses
+a value outside them. The core does not rely on that: it takes any
+`u32`.
+
+**Properties.**
+
+- ZM-1. Levels. The answer is always one of 50, 60, 70, 80, 90, 100,
+  110, 125, 150, 175, 200, 250 and 300, so it lies in the setting's
+  bounds and its reader accepts it back. Second statements: the clause
+  `ZOOM_MIN <= r <= ZOOM_MAX`, and the values of ZM-2 to ZM-4, which
+  name every answer without `spec_is_zoom_level`.
+- ZM-2. In. The answer is the least level above the zoom in force, and
+  300 where there is none. Second statement: fourteen literal clauses,
+  one for each stretch of zooms between two levels, each with its
+  answer, which cover every `u32`.
+- ZM-3. Out. The answer is the greatest level below the zoom in force,
+  and 50 where there is none. Second statement: fourteen literal
+  clauses, as for ZM-2.
+- ZM-4. Reset. The answer is 100, whatever the zoom in force. Stated
+  with `ZOOM_DEFAULT`; second statement: the literal clause with 100.
+- ZM-5. The ends. The answer is the zoom in force exactly for `In` at
+  300, `Out` at 50 and `Reset` at 100, which is what the caller's "at
+  its end" rests on. Stated in values; the literal clauses of ZM-2 to
+  ZM-4 say the same a second time.
+- ZM-6. Totality. `zoom_after` has no precondition and never panics, for
+  any `u32`. The signature carries it, and Verus and the
+  [API scan](#api-safety-check) check it.
+
+Each of the two statements of ZM-2 to ZM-4 fixes the answer for every
+zoom without the other, and the three constants are held to 50, 300 and
+100 by the clauses that name them beside those that name the numbers.
+
+**Readings chosen**, where D170 is silent:
+
+- `Reset` goes to 100, the setting's own default, not to a value the
+  application's settings hold.
+- A zoom outside the bounds, which the settings reader refuses, still
+  gets the level the rule names: `In` from above 300 answers 300 and
+  `Out` from below 50 answers 50, though that moves the zoom against the
+  step; `Out` from above 300 answers 300 and `In` from below 50 answers
+  50.
+- `Reset` at 100 answers the zoom in force too, though 100 is no end, so
+  the caller tells it apart by the step.
+
+**Not proved.** That the shell passes the zoom in force and writes the
+answer where D170 says; that the setting's type takes its bounds from
+the constants; and the drawing itself.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -23038,6 +23112,7 @@ island lands.
 | Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |
 | Settings search | `kyubi-ui` | Not built: `settings_listed` and `nearest_scope` are proved (2026-12-21). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The settings search's property test"), for neither Verus role ([D77](architecture.md#decision-records)): random queries of plain words and `@` words, parted by spaces and tabs, over random settings with small alphabets, against a reference written from D150 with the standard library (`split`, `str::contains`, `str::starts_with`); D150's tags typed one character at a time; and every list of up to five scopes with every edited place, one past the end included, against D150's sentence on the nearest scope that may hold a setting |
 | The log table's order | `kyubi-ui` | Planned, by neither Verus role ([D77](architecture.md#decision-records)): `log_order_tests.rs`, written from D155 and ui-and-keyboard.md's table of columns without reading the specification functions, against the standard library's stable sort: every column both ways, records of no account and of an empty one, equal texts, prefixes, text outside ASCII, equal sequence numbers; and the presses and steps from every sort. An open item of [TODO.md](../TODO.md) ("The second checks of the log table's order and of LR-13") |
+| Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

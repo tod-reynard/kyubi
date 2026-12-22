@@ -41775,3 +41775,76 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and 100 spaces, giving 9,007 rows, took 2.4 ms under `Recent`, 5.3 ms
   under `Name` and 3.1 ms under `Space`, and one four times as large
   took 14, 29 and 13 ms.
+
+### 2026-12-21, Interface zoom, not verified
+
+- **Component and properties**:
+  [74. Interface zoom](verification.md#74-interface-zoom), a new
+  component, ZM-1 to ZM-6, in `kyubi-core::appearance` (`zoom_after`,
+  `ZoomStep`, `ZOOM_MIN`, `ZOOM_MAX`, `ZOOM_DEFAULT`). Specified and
+  frozen; not audited; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D170 (Claude
+  Code harness), at a reasoning-effort setting of 8. No switch of model;
+  no subagent was started.
+- **Size**: 75 lines added to `appearance.rs` without blank and comment
+  lines: one specification function, three constants, one enum and one
+  exec function, whose stub is two lines. And `ZoomStep`'s `Debug` in
+  `fmt.rs`.
+- **Effort**: one session. Draft commit `2aee95e`, whose code the frozen
+  commit leaves as it is. Runs on CI on it: `check` 50913373319 passed
+  (clippy, and the format check with verusfmt 0.7.4); `check-verus`
+  50913373398, well formed, 5,225 verified and 1 error, `zoom_after`,
+  whose stub fails ZM-1's two clauses. Verus names the first clauses
+  that fail, not every one.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: ZM-1: `ZOOM_MIN <= r <= ZOOM_MAX`, and the
+  values of ZM-2 to ZM-4. ZM-2 and ZM-3: fourteen literal `ensures`
+  clauses each, one for each stretch of zooms between two levels, which
+  do not name `spec_is_zoom_level` or a constant; the first statements
+  are the clauses on the neighbouring level. ZM-4: `r == 100` beside
+  `r == ZOOM_DEFAULT`. ZM-5: stated in values, and implied by the
+  literal clauses of ZM-2 to ZM-4. ZM-6: the signature.
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stub. Misreadings, applied to the body and to the clauses or
+  the specification function that state the rule first: (1) ZM-1, a
+  level left out (110) or another added (120) in `spec_is_zoom_level`:
+  the literal clauses for 100 to 125 in and out; (2) ZM-2, a zoom that
+  is a level already stays, or a zoom between two levels goes to the
+  nearer one whatever the step: the literal clauses at each lower edge,
+  and `r > current`; (3) ZM-2 and ZM-3, the step counted from the level
+  nearest the zoom, so that `In` from 105 answers 125: the literal
+  clause for 100 to 110; (4) ZM-2 and ZM-3, the ends wrap (`In` at 300
+  answers 50): the literal clauses at 300 and 50, and ZM-5; (5) the
+  steps swapped: the literal clauses of both; (6) ZM-1, `ZOOM_MAX` as
+  400 or `ZOOM_MIN` as 25 with the levels as they are: the clauses that
+  name the constants against the literal ones at the ends; (7) ZM-4,
+  `ZOOM_DEFAULT` as 125: `r == 100`; (8) a zoom outside the bounds given
+  back unchanged: ZM-1 and the literal clauses at the ends. Slips, the
+  body alone: (9) `<=` for `<` at one level in `In`; (10) 175 written as
+  170; (11) `Out` from 50 answering 0; (12) `Reset` answering `current`.
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes the test, and it is the
+  `TODO.md` item "The interface zoom's property test", for neither Verus
+  role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against D170 and the brief
+  of the session that wrote it. A transcription of the contract in
+  Python, run once, compared the two statements over the zooms 0 to 419,
+  1,000 and `u32::MAX` and every step, with candidate answers of 0 to
+  419: each statement alone admits exactly one answer, and it is the
+  same one. A stub that answers the zoom it was given fails (the run
+  above), and one that always answers 100 fails ZM-2 and ZM-3. Not yet
+  audited (D89). Not on the high-stakes list: it decides how large the
+  window is drawn. Not reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body of `zoom_after`, the verus-prover's; the
+  shell's reading and writing of `appearance.zoom`.
+- **Notes**: the caller is `kyubi-ui`'s zoom actions, written in
+  parallel with the spec. `Reset` at 100 answers the zoom in force,
+  which is not an end (ZM-5), so the caller tells it apart by the step.
