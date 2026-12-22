@@ -34,7 +34,7 @@ secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "process", "io-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "process", "io-util", "net"] }
 tower-layer.workspace = true
 tower-service.workspace = true
 tracing.workspace = true

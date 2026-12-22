@@ -260,25 +260,27 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Done when the citations name 0.3.0 or a dated earlier read, the
       1.1.0 bump has landed, and the screenshots are recorded.
 
-- [ ] The form for a new account asks for the network policy, and offers
-      more than a password. The account manager's form (built
-      2026-12-17, `workspace/add_account.rs`) adds `direct` accounts by
-      password alone, because `Manager::add_password` takes no policy
-      and the app starts no Tor helper. The design asks for the policy
-      first, with the core's preselection
+- [ ] What the login form still lacks
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#adding-an-account),
-      [privacy-and-security.md](docs/privacy-and-security.md#network-policies)),
-      and for OAuth where the server offers it. Also missing: the
-      warning that the user is already signed in here; stopping a login
-      that is out; and signing the new device out when the server
-      accepted the login and the account could not be kept
-      (`AddFailure::SignedIn`: the form only says so, since 2026-12-17).
-      With `network.require_tor` on, the form refuses only once it is
-      submitted. Done when the form offers each policy `policy_check`
-      allows, with its endpoint where it has one, a login can be
-      stopped, a failed add leaves no device behind, a server without
-      password login can be used, and a second login of the same user
-      warns first, each with a view test.
+      [D310, D311](docs/architecture.md#decision-records)). The form
+      takes every policy, a password, single sign-on and OAuth since
+      2026-12-22 (Done, below). Left: QR login (MSC4108), which is under
+      D311's rule because it registers a client; a QR code of the login
+      page's address, for Tor Browser on another device; a device name
+      the user types or generates; clearing the device name an OAuth
+      server makes from the browser, which waits on
+      [Q12](docs/open-questions.md#settled-by-a-test-or-prototype); and
+      three limits of matrix-sdk 0.20.1's OAuth, for a running account
+      (found by the shell-reviewer, 2026-12-22): a refresh of the tokens
+      that the server never answers holds up every request of the
+      account, since the SDK gives it no time limit; the endpoints are
+      read again for each refresh and for the sign-out without the core
+      judging them; and after a restart the log's redactor is not told
+      the OAuth server's name, which reqwest's `debug` records then show
+      if the user has turned those on. OAuth was tested against a mock
+      server and a stand-in, not against MAS or another real server.
+      Done when each is built with a view test or refused by a decision,
+      and one OAuth login has run against Synapse with MAS.
 
 - [ ] An account still starting at exit.
       `kyubi_matrix::account::actor`'s start spawns the account's tasks
@@ -4472,19 +4474,6 @@ What M6 built is under Done. What is left of the rules in
       a relay that is not over TLS or TCP left out of what libwebrtc is
       given.
 
-- [ ] The saved-file name in a "Save as" dialog (from "The
-      privacy-and-security batch", now under Done).
-      `kyubi_core::attachment::saved::saved_name` is verified
-      ([verification.md §17](docs/verification.md#17-attachment-decisions),
-      AT-18 and AT-19), and nothing calls it: no "Save as" exists, and
-      M6 builds none. When one exists, its dialog pre-fills what
-      `saved_name` answers for the type sniffed from the file's bytes
-      and the name the event carries, and the shell compares no
-      extension itself. Which further extensions the shell interprets,
-      and whether the rest of the name is cleaned, are
-      [Q162](docs/open-questions.md#for-the-user). Done when the dialog
-      exists and a view test shows it pre-filled with the core's answer.
-
 - [ ] Onboarding asks `env_in_force` (from "The privacy-and-security
       batch", now under Done). The core's `env_in_force` is verified
       (NP-9,
@@ -5699,16 +5688,14 @@ What M6 built is under Done. What is left of the rules in
       further extensions, and the eight lemmas; the private `safe_tail`
       that `lemma_tail_not_interpreted` reads now compares three bytes
       (ledger entry "Attachment decisions (the saved-file name
-      cleaned)"). Open for the shell:
-      nothing calls `saved_name`, since no "Save as" exists; a call
-      builds in the readings of
+      cleaned)"). Since
+      2026-12-22 saving calls `saved_name` (D300), and so builds in the
+      readings of
       [Q296](docs/open-questions.md#for-the-user), which the owner has
       not confirmed (`_` as the replacement, the colon, the embeddings,
       `_` before a device name, the cut at 240 bytes with an extension
       of at most 16), while the seven extensions and that the name is
-      cleaned at all rest on the owner's answer. `kyubi-media`'s
-      `tests/saved.rs` holds the old rule's cases, none of which has a
-      character the cleaning changes. Written by neither Verus role
+      cleaned at all rest on the owner's answer.  Written by neither Verus role
       (D77), 2026-12-13 (plan task 5T2), in `kyubi-media`'s
       `tests/cleaned.rs`, from the design, the owner's answer to Q162
       and Microsoft's page on naming files:
@@ -6230,6 +6217,14 @@ What M6 built is under Done. What is left of the rules in
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
 
+- [ ] The property test of adding an account
+      ([verification.md](docs/verification.md#98-adding-an-account)), by
+      neither Verus role and by an agent that has not read
+      `add_account`'s specification functions (D77). What it covers is
+      in verification.md, *Property tests in the shell*, "Adding an
+      account". Done when it stands in `kyubi-matrix` and passes on the
+      proved bodies.
+
 ## Testing and automation
 
 - [ ] Take out the shared CI runs once their days are over (D220,
@@ -6242,23 +6237,6 @@ What M6 built is under Done. What is left of the rules in
       [testing-and-automation.md](docs/testing-and-automation.md) say of
       them are gone, and no `land/*` branch is left on origin. If the
       owner would rather keep them, a D-record says so instead.
-
-- [ ] The end-to-end test
-      `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
-      timed out once on Linux "waiting for the incoming request"
-      (landing job 156837694474, 2026-12-21,
-      [check-ledger.md](docs/check-ledger.md)) and passed when landed
-      again unchanged. It failed the same way on 2026-12-22 (landing job
-      157849612959), as the only one of 38.
-      `e2ee::a_second_device_verified_by_the_first_reads_old_messages`
-      timed out the same way (landing job 157146473802, 2026-12-21),
-      "waiting for the request at the first device". The cause is not
-      known: the request may reach kyubi's actor later than the test
-      waits (60 s in the second), or not at all. Intended outcome: the
-      cause is shown from the test's logs, and the test waits on the
-      request's arrival rather than a span if that is the cause. Done
-      when the cause is recorded and both tests pass 20 Linux runs in a
-      row.
 
 - [ ] The end-to-end test
       `outage::a_recovered_account_starts_its_delays_over` failed three
@@ -9392,33 +9370,24 @@ What is left:
 
 - [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
       (Done, below;
-      [privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)):
-      passing `privacy.timing.startup_delay_max_secs` as the gate delay
-      bound (the supervisor draws each account's delay from the core,
-      TM-10, but its only callers are tests, which pass 0; delays are
-      whole seconds; [Q120](docs/open-questions.md#for-the-user));
-      `dormant`, which needs the paused-account state and
+      [privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)).
+      The app starts the helper with the first `tor` account and stops
+      it after the last, with `network.tor.bridges` and the startup
+      delay's bound, and has "Restart Tor"
+      ([D312](docs/architecture.md#decision-records), 2026-12-22; Done,
+      below). Left: `dormant`, which needs the paused-account state and
       `network.tor.dormant_when_idle`; rebuilding a running account's
       client when the helper's port changes
       ([Restart](docs/privacy-and-security.md#restart), step 5);
-      starting the supervisor from the app when the first `tor` account
-      appears and stopping it with the last, as `helper_needed` (RS-9)
-      answers, with `network.tor.bridges` and `network.tor.transports`
-      as its `configure`; onboarding that offers `tor` (the account
-      manager adds `direct` accounts only); the status-bar segment,
-      "waiting for Tor" and the "Restart Tor" action (D25);
-      `.well-known` discovery over an onion server name (Q14's
-      remainder); packaging `kyubi-tor` beside the `kyubi` executable,
-      where `HelperCommand::beside_executable` looks and which nothing
-      tests yet; `build_client`, which waits for a `tor` account's gate
-      with no bound of its own, so only the caller's timeout ends a wait
-      on a helper that never becomes ready; a bridge report to a running
-      actor, after which a `tor` account whose sync service stopped
-      while it waited for Tor must have that service started by the
-      actor, as no restart timer does (verification.md §45, stale input
-      (d), D107); and the `tor` tier in Linux CI. Done when a `tor`
-      account added through the app survives a helper restart on a new
-      port, with each gate opening after its own delay.
+      `network.tor.transports`; a segment for Tor in the status bar and
+      "waiting for Tor" on an account that was restored (the login form
+      shows both); `.well-known` discovery over an onion server name
+      (Q14's remainder); a test that `kyubi-tor` stands beside the
+      installed `kyubi`, where `HelperCommand::beside_executable` looks
+      (`app.yml` builds both); and the `tor` tier in Linux CI. Delays
+      are whole seconds ([Q120](docs/open-questions.md#for-the-user)).
+      Done when a `tor` account added through the app survives a helper
+      restart on a new port, with each gate opening after its own delay.
 
 - [ ] IPv4-only `direct` clients, what is left
       ([D43](docs/architecture.md#decision-records)): a change to
@@ -10127,7 +10096,9 @@ What is left:
       request comes with a new room key (their first event in the DM, or
       the first after a member reload), or who asks from a device new to
       kyubi, is never shown the request, and kyubi gives no sign of it.
-      Found 2026-12-12 as the cause of the flaky T1a test
+      The same holds between the user's own devices, when the asking one
+      has just logged in (seen 2026-12-22, Q247). Found 2026-12-12 as
+      the cause of the flaky T1a test
       `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` (Done),
       from the SDK's source and a traced CI run (Q247). Upstream already
       tracks it: matrix-org/matrix-rust-sdk#7490, #5007, #2896
@@ -10719,11 +10690,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       image message shows its thumbnail, or a tile that says why not,
       with `privacy.media.autoload` and Q160 asked through
       `media_loads`; tested by `kyubi-ui`'s `view_tests/previews.rs` and
-      `kyubi-matrix`'s `tests/previews.rs`. Left: opening an image in
-      the media viewer (`timeline::OpenPrimary`), images in rows only
-      the key pool could decrypt (their rows carry no source), a click
-      on the tile in thread and event panels, and animation. Done when
-      the viewer opens a test image and each of the others is built or
+      `kyubi-matrix`'s `tests/previews.rs`. The media viewer opens them
+      since the same day (D301). Left: images in rows only the key pool
+      could decrypt (their rows carry no source), a click on the tile in
+      thread and event panels, and animation. Done when each is built or
       ruled out.
 
 - [ ] Write the media design (the owner, 2026-12-18) as a design
@@ -10780,18 +10750,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the proof passes and a view test of five consecutive images finds
       one gallery row with five item IDs inside the panel's bounds.
 
-- [ ] The media viewer and saving media ([plan](docs/plans/media.md),
-      [Q353](docs/open-questions.md#for-the-user)). *Problem:* `enter`
-      on a media row is meant to open the media viewer, which does not
-      exist, and nothing saves an attachment. *Intended outcome:* the
-      viewer overlay with `media::Next`, `Previous`, `Zoom`, `Fit`,
-      `Save` and `Close` (keys, palette entries, `kyubi-ctl do`), the
-      full file fetched as a click under `media_loads`; saving through
-      the OS dialog with a file name the core cleans, shown as a
-      transfer in the background tasks view, and its inventory row.
-      *Done when:* a view test opens an image, steps to the next, and
-      saves it under a cleaned name, and the core's file-name cleaning
-      is proved.
+- [ ] A space before a saved name's first full stop (the audit of AT-36,
+      2026-12-22; [D300](docs/architecture.md#decision-records)).
+      *Problem:* `saved_name` keeps `.yarnrc.yml` and `NUL.txt`, whose
+      first character is a space, and Windows is documented to drop it,
+      which would leave a dotfile or a device's name.
+      *Intended outcome:* AT-27's cleaning drops spaces at a name's
+      start, or AT-28 and AT-36 look past them. A spec change, for the
+      verus-specifier. *Done when* it is proved, and a test on Windows
+      says what a file written with a leading space is called.
+
+- [ ] What the media viewer and saving leave out
+      ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
+      [plan](docs/plans/media.md)). *Problem:* a video, a sound and an
+      animation can be saved but not played; the viewer steps only
+      through the images its panel has loaded; the image or file of a
+      message that only the key pool could decrypt can be neither opened
+      nor saved; a save shows no progress; and on Windows a saved file
+      enters the recent documents, since GPUI's dialog has no switch for
+      `FOS_DONTADDTORECENT`. *Intended outcome:* each built, or ruled
+      out with a reason: progress in the
+      [background tasks view](docs/plans/background-tasks-view.md),
+      older images through the media browser's list (Q352), playback
+      with Q354. *Done when* each of the five is one or the other.
 
 - [ ] Video posters ([plan](docs/plans/media.md),
       [Q354](docs/open-questions.md#for-the-user)). *Problem:* a video
@@ -10902,6 +10883,47 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] The form for a new account asks how it connects, and logs in
+      through the browser
+      ([D310, D311](docs/architecture.md#decision-records)). Done
+      2026-12-22: the form offers each policy the core allows with its
+      address and warnings, logs in by password, single sign-on or
+      OAuth, asks before OAuth, copies the login page's address and
+      takes the final one back, warns of a user who is already here, and
+      stops a login. An add that fails signs its device out and removes
+      its files (component 98, AA-1 to AA-11, proved). Tested:
+      `it::adding` in `kyubi-matrix` against `MatrixMockServer`,
+      `tor_login` in `kyubi-e2e` against a stand-in for `kyubi-tor`, the
+      view tests in `add_account_tests.rs`, and by eye in the running
+      app on Linux against a stand-in homeserver. Not tested against a
+      real OAuth server or over the real Tor network.
+
+- [x] The app starts `kyubi-tor` when an account needs it
+      ([D312](docs/architecture.md#decision-records)). Done 2026-12-22:
+      `kyubi_matrix::account::tor_service`, `network.tor.bridges`,
+      `privacy.timing.startup_delay_max_secs` as the gates' bound, the
+      status in the login form, "Restart Tor", and a bridge report to a
+      running account (AS-11). Tested: `tor_login` in `kyubi-e2e` and
+      `the_bridges_setting_resolves` in `kyubi`.
+
+- [x] Saving received files, and the media viewer
+      ([D300, D301](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#files-in-messages)).
+      Done 2026-12-22: `media::Save` fetches a message's file, offers
+      the name `kyubi_core::attachment::saved_name` answers in the
+      system's save dialog, and writes it whole and marked as coming
+      from the internet; `media::Open` shows an image in an overlay that
+      steps, zooms, moves and saves, by keys and by the mouse. This
+      closes the items "The saved-file name in a 'Save as' dialog" and
+      "The media viewer and saving media", but for a save's progress in
+      the background tasks view, which has an item of its own ("What the
+      media viewer and saving leave out"). Proved: AT-33 to AT-39 and
+      RF-1 to RF-11. Tested: `kyubi-ui`'s `view_tests/media.rs` (a view
+      test opens an image, steps to the next, and saves one),
+      `view_place.rs` and `tests/core/received.rs`; `kyubi-matrix`'s
+      `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
+      `tests/saved.rs`.
+
 - [x] Invitations are answered, and rooms left, by mouse and by keyboard
       ([D280 and D281](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
@@ -10917,6 +10939,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and the report upstream, each an item of its own, and
       [Q580](docs/open-questions.md#for-the-user), whether an invitation
       notifies.
+
+- [x] The end-to-end tests
+      `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
+      and
+      `e2ee::a_second_device_verified_by_the_first_reads_old_messages`
+      timed out at times "waiting for the incoming request", which
+      stopped three landings (jobs 156837694474, 157146473802 and
+      157849612959, [check-ledger.md](docs/check-ledger.md)). The cause,
+      shown from a local run's log on 2026-12-22: matrix-sdk drops a
+      request whose sending device it has not stored yet
+      ([Q247](docs/open-questions.md#waiting-on-upstream)). Both tests
+      now ask again when nothing has arrived after 40 seconds. On
+      2026-12-22, against a local tuwunel on Linux with fourteen runs at
+      a time, 360 runs of the first and 200 of the second all passed;
+      two of each had lost their first request.
 
 - [x] Copies refused to automation outside a fixture session
       ([D156](docs/architecture.md#decision-records), Q440). Done

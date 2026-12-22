@@ -15,6 +15,8 @@ mod account_edges;
 mod account_state;
 #[path = "../actor_timelines.rs"]
 mod actor_timelines;
+#[path = "../adding.rs"]
+mod adding;
 #[path = "../attachments.rs"]
 mod attachments;
 #[path = "../avatars.rs"]
@@ -27,6 +29,8 @@ mod custom_reactions;
 mod device_name;
 #[path = "../device_rename.rs"]
 mod device_rename;
+#[path = "../downloads.rs"]
+mod downloads;
 #[path = "../event_panel.rs"]
 mod event_panel;
 #[path = "../facts.rs"]

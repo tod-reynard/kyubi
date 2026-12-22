@@ -5966,6 +5966,37 @@ Rejected: optimizing every dependency. The slowest test ran 3.7 times
 faster instead of 2.6, but a build without a cache took 19 minutes
 instead of 7 on the same machine, with other tests running beside it.
 
+### D223. Additions to lists, tables and Rust code merge too (accepted)
+
+[D221](#decision-records) merges whole entries that two features added
+to the records, and still does. But every feature with a new verified
+component also adds its name to the same sentences and tables, so on the
+evening of 2026-12-22 no two of the six that waited could share a run
+(D220). `scripts/merge_records.py` therefore also settles:
+
+- rows both sides added to a table of the records and items they added
+  to a list there, by their numbers;
+- words both sides added to a sentence or a table's row, in
+  `implementation/verus.md`, `ui-and-keyboard.md`, the tables of the
+  records and the comments of Rust code, if neither took a word out;
+- lines both sides added to Rust code where the base has none, and names
+  both added to one import. Each addition stands without the other, so
+  one after the other does too; `rustfmt` puts them in order, also where
+  git saw no conflict, and CI compiles and tests the result like any
+  landing.
+
+A number both sides took, code or words either side changed or took out,
+and every other file stay conflicts. Up to three of those six merge
+together now; what keeps the others apart is code and prose that two of
+them changed. That two features merge does not say that they compile
+together: of the ten that waited, two pairs did not, since one side
+matched on every case of an `enum` to which the other had added one. CI
+finds that, at the cost of a run.
+
+Rejected: compiling each batch before it goes to CI. It would find those
+clashes sooner, but nothing compiles on the user's machine (D93), and a
+cloud session without a warm build can take as long as CI does to fail.
+
 ### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
 
 Until 2026-12-22 the window listed an invitation as a room like any
@@ -6042,6 +6073,261 @@ asked about, or never end (B220).
 
 Reason: a request that ends a membership may name only the room the user
 saw in the question. Reported upstream: not yet; `TODO.md` has the item.
+
+### D300. A received file is saved through the system's dialog, under a name whose extension its content allows (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the unbuilt parts of the design to be
+built, with reversible choices made without asking. Until this record
+nothing received could be taken out of kyubi. This builds
+[plans/media.md](plans/media.md) §3 and the
+[saved files](privacy-and-security.md#saved-files) rules.
+
+- **One action.** `media::Save` (`s` or `secondary-s` on a selected
+  message, the button on its attachment, its context menu, and the same
+  in the media viewer) saves the file of an image, video, audio or file
+  message.
+- **Fetched first, then asked.** The account's actor fetches the file
+  and decrypts it, and only then does the system's save dialog open,
+  since the name it offers depends on what the file is. Until then the
+  message says that its file is being fetched, and the same button gives
+  it up. A dialog every time, with no default folder and no setting for
+  one (**proposed**, [Q353](open-questions.md#for-the-user)); it opens
+  in the folder last saved to while kyubi runs, and in the user's
+  downloads folder before that.
+- **The name.** `kyubi_core::attachment::saved_name`, from the type
+  sniffed from the bytes and the name the event carries. It changes here
+  (**proposed**; it answers [Q335](open-questions.md#for-the-user) (a)
+  and (b) for now). A name keeps its extension where that is one the
+  sniffed type is known by: `photo.jpeg` for a JPEG, `report.docx` for a
+  ZIP archive, `notes.md` for text. Any other name gets the type's own
+  extension after it. For a type kyubi does not know, the name keeps an
+  extension from a fixed list of documents, archives, media and other
+  data that opening does not run, and gets `.bin` after it otherwise:
+  `setup.exe.bin`, `photo.jpg.scr.bin`. A name that begins with a full
+  stop always gets one more (`.bashrc.bin`, `.tmux.conf.txt`), since a
+  program reads such a file by its name without anyone opening it. The
+  lists, and what was left off them and why, are at AT-34 to AT-36 of
+  [verification.md §17](verification.md#17-attachment-decisions). Web
+  pages, SVG images, scripts and disk images are not on the lists: a
+  browser runs what the first two hold, and mounting the last loses the
+  mark below. The user may type any name in the dialog. The characters
+  `< > " | ? *`, which Windows refuses, become `_` too. On macOS a name
+  such as `page.html.h` is offered as `page_html.h`: GPUI 0.3.0 would
+  take its last extension off after the dialog.
+- **From the internet.** On Windows a saved file gets a
+  `Zone.Identifier` stream with `ZoneId=3` and nothing else, and on
+  macOS the quarantine attribute with no address in it, so the system
+  still warns before it runs one (**proposed**, Q353). Neither names the
+  server or the sender. A file system that cannot hold the mark still
+  gets the file, and the status line says that it carries none. Linux
+  has no such mark.
+- **Written whole or not at all.** The bytes go to a new file beside the
+  chosen one, are marked there, and take its name last, so a failed save
+  leaves an earlier file as it was. A file is replaced only when it was
+  there as the dialog answered, since only then did the dialog ask;
+  whether it asks is the system's (on Linux the desktop's portal). When
+  kyubi quits, what is half written is removed. A crash leaves it, as
+  `kyubi-<numbers>.part`.
+- **Once asked for, saved.** Deleting the message or removing the
+  account does not stop a save whose file has been fetched. A window
+  saves at most eight files at once, since each is held in memory
+  (**proposed**).
+- **Nothing kept.** kyubi remembers no saved path, writes none to a log,
+  and puts none in a snapshot. What was fetched to be saved is not added
+  to the media cache.
+- **No limit of size, and half an hour.** The user asked for the file,
+  so neither a declared nor a true size refuses it; the homeserver's own
+  limit is the bound. The SDK holds the whole body in memory
+  ([Q355](open-questions.md#for-the-user)).
+- **Egress (D16).** No new host and no new kind of request: inventory
+  row 3, on a click. The file is fetched by the panel's account alone,
+  through its own route. Row 27 is what the system or another program
+  does with the file afterwards.
+
+Not built: opening a saved file with its default program, a list of
+transfers ([background tasks](plans/background-tasks-view.md)), and
+keeping saved files out of Windows' recent documents, for which GPUI's
+dialog has no switch.
+
+Reason: a name taken from the sender decides on the user's machine what
+opens a file. The rule before this one kept every unknown extension,
+`.scr` included, and turned `report.docx` into `report.docx.zip`. A list
+of what is let through fails safe where a list of what is refused does
+not, and the dialog lets the user overrule it.
+
+### D301. The media viewer is an overlay over the window that shows one image of a timeline (accepted; the choices listed as proposed are proposed)
+
+This builds [plans/media.md](plans/media.md) §6 for images, for the same
+request as D300.
+
+- **Opening it.** A click on an image, `o` on its message, or
+  *Open image* in its context menu (`media::Open`), in a timeline, a
+  thread and an event panel. `o` on a message with another file saves it
+  (D300), and on any other message opens its first link, as it did; the
+  core says which (RF-7). `enter` does the same in the vim-like and
+  standard presets. In the `kyubi` preset it stays *Reply* (D101).
+- **An overlay, not a panel.** It covers the window and has the keys
+  until it closes; nothing under it moves, no tab opens, and the panel
+  it was opened from has the focus again afterwards.
+- **What it steps through.** The images the panel has loaded, in its
+  order: `h` and `l`, the arrows, and buttons at the sides. At either
+  end it stays. It does not fetch older history (**proposed**).
+- **What it fetches.** The whole image, as the user's own wish, up to 64
+  MiB (`kyubi_core::received::image_fetch`; the limit is Q355's), when
+  it is shown and not before: neighbours are not fetched ahead, which
+  would tell a server of images nobody looked at. The preview stands in
+  meanwhile. The actor decodes it under the previews' limits and hands
+  over at most 4096 pixels a side (**proposed**): a larger photo is
+  shown shrunk, and saved whole. Scales count the pixels handed over.
+- **Size.** It opens fitted to the window and never enlarged. `+`, `-`
+  and the wheel step through fixed sizes, the wheel round the pointer;
+  `0` fits, `1` shows one image pixel for each device pixel, and a click
+  on the image goes between the two. A larger image is moved by
+  dragging, or with `shift` and `h`, `j`, `k`, `l` or the arrows, and
+  never leaves the window.
+- **Closing it.** `escape`, `q`, the close button, or a click beside the
+  image. It closes by itself when its message or account is gone, and
+  when the palette opens or the focus goes to anything it covers, since
+  what has the keys must be what is on top. Hint mode and a menu's key
+  are refused under it.
+- **Who sent it** stands at the top: the sender and the time, as the
+  message has them, with the file's name; and the caption at the bottom.
+- **One image in memory.** The viewer keeps the pixels of the one it
+  shows, and drops them when it steps or closes.
+
+Not built: video, animation, a room's whole media, and a list of
+thumbnails.
+
+Reason: an overlay is what a newcomer expects of a click on a picture
+and costs a power user no layout (D200's intent). Fetching only what is
+looked at keeps the request pattern to what the user did.
+
+### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
+
+The form for a new account added `direct` accounts by password alone.
+The design asked for the policy first
+([accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account)),
+and the owner asked on 2026-12-22 for what the design documents promise
+to be built.
+
+- **The connection is in the form, and holds from the first request.**
+  The form offers the policies `policy_check` allows (NP-1 to NP-8) and
+  asks for the proxy's or the user's own Tor's address. Server
+  discovery, the login and everything after it take that route. Nothing
+  is sent before the form is submitted, and a route that fails ends the
+  add (D6).
+- **What is preselected.** `network.default_policy` where it is allowed,
+  and what D6 and NP-5 say where it is not. The setting may be set on a
+  profile, since a profile for one purpose tends to connect one way.
+- **An add can be stopped.** Before a login is sent, a stop ends the add
+  at once. After that the server's answer is waited for, because it may
+  be a new device (AA-1).
+- **An add that fails is undone.** Its device is signed out, its
+  registry entry, stores and store key are removed, and the form says
+  when a device may be left on the server (AA-2, AA-3). Once the account
+  may have published its cross-signing identity, it is kept instead: its
+  store may hold the only private keys of that identity.
+- **One login request is sent, once.** matrix-sdk's `LoginBuilder` tries
+  up to three times and reports the last answer, so a refusal would not
+  say that no device was made (checked in 0.20.1).
+- **A user who is already here is warned about** (**proposed**): the
+  form says so as the user ID is typed, and that another login adds a
+  second device (AA-5, AA-6). The login stays possible.
+- **Warnings beside the address** (**proposed**): that the system
+  resolver learns a proxy's name, and that the hop to a proxy on another
+  machine is not encrypted (AA-9).
+
+Reason: a policy chosen after the login would leave the login itself on
+the wrong route, where the server has already seen the user's address.
+
+### D311. OAuth is a fallback that asks first, and the user chooses the browser (accepted; the choices listed as proposed are proposed)
+
+The Matrix specification asks an OAuth client for a `client_uri`, a page
+about it (v1.19). Whatever kyubi puts there names kyubi, which is what
+D23 avoids. The owner decided on 2026-12-22 to build OAuth logins all
+the same, with a page on GitHub Pages, a warning, and control over the
+browser the login page opens in.
+
+- **How much it reveals.** The `client_uri` goes to the server's
+  operator and stands on its consent page and in its list of clients and
+  sessions, for as long as the session lives. Few people run kyubi, so
+  on most servers it picks out one person, and two accounts of that
+  person on one server are the only two that say it. No proxy and no Tor
+  circuit hides it. It is worse than a User-Agent, which every client on
+  the SDK shares.
+- **The order.** The form's first button is the password. The button for
+  the browser takes the server's single sign-on wherever it is offered,
+  which registers nothing and so does not name kyubi. OAuth is taken
+  only where it is the only browser login the server offers, and only
+  after the user agreed to it (AA-11).
+- **The question** says that the server's operator will learn that the
+  user runs Kyubi, and that a password login, where the server has one,
+  does not tell them. The agreement holds for this server and user as
+  typed, and is dropped when either changes. Until it is given, no
+  registration is sent.
+- **Every login that registers a client falls under this**, QR login and
+  the device grant included, neither of which is built.
+- **What is registered** is the same from every install: the page's
+  address `https://tod-reynard.github.io/kyubi/`, the redirect
+  `http://127.0.0.1/callback`, `application_type` `native`, the two
+  grant types and no client authentication. There is no `client_name`
+  and no `logo_uri`.
+- **The page** (`site/index.html`, published by
+  `.github/workflows/pages.yml`) says what Kyubi is and links to its
+  source. It loads nothing and runs no script. Kyubi never fetches it. A
+  person who follows the link from the consent page is seen by GitHub.
+- **The user chooses the browser.** The address of the login page can be
+  copied into any browser, and the address that browser ends at can be
+  pasted back, so the login also ends where the redirect to this
+  computer does not work, as in Tor Browser (Q36). Under `direct` a
+  button opens the system's browser. Under `proxy` it does so after a
+  warning that the browser does not use the proxy. Under a Tor policy,
+  or with `network.require_tor` on, there is no such button (AA-7,
+  AA-8).
+- **The listener** for the redirect is on `127.0.0.1` only, on a port of
+  its own, and only while the form waits. It is kyubi's own
+  (`kyubi_net::LoopbackListener`) and keeps its port from before the
+  page is asked for until the answer is there. matrix-sdk's gives its
+  port up after one request, which any user of the computer can send,
+  and whoever takes the port then gets the login token. For OAuth it
+  takes an answer only with this login's `state`. Single sign-on has no
+  such value in the specification, so another program on this computer,
+  or a page that knows the port, could hand kyubi a login token of its
+  own choosing. A user ID typed in full guards against that: another
+  user's login adds no account (D96). This is accepted, as in
+  matrix-sdk's own `login_sso`.
+- **The device's name after OAuth** may be made by the server from the
+  browser. D23 asks to clear it where the server allows. That is not
+  built ([Q12](open-questions.md#settled-by-a-test-or-prototype)).
+
+Not chosen: leaving OAuth out, which leaves servers without a password
+login closed to kyubi; and naming another client's page, which would be
+a false statement to the server.
+
+### D312. The app starts one Tor helper when an account needs it (accepted; the choices listed as proposed are proposed)
+
+The supervisor for `kyubi-tor` was built in M4 and nothing in the app
+started it.
+
+- **Started by need.** The first account or login under `tor` starts the
+  helper, once the core admitted that account, so an app without `tor`
+  accounts never starts Tor (RS-9). Under Tails and Whonix the policy is
+  refused before that (NP-5).
+- **It stops a while after the last one** (**proposed**: a minute), so
+  that a login that failed and is tried again finds Tor connected.
+- **A login opens its gate at once.** The user has just asked for it.
+  Accounts restored at start keep their random delays, bounded by
+  `privacy.timing.startup_delay_max_secs` (D11, TM-10).
+- **What it is given.** `network.tor.bridges` (application scope,
+  restricted). `network.tor.transports` is not registered yet, so
+  bridges that need a pluggable transport do not work.
+- **The user sees it.** The form shows how far Tor is, and that it seems
+  blocked where it does. Once Tor has given up, "Restart Tor"
+  (`tor::Restart`) is in the palette; until then it starts again by
+  itself (RS-2, RS-3).
+
+Reason: an app that starts Tor for people who do not use it gives every
+one of them a connection to the Tor network that an observer can see.
 
 ### D370. The quick switcher: `secondary-k` goes to any room, space, panel or view by name (accepted as a feature; the choices listed as proposed are proposed)
 

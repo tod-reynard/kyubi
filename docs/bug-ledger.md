@@ -61,11 +61,11 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 44: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B175, B176, B221, B223, B310, B311, B312, B313, B314 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 29: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B270 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 4: B2, B4, B39, B222 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 4: B7, B51, B130, B141 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 48: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B175, B176, B221, B223, B241, B242, B243, B310, B311, B312, B313, B314, B315 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 30: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B255, B270 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 8: B2, B4, B39, B222, B250, B252, B253, B254 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 3: B1, B91, B251 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 5: B7, B51, B130, B141, B240 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 4: B6, B80, B127, B220 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
@@ -3402,6 +3402,184 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `an_invitation_that_changes_is_followed`.
 - **Fixed by**: this entry's commit.
 
+### B240. 2026-12-22, a save replaces a file nobody was asked about
+
+- **Found by**: the `shell-reviewer` (D90) and the `verus-auditor`
+  (D89), reading saving (D300) before it landed.
+- **Where**: `kyubi-ui::workspace::media`, unverified shell, and
+  `gpui_platform_macos` 0.3.0's `prompt_for_new_path`.
+- **What goes wrong**: a path from the save dialog was always written
+  over what was there. Two saves under one name whose dialogs both
+  closed before the first file was written left only the second. And
+  from macOS 15 on, GPUI takes the last extension off a name such as
+  `page.html.h` after the dialog has asked, so a sender could have
+  `page.html` written, and over an earlier one.
+- **Since**: fb4d6b4a, never on `master`.
+- **Would have caught it first**: interleavings of saves
+  ([C](#checks-the-entries-call-for)), judged by "every file that was
+  there, or that a save reported, is there with its bytes". It does not
+  exist. For GPUI's part, only reading its source.
+- **Regression test**: `a_save_replaces_only_what_was_asked_about` and
+  `a_name_loses_nothing_in_macos_dialog`.
+- **Fixed by**: this entry's commit.
+
+### B241. 2026-12-22, keys go to what the media viewer covers
+
+- **Found by**: the `shell-reviewer` (D90), reading and trying the media
+  viewer (D301) before it landed.
+- **Where**: `kyubi-ui::workspace::media_viewer`, unverified shell.
+- **What goes wrong**: `shift-f10` and hint mode worked under the open
+  viewer. *Reply* from that menu gave the focus to the composer, which
+  the viewer hid, and the menu acted on the selected message, not on the
+  image shown. After a hint was pressed no key reached the viewer.
+- **Since**: fb4d6b4a, never on `master`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "the element with the
+  focus is not painted over". The walk does not exist.
+- **Regression test**: `nothing_under_the_viewer_takes_the_keys`.
+- **Fixed by**: this entry's commit.
+
+### B242. 2026-12-22, quitting during a save leaves half a file
+
+- **Found by**: the `shell-reviewer` (D90), reading saving (D300) before
+  it landed.
+- **Where**: `kyubi-platform::received`, unverified shell.
+- **What goes wrong**: the process ends while a background thread writes
+  the file beside its place, so `kyubi-<number>.part` stays there with
+  what was decrypted.
+- **Since**: 9417b0f5, never on `master`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a quit between any two steps,
+  judged by "the folder holds whole files alone". It does not exist.
+- **Regression test**: `an_abandoned_write_leaves_nothing`. A crash
+  still leaves the part.
+- **Fixed by**: this entry's commit.
+
+### B243. 2026-12-22, the media viewer closes or stays when it should not
+
+- **Found by**: the `shell-reviewer` (D90), reading and trying the media
+  viewer (D301) before it landed.
+- **Where**: `kyubi-ui::workspace::media_viewer`, unverified shell.
+- **What goes wrong**: a click on the preview that stands in for a
+  loading image closed the viewer, and so did the second click of the
+  double click that opened it. When the room's timeline was made anew,
+  the viewer kept its message's old key: it lost the sender's name,
+  could not step or save, and stayed when the message was deleted.
+- **Since**: fb4d6b4a, never on `master`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with rebuilt timelines and double
+  clicks, judged by "what an open overlay names exists". It does not
+  exist.
+- **Regression test**: `a_click_while_it_loads_keeps_the_viewer`; none
+  for the key, which `carry_keys` now moves with the others.
+- **Fixed by**: this entry's commit.
+
+### B250. 2026-12-22, a lost answer let OAuth pass for the only login
+
+- **Found by**: the verus-specifier, reading the caller of AA-11's
+  function before the change landed.
+- **Where**: `kyubi-matrix`'s `login::offered`, unverified shell, on the
+  branch that brought logins through the browser.
+- **What goes wrong**: a `GET /login` that failed was read as a server
+  without single sign-on. A server that offers both logins was then
+  taken for one that offers only OAuth, and a user who agreed to that
+  told it that they run kyubi without need.
+- **Since**: never on `master`.
+- **Would have caught it first**: random faults on a login's requests
+  ([N](#checks-the-entries-call-for)), judged by "OAuth registers only
+  with a server whose list of logins has been read". It does not exist
+  for logins.
+- **Regression test**:
+  `a_lost_answer_about_single_sign_on_leads_to_no_registration`, in
+  `kyubi-matrix`'s `it::adding`.
+- **Fixed by**: this feature's commit (D311).
+
+### B251. 2026-12-22, another user of the computer could take the browser's answer
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi-matrix`'s `account/adding.rs`, unverified shell, on
+  matrix-sdk's `utils::local_server`.
+- **What goes wrong**: the SDK's listener ends with the first request it
+  hears. kyubi then listened again on the same port 100 ms later.
+  Another user of the computer could send that first request, take the
+  port in the gap and receive the login token of a single sign-on.
+- **Since**: never on `master`.
+- **Would have caught it first**: a hostile local peer
+  ([P](#checks-the-entries-call-for)) that sends requests to every port
+  the app listens on and tries to bind each, judged by "a port the app
+  told somebody of is its own until it is done with it". It does not
+  exist.
+- **Regression test**: `it::adding`'s
+  `single_sign_on_completes_on_the_loopback_address` and `kyubi-net`'s
+  `the_port_is_kept_through_every_request`.
+- **Fixed by**: this feature's commit (D311).
+
+### B252. 2026-12-22, a silent OAuth server held a login for good
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi-matrix`'s `account/login.rs` and the actor's
+  sign-out, unverified shell.
+- **What goes wrong**: matrix-sdk sends OAuth requests without a time
+  limit. A server that took the code and never answered held the login,
+  which a stop cannot drop there, and one that never answered a sign-out
+  held the account's actor.
+- **Since**: never on `master`.
+- **Would have caught it first**: random stalls on a login's requests
+  ([N](#checks-the-entries-call-for)), judged by "every login ends
+  within its bound". It does not exist for logins.
+- **Regression test**: `it::adding`'s
+  `an_oauth_server_that_never_answers_ends_the_add`; the sign-out has
+  none.
+- **Fixed by**: this feature's commit. A running account's refresh of
+  its tokens is still open ([TODO.md](../TODO.md), "What the login form
+  still lacks").
+
+### B253. 2026-12-22, an added account stayed hidden while Tor was away
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi-matrix`'s `account/adding.rs`, unverified shell.
+- **What goes wrong**: if Tor went away right after a login, the window
+  got the new account only once Tor was back. Until then the form looked
+  like a login that failed, and another try would have added a second
+  device.
+- **Since**: never on `master`.
+- **Would have caught it first**: random cuts of the helper during a
+  login ([N](#checks-the-entries-call-for)), judged by "an account in
+  the registry is in the window". It does not exist for logins.
+- **Regression test**: `tor_login`'s
+  `a_kept_account_is_there_while_it_waits_for_tor`.
+- **Fixed by**: this feature's commit (D312).
+
+### B254. 2026-12-22, the login form gave wrong reasons
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi-matrix`'s `AddError::failure`, unverified shell.
+- **What goes wrong**: a login token that was too old was told as a
+  refused password, a refused OAuth code as no answer, and a proxy that
+  does not run as a homeserver that does not exist.
+- **Since**: never on `master`.
+- **Would have caught it first**: each fault of
+  [N](#checks-the-entries-call-for) at each step of a login, judged by
+  "the reason names the class of the fault". It does not exist for
+  logins.
+- **Regression test**: `it::adding`'s `a_refused_answer_is_told_as_one`
+  and `a_bad_proxy_and_a_missing_helper_send_nothing`.
+- **Fixed by**: this feature's commit (D310).
+
+### B255. 2026-12-22, an OAuth login wrote its device ID to a detailed log
+
+- **Found by**: the `shell-reviewer`, before the landing.
+- **Where**: `kyubi`'s `logs.rs`, unverified shell.
+- **What goes wrong**: matrix-sdk's `info` record of an OAuth login has
+  the new device's ID in its `scopes` field, which the layer did not
+  drop. The default filter leaves the record out; a user's own may not.
+- **Since**: never on `master`, which had no OAuth logins.
+- **Would have caught it first**: a run of every login with the log at
+  its most detailed, judged by "none of the account's own identifiers is
+  in it" ([I](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**: `the_sdks_device_id_and_key_fields_are_dropped`.
+- **Fixed by**: this feature's commit (D78).
+
 ### B270. 2026-12-22, a media preview setting of a wrong JSON type never reaches kyubi, so media loads
 
 - **Found by**: a test, through matrix-sdk's mock server, of the repair
@@ -3516,6 +3694,23 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none yet; the seeds above.
 - **Fixed by**: open; `TODO.md`, "A button under the pointer's first
   move is drawn without its hover style".
+
+### B315. 2026-12-22, the palette names the keys of a panel that is gone
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  on the landing's own commit: another feature beside this one changed
+  where its fixed seed leads. Five steps after shrinking.
+- **Where**: `kyubi-ui::palette`, `render_entry`, unverified shell.
+- **What goes wrong**: an entry's key is looked up where the focus was
+  before the palette opened, in the frame before. When that panel closes
+  behind the open palette, as an action of the automation endpoint can
+  do, the rows keep its keys until something draws again.
+- **Since**: the palette's keys (D165); the same kind as B66 and B313.
+- **Would have caught it first**: the workspace walk (W), which found
+  it.
+- **Regression test**:
+  `walk_tests::the_palette_drops_the_keys_of_a_panel_that_closes_behind_it`.
+- **Fixed by**: this entry's commit (D370).
 
 ### B99. 2026-12-22, a restored room settings editor is opened a second time instead of focused
 

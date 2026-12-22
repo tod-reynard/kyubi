@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 40;
+pub const PROTOCOL_VERSION: u32 = 42;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -297,6 +297,29 @@ pub struct Snapshot {
     /// each way.
     #[serde(default)]
     pub notifications: NotificationsSnapshot,
+    /// The media viewer, while it is open: `kyubi.media_viewer` (D301,
+    /// protocol 40).
+    #[serde(default)]
+    pub viewer: Option<ViewerSnapshot>,
+}
+
+/// The open media viewer (D301).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ViewerSnapshot {
+    /// The panel whose image it shows.
+    pub panel: u64,
+    /// The row the image is in, as `msg:<k>`.
+    pub row: String,
+    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    pub image: String,
+    /// The scale in thousandths of a device pixel for each image pixel; none
+    /// while the image is fitted to the window.
+    pub scale: Option<u32>,
+    /// The image's place among the panel's, from 1; none once its row has
+    /// left the loaded ones.
+    pub nth: Option<usize>,
+    /// How many images the panel has loaded.
+    pub count: usize,
 }
 
 /// How the process delivers desktop notifications. An automation session
@@ -955,13 +978,43 @@ pub struct AddAccountSnapshot {
     pub homeserver_chars: Option<usize>,
     /// Whether the password field holds anything.
     pub password: bool,
+    /// How the account will connect: `direct`, `tor`, `tor_external` or
+    /// `proxy`.
+    pub connection: String,
+    /// The connections it may have.
+    pub connections: Vec<String>,
+    /// How many characters the address it connects through holds; `null`
+    /// while that field is hidden.
+    pub endpoint_chars: Option<usize>,
+    /// What the form warns of about that address: `resolves_name` (the
+    /// system resolver learns it) and `clear_hop` (the way there is not
+    /// encrypted).
+    pub warnings: Vec<String>,
+    /// `here` when an account here is the user typed, `unknown` when that
+    /// cannot be told.
+    pub signed_in: Option<String>,
     /// Whether the login is out.
     pub sending: bool,
-    /// Why the last try added no account: `empty`, `username`, `address`,
-    /// `not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,
-    /// `credentials`, `too_many_tries`, `no_password_login`, `closed`,
-    /// `login`, `unclear`, `other_user`, `signed_in` or `local`.
+    /// Whether the user has stopped it.
+    pub stopping: bool,
+    /// What may be done with the server's login page, while the login waits
+    /// for the browser: `open`, `ask_first` (the browser misses the proxy),
+    /// `show_only` (copy the link) or `refuse`.
+    pub page: Option<String>,
+    /// Whether the address pasted last was no answer to this login.
+    pub not_an_answer: bool,
+    /// Why the last try added no account: `empty`, `username`, `server`,
+    /// `endpoint`, `address`, `proxy_address`, `not_allowed`, `tor_down`,
+    /// `no_server`, `not_through` (nothing answered through the proxy or
+    /// the own Tor), `no_sliding_sync`, `tor_required`, `credentials`,
+    /// `too_many_tries`, `no_password_login`, `no_browser_login`,
+    /// `needs_oauth` (the question waits), `browser_refused`,
+    /// `answer_refused`, `closed`, `login`, `no_answer`, `other_user`,
+    /// `not_kept` or `local`.
     pub problem: Option<String>,
+    /// What the last try left on the server: `device`, or `unknown` when it
+    /// may have.
+    pub left: Option<String>,
 }
 
 /// The page of a room the account is not in, without who invited it or
@@ -1375,6 +1428,11 @@ pub struct RichSnapshot {
     /// `kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).
     #[serde(default)]
     pub image: Option<String>,
+    /// Where the save of the message's file is (D300, protocol 40): `here`
+    /// while there is none, `fetching`, `asking` while the save dialog is
+    /// open, or `writing`; none for a row without a file.
+    #[serde(default)]
+    pub file: Option<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

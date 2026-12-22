@@ -215,9 +215,10 @@ From
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
-  previews, in `egress`), `PC-` (the pieces of a copied stretch), `JL-`
-  (joining and leaving a room), `QS-` (the quick switcher's order). The
-  ranges are in the [summary table](../verification.md#summary).
+  previews, in `egress`), `PC-` (the pieces of a copied stretch), `AA-`
+  (adding an account), `JL-` (joining and leaving a room), `QS-` (the
+  quick switcher's order). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1271,6 +1272,23 @@ the ledger entry is "Copied text, verified".
   another lemma had grown kept some 15 that a third, which asked only
   the hint's own function, took out.
 
+Found by the verus-prover's run on AA-1 to AA-10, at the pinned release;
+the ledger entry is "Adding an account, verified".
+
+- **The Linux release runs in a cloud container.** Its zip, checked
+  against [the digest](../verification.md#release-archives) and unpacked
+  under `/tmp`, verified one module of `kyubi-core` without cargo:
+  `verus <copy>/lib.rs --crate-type=lib --edition 2024 --cfg verus_only --verify-only-module add_account`.
+  It took about 95 s on the whole crate and 60 s on a crate root that
+  declares only the 13 modules this one reaches; nearly all of it is
+  reading the crate, and 9 s the solver. So several runs side by side
+  cost little more than one, and a trim pass can test one hint of each
+  function in every run. The gate stays CI's.
+- **A dotted quad's bytes are read through one lemma.** The clauses of
+  `ids::ipv4_split` are about subranges. `lemma_quad_bytes` turns them
+  into facts about the host's own bytes once, and every other proof
+  about a host starts from those.
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
@@ -1483,9 +1501,12 @@ that every other statement named. What that means in kyubi:
   gate), 20 (storage decisions), 23 (screen-capture exclusion), 24
   (pending invites), 25 (verification actions: KV-13 to KV-16, no flow
   between own accounts), 82 (image previews), 86 (copied text: a masked
-  spoiler is never copied as text) and 95 (joining and leaving a room).
-  A new component that decides what leaves the machine, what is shown in
-  clear, or what is kept secret joins the list.
+  spoiler is never copied as text), 98 (adding an account: AA-1 to AA-3,
+  what an add undoes and leaves on the server, AA-7 to AA-9, the login
+  page and a proxy's address, and AA-11, when OAuth may be used) and 95
+  (joining and leaving a room). A new component that decides what leaves
+  the machine, what is shown in clear, or what is kept secret joins the
+  list.
 
 ### Checking a spec by mutating it
 

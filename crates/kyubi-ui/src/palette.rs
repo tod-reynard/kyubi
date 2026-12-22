@@ -721,6 +721,38 @@ impl Palette {
             )
     }
 
+    /// The binding in force where the action listed at `row` will run, so a
+    /// screen reader can say it; none for an unbound action.
+    fn entry_keys(&self, row: usize, window: &Window, cx: &App) -> Option<SharedString> {
+        let entry = self.order.get(row).and_then(|i| self.entries.get(*i))?;
+        crate::a11y::shortcut(entry.action.as_ref(), self.back.as_ref()?, window, cx)
+    }
+
+    /// Draws the entries at `rows`, and reads their keys again once the frame
+    /// is drawn: what had the focus before the palette may have closed behind
+    /// it, and the frame these keys are found in then still had it (B315).
+    fn render_entries(
+        &self,
+        rows: Range<usize>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<AnyElement> {
+        let keys = |this: &Self, rows: Range<usize>, window: &Window, cx: &App| {
+            rows.map(|row| this.entry_keys(row, window, cx))
+                .collect::<Vec<_>>()
+        };
+        if self.listing == Listing::Actions {
+            let (drawn, again) = (keys(self, rows.clone(), window, cx), rows.clone());
+            cx.defer_in(window, move |this, window, cx| {
+                if keys(this, again, window, cx) != drawn {
+                    cx.notify();
+                }
+            });
+        }
+        rows.filter_map(|row| self.render_entry(row, window, cx))
+            .collect()
+    }
+
     /// The entry at place `row` of the listed ones, as it is drawn.
     fn render_entry(
         &self,
@@ -733,12 +765,7 @@ impl Palette {
         }
         let t = &self.tokens;
         let entry = self.order.get(row).and_then(|i| self.entries.get(*i))?;
-        // The binding in force where the action will run, so a screen
-        // reader can say it; none for an unbound action.
-        let keys = self
-            .back
-            .as_ref()
-            .and_then(|back| crate::a11y::shortcut(entry.action.as_ref(), back, window, cx));
+        let keys = self.entry_keys(row, window, cx);
         let label = entry.title.label.clone();
         let name = entry.action.name();
         let drawn = self
@@ -779,9 +806,7 @@ impl Render for Palette {
             "palette-rows",
             listed,
             cx.processor(|this: &mut Self, range: Range<usize>, window, cx| {
-                range
-                    .filter_map(|row| this.render_entry(row, window, cx))
-                    .collect::<Vec<_>>()
+                this.render_entries(range, window, cx)
             }),
         )
         .track_scroll(&self.scroll)

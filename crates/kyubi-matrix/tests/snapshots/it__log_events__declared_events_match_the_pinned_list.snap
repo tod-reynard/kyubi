@@ -24,8 +24,9 @@ account.recovery_enabled info ok:boolean
 account.signed_out info ok:boolean
 account.removal_began info kind:string,keep_settings:boolean
 account.removal_step info step:string,ok:boolean,next:string
-account.start_failed warn entry_removed:boolean
-account.add_failed warn step:string,failure:string
+account.add_failed warn step:string,failure:string,left:string
+account.add_undone info signed_out:boolean,undone:boolean
+account.session_unsaved warn 
 account.identity_failed warn 
 account.restore_listed info accounts:number,starting:number
 account.restore_failed warn step:string
@@ -67,6 +68,9 @@ account.receipt_sent info kind:string,thread:boolean,public:boolean,sent:boolean
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
 account.preview debug outcome:string
+account.file debug outcome:string
+account.file_saved debug outcome:string
+account.file_viewed debug outcome:string
 account.receipt_failed warn kind:string,reason:string
 account.space_edited info add:boolean,ok:boolean
 account.link_opened info 

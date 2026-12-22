@@ -270,9 +270,11 @@ sites; this section lists what it catches for testing purposes.
   limit per test: reported as slow after each minute and killed after
   twenty, so a test that hangs names itself and ends its job (added
   2026-12-12, after a CI test job ran 1 hour 40 minutes and its log was
-  lost to the cancellation). Since 2026-12-13 (M6 12C) the `e2e`
-  profile, which inherits the rest from `default`, writes a JUnit report
-  for the end-to-end tiers
+  lost to the cancellation). In the end-to-end tiers other than `tor` it
+  is killed after eight (2026-12-22, after a test that hung kept a
+  landing's failure back by a quarter of an hour). Since 2026-12-13 (M6
+  12C) the `e2e` profile, which inherits the rest from `default`, writes
+  a JUnit report for the end-to-end tiers
   ([One command](#a-throwaway-local-homeserver)); the `ci` profile that
   would write one for `just test` is not built.
 - **Layout.** Unit tests in `#[cfg(test)] mod tests` at the bottom of
@@ -940,6 +942,7 @@ the crates that hold harnesses.
 | `kyubi-settings` | number conversion to and from the core's `Value` | `every_i64_converts_and_back` (each direction alone), `a_larger_integer_is_refused`, `a_fraction_is_refused` | every `i64`, `u64` and finite `f64` |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::window_place::place`, where a saved window opens (EX-1 geometry, D121) | `one_display_places_within_it`, `two_displays_place_within_one`: no overflow; `None` only for no display or a size below the grab; a kept window is unchanged and its display shows the grab of its bar; a moved one lies within the main display and is no larger than it or than it was | every `i32` place, `u32` size, main and named display and grab, with one and two displays |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `device_px`: the device pixels a picture covers and a thumbnail's drawn size (EX-1 geometry, D143) | `a_span_never_panics`, `a_thumbnail_size_never_panics`: no panic and no NaN computed, and nothing more | every `f32` start and length within a million and scale up to 100; every `u32` side and `f32` bound |
+| `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::view_place`: where the media viewer draws its image (EX-1 geometry, D301) | `a_moved_image_leaves_no_gap`: an image the stage holds stays in its middle, and a larger one never moves further than its edge, whatever the offset; `a_place_never_panics`: whether a point is on the image, nothing more | every `f32` offset; lengths up to a million |
 
 Condition names to and from `CondSet` are checked by an exhaustive unit
 test of all 128 sets (`every_condition_set_reads_back` in
@@ -3825,7 +3828,7 @@ them, so do not start many together.
 ### CI as the gate
 
 **Decided**
-([D93, D103, D142, D220, D221](architecture.md#decision-records),
+([D93, D103, D142, D220, D221, D223](architecture.md#decision-records),
 2026-12-17 to 2026-12-22, superseding D76 of 2026-12-12 and D72 of
 2026-12-06). Whatever commit `origin/master` is moved to passed `gate`
 as that same commit. A commit below it that landed in the same run was
@@ -3848,12 +3851,12 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    changes to tracked files. It then merges HEAD into the latest
    `origin/master` with `git merge-tree` and makes one commit of the
    result, in the object database alone: the landing worktree and its
-   branch stay as they are. Entries both sides added to TODO.md and the
-   ledgers are merged ([D221](architecture.md#decision-records)). Any
-   other conflict, or a dirty or diverged local `master`, ends it here.
-   The landing is announced as a request, the branch `land/<branch>`: a
-   commit on HEAD with the landing's message and no files, so that no
-   workflow runs for it.
+   branch stay as they are. What both sides only added is merged
+   ([D221, D223](architecture.md#decision-records)). Any other conflict,
+   or a dirty or diverged local `master`, ends it here. The landing is
+   announced as a request, the branch `land/<branch>`: a commit on HEAD
+   with the landing's message and no files, so that no workflow runs for
+   it.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
    request that waits and merges, the oldest first, six features at most

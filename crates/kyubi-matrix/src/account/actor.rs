@@ -41,7 +41,7 @@ use matrix_sdk::ruma::events::room::message::{
 use matrix_sdk::ruma::events::space::child::SyncSpaceChildEvent;
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
-use matrix_sdk::{AuthSession, Client, Room, RoomState};
+use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
 use matrix_sdk_ui::room_list_service::{RoomListItem, RoomListLoadingState};
 use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
@@ -63,6 +63,7 @@ use super::crypto::{
     VerificationStep,
 };
 use super::device::{self, RenameCommand};
+use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
@@ -93,11 +94,13 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::threads::{self, Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
+use super::tor_service::AccountTor;
 use super::typing::Typists;
 use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
+mod bridge;
 #[cfg(test)]
 mod forward_tests;
 mod gate;
@@ -536,6 +539,26 @@ pub enum Command {
         /// Answered when joined, or with why not.
         done: oneshot::Sender<Result<(), HierarchyError>>,
     },
+    /// Fetch a message's file whole, because the user wants to save it
+    /// (D300). Dropping the receiver of `done` gives it up.
+    FetchFile {
+        /// The file.
+        file: FileKey,
+        /// The room it is shown in.
+        room: RoomKey,
+        /// Answered with the file, or with why not.
+        done: oneshot::Sender<Result<ReceivedFile, NotFetched>>,
+    },
+    /// Fetch a message's image whole, to look at it in the media viewer
+    /// (D301). Dropping the receiver of `done` gives it up.
+    ViewImage {
+        /// The image.
+        file: FileKey,
+        /// The room it is shown in.
+        room: RoomKey,
+        /// Answered with its pixels, or with why there are none.
+        done: oneshot::Sender<PreviewAnswer>,
+    },
     /// A summary of a child a browser lists, through this account
     /// (`spaces::Preview`).
     PreviewChild {
@@ -675,7 +698,7 @@ pub enum Command {
 }
 
 /// What an actor is started with beside its client.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Options {
     /// The key pool the account takes part in (D46); none for an account
     /// outside any pool.
@@ -704,6 +727,11 @@ pub struct Options {
     /// after an error (D107); none, and the core's
     /// `kyubi_core::sync_restart::RESTART_BOUNDS`. Only a test passes others.
     pub restart_bounds: Option<RestartBounds>,
+    /// For a `tor` account: its slots and gate, which its client was built
+    /// with. The actor holds them for as long as it runs, reports the gate
+    /// to the account's state (AS-11), and lets go of them before it
+    /// answers a [`Command::Stop`].
+    pub tor: Option<AccountTor>,
 }
 
 /// How a [`Command::Paginate`] ended.
@@ -1138,6 +1166,21 @@ pub struct Pending {
     /// Commands taken out of the channel while the actor waited to start,
     /// served first once it runs.
     held: Vec<Command>,
+    /// The answer to the [`Command::Stop`] that ended the wait, given when
+    /// this is dropped: what the caller made for the start goes before it.
+    stopped: StopAnswer,
+}
+
+/// Answers a [`Command::Stop`] when it is dropped.
+#[derive(Default)]
+struct StopAnswer(Option<oneshot::Sender<()>>);
+
+impl Drop for StopAnswer {
+    fn drop(&mut self) {
+        if let Some(done) = self.0.take() {
+            let _answered = done.send(());
+        }
+    }
 }
 
 impl std::fmt::Debug for Pending {
@@ -1154,8 +1197,9 @@ impl std::fmt::Debug for Pending {
 pub enum Waited {
     /// The wait ended; the actor may start.
     Done,
-    /// A [`Command::Stop`] came first, as a removal sends it: it was
-    /// answered, and the actor never starts.
+    /// A [`Command::Stop`] came first, as a removal sends it: the actor
+    /// never starts, and the stop is answered when the [`Pending`] is
+    /// dropped.
     Stopped,
 }
 
@@ -1168,8 +1212,10 @@ impl Pending {
 
     /// Waits for `until` while holding the commands that arrive. A
     /// [`Command::Stop`] ends the wait at once: the state steps as at the
-    /// actor's shutdown, the stop is answered, and every held command is
-    /// dropped, which answers its sender as a gone actor would.
+    /// actor's shutdown, and every held command is dropped, which answers
+    /// its sender as a gone actor would. The stop itself is answered when
+    /// this [`Pending`] is dropped, so the caller drops what it made for
+    /// the account before it.
     pub async fn hold<F: Future>(
         &mut self,
         state: &StateCell,
@@ -1185,7 +1231,7 @@ impl Pending {
                     Some(Command::Stop { done }) => {
                         let _stepped = state.stopped();
                         self.held.clear();
-                        let _answered = done.send(());
+                        self.stopped = StopAnswer(Some(done));
                         return (Waited::Stopped, None);
                     }
                     Some(command) => self.held.push(command),
@@ -1215,6 +1261,7 @@ pub fn prepare(acct: AcctId) -> (ActorHandle, Pending, mpsc::UnboundedReceiver<A
         commands: commands_rx,
         busy,
         held: Vec::new(),
+        stopped: StopAnswer::default(),
     };
     (handle, pending, events_rx)
 }
@@ -1239,6 +1286,7 @@ pub async fn start_prepared(
         commands: waiting,
         busy,
         held,
+        stopped: _,
     } = pending;
     // The held commands go first, then the channel's, in the order sent.
     let commands_rx = if held.is_empty() {
@@ -1466,8 +1514,8 @@ pub async fn start_prepared(
         move || {
             let (client, sessions) = (session_client.clone(), Arc::clone(&sessions));
             async move {
-                if let Some(AuthSession::Matrix(session)) = client.session() {
-                    sessions.write(StoredSession::Matrix(session)).await;
+                if let Some(session) = super::login::stored_session(&client) {
+                    sessions.write(session).await;
                 }
             }
         },
@@ -1594,6 +1642,13 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
     );
+    let downloads = Downloads::new(
+        client.clone(),
+        acct,
+        keys.clone(),
+        busy.clone(),
+        options.room_settings.clone(),
+    );
     tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
     tokio::spawn(
         serve(Actor {
@@ -1637,10 +1692,12 @@ pub async fn start_prepared(
             send_checks,
             avatars,
             previews,
+            downloads,
             items: Items::default(),
             own_users: options.own_users.clone(),
             finds: super::saved::Finds::default(),
             list_loaded,
+            bridge: bridge::Bridge::new(options.tor),
         })
         .instrument(span),
     );
@@ -1725,6 +1782,8 @@ struct Actor {
     avatars: Avatars,
     /// The image previews the UI asks for.
     previews: Previews,
+    /// The files the user saves or views.
+    downloads: Downloads,
     /// The prepared attachments, by handle.
     items: Items,
     /// The user IDs of the profile's accounts, read at each verification
@@ -1734,6 +1793,8 @@ struct Actor {
     finds: super::saved::Finds,
     /// Told once, when the room list is complete for this run.
     list_loaded: mpsc::UnboundedReceiver<()>,
+    /// The account's connect gate, for a `tor` account.
+    bridge: bridge::Bridge,
 }
 
 /// The user a request permit names, as the SDK's calls take it: the bytes
@@ -1902,6 +1963,10 @@ async fn serve(mut actor: Actor) {
                 actor.restart_if_due().await;
                 continue;
             }
+            open = actor.bridge.changed() => {
+                actor.bridge_changed(open).await;
+                continue;
+            }
             command = actor.commands.recv() => command,
         };
         let Some(command) = command else { break };
@@ -1968,6 +2033,8 @@ async fn serve(mut actor: Actor) {
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
+            Command::FetchFile { file, room, done } => actor.downloads.fetch(file, room, done),
+            Command::ViewImage { file, room, done } => actor.downloads.view(file, room, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
@@ -2483,7 +2550,9 @@ async fn serve(mut actor: Actor) {
             }
             Command::SignOut { done } => {
                 let _busy = actor.busy.raise();
-                let ok = actor.client.logout().await.is_ok();
+                let ok = tokio::time::timeout(SIGN_OUT_LIMIT, actor.client.logout())
+                    .await
+                    .is_ok_and(|answer| answer.is_ok());
                 tracing::info!(name: log_events::ACCOUNT_SIGNED_OUT, ok);
                 let _answered = done.send(ok);
             }
@@ -2503,6 +2572,7 @@ async fn serve(mut actor: Actor) {
     actor.focused.stop();
     actor.avatars.stop().await;
     actor.previews.stop().await;
+    actor.downloads.stop().await;
     actor.gate.stop_all();
     stop_sync(&actor.sync).await;
     // The session task is stopped, and waited for, before the pool hears of
@@ -2552,6 +2622,11 @@ async fn serve(mut actor: Actor) {
 /// viewport is the performance plan's item 6
 /// (performance-and-responsiveness.md).
 const WHOLE_LIST: usize = usize::MAX;
+
+/// How long the server may take over a sign-out: an OAuth server is asked
+/// without the SDK's own limits, and the actor serves nothing else
+/// meanwhile.
+const SIGN_OUT_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long [`stop_sync`] waits before it asks the room list's sync loop
 /// to stop again.

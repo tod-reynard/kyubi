@@ -80,14 +80,20 @@ pub const ACCOUNT_REMOVAL_BEGAN: &str = "account.removal_began";
 /// whether it succeeded and `next` is what the core answered: `step`,
 /// `finished`, `failed` or `not_running`.
 pub const ACCOUNT_REMOVAL_STEP: &str = "account.removal_step";
-/// An account's actor did not start after its registry entry was written;
-/// `entry_removed` says whether the entry was taken out again.
-pub const ACCOUNT_START_FAILED: &str = "account.start_failed";
 /// An account was not added; `step` names where it stopped (`seed`, `key`,
-/// `client`, `require_tor`, `login`, `account_client`, `session`,
-/// `registry`, `actor` or `task`) and `failure` what the form says of it.
+/// `client`, `require_tor`, `offers`, `browser`, `login`, `user`, `session`,
+/// `registry`, `stopped` or `task`), `failure` what the form says of it and
+/// `left` what the homeserver may still hold (`nothing`, `unknown` or
+/// `device`).
 pub const ACCOUNT_ADD_FAILED: &str = "account.add_failed";
-/// A password login was kept, and the cross-signing identity its account
+/// What an add that stopped or failed had made was taken back: `signed_out`
+/// says whether the server took the logout of the new device, and `undone`
+/// whether everything kept here is gone.
+pub const ACCOUNT_ADD_UNDONE: &str = "account.add_undone";
+/// The tokens a new account's client had refreshed while its identity was
+/// made could not be stored.
+pub const ACCOUNT_SESSION_UNSAVED: &str = "account.session_unsaved";
+/// A login was kept, and the cross-signing identity its account
 /// may have needed was not made.
 pub const ACCOUNT_IDENTITY_FAILED: &str = "account.identity_failed";
 /// The registry's accounts were listed at application start; `accounts`
@@ -206,6 +212,16 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// A message's file was fetched to be saved, or not; `outcome` is
+/// `fetched`, `held` (by the room's media settings) or `failed`.
+pub const ACCOUNT_FILE: &str = "account.file";
+/// A fetched file was written where the user chose, or not; `outcome` is
+/// `saved`, `unmarked` (saved, without the system's mark of a file from the
+/// internet), `exists`, `no_folder`, `not_allowed`, `full` or `failed`.
+pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
+/// An image was fetched for the media viewer, or not; `outcome` is as
+/// `account.preview`'s.
+pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -434,14 +450,23 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("step", "string"), ("ok", "boolean"), ("next", "string")],
     },
     EventDecl {
-        name: ACCOUNT_START_FAILED,
-        level: "warn",
-        fields: &[("entry_removed", "boolean")],
-    },
-    EventDecl {
         name: ACCOUNT_ADD_FAILED,
         level: "warn",
-        fields: &[("step", "string"), ("failure", "string")],
+        fields: &[
+            ("step", "string"),
+            ("failure", "string"),
+            ("left", "string"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_ADD_UNDONE,
+        level: "info",
+        fields: &[("signed_out", "boolean"), ("undone", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_SESSION_UNSAVED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_IDENTITY_FAILED,
@@ -658,6 +683,21 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_PREVIEW,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_SAVED,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_VIEWED,
         level: "debug",
         fields: &[("outcome", "string")],
     },

@@ -382,19 +382,19 @@ the manager was not told of counts as requiring Tor
 `direct` or `proxy` account then sends nothing and stops, and adding an
 account is refused; the status line says why in both cases. A change
 takes effect when kyubi is restarted, which the settings editor says:
-accounts already connected stay connected until then. The app cannot yet
-add an account that uses Tor ([TODO.md](../TODO.md), "The `kyubi-tor`
-helper and its supervisor"), so for now turning the setting on keeps
-every account kyubi can add from connecting. The same holds on Tails and
-Whonix, where the derived value turns it on. A user who wants `direct`
-accounts there until then can turn `network.tor.detect_environment` off
-and restart kyubi. Neither system has been tested.
+accounts already connected stay connected until then. Since 2026-12-22
+the form for a new account offers `tor` and `tor-external`
+([D310](architecture.md#decision-records)), and with the setting on it
+offers nothing else. On Tails and Whonix, where the derived value turns
+the setting on, it offers `tor-external` alone. Neither system has been
+tested.
 
 **Onboarding.** Onboarding asks for the policy of each new account. The
-preselected answer is `network.default_policy` (application scope,
-default `direct`). When Tails or Whonix is detected, onboarding
-preselects `tor-external` instead. An account whose homeserver is a
-`.onion` address can only choose `tor` or `tor-external`.
+preselected answer is `network.default_policy` (profile scope, default
+`direct`; built 2026-12-22). When Tails or Whonix is detected,
+onboarding preselects `tor-external` instead. An account whose
+homeserver is a `.onion` address can only choose `tor` or
+`tor-external`.
 
 The policy comes first and the server name second (**proposed**).
 matrix-sdk 0.20 sends the `.well-known` lookup through the HTTP client
@@ -648,9 +648,11 @@ marked.
    name. The clippy rules above enforce this for kyubi's code. D19 made
    one exception, which D25 (accepted) keeps: the automation endpoint's
    listening local socket, in development builds with the `automation`
-   feature only (inventory row 30). A calls module would need a second
-   exception for libwebrtc's own sockets, which no record grants yet
-   ([Calls](#calls)).
+   feature only (inventory row 30). `kyubi-net` itself listens on one
+   socket, `LoopbackListener` on `127.0.0.1`, while a login waits for
+   the browser's answer ([D311](architecture.md#decision-records), row
+   5). A calls module would need a second exception for libwebrtc's own
+   sockets, which no record grants yet ([Calls](#calls)).
 6. **Test (proposed):** `kyubi-net`'s test
    `tor_policy_never_connects_directly` starts a fake SOCKS5 server and
    a plain TCP listener standing in for a direct destination. It sends
@@ -919,9 +921,12 @@ choice, or departs from it:
   (*built and tested, 2026-12-02*:
   `crates/kyubi-e2e/tests/supervisor.rs` covers a binary that cannot
   start).
-- **Not built:** `dormant` is never sent; nothing asks `helper_needed`
-  (RS-9), because the app does not start the supervisor yet, and the
-  tests pass a gate delay bound of 0; and nothing rebuilds a running
+- *Built, 2026-12-22 ([D312](architecture.md#decision-records)):* the
+  app starts the supervisor with the first account or login that needs
+  it, as `helper_needed` (RS-9) answers, stops it a minute after the
+  last, and gives it `privacy.timing.startup_delay_max_secs` as the
+  bound of the gates' delays.
+- **Not built:** `dormant` is never sent; and nothing rebuilds a running
   account's client when the helper's port changes (step 5 of
   [Restart](#restart)). Such a client stays shut: the supervisor opens
   an account's gate on the helper's port, and each client's gate admits
@@ -1136,6 +1141,15 @@ authorization page opens outside Tor, from the user's real address and
 with the browser's User-Agent. MAS derives a device name from that
 User-Agent, such as "Element on Safari for macOS"
 ([research/matrix-sdk.md](research/matrix-sdk.md#6-device-display-names-privacy)).
+
+*Built, 2026-12-22 ([D311](architecture.md#decision-records)):* logins
+by single sign-on and OAuth, with points 1, 2, 4 and 6 below; the QR
+code of point 1, QR login (3) and the clearing of a device's name (5)
+are not built ([TODO.md](../TODO.md)). The other policies differ from
+Tor's in one thing: the form also has a button that opens the page in
+the system's browser, after a warning under `proxy` that the browser
+does not use the proxy (AA-7). The link can be copied and the final
+address pasted back under every policy.
 
 For accounts with a Tor policy (**proposed**):
 
@@ -1826,10 +1840,10 @@ is open.
 | # | Path | Destination class | Transport | What it reveals, and to whom | `tor` | `tor-external` | `proxy` | `direct` | Default | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery, and the server facts read again on each account's own timer (`/capabilities` only for a key a module's gate names, none in this release; [Q235](open-questions.md#for-the-user)) | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: matrix-rust-sdk` (D23) in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
-| 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`). After a password login the onboarding client also gives the account a cross-signing identity if it has none, before the account's client starts (since 2026-12-02): device and one-time keys, a key query for the user, the cross-signing keys with the server's password challenge answered, and their signatures. The first key backup version is created by the account's client (row 1, since 2026-12-17) ([Cross-signing bootstrap](accounts-and-crypto.md#cross-signing-bootstrap)). A login that gave another user than the one typed is logged out again, before any of that is sent (since 2026-12-17, D96) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
-| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn | account slot | account slot | proxy | direct | `privacy.media.autoload = joined` | D6 |
+| 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`). After a password login the onboarding client also gives the account a cross-signing identity if it has none, before the account's client starts (since 2026-12-02): device and one-time keys, a key query for the user, the cross-signing keys with the server's password challenge answered, and their signatures. The first key backup version is created by the account's client (row 1, since 2026-12-17) ([Cross-signing bootstrap](accounts-and-crypto.md#cross-signing-bootstrap)). A login that gave another user than the one typed is logged out again, before any of that is sent (since 2026-12-17, D96), and so is one that was stopped or could not be kept, in one `/logout` (since 2026-12-22, D310) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
+| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301) | account slot | account slot | proxy | direct | `privacy.media.autoload = joined` | D6 |
 | 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
-| 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)) | never opened: copy, QR code, paste back | never opened: copy, QR code, paste back | opened in the browser after a warning that it bypasses the proxy | opened in the browser | at login | P |
+| 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)). The browser's way back is a listener on `127.0.0.1`, which any local program can reach while the form waits, and whose port nobody else can take until the login ends (D311) | never opened: copy, paste back (a QR code is not built) | as `tor` | opened in the browser after a warning that it bypasses the proxy; copy, paste back | opened in the browser; copy, paste back | when the user presses the form's button for the page | D311 (built 2026-12-22) |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
 | 7 | Resolving the proxy's host name | the operating system: the system resolver | DNS, outside the proxy | The proxy's host name, to the local resolver | n/a: the host is `127.0.0.1` | warning; an IP literal avoids it | warning; an IP literal avoids it | n/a | as entered | P |
 | 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots, `tls_certs_only` | prevented | prevented | allowed | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
@@ -1849,7 +1863,7 @@ is open.
 | 22 | Update checks | none | none | Nothing: kyubi has none. Updates come from OS package managers, outside kyubi | none | none | none | none | fixed | P |
 | 23 | Crash reports and analytics | none from kyubi; the OS's crash reporter may upload | none from kyubi; the OS's reporter is outside kyubi | kyubi's own reports stay local ([Crash dumps](#crash-dumps)). The OS's reporter may send a report, with redacted panic text, to its vendor: Windows Error Reporting is excluded for the current user ([Q38](open-questions.md#settled-by-a-test-or-prototype) for administrator dumps); macOS crash sharing and Linux reporters such as apport or ABRT upload when the user's OS settings allow (inferred) | none; OS reporter outside kyubi | same | same | same | fixed | P |
 | 24 | IME and on-screen keyboard cloud suggestions | the operating system, possibly its vendor's servers | outside kyubi | Possibly the text typed in the composer | outside kyubi | outside kyubi | outside kyubi | outside kyubi | unknown | [Q78](open-questions.md#settled-by-a-test-or-prototype) |
-| 25 | OS side channels: notification history (desktop notifications through GPUI's `SystemNotification`, D62: Windows' toast database, a Linux notification daemon over the D-Bus session bus, macOS' Notification Center), notifications forwarded to a phone (KDE Connect, GSConnect and similar; inferred), Recall snapshots, recent-documents lists, search indexing and thumbnails of saved files, Mark-of-the-Web data, clipboard history and cloud clipboard (Windows) or Universal Clipboard (macOS; inferred) | the operating system (local; cloud features may sync it) | local, or the OS vendor's sync | Message content, file names, media URLs. Copied message text is eligible for clipboard history and cloud sync unless marked, and `privacy.clipboard.mark_messages` defaults to `false` ([Clipboard](#clipboard)) | same for every policy | same | same | same | `generic` notifications; saved files get no recent-documents entry (`FOS_DONTADDTORECENT`) and a Mark-of-the-Web without `HostUrl` ([Saved files](#saved-files)); secrets always marked on the clipboard; Recall below | P |
+| 25 | OS side channels: notification history (desktop notifications through GPUI's `SystemNotification`, D62: Windows' toast database, a Linux notification daemon over the D-Bus session bus, macOS' Notification Center), notifications forwarded to a phone (KDE Connect, GSConnect and similar; inferred), Recall snapshots, recent-documents lists, search indexing and thumbnails of saved files, Mark-of-the-Web data, clipboard history and cloud clipboard (Windows) or Universal Clipboard (macOS; inferred) | the operating system (local; cloud features may sync it) | local, or the OS vendor's sync | Message content, file names, media URLs. Copied message text is eligible for clipboard history and cloud sync unless marked, and `privacy.clipboard.mark_messages` defaults to `false` ([Clipboard](#clipboard)) | same for every policy | same | same | same | `generic` notifications; saved files get a Mark-of-the-Web without `HostUrl`; keeping them out of the recent documents (`FOS_DONTADDTORECENT`) is not built, since GPUI's dialog has no switch for it (D300) ([Saved files](#saved-files)); secrets always marked on the clipboard; Recall below | P |
 | 26 | OS network traffic: connectivity checks, time sync, OS updates, and launch-time reputation checks (macOS Gatekeeper's Developer ID and notarization lookups, Windows SmartScreen) | the operating system | outside kyubi | The real address, and that the machine is online. Launch-time checks can tell the OS vendor, from the real address, that kyubi and `kyubi-tor` are run, even when every account uses Tor (inferred) | not prevented | not prevented | not prevented | not prevented | n/a | out of scope |
 | 27 | A saved file processed by the OS or opened by another program: Explorer parsing a file's contents or icon, antivirus cloud lookups and sample submission (Microsoft Defender; inferred), a document that fetches remote content when opened (inferred) | the operating system, or another program contacting a third party | outside kyubi | The real address and the file, to whoever the file or the scanner contacts. On Windows, files such as `.library-ms` or `.url` with a UNC path can make Explorer authenticate to an attacker's SMB host over NTLM without being opened (CVE-2025-24054, patched; search snippets only) | outside kyubi; names sanitized, and opening warns that the program runs outside Tor | same | same | outside kyubi; names sanitized | names sanitized on save ([Saved files](#saved-files)) | P |
 | 28 | Data directories copied off the machine (inferred): Windows roaming profiles, backups (File History, Time Machine), folders synced to a cloud | the operating system or another program | outside kyubi | Whatever the copied files show at rest ([What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)): room IDs in settings files and the sizes of the sealed `accounts.enc` and `session/windows.enc` (D32), arti state, encrypted stores. With `directories` 6.0.0, `ProjectDirs::data_dir` and `config_dir` are under the roaming AppData folder on Windows | same for every policy | same | same | same | `<data>` on Windows uses `data_local_dir`, which does not roam; `<config>` roams ([Saved files](#saved-files)). Keyring entries use `Local` persistence, so Credential Manager does not roam them ([Store encryption and the keyring](#store-encryption-and-the-keyring)) | P |
@@ -1864,7 +1878,7 @@ is open.
 | 37 | Cross-verification of two local accounts: key query for the other account (`request_user_identity`, `/keys/query`), once in each direction ([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)) | the verifying account's homeserver, which queries the other account's homeserver over federation when they differ (inferred) | TCP | To the verifying account's homeserver: that it wants the other account's identity now. The second direction tells the other homeserver the same about the first | account slot | account slot | proxy | direct | off: `accounts.cross_verify` is empty by default, a pair with a Tor account needs a second confirmation, and the second direction runs after an independent random delay (D11) | P |
 | 38 | Cross-verification: upload of the user-signing signature over the other account's master key (`UserIdentity::verify`, `/keys/signatures/upload`), once in each direction | the verifying account's homeserver | TCP | To that homeserver, which stores it: a lasting record that one account vouches for the other. Other users cannot see user-signing signatures ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)) | account slot | account slot | proxy | direct | off, as row 37 | P |
 | 39 | *Withdrawn (2026-12-02).* It was the server-side backup upload of sessions D12's key share copied into another account. D46 replaced the copy with the local key pool, which writes no key into another account's store, so nothing pooled reaches a backup. Sessions an MSC4268 bundle delivers are the invitee's own keys and are backed up as row 1 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | D46 |
-| 40 | OAuth dynamic client registration: the client metadata kyubi registers. Part of row 2, listed because it is the one request that describes the client by default | the authorization server the homeserver names | TCP | To the authorization server's operator, and on its consent page and in its admin views: `application_type`, the loopback redirect URI and the required `client_uri`, which names kyubi's project host. No `client_name`, never a `logo_uri`, and `policy_uri` or `tos_uri` only if the server requires one. Byte-identical metadata makes MAS reuse one `client_id` for every kyubi install, which hides each user among kyubi users but labels the session as kyubi's. This is the residual fingerprint D23 accepts ([OAuth client metadata](#oauth-client-metadata)) | throwaway slot | throwaway slot | proxy | direct | at each OAuth login | D23 (field list P) |
+| 40 | OAuth dynamic client registration: the client metadata kyubi registers. Part of row 2, listed because it is the one request that describes the client by default | the authorization server the homeserver names | TCP | To the authorization server's operator, and on its consent page and in its admin views: `application_type`, the loopback redirect URI and the required `client_uri`, which names kyubi: `https://tod-reynard.github.io/kyubi/`. No `client_name`, never a `logo_uri`, and `policy_uri` or `tos_uri` only if the server requires one. Byte-identical metadata makes MAS reuse one `client_id` for every kyubi install, which hides each user among kyubi users but labels the session as kyubi's. This is the residual fingerprint D23 accepts ([OAuth client metadata](#oauth-client-metadata)) | throwaway slot | throwaway slot | proxy | direct | at each OAuth login, which kyubi starts only where the server offers no single sign-on and the user agreed after a warning (AA-11) | D23, D311 |
 | 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
 | 42 | Interactive verification with the account's own other devices, on the user's command (since 2026-12-17): a key query for the account's own user, the request and the SAS messages as to-device messages to each device its identity has signed, then the signature uploaded and the account's secrets asked of those devices. Interactive verification with another user ([accounts-and-crypto.md](accounts-and-crypto.md#verification)): a key query for that user (`request_user_identity`, `/keys/query`); the direct room the account already shares with them, never one created for the verification: with none, the request is refused before anything else is sent (since 2026-12-13, until the wait of [D47](architecture.md#decision-records) is decided, [Q313](open-questions.md#for-the-user)), and a direct room with the user is created only by row 47's paths, a link's question or the members view's (`room::StartDm`, since 2026-12-13); an invite into that room again when the other user has left it (the SDK's `request_verification`, `/invite`); the request and the SAS messages as encrypted events in that room, with the room keys to the other user's devices as to-device messages; and the upload of the user-signing signature over their master key when the SAS succeeds (`/keys/signatures/upload`). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which reaches the other user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the two users verified each other, and when. The direct room and its events outlive the verification on both servers; the signature stays on the account's homeserver, and other users cannot see it ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)). The event contents are encrypted | account slot | account slot | proxy | direct | only on the user's request in a context, or the user's acceptance of the other user's request | P |
 | 43 | Reports ([features-and-mscs.md](features-and-mscs.md#reporting)): of a room (`POST /rooms/{roomId}/report`, MSC4151), a user (`POST /users/{userId}/report`, MSC4260) or an event (`POST /rooms/{roomId}/report/{eventId}`), each with the reason the user typed, on the stable path or the unstable one the MSC names. Part of row 1, listed because the reason is the user's own text and the report is read by people | the account's homeserver alone, never the reported room's or user's server | TCP | To the homeserver and its administrators: the reporting account, the reported room, user or event, the reason as typed, and the time. They can read a reported event's content only in an unencrypted room. The reported user and the room's members are not told | account slot | account slot | proxy | direct | only when the user sends the report dialog | P |
@@ -1973,28 +1987,37 @@ content won't show up in Recall or any other screenshot application"
 of Recall snapshots ([Screen capture](#screen-capture)); a user who
 turns it off is in them.
 
-<a id="saved-files"></a>**Saved files and data directories (proposed).**
-The sender chooses an inbound file's name and extension, so "Save as"
-never takes them as given:
+<a id="saved-files"></a>**Saved files and data directories (proposed;
+saving is built since 2026-12-22,
+[D300](architecture.md#decision-records)).** The sender chooses an
+inbound file's name and extension, so the save dialog never takes them
+as given:
 
-- The save dialog pre-fills a name whose extension comes from the same
-  allow-list keyed by the sniffed MIME type that
-  [neutral names](#file-names-bodies-and-generated-text) use. A file
-  whose type the shell interprets (`.lnk`, `.url`, `.library-ms`,
-  `.searchConnector-ms`, and, inferred, `.scf`, `.desktop` and the like)
-  is saved with `.bin` appended. The allow-list and the renaming rule
-  are a `kyubi-core` function of the sniffed type and the offered name
-  (D15): `kyubi_core::attachment::saved_name`
-  ([AT-18 and AT-19](verification.md#17-attachment-decisions), specified
-  2026-12-07). It appends the sniffed type's extension where the offered
-  name does not end in it, reads an extension behind the dots and spaces
-  Windows drops, and takes the six extensions named here as the list;
-  which further ones belong on it is
-  [Q162](open-questions.md#for-the-user). No "Save as" exists yet.
+- The save dialog pre-fills the name
+  `kyubi_core::attachment::saved_name` answers for the type sniffed from
+  the file's bytes and the offered name (D15,
+  [AT-33 to AT-39](verification.md#17-attachment-decisions)). An
+  extension the type is known by stays, and any other name gets the
+  type's own after it. A type kyubi does not know keeps only an
+  extension from a list of data that opening does not run, and gets
+  `.bin` otherwise. So no name ends in one that a system runs or
+  interprets (`.exe`, `.lnk`, `.url`, `.desktop`), nor one a browser
+  runs the scripts of (`.html`, `.svg`). A name that begins with a full
+  stop always gets one more extension, since a program reads such a file
+  by its name when it starts. The user may type another name. Which
+  extensions the lists hold is [Q335](open-questions.md#for-the-user).
 - On Windows, saved files get a `Zone.Identifier` stream with `ZoneId=3`
-  and no `HostUrl`, so SmartScreen and Office Protected View still treat
-  them as downloaded, while the media URL is not written to disk
-  (inferred).
+  and no `HostUrl`, and on macOS the quarantine attribute with no
+  address, so SmartScreen, Office Protected View and Gatekeeper still
+  treat them as downloaded, while the media URL is not written to disk
+  (inferred; that the marks are written is tested on each system). Linux
+  has no such mark. A disk that cannot hold it still gets the file, and
+  the status line says so.
+- The file is written beside the chosen place and takes its name last. A
+  save that fails leaves no part of it and an earlier file as it was.
+- What was fetched to be saved is not added to the media cache. kyubi
+  keeps no saved path but the last folder, in memory, and logs none. The
+  system's own dialog and its recent documents do (row 25).
 - If kyubi offers to open a saved file with its default program, a Tor
   account's confirmation says that the program runs outside Tor and may
   fetch remote content.
@@ -2032,15 +2055,17 @@ it.
 | Row | Code path |
 |---|---|
 | 1 | `kyubi_matrix::account::build_client` and the private `kyubi_matrix::account::build_client_telling` it shares with `login_password`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination) |
-| 2 | `kyubi_matrix::account::login_password`, `kyubi_matrix::account::build_client` |
-| 3 | `kyubi_matrix::account::build_client` (media travels on the account's client) |
+| 2 | `kyubi_matrix::account::adding::start` (every login of the app, since 2026-12-22) and `kyubi_matrix::account::login_password` (the tests' and probes'), through `kyubi_matrix::account::login::onboard`, `kyubi_matrix::account::login::password`, `kyubi_matrix::account::login::publish` and `kyubi_matrix::account::login::browser_page`; `kyubi_matrix::account::build_client` |
+| 3 | `kyubi_matrix::account::build_client` (media travels on the account's client); since 2026-12-22 also `kyubi_matrix::account::downloads::fetch` (a file the user saves, D300) and `kyubi_matrix::account::downloads::view` (the image the media viewer shows, D301) |
+| 5 | `kyubi_ui::workspace::link_opener::open_in_browser`, from the login form's button and its action `OpenPage`, where `login_page` allows it (AA-7); `kyubi_net::loopback::bind` (`LoopbackListener`, the listener the browser comes back to) |
 | 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question, or presses "Join" for an address in the navigator's dialog, D177), on the account's own client |
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
 | 9 | `kyubi_ui::workspace::link_opener::open_in_browser` (since 2026-12-07: the one call of GPUI's `open_url`, made only when the core's `link_action_for` answers `Confirm` for the panel's policy as it stands when the user confirms the dialog that shows the full link) |
 | 10 | `kyubi_matrix::account::links::permalink` (since 2026-12-13: writes a row's `matrix.to` permalink through the core's `of_event` and `format_matrix_to`, from the store alone; it sends nothing, and the UI puts the text on the clipboard only) |
 | 30 | `kyubi_automation::listen` |
-| 41 | `kyubi_matrix::account::login_password` (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, after the warning and the core's `check_typed`), on the account's own client |
+| 40 | `kyubi_matrix::account::login::browser_page` (the one call that registers a client with an authorization server, with `registration`'s metadata) |
+| 41 | `kyubi_matrix::account::login::send`, for a password and for single sign-on (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, after the warning and the core's `check_typed`), on the account's own client |
 | 42 | `kyubi_matrix::account::actor::request_verification` and `request_own_verification`, and `kyubi_matrix::account::actor::serve` for the verification commands on a request another user sent |
 | 43 | `kyubi_matrix::account::reporting::send_in`, on the account's own client |
 | 44 | `kyubi_matrix::account::receipts::command` (the `Receipts` of each account, the only automatic caller of the SDK's receipt and typing calls), on the account's own client, under `ReceiptPermit` |
@@ -2052,6 +2077,7 @@ it.
 | 50 | `kyubi_matrix::account::membership::join` (the one call of the SDK's `join_room_by_id`), from `kyubi_matrix::account::membership::accept` for the actor's command to change a membership, and from its command to join a room, which nothing in the window sends, on the account's own client |
 | 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership and, for the rooms the user ticked in a space's leave question, from `kyubi_matrix::account::membership::leave_listed`, on the account's own client |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
+| 27 | `kyubi_platform::received::write_received` (since 2026-12-22: writes a saved file and its mark from the internet, D300; kyubi opens no saved file) |
 
 **Row 6 against the
 [third-party egress review](#third-party-egress-review)** (M4,
@@ -2488,23 +2514,36 @@ variants, byte-identical from every install and every account. Without
 `client_name`, MAS's consent page shows the `client_id` and the
 simplified `client_uri` instead of a name (checked in MAS `main`).
 Whether every server accepts a registration without `client_name` is
-untested.
+untested. *Built, 2026-12-22:* this body, with the grant types
+`authorization_code` and `refresh_token` and no client authentication
+(`login::registration`), read off the wire by a test.
 
 The `client_uri` is the residual fingerprint: on OAuth servers it names
-kyubi's project host to the authorization server's operator, and nothing
-kyubi can omit removes it. It has its row in the egress inventory (row
-40).
+kyubi to the authorization server's operator, and nothing kyubi can omit
+removes it. It has its row in the egress inventory (row 40).
+
+It is a strong one. Few people run kyubi, so on most servers this
+address alone picks out one person among all the users. It stays in the
+server's list of clients and sessions for as long as the session lives,
+and it marks two accounts of one person as the two that run kyubi. Tor
+and proxies do not hide it, because the client says it itself. The
+operator, whoever they show their records to, and whoever breaks into
+the server can read it; other users of the server cannot, as far as the
+specification goes. OAuth is therefore only a fallback, and kyubi asks
+before it registers ([D311](architecture.md#decision-records), AA-11).
 
 MAS reuses an existing `client_id` when a public client registers a
 byte-identical body (checked in MAS `main`). Identical metadata
 therefore gives all kyubi users one `client_id` per MAS server, which
 hides each user among the others. Any per-install variation, such as a
 random redirect path or a localized field, would give each install its
-own `client_id` and so link the accounts of one install. Which host
-serves `client_uri` depends on the project having a domain
-([Q18](open-questions.md#for-the-user)). Whether the loopback redirect
-works from Tor Browser is
-[Q36](open-questions.md#settled-by-a-test-or-prototype).
+own `client_id` and so link the accounts of one install. The
+`client_uri` is `https://tod-reynard.github.io/kyubi/`, a page on GitHub
+Pages (`site/index.html`), as the owner chose on 2026-12-22 (D311).
+Kyubi never fetches it. A person who follows it from the consent page is
+seen by GitHub. The loopback redirect does not work from Tor Browser
+([Q36](open-questions.md#settled-by-a-test-or-prototype)), so its
+address is pasted back.
 
 ### User-Agent and device display names
 
@@ -3389,15 +3428,17 @@ read by outline without seeing their values.
   identifiers of up to 4,096 recent records, as they find the rooms and
   messages the window shows.
 - **Dropped fields.** Before anything is redacted or stored, the layer
-  drops every field named `device_id`, `curve25519_key` or
-  `ed25519_key`, from events and spans alike, whatever their target
-  ([D78](architecture.md#decision-records), Q115). matrix-sdk's `warn`
-  events and its `OlmMachine` span carry the account's device ID and
-  identity keys under these names, which the redactor has no category
-  for. kyubi's own events never use the names, so matching by name alone
-  loses nothing. *Built 2026-12-12* in `kyubi`'s `logs.rs`, with a test
-  that pins the three names and feeds the layer the SDK's shapes (a
-  debug-formatted event field and an empty span field recorded later).
+  drops every field named `device_id`, `curve25519_key`, `ed25519_key`
+  or `scopes` (since 2026-12-22: matrix-sdk's record of an OAuth login
+  has the new device's ID in it), from events and spans alike, whatever
+  their target ([D78](architecture.md#decision-records), Q115).
+  matrix-sdk's `warn` events and its `OlmMachine` span carry the
+  account's device ID and identity keys under these names, which the
+  redactor has no category for. kyubi's own events never use the names,
+  so matching by name alone loses nothing. *Built 2026-12-12* in
+  `kyubi`'s `logs.rs`, with a test that pins the names and feeds the
+  layer the SDK's shapes (a debug-formatted event field and an empty
+  span field recorded later).
 - **Stable event names.** Each event's name is a written-out string
   constant given with the macros' `name:` argument (present in tracing
   0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format
@@ -3734,7 +3775,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Key | Default | Max scope | Merge | Status |
 |---|---|---|---|---|
 | `network.policy` (registry) | Chosen at onboarding from `network.default_policy` | n/a | n/a | D6 |
-| `network.default_policy` | `direct`; onboarding preselects `tor-external` when Tails or Whonix is detected | application | replace | P |
+| `network.default_policy` | `direct`; onboarding preselects `tor-external` when Tails or Whonix is detected | profile | replace | P |
 | `network.require_tor` | `false`; a [derived policy value](configuration.md#derived-policy-values) pins `true` on Tails or Whonix | application | tighten-only\* | P |
 | `network.proxy.url` (registry) | none; entered by the user. kyubi never reads OS or environment proxy settings | n/a | n/a | D20 |
 | Fixed: implicit proxies | `direct` clients call `.no_proxy()`; reqwest's `system-proxy` feature is banned. A hidden route would contradict the account's label | n/a | n/a | D20 |
