@@ -636,7 +636,7 @@ def test_records() -> None:
 
 def test_additions() -> None:
     """Additions both sides made to a list, a table, a sentence or code, and
-    what stays a conflict (D223)."""
+    what stays a conflict (D223, D225)."""
     real, merge_records.tidy = merge_records.tidy, lambda data, _kind: data
 
     def merged(path: str, base: str, ours: str, theirs: str) -> str:
@@ -666,6 +666,15 @@ def test_additions() -> None:
         expect("a row whose words one side took out is a conflict",
                merged(record, table + end, table.replace("One", "Uno") + end, table.replace("One", "One, a") + end),
                "unsettled")
+        two = table + "| 2 | Two |\n" + end
+        expect("neighbouring rows of which each side changed one are as each has them",
+               merged(record, two, two.replace("One", "Uno"), two.replace("Two", "Zwei")),
+               two.replace("One", "Uno").replace("Two", "Zwei"))
+        expect("a row both sides changed is a conflict, also beside such a row",
+               merged(record, two, two.replace("One", "Uno").replace("Two", "Dos"), two.replace("Two", "Zwei")),
+               "unsettled")
+        expect("so is one whose first cell a side changed",
+               merged(record, two, two.replace("| 1 | One", "| 3 | Uno"), two.replace("Two", "Zwei")), "unsettled")
 
         def sentence(items: str) -> str:
             return f"{top}The list: {items}. More follows.\n{end}"
