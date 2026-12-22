@@ -43414,3 +43414,163 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   read ones do not. `covers` asks it only of a `tighten-only` setting,
   the one merge kind whose steps read the anchor, and there the
   stand-in's own step sets it.
+
+### 2026-12-22, Kept sends, verified
+
+- **Component and properties**:
+  [99. Kept sends](verification.md#99-kept-sends), SQ-1 to SQ-9, against
+  the spec frozen in `7f81c28` (the entry "Kept sends (amended after the
+  audit), not verified" of this date). Proved: the whole contracts of
+  `after_send_report`, `switches_on` and `switch_due`, and the ten
+  lemmas the stubs left failing;
+  `lemma_sq6_only_syncing_or_error_sends_again` verified before with its
+  empty body and is unchanged. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier and auditor: as in the two entries "Kept sends" above.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D320 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: `send_queue.rs` grows from 706 to 814 lines. The diff adds
+  113 lines that are neither blank nor comment, counted by a script: 15
+  of exec code in the three bodies, and otherwise imports and proof,
+  with two private lemmas, `lemma_run_push` and `lemma_run_two`. Ratio
+  of proof to exec about 6 to 1.
+
+- **Effort**: one session, under an hour and a half for this entry and
+  the next. Verus ran on Linux in the session's container. Runs, each
+  focused on `send_queue` and `notify::report`:
+  - First bodies and proofs: 64 verified, 5 errors, four of them here.
+    Three were one missing hint: `seq![a, b]` of two items or more is an
+    array's view and not a chain of `push`, so the solver must be told
+    that they are equal (`lemma_run_two`,
+    `lemma_sq7_six_rooms_that_fail_together`,
+    `lemma_sq6_a_dropped_switch_is_asked_for_again`). The fourth, in
+    `lemma_sq7_reports_in_values`, wanted `500 % 1001 == 500` said. The
+    fifth is the next entry's.
+  - Second run: 73 verified, 0 errors.
+  - A scripted trim in a copy outside the tree, one hint of every lemma
+    at once and 11 runs of about 65 s: one hint came out.
+  - The final text, both modules: 74 verified, 0 errors, 72 s. The gate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    5,579 verified, 0 errors, in 4 min 12 s. The costliest function
+    here, `lemma_sq7_six_rooms_that_fail_together`, takes 0.8 million
+    rlimit units of the 30 million allowed.
+  - `scripts/verus-api-check.py`: 490 files, 0 findings. Clippy with
+    warnings denied, rustdoc, rustfmt and verusfmt 0.7.4 pass on
+    `kyubi-core`.
+
+- **Exec bugs a failed proof exposed**: none; the exec bodies verified
+  at the first run.
+
+- **Second statements**: as in the entry of the amended text; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none. The first specifier's notes named the lemmas of
+  `sync_restart` that SQ-2, the values and SQ-8 rest on.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, found no statement false or
+  unprovable, and noticed no slip or misreading that the spec lets
+  through. No audit of the amended text is recorded, and no person has
+  reviewed it.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's conversion,
+  its timer, its order of asking and what is assumed of the SDK, as
+  section 99's *Not proved* says.
+
+- **Notes**: SQ-6 and SQ-3's lemmas over runs are plain inductions on
+  the last event, whose step the solver splits by itself. SQ-8 comes
+  from the seed's place in the window and `vstd`'s
+  `lemma_mod_equivalence`, without opening `sync_restart`.
+
+### 2026-12-22, Notification decision (a body as markup), verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  NT-25, against the spec frozen in `42fda68` (the entry "Notification
+  decision (a body as markup), not verified" of this date). Proved: the
+  whole contract of `body_as_markup`,
+  `lemma_nt25_the_escape_is_the_only_one` and
+  `lemma_nt25_bodies_in_values`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: as in the entry above, the same session; the
+  specifier as in the entry of the frozen text.
+
+- **Size**: `notify/report.rs` grows from 1,217 to 1,446 lines. The diff
+  adds 201 lines that are neither blank nor comment, counted by a
+  script: 11 of exec code, and 190 of proof, with 12 private lemmas.
+  Ratio of proof to exec about 17 to 1.
+
+- **Effort**: the session of the entry above, and its runs:
+  - First run: `body_as_markup` and the lemma that the escape is the
+    only one verified; `lemma_nt25_bodies_in_values` met the resource
+    limit. Unfolding `spec_as_markup` by fuel proves each value alone in
+    about 1 to 4 million units, and the four in one lemma not in 30
+    million, whatever the fuel; each value has a lemma of its own since.
+  - Second run: 73 verified, 0 errors, both modules.
+  - A scripted trim on the functions copied into one file, about 3 s a
+    trial: 22 hints came out.
+  - `lemma_an_escaped_character_ahead` then took 12.8 million units in
+    the crate, twice what it took in the copy. It was split into
+    `lemma_an_escaped_character_reads` and
+    `lemma_an_escaped_character_is_plain`, the costlier of which takes
+    2.1 million. The costliest function is `lemma_a_link_in_values`, 4.3
+    million of the 30 million allowed.
+  - The final runs and the gate: as in the entry above.
+
+- **Exec bugs a failed proof exposed**: none; the body verified at the
+  first run.
+
+- **Second statements**: as in the entry of the frozen text; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing for NT-25, as in the entry of the frozen
+  text.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. vstd's specifications of
+  `str::chars`, `String::new`, `String::push` and `String::push_str`
+  carry the exec side.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, found no statement false or
+  unprovable, and noticed no slip or misreading that the spec lets
+  through. Component 10 is on the high-stakes list, and the owner has
+  not read the clauses of `body_as_markup` yet.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: which systems the shell counts as reading markup,
+  and that it passes `posted_text`'s finished body.
+
+- **Notes**: the plan of the proof. `spec_as_markup` splits off the last
+  character and the reader the first; `lemma_as_markup_of_two`, that the
+  escape of two texts together is their escapes together, joins the two.
