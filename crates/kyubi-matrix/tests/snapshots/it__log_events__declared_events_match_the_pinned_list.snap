@@ -61,6 +61,7 @@ account.poll_sent info command:string,ok:boolean,reason:string
 account.poll_backfilled info ok:boolean,pages:number
 account.poll_backfill_asked info by:string,run:number
 account.poll_backfill_waiting info secs:number,failure:number
+account.poll_return_waiting info secs:number
 account.poll_backfill_unseeded warn failure:number
 account.notification_skipped warn reason:string
 notifications.history_cleared info ok:boolean

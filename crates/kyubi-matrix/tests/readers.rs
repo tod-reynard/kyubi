@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! T0 tests of the people beside a timeline's rows (D185, D186): who has
-//! read up to a row (`kyubi_matrix::account::readers`) and who is typing,
+//! T0 tests of the people beside a timeline's rows (D185, D186, D267): who
+//! has read up to a row or reacted to it (`kyubi_matrix::account::readers`)
+//! and who is typing,
 //! as a started actor reports them from simplified sliding sync against
 //! matrix-sdk's `MatrixMockServer`. They pin what kyubi takes from
 //! matrix-sdk 0.20.1 without a check of its own (verification.md, section
@@ -421,6 +422,70 @@ async fn a_reader_the_sync_left_out_is_named_by_the_member_list() {
         .until("Erin by her name", |a| {
             read_by(&a.rows, &[("m1", &["Carol", "Erin"])])
         })
+        .await;
+    account.stop().await;
+}
+
+/// Each reaction to the first message, with its count, whether the account
+/// sent it, and the names of the others who did.
+fn reacted(account: &Account) -> Vec<(String, usize, bool, Vec<String>)> {
+    account
+        .rows
+        .iter()
+        .filter(|row| matches!(&row.content, RowContent::Message { body } if body == "m1"))
+        .flat_map(|row| &row.reactions)
+        .map(|r| {
+            let others = r.others.iter().map(|p| p.name.clone()).collect();
+            (r.key.clone(), r.count, r.own, others)
+        })
+        .collect()
+}
+
+/// A reaction names everybody who sent it but the account, whom it marks,
+/// in the order their reactions came: by the names the store has for them,
+/// and by the new one when a name changes (D267).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reaction_names_who_sent_it() {
+    let react = |n: u64, sender: &str, key: &str| {
+        json!({
+            "type": "m.reaction",
+            "event_id": format!("$r{n}:hs.test"),
+            "sender": sender,
+            "origin_server_ts": 2_000 + n,
+            "content": { "m.relates_to": {
+                "rel_type": "m.annotation", "event_id": "$m1:hs.test", "key": key,
+            } },
+        })
+    };
+    let timeline = [
+        message(1, CAROL),
+        react(1, DAN, "+1"),
+        react(2, OWN, "+1"),
+        react(3, BOB, "+1"),
+        react(4, BOB, "yes"),
+    ];
+    let mut account = Account::start("reactions", &timeline, false).await;
+    let expected = |bob: &str| {
+        vec![
+            (
+                "+1".to_owned(),
+                3,
+                true,
+                vec![DAN.to_owned(), bob.to_owned()],
+            ),
+            ("yes".to_owned(), 1, false, vec![bob.to_owned()]),
+        ]
+    };
+    account
+        .until("who sent each", |a| reacted(a) == expected("Bob"))
+        .await;
+    let shown = format!("{:?}", account.rows);
+    assert!(!shown.contains("hs.test"), "no user ID in a row's Debug");
+    account.sync(json!({ "rooms": { ROOM: {
+        "required_state": [member(BOB, Some("Robert"), "$j5:hs.test")],
+    } } }));
+    account
+        .until("Bob by his new name", |a| reacted(a) == expected("Robert"))
         .await;
     account.stop().await;
 }

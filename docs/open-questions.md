@@ -2167,6 +2167,11 @@ document in brackets at the end of an entry is the one that raised it.
   whether the child room already has a canonical parent.
   [verification.md, features-and-mscs.md]
 
+  *Answered 2026-12-22 ([D381](architecture.md#decision-records)):* the
+  five readings hold; chosen under the owner's go-ahead of that day for
+  choices that can be reversed, and the owner's to overturn. The shell
+  asks for the permit since that day.
+
 - **Q286. Is a poll's back-fill on the return of sync read right?** The
   answer to Q179 is specified
   ([verification.md §26](verification.md#26-poll-tally), PL-26 to PL-28,
@@ -2182,6 +2187,11 @@ document in brackets at the end of an entry is the one that raised it.
   (5) A wait that is over while sync is not running is spent. (6) A room
   of many failed polls sends one request a poll within the 30 seconds;
   the core sets no cap. [verification.md, features-and-mscs.md]
+
+  *Answered 2026-12-22 ([D381](architecture.md#decision-records)):* the
+  six readings hold; chosen under the owner's go-ahead of that day for
+  choices that can be reversed, and the owner's to overturn. The
+  account's actor steps the watches on a return since that day.
 
 - **Q295. Are the readings of "a video always needs a confirmation"
   right?** The owner's answer to Q161 (D80) leaves to the
@@ -2499,7 +2509,12 @@ document in brackets at the end of an entry is the one that raised it.
   matrix-sdk 0.20.0's `Room::unpin_event` does, so after "Unpinned" the
   event stays pinned until a second unpin. Should an unpin remove every
   entry of the event instead? Until answered, the shell's unpin call is
-  held.
+  held. *Answered 2026-12-22 ([D380](architecture.md#decision-records)),
+  not by the user but under their go-ahead of that day for choices that
+  can be reversed, and theirs to overturn:* yes, an unpin removes every
+  entry of the event, and the other events' entries keep their order and
+  their repeats. PN-3 is specified again so; the shell's unpin call is
+  no longer held.
 
   [TODO.md, Pinned events; verification.md, component 40]
 
@@ -2558,10 +2573,15 @@ document in brackets at the end of an entry is the one that raised it.
   looks after every focus change; one decision at a moment the layout
   can change replaces deciding on an event and checking again after the
   frame. The third, sixth and seventh differ from today's shell. Keep
-  each, or say what to do instead? Until answered, the shell's call of
-  `UnreadWait` is held; the proof is not.
+  each, or say what to do instead? The shell's call of `UnreadWait` was
+  held until this was answered.
 
   [TODO.md, NextUnread; verification.md §27]
+
+  *Answered 2026-12-22 ([D381](architecture.md#decision-records)):* the
+  seven readings hold; chosen under the owner's go-ahead of that day for
+  choices that can be reversed, and the owner's to overturn. The shell
+  calls `UnreadWait` since that day.
 
 - **Q321. The event panel's newer rows and its reopening.** Spec batch
   S2 (plan task 19B, 2026-12-14) froze TL-20 to TL-25
@@ -2764,8 +2784,17 @@ document in brackets at the end of an entry is the one that raised it.
   right? (L2-11) (h) Which tab shows a space the account is invited to?
   Today none (RL-4). (i) A room inside a subspace is on no tab until the
   tree is built. May it be? (RL-7) (j) May a space be added to itself?
-  (RL-10) (k) Is "the centre's first group" of a saved layout the first
+  (RL-10; no since 2026-12-22, by the picker, under the go-ahead D381
+  names) (k) Is "the centre's first group" of a saved layout the first
   in its node table, as today, or the first in reading order? (L2-12)
+
+  *Proposed 2026-12-22* for (c), in D205 and specified (LT-35): yes,
+  unless that entry is still in front in some tab group, and a closed
+  room then takes the preview's place. To confirm with it: an entry in
+  front in another split, a collapsed group, behind a zoom or in a
+  hidden dock counts as in front, so back passes it over; a preview in a
+  centre group that has never had focus is not replaced; and with two
+  navigators a room may come back as the other one's preview.
 
   [TODO.md, the layout in the shell]
 
@@ -4454,7 +4483,9 @@ document in brackets at the end of an entry is the one that raised it.
   usable release, and its list was written before D200. Recommended:
   yes, the items "One place that a click opens into" and "What the mouse
   cannot do yet" in [TODO.md](../TODO.md), since a newcomer meets each
-  of them in the first minutes. [milestones.md]
+  of them in the first minutes. *Working choice, 2026-12-22:* yes, as
+  recommended, picked by an agent while both are being built. The user
+  has not answered and may still take them out. [milestones.md]
 
 - **Q480. Does the account's own image stay shown once it is sent?**
   (Raised 2026-12-21 by the second audit of the image previews' spec,
@@ -6121,6 +6152,15 @@ document in brackets at the end of an entry is the one that raised it.
     next send reloads them and discards its room key (`client.rs`
     L1028), so the message after that comes with a new key, as in the
     first way.
+
+  A request sent to-device, between two devices of one user, is lost in
+  the same way when the asking device has just logged in: the machine
+  ignores it, with the same warning, until the key query that brings the
+  device has returned. *Seen locally, 2026-12-22,* with matrix-sdk
+  0.20.1: in one of 120 runs of the T1a test
+  `sas_verification_between_a_peer_device_and_kyubi_ends_trusted`, the
+  query returned 460 ms after the request; three landings had failed on
+  it or its sibling. Both tests now ask again after 40 seconds.
 
   *Seen in CI:* the T1a test
   `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` timed out

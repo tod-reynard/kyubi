@@ -34,6 +34,7 @@ from functools import cached_property
 from pathlib import Path
 
 import land
+import origin_repo
 
 # A landing's request, `land/<branch>`, on origin and as fetched.
 REQUESTS = "refs/heads/land/"
@@ -117,7 +118,9 @@ class Request:
 
 def request(args: argparse.Namespace, branch: str, head: str) -> Request:
     """This landing's request, pushed to origin. One that asks for the same
-    is taken up again: its script was cut off."""
+    is taken up again: its script was cut off. One that is replaced while it
+    waits leaves its place in the line to the new one, so that fixing a clash
+    with a feature ahead does not send a feature to the end each time."""
     ref = REQUESTS + (branch or head[:12])
     message = Path(args.message).read_text(encoding="utf-8").strip()
     parents, wanted = [head], [(head, message)]
@@ -128,6 +131,7 @@ def request(args: argparse.Namespace, branch: str, head: str) -> Request:
             raise land.Stop(2, f"--first {rev} is not an ancestor of HEAD")
         wanted.append((first, Path(file).read_text(encoding="utf-8").strip()))
     there = land.remote(ref)
+    place = {}
     if there is not None:
         land.online("fetch", "--quiet", "origin", there)
         old = land.out("rev-list", "--parents", "-1", there).split()
@@ -136,11 +140,14 @@ def request(args: argparse.Namespace, branch: str, head: str) -> Request:
         if asks == wanted:
             land.say("going on with the request made before")
             return Request(ref, there)
+        waited = one(there)
+        if waited not in on_master() and not land.landed(there):
+            place = {"GIT_COMMITTER_DATE": f"@{waited[5]} +0000"}
     if args.first:
         first, text = wanted[1]
         parents.append(commit_tree(f"{first}^{{tree}}", [first], text))
     nothing = land.git("mktree", input="").stdout.strip()
-    sha = commit_tree(nothing, parents, message)
+    sha = commit_tree(nothing, parents, message, **place)
     done = land.git("push", f"--force-with-lease={ref}:{there or ''}", "origin", f"{sha}:{ref}", check=False)
     if done.returncode != 0:
         raise land.Stop(2, "origin refused the push. In a clone of a repository you cannot push to, fork it "
@@ -159,11 +166,12 @@ def withdraw(asked: Request) -> None:
 
 
 def let_go(sha: str) -> None:
-    """Free a lock whose run nobody waits for any more. Where branches cannot
-    be deleted from here it is moved to master, which ends the run, and
+    """Free a lock whose run nobody waits for any more, and end the run. Where
+    branches cannot be deleted from here the lock is moved to master, and
     landing-lock.yml deletes it."""
-    if not land.release(sha):
-        land.git("push", f"--force-with-lease={land.LOCK}:{sha}", "origin", f"{land.MASTER}:{land.LOCK}", check=False)
+    if land.release(sha) or land.git("push", f"--force-with-lease={land.LOCK}:{sha}", "origin",
+                                     f"{land.MASTER}:{land.LOCK}", check=False).returncode == 0:
+        land.end_run(origin_repo.environment(), sha)
 
 
 def give_up(asked: Request) -> None:
@@ -328,6 +336,8 @@ def acquire(own: Request, env: dict[str, str], head: str, branch: str, known: di
         done = land.git("push", f"--force-with-lease={land.LOCK}:{holder or ''}", "origin", f"{sha}:{land.LOCK}",
                         check=False)
         if done.returncode == 0:
+            if holder is not None:
+                land.end_run(env, holder)
             for other in batch[1:]:
                 land.say(f"with it: {other.ref.removeprefix('refs/heads/')}, \"{other.who[-1].splitlines()[0]}\"")
             return Run(sha, base, frozenset(r.who for r in batch), mine=True)

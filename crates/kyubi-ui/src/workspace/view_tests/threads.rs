@@ -451,6 +451,121 @@ fn an_empty_finished_list_drops_the_waiting_move(cx: &mut TestAppContext) {
     );
 }
 
+/// A list that fails before any page of it started, as the actor answers
+/// for a room it does not know, drops the waiting move, and the notice
+/// says why (bug B324).
+#[gpui::test]
+fn a_list_that_fails_at_once_drops_the_waiting_move(cx: &mut TestAppContext) {
+    let (handle, _heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 2);
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::NextUnreadThread, panel.raw(), window, cx)
+        })
+        .expect("the move is taken");
+    cx.run_until_parked();
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::List {
+            room: RoomKey(1),
+            update: ListUpdate::Failed,
+        },
+    );
+    let (notice, waits) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        (ws.notice.clone(), ws.threads.unread_waits(panel.raw()))
+    });
+    assert_eq!(
+        notice.as_deref(),
+        Some("The room's threads could not be loaded")
+    );
+    assert!(!waits, "the move was dropped");
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Thread(0, RoomKey(1), ThreadKey(2))
+    );
+}
+
+/// The next press after a list the actor could not open asks for the list
+/// again: no page of the refused one will ever end.
+#[gpui::test]
+fn a_press_after_a_refused_list_asks_again(cx: &mut TestAppContext) {
+    let (handle, heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 2);
+    for asked in 1..=2 {
+        workspace
+            .update_in(cx, |ws, window, cx| {
+                ws.host_request(HostRequest::NextUnreadThread, panel.raw(), window, cx)
+            })
+            .expect("the move is taken");
+        cx.run_until_parked();
+        assert_eq!(heard(&heard_by, "open_list").len(), asked);
+        list_update(&workspace, cx, ListUpdate::Failed);
+    }
+}
+
+/// Room 1's thread list takes `update` from the actor.
+fn list_update(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, update: ListUpdate) {
+    let room = RoomKey(1);
+    thread_event(workspace, cx, ThreadEvent::List { room, update });
+}
+
+/// A list asked for again is a new one: once the user opens the room's
+/// thread list, a move pressed in the thread panel waits for the new list's
+/// first page, also when the old list's `Idle` comes late (TH-15).
+#[gpui::test]
+fn a_list_asked_for_again_is_waited_for(cx: &mut TestAppContext) {
+    let (handle, heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 2);
+    let page = || {
+        ListUpdate::Entries(vec![VectorDiff::Append {
+            values: [entry(2, 3), entry(4, 2)].into_iter().collect(),
+        }])
+    };
+    let empty = || {
+        ListUpdate::Entries(vec![VectorDiff::Reset {
+            values: eyeball_im::Vector::new(),
+        }])
+    };
+    let idle = || ListUpdate::Paging(Paging::Idle { end: true });
+    for update in [ListUpdate::Opened, empty(), page(), idle()] {
+        list_update(&workspace, cx, update);
+    }
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_thread_list(panel, 0, RoomKey(1), window, cx);
+        ws.activate_panel(panel.raw(), window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(heard(&heard_by, "open_list"), ["open_list 1"]);
+    for update in [
+        idle(),
+        ListUpdate::Opened,
+        empty(),
+        ListUpdate::Paging(Paging::Loading),
+    ] {
+        list_update(&workspace, cx, update);
+    }
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::NextUnreadThread, panel.raw(), window, cx)
+        })
+        .expect("the move is taken");
+    cx.run_until_parked();
+    let waits = cx.update(|_, cx| workspace.read(cx).threads.unread_waits(panel.raw()));
+    assert!(waits, "the new list has no page yet");
+    for update in [page(), idle()] {
+        list_update(&workspace, cx, update);
+    }
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Thread(0, RoomKey(1), ThreadKey(4))
+    );
+}
+
 /// A draft typed in the thread panel's composer while the move waits keeps
 /// the panel: the move would drop the draft with the panel, so it is
 /// dropped instead, and the notice says why.

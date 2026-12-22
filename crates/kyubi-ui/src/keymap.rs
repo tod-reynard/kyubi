@@ -40,6 +40,7 @@ use crate::actions::{self, RegionArg, Side, Towards, panel};
 use crate::settings_editor;
 use crate::workspace::event_panel_actions as event;
 use crate::workspace::message_text_actions as message_text;
+use crate::workspace::reactions_actions as reactions;
 use crate::workspace::source_actions as source;
 
 /// One binding of the default keymap, as the table writes it.
@@ -247,7 +248,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_VALUE: &str = "SettingsValue > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
+    // While the card of who reacted is open and no dialog is.
+    const REACTED: &str = "Timeline && reactions_open && !Input";
     const EVENT: &str = "EventPanel && !Input";
+    // The panels that show messages, whose rich text acts in each (D136).
+    const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
     const CONFIRM: &str = "Timeline && confirming && !Input";
     const SEND_AS: &str = "Timeline && send_confirming && !Input";
     const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
@@ -481,6 +486,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("enter", navigator::Open, NAV),
         all("shift-enter", navigator::OpenTab, NAV),
         bare("o", navigator::Open, NAV),
+        bare("i", navigator::Write, NAV),
         bare("p", navigator::Preview, NAV),
         bare("l", navigator::Expand, NAV),
         all("right", navigator::Expand, NAV),
@@ -556,6 +562,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("g c", accounts::CopySource, TL),
         // The selected row's notes in the status line (D138).
         bare("g n", accounts::ShowRowNotes, TL),
+        // Who reacted to it, in a card that stays while the selection moves
+        // (D267).
+        bare("g +", accounts::ShowReactions, TL),
+        all("escape", reactions::Close, REACTED),
+        all("pagedown", reactions::ScrollDown, REACTED),
+        all("pageup", reactions::ScrollUp, REACTED),
         // The source panel's copy and its scrolling (`source.rs`); its
         // paging keys wait on Q272, as the timeline's do.
         bare("g c", accounts::CopySource, SOURCE),
@@ -617,21 +629,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", menu::Close, MENU),
         ]);
     }
-    rows.extend(media_rows(ROW, EVENT));
+    rows.extend(media_rows(ROW, "EventPanel && !Input && !link_asking"));
     // The selected message's spoilers, revealed or masked again
     // (ui-and-keyboard.md, Rich text). `standard` reaches it from the
     // palette (D50).
     rows.push(bare(
         "g h",
         crate::workspace::rich_text_actions::ToggleSpoilers::default(),
-        TL,
+        MESSAGES,
     ));
     // The selected message's `details` blocks, opened or closed again
     // (ui-and-keyboard.md, Rich text, D139).
     rows.push(bare(
         "g d",
         crate::workspace::rich_text_actions::ToggleDetails::default(),
-        TL,
+        MESSAGES,
     ));
     // The selected message's image, where its preview was held back or did
     // not load (ui-and-keyboard.md, Image previews, D190).
@@ -669,7 +681,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // which the panel's context names `link_asking` while it waits.
     {
         use crate::workspace::link_actions as link;
-        const LINK: &str = "Timeline && link_asking && !Input";
+        const LINK: &str = "(Timeline || ThreadPanel || EventPanel) && link_asking && !Input";
         rows.extend([
             all("enter", link::Confirm, LINK),
             all("ctrl-c", link::Copy, LINK),
@@ -1079,7 +1091,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
-    const THREAD: &str = "ThreadPanel && !Input && !send_confirming";
+    const THREAD: &str = "ThreadPanel && !Input && !send_confirming && !link_asking";
     const VIEWER: &str = "MediaViewer";
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),

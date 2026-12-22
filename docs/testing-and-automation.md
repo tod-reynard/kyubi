@@ -270,9 +270,11 @@ sites; this section lists what it catches for testing purposes.
   limit per test: reported as slow after each minute and killed after
   twenty, so a test that hangs names itself and ends its job (added
   2026-12-12, after a CI test job ran 1 hour 40 minutes and its log was
-  lost to the cancellation). Since 2026-12-13 (M6 12C) the `e2e`
-  profile, which inherits the rest from `default`, writes a JUnit report
-  for the end-to-end tiers
+  lost to the cancellation). In the end-to-end tiers other than `tor` it
+  is killed after eight (2026-12-22, after a test that hung kept a
+  landing's failure back by a quarter of an hour). Since 2026-12-13 (M6
+  12C) the `e2e` profile, which inherits the rest from `default`, writes
+  a JUnit report for the end-to-end tiers
   ([One command](#a-throwaway-local-homeserver)); the `ci` profile that
   would write one for `just test` is not built.
 - **Layout.** Unit tests in `#[cfg(test)] mod tests` at the bottom of
@@ -3826,7 +3828,7 @@ them, so do not start many together.
 ### CI as the gate
 
 **Decided**
-([D93, D103, D142, D220, D221](architecture.md#decision-records),
+([D93, D103, D142, D220, D221, D223](architecture.md#decision-records),
 2026-12-17 to 2026-12-22, superseding D76 of 2026-12-12 and D72 of
 2026-12-06). Whatever commit `origin/master` is moved to passed `gate`
 as that same commit. A commit below it that landed in the same run was
@@ -3849,12 +3851,14 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    changes to tracked files. It then merges HEAD into the latest
    `origin/master` with `git merge-tree` and makes one commit of the
    result, in the object database alone: the landing worktree and its
-   branch stay as they are. Entries both sides added to TODO.md and the
-   ledgers are merged ([D221](architecture.md#decision-records)). Any
-   other conflict, or a dirty or diverged local `master`, ends it here.
-   The landing is announced as a request, the branch `land/<branch>`: a
-   commit on HEAD with the landing's message and no files, so that no
-   workflow runs for it.
+   branch stay as they are. What both sides only added is merged
+   ([D221, D223](architecture.md#decision-records)), and so are entries
+   that each side took out (D224). Any other conflict, or a dirty or
+   diverged local `master`, ends it here. The landing is announced as a
+   request, the branch `land/<branch>`: a commit on HEAD with the
+   landing's message and no files, so that no workflow runs for it. A
+   request that replaces one of its branch that still waits keeps that
+   one's place in the line.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
    request that waits and merges, the oldest first, six features at most
@@ -3865,9 +3869,13 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    is taken over by moving the branch to the new landing's commit: at
    once when the lock's commit is on master already or CI failed on it,
    and otherwise when its CI runs have been over for 30 minutes, since
-   its threads then died. A landing whose script was cut off goes on
-   when the same command is run again, as long as HEAD and the message
-   are the same.
+   its threads then died. The script that takes it over also ends the CI
+   run of the commit it replaced, with GitHub's force-cancel: the push
+   cancels that run, but the new one starts only when it is over, and a
+   job that ignored the cancellation, or `gate` waiting for a runner,
+   kept it open for 5 to 10 minutes (runs 51166855107 and 51162763926,
+   2026-12-22). A landing whose script was cut off goes on when the same
+   command is run again, as long as HEAD and the message are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends the run, with the command that
    prints the failed job's log. If the feature was alone in it, the

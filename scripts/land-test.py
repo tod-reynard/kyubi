@@ -76,6 +76,8 @@ class Sandbox:
         self.clock = 1_700_000_000
         self.on_wait = lambda: None
         self.other_runs: list[dict] = []
+        # The runs a script ended by force.
+        self.ended: list[str] = []
         subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(self.origin)], check=True)
         subprocess.run(["git", "init", "-q", "-b", "master", str(self.clone)], check=True)
         for key, value in (("user.name", "test"), ("user.email", "test@example.invalid"),
@@ -121,6 +123,9 @@ class Sandbox:
         return "failure" if self.bad(self.git("ls-tree", "--name-only", sha).split()) else self.conclusion
 
     def gh(self, _env: object, *args: str) -> object:
+        if args[0] == "api":
+            self.ended.append(args[1])
+            return {}
         if args[:2] == ("run", "view"):
             conclusion = self.judged(self.checked[-1])
             return {"jobs": [{"databaseId": 2, "name": "gate", "conclusion": conclusion, "status": "completed"},
@@ -247,6 +252,7 @@ def test_lock() -> None:
         box.holder_gone = True
         status, report = box.land()
         expect("a dead thread's lock is taken over", (status, "is gone" in report), (0, True))
+        expect("whose run is over, so nothing is ended", box.ended, [])
     with sandbox() as box:
         holder = box.locked()
         head = box.commit("mine", b="b\n")
@@ -260,6 +266,8 @@ def test_lock() -> None:
         status, report = box.land()
         expect("a lock is taken at the first failure, while the run goes on", (
             status, f"CI failed on {holder[:9]}" in report, box.git("rev-parse", "HEAD")), (0, True, head))
+        expect("and that run is ended, which the next one waits for", box.ended,
+               ["repos/{owner}/{repo}/actions/runs/1/force-cancel"])
 
 
 def test_free() -> None:
@@ -426,6 +434,39 @@ def test_batch() -> None:
             (0, ["Land four", "Land three", "Land two"]))
 
 
+def test_place() -> None:
+    """A request that is replaced while it waits keeps its place."""
+    with sandbox() as box:
+        def line() -> list[str]:
+            land.ROOT = box.clone
+            land_together.fetch()
+            return [r.ref.removeprefix(land_together.REQUESTS) for r in land_together.requests()]
+
+        def again(branch: str) -> None:
+            box.git("checkout", "-q", branch)
+            box.commit("a fix", fix=f"{box.clock}\n")
+            with contextlib.redirect_stdout(io.StringIO()), box.second():
+                land_together.request(argparse.Namespace(message=str(box.tmp / "message"), first=None), branch,
+                                      box.git("rev-parse", "HEAD"))
+
+        first = box.ask("one", c="c\n")
+        box.ask("two", d="d\n")
+        again("t3/one")
+        expect("a request that is replaced is another one", box.remote("refs/heads/land/t3/one") != first, True)
+        expect("and keeps its place in the line", line(), ["t3/one", "t3/two"])
+        land.ROOT = box.clone
+        land_together.withdraw(land_together.requests()[0])
+        again("t3/one")
+        expect("one that was withdrawn goes to the end", line(), ["t3/two", "t3/one"])
+        # The request of a landed feature may stay behind; what the branch
+        # asks for next is a new feature.
+        landed = land_together.requests()[0]
+        box.git("push", "-q", "origin", f"{land_together.put_on(land.MASTER, landed)}:refs/heads/master")
+        land_together.fetch()
+        again("t3/two")
+        expect("and so does the next feature of a branch that landed one", line(), ["t3/one", "t3/two"])
+
+
 def test_batch_of_others() -> None:
     """What a script does about requests whose scripts are not here."""
     # What failed alone is not taken along, though its script is gone.
@@ -581,7 +622,7 @@ def test_records() -> None:
 
     def merged(ours: str, theirs: str) -> str:
         try:
-            return merge_records.merge(ours.encode(), base.encode(), theirs.encode()).decode()
+            return merge_records.merge("docs/bug-ledger.md", ours.encode(), base.encode(), theirs.encode()).decode()
         except merge_records.Unsettled as why:
             return f"unsettled: {why}"
 
@@ -624,6 +665,124 @@ def test_records() -> None:
             status, box.git("show", "origin/master:docs/bug-ledger.md")), (0, merged(ours, theirs).strip()))
         expect("and holds both sides' other files", box.git("ls-tree", "--name-only", "origin/master").split(),
                ["a", "b", "c", "docs"])
+
+
+def test_additions() -> None:
+    """Additions both sides made to a list, a table, a sentence or code, and
+    what stays a conflict (D223, D225)."""
+    real, merge_records.tidy = merge_records.tidy, lambda data, _kind: data
+
+    def merged(path: str, base: str, ours: str, theirs: str) -> str:
+        """The same from both sides, apart from the order of what has none."""
+        try:
+            return merge_records.merge(path, *(side.encode() for side in (ours, base, theirs))).decode()
+        except merge_records.Unsettled:
+            return "unsettled"
+
+    record, lists, code = "docs/verification.md", "docs/implementation/verus.md", "crates/a/src/lib.rs"
+    top, end = "# Title\n\n", "\nEnd.\n"
+    try:
+        table = top + "| 1 | One |\n"
+        expect("rows both sides added stand by their numbers",
+               merged(record, table + end, table + "| 3 | Three |\n" + end, table + "| 2 | Two |\n" + end),
+               table + "| 2 | Two |\n| 3 | Three |\n" + end)
+        expect("one number for two rows is a conflict",
+               merged(record, table + end, table + "| 2 | Two |\n" + end, table + "| 2 | II |\n" + end), "unsettled")
+        contents = top + "  - [1. One](#1-one)\n"
+        expect("and so do items of a list of contents",
+               merged(record, contents + end, contents + "  - [3. C](#3-c)\n" + end, contents + "  - [2. B](#2-b)\n" + end),
+               contents + "  - [2. B](#2-b)\n  - [3. C](#3-c)\n" + end)
+        expect("both sides' words in one row are kept",
+               merged(record, table.replace("One", "One of a") + end, table.replace("One", "One of a, b") + end,
+                      table.replace("One", "The One of a") + end),
+               table.replace("One", "The One of a, b") + end)
+        expect("a row whose words one side took out is a conflict",
+               merged(record, table + end, table.replace("One", "Uno") + end, table.replace("One", "One, a") + end),
+               "unsettled")
+        two = table + "| 2 | Two |\n" + end
+        expect("neighbouring rows of which each side changed one are as each has them",
+               merged(record, two, two.replace("One", "Uno"), two.replace("Two", "Zwei")),
+               two.replace("One", "Uno").replace("Two", "Zwei"))
+        expect("a row both sides changed is a conflict, also beside such a row",
+               merged(record, two, two.replace("One", "Uno").replace("Two", "Dos"), two.replace("Two", "Zwei")),
+               "unsettled")
+        expect("so is one whose first cell a side changed",
+               merged(record, two, two.replace("| 1 | One", "| 3 | Uno"), two.replace("Two", "Zwei")), "unsettled")
+
+        def sentence(items: str) -> str:
+            return f"{top}The list: {items}. More follows.\n{end}"
+
+        for label, base, ours, theirs, want in (
+                ("with commas", "a (x), b (y)", "a (x), b (y), c (z)", "a (x), b (y), d (w)", "a (x), b (y), c (z), d (w)"),
+                ("with an and", "a (x) and b (y)", "a (x), b (y) and c (z)", "a (x), b (y) and d (w)",
+                 "a (x), b (y), c (z) and d (w)"),
+                ("grown by two and by one", "a (x) and b (y)", "a (x), b (y), c (z) and e (v and u)",
+                 "a (x), b (y) and d (w)", "a (x), b (y), c (z), e (v and u) and d (w)"),
+                ("grown before its last item and after it", "a (x) and b (y)", "a (x), c (z), e (v) and b (y)",
+                 "a (x), b (y) and d (w)", "a (x), c (z), e (v), b (y) and d (w)")):
+            expect(f"a sentence's list {label} gets both sides' items",
+                   merged(lists, sentence(base), sentence(ours), sentence(theirs)), sentence(want))
+        bold = "The list: a, b. The names\nare **new**.\n"
+        for one, two in (("c", "d"), ("d", "c")):
+            expect("a line that starts with a bold word is no item of a list",
+                   merged(lists, bold, bold.replace("a, b. The names\nare **new**", f"a, {one}, b. The names are\n**new**"),
+                          bold.replace("a, b. The names\nare **new**", f"a, {two}, b. The names are\n**new**")),
+                   f"The list: a, {one}, {two}, b. The names are **new**.\n")
+        expect("a list whose items one side put in another order is a conflict",
+               merged(lists, sentence("a (x) and b (y)"), sentence("a (x), c (z) and b (y)"), sentence("b (y), a (x) and d (w)")),
+               "unsettled")
+        expect("a sentence one side reworded is a conflict",
+               merged(lists, sentence("a, b"), sentence("a, c"), sentence("a, b, d")), "unsettled")
+        expect("so is one in any other document",
+               merged("docs/tor.md", sentence("a"), sentence("a, c"), sentence("a, d")), "unsettled")
+
+        lib = "mod a;\n\nfn f() {}\n"
+        expect("declarations both sides added are both kept",
+               merged(code, lib, lib.replace("mod a;\n", "mod a;\nmod b;\n"), lib.replace("mod a;\n", "mod a;\nmod c;\n")),
+               lib.replace("mod a;\n", "mod a;\nmod b;\nmod c;\n"))
+        use = "use a::{B, C};\n"
+        expect("and so are names both sides import",
+               "".join(merged(code, use, use.replace("C", "C, D"), use.replace("C", "C, E")).split()), "usea::{B,C,D,E};")
+        expect("code both sides changed is a conflict",
+               merged(code, "    f(1);\n", "    f(1, 2);\n", "    f(1, 3);\n"), "unsettled")
+        expect("and so is code one side took out",
+               merged(code, "    f(1);\n", "", "    f(1, 3);\n"), "unsettled")
+        call = "    f(a, b);\n"
+        expect("a call is no import", merged(code, call, call.replace("b", "b, c"), call.replace("b", "b, d")), "unsettled")
+        note = "//! The core. It holds a.\nfn f() {}\n"
+        expect("a comment gets both sides' sentences",
+               merged(code, note, note.replace("a.", "a. For b: c."), note.replace("a.", "a. For d: e.")),
+               note.replace("a.", "a. For b: c. For d: e."))
+    finally:
+        merge_records.tidy = real
+
+
+def test_removals() -> None:
+    """Neighbouring entries of which each side took out others (D224)."""
+
+    def merged(base: str, ours: str, theirs: str) -> str:
+        """The same from both sides."""
+        found = set()
+        for sides in ((ours, base, theirs), (theirs, base, ours)):
+            try:
+                found.add(merge_records.merge("TODO.md", *(f"# Title\n\n{side}## Done\n".encode() for side in sides))
+                          .decode().removeprefix("# Title\n\n").removesuffix("## Done\n"))
+            except merge_records.Unsettled:
+                found.add("unsettled")
+        return " or ".join(sorted(found))
+
+    one, two, three = (f"- [ ] Item {n}. Its text,\n      over two lines.\n\n" for n in ("one", "two", "three"))
+    expect("two open items that two features finished both go", merged(one + two, two, one), "")
+    expect("and the one that neither finished stays", merged(one + two + three, two + three, one + three), three)
+    expect("also between the two", merged(one + three + two, three + two, one + three), three)
+    expect("an item one side changed and the other took out is a conflict",
+           merged(one + two, one.replace("two lines", "some lines") + two, two), "unsettled")
+    expect("so is one whose first line changed below one taken out",
+           merged(one + two, one + two.replace("Item two", "Item 2"), two), "unsettled")
+    expect("and one that both took out, each with a neighbour",
+           merged(one + two + three, three, one), "unsettled")
+    expect("and one put in where the other side took one out",
+           merged(one + two, one + three + two, two), "unsettled")
 
 
 def test_install() -> None:
@@ -843,8 +1002,8 @@ def test_local_master() -> None:
 
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
-TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_batch_of_others, test_leases, test_last_day,
-                                   test_install, test_urls)] + [(test, False) for test in BOTH]
+TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_batch_of_others, test_leases,
+                                   test_last_day, test_additions, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:

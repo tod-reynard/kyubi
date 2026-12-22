@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 41;
+pub const PROTOCOL_VERSION: u32 = 42;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -632,6 +632,9 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// The question a link asks before it opens, while it waits.
+        #[serde(default)]
+        link: Option<Box<LinkAskSnapshot>>,
     },
     /// A members view of (account, room): the members of one membership,
     /// in the core's order under the filter.
@@ -692,6 +695,9 @@ pub enum PanelModel {
         /// the focused event's.
         #[serde(default)]
         selected: Option<String>,
+        /// The question a link asks before it opens, while it waits.
+        #[serde(default)]
+        link: Option<Box<LinkAskSnapshot>>,
     },
     /// A room's thread list, seen through one account.
     ThreadList {
@@ -1180,6 +1186,9 @@ pub struct SpaceEditSnapshot {
     pub offered: Vec<String>,
     /// Whether the room picker is open for it.
     pub picking: bool,
+    /// Whether the box that makes the space the home space of the room to
+    /// add is ticked; none while it is not shown.
+    pub home: Option<bool>,
 }
 
 /// A space browser's leave question.
@@ -1387,8 +1396,8 @@ pub struct RowSnapshot {
     /// thread panel.
     #[serde(default)]
     pub thread: Option<RowThreadSnapshot>,
-    /// What a timeline panel draws of its HTML body; none in the other
-    /// panels.
+    /// What its panel draws of its HTML body, in a timeline, thread or
+    /// event panel.
     #[serde(default)]
     pub rich: Option<RichSnapshot>,
     /// How many people have read up to it, as its panel draws them at

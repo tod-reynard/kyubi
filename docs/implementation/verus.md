@@ -217,7 +217,7 @@ From
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
   previews, in `egress`), `PC-` (the pieces of a copied stretch), `AA-`
   (adding an account), `JL-` (joining and leaving a room), `QS-` (the
-  quick switcher's order). The ranges are in the
+  quick switcher's order), `RF-` (received files). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
