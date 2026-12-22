@@ -6064,6 +6064,18 @@ An entry that both sides took out, or that one changed, stays a
 conflict: two features that finish the same item have done the same
 work, which someone has to look at.
 
+### D225. Neighbouring table rows that each side changed merge too (accepted)
+
+Git also calls it a conflict when two features each change a row of a
+table and the rows are neighbours, as in the tables of
+[verification.md](verification.md). For the reason of
+[D224](#decision-records), `scripts/merge_records.py` takes each row
+from the side that changed it, in the documents of the records and of
+lists, if both sides have as many rows there as before and no row's
+first cell changed. Words may have been taken out: the other side did
+not touch that row. A row that both sides changed follows
+[D223](#decision-records), so it merges only if both added words.
+
 ### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
 
 Decided on 2026-12-22 at the owner's request: pointing at a reaction
