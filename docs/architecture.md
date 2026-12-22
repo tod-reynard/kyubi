@@ -5829,3 +5829,72 @@ adds to D133's setting and faces; the rest of D133 and D211 stands.
 Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
+
+### D430. The inbox: unread rooms and what notified, in one tab of the bottom dock (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for a notification centre or inbox,
+probably as a tab of the bottom dock. The views table of
+[ui-and-keyboard.md](ui-and-keyboard.md#views) had held a
+"Notifications" view since the first design, with keys and no
+description, and nothing was built: a desktop notification that was
+missed was gone.
+
+- **One view, `Notifications`, titled "Inbox".** It opens as a tab of
+  the bottom dock, as the log does, and can be moved anywhere (D17). It
+  covers the accounts of the window's profile and no other (D134).
+- **Grouped by room** (**proposed**). Each (account, room) with
+  something unread is one group: a line for the room, with its account's
+  marker, its counts and a button that marks it read, and under it the
+  messages that notified, newest first and at most five. A room two
+  accounts are in is two groups, as in the navigator (RL-3), but one
+  message is listed once, under the account that received it first
+  (NT-4).
+- **Invitations are listed first**, each a line that opens the
+  invitation's own page (D280). The inbox does not answer them.
+- **What is listed** is what kyubi would notify of if desktop
+  notifications were on: the push rules, the thread rules, the account's
+  mute and the rule on one's own other accounts decide, as for a
+  notification. "Do not disturb" and `notifications.enabled` do not
+  count, since what they hold back is what one looks for here.
+- **Filters** (**proposed**): everything, mentions, direct messages,
+  threads, invitations. "Show read" adds the messages already read.
+- **Kept in memory only.** The messages are those that arrived while
+  kyubi ran, the newest 500 (**proposed**). A room that was unread
+  before that is listed with its count and its latest message, from the
+  account's own room list. Nothing is written to disk, nothing is asked
+  of the homeserver, and a message that is deleted leaves the inbox.
+  Whether to keep them over a restart is
+  [Q730](open-questions.md#for-the-user).
+- **Looking marks nothing read.** Opening a room from the inbox is
+  opening a room: the focused timeline sends its receipt as ever.
+- **Going through everything unread** needs no view of its own:
+  `notifications::OpenNextUnread` opens the first unread room that is
+  not the focused one, mentions first, from anywhere.
+- **The core decides** (`kyubi_core::inbox`,
+  [verification.md §110](verification.md#110-the-inbox)) what is listed,
+  which messages count as read, the groups and their order, where the
+  selection goes when a row leaves, and which room is next.
+
+Reason: with several accounts live at once, "what did I miss" has no
+other answer than opening each account in turn. The homeserver's
+`GET /notifications` would give a longer history, but it cannot see
+mentions in encrypted rooms, and few clients ask for it, so asking would
+set kyubi apart (D23).
+
+### D431. A room is marked read from a list, without opening it (accepted; the choices listed as proposed are proposed)
+
+- **An explicit act.** `notifications::MarkRead` sends one read receipt
+  for the room's newest event the account holds, through the group's own
+  account. It is public or private as `privacy.receipts.public` resolves
+  for the room (SA-9), as an automatic receipt is.
+- **For the whole room, threads too** (**proposed**): the receipt is
+  unthreaded, since the user says they are done with the room.
+- **Marking all** (**proposed**) asks first, because a receipt cannot be
+  taken back, and names how many rooms and accounts it covers. It covers
+  the unread rooms the filter shows, and no invitation. The accounts
+  follow one another with the core's fan-out gaps (D11), and the rooms
+  of one account go one at a time.
+
+Reason: a list of unread rooms that can only be emptied by opening each
+one is a chore, and is what users of other clients ask to be spared
+([element-web 13859](https://github.com/element-hq/element-web/issues/13859)).

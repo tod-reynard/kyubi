@@ -4483,6 +4483,15 @@ document in brackets at the end of an entry is the one that raised it.
   adds nothing to the wire. `g u` (jump to the first unread) waits on
   the same answer. [ui-and-keyboard.md, The timeline]
 
+- **Q730. Should the inbox remember messages over a restart?** (Raised
+  2026-12-22 with [D430](architecture.md#decision-records).) The inbox
+  keeps what notified in memory only, so after a restart a room that was
+  unread shows its count and its latest message, not each mention.
+  Keeping them would mean one more sealed value in each account's store,
+  holding message text or the event's place. Recommended: leave it in
+  memory, and look for the mentions of an unread room in the event cache
+  instead, which already holds them. [ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
