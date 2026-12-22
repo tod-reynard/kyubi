@@ -214,8 +214,8 @@ From
   is the settings resolver's), `LV-` (the log viewer's query), `LO-`
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
   presentation), `SE-` (settings search), `DK-` (docks and the centre's
-  edits), `ZM-` (interface zoom). The ranges are in the
-  [summary table](../verification.md#summary).
+  edits), `ZM-` (interface zoom), `PI-` (image previews, in `egress`).
+  The ranges are in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1451,10 +1451,10 @@ that every other statement named. What that means in kyubi:
   (sending-account checks), 10 (notification decision), 13 (network
   decisions), 17 (attachment decisions), 19 (data root and automation
   gate), 20 (storage decisions), 23 (screen-capture exclusion), 24
-  (pending invites) and 25 (verification actions: KV-13 to KV-16, no
-  flow between own accounts). A new component that decides what leaves
-  the machine, what is shown in clear, or what is kept secret joins the
-  list.
+  (pending invites), 25 (verification actions: KV-13 to KV-16, no flow
+  between own accounts) and 82 (image previews). A new component that
+  decides what leaves the machine, what is shown in clear, or what is
+  kept secret joins the list.
 
 ### Checking a spec by mutating it
 
