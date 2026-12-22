@@ -117,6 +117,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
                 shield: Shield::None,
                 html: None,
                 caption_html: None,
+                image: None,
                 utd: None,
             })
         }),
@@ -129,6 +130,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 

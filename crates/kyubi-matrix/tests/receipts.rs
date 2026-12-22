@@ -152,7 +152,7 @@ impl Room {
             .expect("joined");
         let timeline = TimelineBuilder::new(&sdk_room)
             .with_focus(focus)
-            .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .build()
             .await
             .expect("a timeline");

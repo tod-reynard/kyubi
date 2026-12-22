@@ -63,6 +63,12 @@ mod poll_return;
 mod polls;
 #[path = "../pool_confirm.rs"]
 mod pool_confirm;
+#[path = "../preview_rules.rs"]
+mod preview_rules;
+#[path = "../previews.rs"]
+mod previews;
+#[path = "../readers.rs"]
+mod readers;
 #[path = "../receipts.rs"]
 mod receipts;
 #[path = "../removal.rs"]

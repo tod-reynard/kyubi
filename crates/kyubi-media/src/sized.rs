@@ -20,13 +20,23 @@ use image::{DynamicImage, Rgba32FImage, RgbaImage};
 
 use crate::MediaError;
 use crate::avatar::{BOUNDS, fit};
-use crate::decode::{ImageFormat, prepare_within};
+use crate::decode::{Bounds, ImageFormat, prepare_within};
 use crate::sniff::sniff;
 
 /// The filter a picture is made with for drawing: a cubic whose support
 /// covers every source pixel under a screen pixel, sharper than a tent and
 /// without Lanczos's ringing at a hard edge.
 const DRAWN: FilterType = FilterType::CatmullRom;
+
+/// What decoding a message's image for its preview may take: a photo of 50
+/// megapixels, which an encrypted room's sender gives without a thumbnail,
+/// is 8160 by 6120 pixels and 143 MiB. More than an avatar's
+/// ([`crate::avatar`]), since no server could be asked for a smaller one.
+/// Until it is shrunk a picture is held twice, once as RGBA (up to 256 MiB).
+const PREVIEW_BOUNDS: Bounds = Bounds {
+    side: 8192,
+    alloc: 192 * 1024 * 1024,
+};
 
 /// How a resize treats a target whose proportions differ from the image's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,10 +66,82 @@ pub fn cover(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
 /// or a side is over 4096 pixels, and what [`crate::decode::prepare`]
 /// reports.
 pub fn picture(bytes: &[u8], side: u32) -> Result<RgbaImage, MediaError> {
+    picture_within(bytes, BOUNDS, |width, height| fit(width, height, side))
+}
+
+/// [`picture`] for the image of a message, which may be a whole photo: a
+/// side may be up to 8192 pixels. It is shrunk so that neither side is over
+/// `side` pixels.
+///
+/// # Errors
+///
+/// As [`picture`]'s, for a side over 8192 pixels.
+pub fn preview(bytes: &[u8], side: u32) -> Result<RgbaImage, MediaError> {
+    picture_within(bytes, PREVIEW_BOUNDS, |width, height| {
+        inside(width, height, side)
+    })
+}
+
+/// `width` and `height` scaled down so that the longer is at most `side`,
+/// and neither is nothing.
+pub(crate) fn inside(width: u32, height: u32, side: u32) -> (u32, u32) {
+    let (long, side) = (width.max(height).max(1), side.max(1));
+    if long <= side {
+        return (width.max(1), height.max(1));
+    }
+    let scale = |edge: u32| {
+        let scaled = u64::from(edge) * u64::from(side) / u64::from(long);
+        u32::try_from(scaled).unwrap_or(side).clamp(1, side)
+    };
+    (scale(width), scale(height))
+}
+
+/// The picture in `bytes`, decoded under `bounds` and shrunk to the size
+/// `target` gives for its own, which is no larger.
+fn picture_within(
+    bytes: &[u8],
+    bounds: Bounds,
+    target: impl Fn(u32, u32) -> (u32, u32),
+) -> Result<RgbaImage, MediaError> {
     let format = ImageFormat::of(sniff(bytes).mime).ok_or(MediaError::Decode)?;
-    let image = prepare_within(format, bytes, BOUNDS)?.into_rgba8();
-    let (width, height) = fit(image.width(), image.height(), side);
+    let image = prepare_within(format, bytes, bounds)?.into_rgba8();
+    let (width, height) = target(image.width(), image.height());
+    // Less than twice the target is left for the cubic, which works in 16
+    // bytes a pixel, too many for a whole photo.
+    let times = (image.width() / width).min(image.height() / height);
+    let image = if times > 1 {
+        averaged(&image, times)
+    } else {
+        image
+    };
     Ok(resample(&image, width, height, DRAWN, Fit::Exact))
+}
+
+/// `image` with each square of `times` by `times` pixels made one, their
+/// mean weighed by alpha. The rows and columns past the last whole square
+/// are cut off, fewer than `times` of them. `times` is at least 1, and at
+/// most each side.
+fn averaged(image: &RgbaImage, times: u32) -> RgbaImage {
+    let count = u64::from(times) * u64::from(times);
+    RgbaImage::from_fn(image.width() / times, image.height() / times, |x, y| {
+        let mut sums = [0_u64; 3];
+        let mut alphas = 0_u64;
+        for row in y * times..(y + 1) * times {
+            for column in x * times..(x + 1) * times {
+                let [red, green, blue, alpha] = image.get_pixel(column, row).0.map(u64::from);
+                for (sum, colour) in sums.iter_mut().zip([red, green, blue]) {
+                    *sum += colour * alpha;
+                }
+                alphas += alpha;
+            }
+        }
+        let mean = |sum: u64, of: u64| {
+            let of = of.max(1);
+            u8::try_from((sum + of / 2) / of).unwrap_or(u8::MAX)
+        };
+        let [red, green, blue] = sums.map(|sum| mean(sum, alphas));
+        image::Rgba([red, green, blue, mean(alphas, count)])
+    })
 }
 
 /// `image` resized to `width` by `height` (each at least 1) with `filter`,
@@ -120,12 +202,32 @@ fn to_byte(fraction: f32) -> u8 {
     (fraction.clamp(0., 1.) * 255. + 0.5) as u8
 }
 
+/// Kani's bounded model checks (docs/testing-and-automation.md, 9. Bounded
+/// model checking with Kani), as `avatar::fit` has them.
+#[cfg(kani)]
+mod model_check {
+    use super::inside;
+
+    /// For every image a decoder accepts, a preview's size is no larger than
+    /// the image and its bound, and neither side is nothing, so the division
+    /// after it never fails.
+    #[kani::proof]
+    fn a_preview_is_no_larger_than_its_bound() {
+        let width: u32 = kani::any_where(|&w| w <= 8192);
+        let height: u32 = kani::any_where(|&h| h <= 8192);
+        let (w, h) = inside(width, height, 640);
+        assert!((1..=640).contains(&w) && (1..=640).contains(&h));
+        assert!(w <= width.max(1) && h <= height.max(1));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use image::{DynamicImage, ImageFormat as Codec, Rgba, RgbaImage};
 
-    use super::{cover, picture};
+    use super::{averaged, cover, inside, picture, preview};
     use crate::MediaError;
+    use crate::decode::{Bounds, ImageFormat, prepare_within};
 
     /// A PNG of `image`.
     fn png(image: &RgbaImage) -> Vec<u8> {
@@ -210,6 +312,123 @@ mod tests {
         let small = RgbaImage::from_pixel(30, 20, Rgba([1, 2, 3, 255]));
         let kept = picture(&png(&small), 96).expect("a PNG decodes");
         assert_eq!(kept.dimensions(), (30, 20), "nothing is scaled up");
+    }
+
+    /// A large photo is averaged down before the cubic shrinks it: an even
+    /// tone stays, and so do the proportions.
+    #[test]
+    fn a_large_photo_is_shrunk_to_its_side() {
+        let lines = RgbaImage::from_fn(4200, 900, |x, _| {
+            if x % 2 == 0 {
+                Rgba([0, 0, 0, 255])
+            } else {
+                Rgba([200, 200, 200, 255])
+            }
+        });
+        assert!(matches!(picture(&png(&lines), 90), Err(MediaError::Decode)));
+        let small = preview(&png(&lines), 90).expect("a preview may be this large");
+        assert_eq!(small.dimensions(), (90, 19));
+        assert!(small.pixels().all(|p| (99..=101).contains(&p.0[0])));
+    }
+
+    /// Neither side of a preview is over its bound, whatever the shape, and
+    /// a small image keeps its size.
+    #[test]
+    fn a_preview_is_inside_its_square() {
+        for ((width, height), fitted) in [
+            ((8192, 2559), (640, 199)),
+            ((600, 900), (426, 640)),
+            ((8192, 1), (640, 1)),
+            ((1, 8192), (1, 640)),
+            ((640, 640), (640, 640)),
+            ((30, 20), (30, 20)),
+            ((0, 0), (1, 1)),
+        ] {
+            assert_eq!(inside(width, height, 640), fitted, "{width}x{height}");
+        }
+    }
+
+    /// The bytes of a PNG chunk.
+    fn chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut crc = u32::MAX;
+        for byte in kind.iter().chain(data) {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+            }
+        }
+        let len = u32::try_from(data.len()).expect("a short chunk");
+        let mut out = len.to_be_bytes().to_vec();
+        out.extend_from_slice(&kind);
+        out.extend_from_slice(data);
+        out.extend_from_slice(&(!crc).to_be_bytes());
+        out
+    }
+
+    /// A PNG of one opaque white pixel, with `extra` after its header.
+    fn pixel_with(extra: &[u8]) -> Vec<u8> {
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        out.extend(chunk(*b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]));
+        out.extend_from_slice(extra);
+        // The row's filter byte and the pixel, stored, not compressed.
+        let row = [
+            0x78, 0x01, 1, 5, 0, 0xfa, 0xff, 0, 255, 255, 255, 255, 0x09, 0xfb, 0x03, 0xfd,
+        ];
+        out.extend(chunk(*b"IDAT", &row));
+        out.extend(chunk(*b"IEND", &[]));
+        out
+    }
+
+    /// A colour profile that unpacks to more than any profile takes is not
+    /// unpacked, and pixels over the bound at sides within it are refused: a small file cannot take the machine's memory
+    /// (B140).
+    #[test]
+    fn a_small_file_cannot_claim_the_memory() {
+        // The PNG of a wide black image holds zeros packed small: its data
+        // is a profile of 64 MiB in a file of a few hundred kilobytes.
+        let black = DynamicImage::new_luma8(8192, 8192);
+        let mut packed = std::io::Cursor::new(Vec::new());
+        black
+            .write_to(&mut packed, Codec::Png)
+            .expect("a PNG encodes");
+        let packed = packed.into_inner();
+        let mut data = b"p\0\0".to_vec();
+        let mut at = 8;
+        while let Some(head) = packed.get(at..at + 8) {
+            let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+            if &head[4..] == b"IDAT" {
+                data.extend_from_slice(&packed[at + 8..at + 8 + len]);
+            }
+            at += len + 12;
+        }
+        assert!(data.len() < 2 * 1024 * 1024, "{}", data.len());
+        let white = preview(&pixel_with(&[]), 640).expect("the pixel decodes");
+        assert_eq!(white.get_pixel(0, 0).0, [255; 4]);
+        // The decoder leaves out a profile over its limit. Unpacked, the
+        // zeros would be refused as a profile (`Colour`).
+        let bombed = preview(&pixel_with(&chunk(*b"iCCP", &data)), 640);
+        assert!(bombed.is_ok_and(|pixel| pixel == white));
+
+        // 8 by 8 pixels of 8 bytes are 512 bytes.
+        let mut deep = std::io::Cursor::new(Vec::new());
+        DynamicImage::new_rgba16(8, 8)
+            .write_to(&mut deep, Codec::Png)
+            .expect("a PNG encodes");
+        let deep = deep.into_inner();
+        let within = |alloc| prepare_within(ImageFormat::Png, &deep, Bounds { side: 8, alloc });
+        within(512).expect("its pixels are within the bound");
+        assert!(matches!(within(511), Err(MediaError::Decode)));
+    }
+
+    /// The mean of a square counts a pixel's colour by its alpha.
+    #[test]
+    fn a_square_is_averaged_by_alpha() {
+        let mut image = RgbaImage::from_pixel(5, 4, Rgba([0, 0, 0, 0]));
+        image.put_pixel(0, 0, Rgba([200, 100, 50, 255]));
+        let small = averaged(&image, 2);
+        assert_eq!(small.dimensions(), (2, 2));
+        assert_eq!(small.get_pixel(0, 0).0, [200, 100, 50, 64]);
+        assert_eq!(small.get_pixel(1, 1).0, [0, 0, 0, 0]);
     }
 
     #[test]

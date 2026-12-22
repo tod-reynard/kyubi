@@ -138,14 +138,16 @@ impl Note {
     }
 }
 
-/// The notes' texts as the status line says them, or the words for a row
-/// without any.
-pub(super) fn said(notes: &[Note]) -> String {
-    if notes.is_empty() {
-        return "The selected row has no notes".to_owned();
-    }
+/// The notes' texts as the status line says them, and then who has read up
+/// to the row (D185), or the words for a row without any of either.
+pub(super) fn said(notes: &[Note], readers: Option<String>) -> String {
     let texts: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
-    format!("Notes: {}", texts.join("; "))
+    let notes = (!texts.is_empty()).then(|| format!("Notes: {}", texts.join("; ")));
+    match (notes, readers) {
+        (None, None) => "The selected row has no notes".to_owned(),
+        (Some(said), None) | (None, Some(said)) => said,
+        (Some(notes), Some(readers)) => format!("{notes}. {readers}"),
+    }
 }
 
 impl Workspace {
@@ -196,12 +198,13 @@ impl Workspace {
     }
 
     /// `timeline::ShowRowNotes`: says the selected row's notes in the
-    /// status line, as their tooltips do.
+    /// status line, as their tooltips do, and its readers.
     pub(super) fn show_row_notes(&mut self, cx: &mut Context<'_, Self>) {
         let Some(row) = self.chosen_row(cx) else {
             return;
         };
-        self.status = Some(said(&self.row_notes(Reader::Tree, &row)).into());
+        let readers = self.readers_said(self.layout.focused_panel(), row.key, cx);
+        self.status = Some(said(&self.row_notes(Reader::Tree, &row), readers).into());
         cx.notify();
     }
 }
@@ -235,7 +238,11 @@ mod tests {
             Note::plain(Kind::Edited, "Edited"),
             Note::plain(Kind::Pinned, "Pinned in this room"),
         ];
-        assert_eq!(said(&notes), "Notes: Edited; Pinned in this room");
-        assert_eq!(said(&[]), "The selected row has no notes");
+        let line = "Notes: Edited; Pinned in this room";
+        assert_eq!(said(&notes, None), line);
+        assert_eq!(said(&[], None), "The selected row has no notes");
+        let readers = || Some("Read by Carol".to_owned());
+        assert_eq!(said(&[], readers()), "Read by Carol");
+        assert_eq!(said(&notes, readers()), format!("{line}. Read by Carol"));
     }
 }

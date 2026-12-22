@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 36,
+  "protocol_version": 38,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -859,6 +859,13 @@ expression: schema
                 "items": {
                   "$ref": "#/$defs/RowSnapshot"
                 }
+              },
+              "typing": {
+                "description": "How many other people are typing in the room, whom\n`kyubi.panel.timeline.<p>.typing` names (D186, protocol 38).",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0,
+                "default": 0
               },
               "draft_chars": {
                 "description": "How many characters the composer's draft holds.",
@@ -2205,6 +2212,13 @@ expression: schema
               }
             ],
             "default": null
+          },
+          "readers": {
+            "description": "How many people have read up to it, as its panel draws them at\n`kyubi.panel.<view>.<p>.row.<k>.readers` (D185, protocol 38); 0 in\nan event panel, which draws none.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "default": 0
           }
         },
         "required": [
@@ -2332,6 +2346,14 @@ expression: schema
               "type": "string"
             },
             "default": []
+          },
+          "image": {
+            "description": "What stands for an image message's image (D190): `loading`,\n`shown`, `held` until `timeline::ShowImage` asks for it, `too_large`\nor `failed`; none for any other row. It is\n`kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
           }
         },
         "required": [

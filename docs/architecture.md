@@ -5108,6 +5108,95 @@ menus on a right click and for groups and docks that the mouse resizes.
 Reason: the owner's request, and D25's rule that a mouse affordance and
 a named action ship together.
 
+### D180. The composer's draft is Markdown, sent as `formatted_body` and coloured as it is typed (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 that the composer take Markdown, with
+spoilers and small text as chat clients write them, that it produce a
+`formatted_body`, and, if it can be done well, that it highlight the
+Markdown while it is typed. The composer had sent every draft as plain
+text, though [ui-and-keyboard.md](ui-and-keyboard.md#the-composer) had
+planned the Markdown since the first design.
+
+- **What is read.** CommonMark with GitHub's strikethrough, tables and
+  bare links, and three forms from chat clients: `||spoiler||`, a line
+  that starts with `-#` for small text, and `__underline__`, which is
+  bold in CommonMark and underline in Discord (**proposed**). HTML that
+  is typed is text. An image is sent as a link to its address, since a
+  message may only show media on the homeserver. A line break in the
+  draft breaks the line in the message.
+- **Where chat and CommonMark differ** (**proposed**). A quotation ends
+  with its `>` lines, so an answer typed on the next line stands under
+  the quotation; CommonMark would take it in. A code block also closes
+  on backticks at the end of its last line, and the words after its
+  opening backticks are its first line unless they name a language. A
+  line underlined with `---` or `===` is no heading, and nothing defines
+  a link by reference. An address ends before two bars, so
+  `||https://example.org||` is a spoiler. What stands in angle brackets
+  is an address only when kyubi would open it: `Option<io::Error>` keeps
+  its brackets. Where the parser needs a character put in to read a
+  draft so, the place comes from its own tree, not from a second reading
+  of the text.
+- **What is sent.** `kyubi_matrix::markdown` parses the draft with
+  `comrak`, writes its tree as the token list the sanitizer reads, and
+  writes `formatted_body` from nothing but what the verified
+  `kyubi_core::rich_text::sanitize` keeps (HS-1 to HS-8). So a message
+  kyubi sends stays within the elements, link schemes, nesting and
+  length it would show if it received it. A link whose target the
+  sanitizer drops goes out as text, target included. A draft the
+  Markdown changes nothing of goes out with `body` alone.
+- **`body`.** The draft as it was typed, as other clients send it. With
+  a spoiler, the message's text without its markup and with `[Spoiler]`
+  for each hidden stretch (**proposed**): a client or a notification
+  that shows `body` must not show what the sender hid. MSC2010
+  recommends a placeholder there too, with a link to the hidden text as
+  an uploaded file, which kyubi leaves out: it would upload the text a
+  second time, as media, to say what `formatted_body` already says.
+- **Long messages.** `body` and `formatted_body` together stay within 44
+  KiB as JSON writes them, which leaves room for the event around them
+  under the 64 KiB limit once encryption has grown it by a third, and
+  within the 4,096 spans the sanitizer keeps of a received message
+  (HS-5). A draft past either goes out as typed and takes no colours;
+  one with a spoiler is refused, with the draft kept, since sending it
+  as typed would show what it hides (**proposed**).
+- **The setting.** `composer.markdown` (room scope, on by default) turns
+  the reading and the colours off for a room. The actor reads it for the
+  room at each send, beside `composer.confirm_send`, and sends nothing
+  when it cannot: neither end of the setting is safe to assume, since
+  one shows what a spoiler hides and the other formats what was meant
+  literally. Messages, replies and thread replies go through it;
+  captions do not yet ([TODO.md](../TODO.md)).
+- **Colours.** Both composers colour the draft from the same parse that
+  sends it (`markdown::marks`), so a stretch that looks formatted is
+  sent formatted: markup and small text muted, bold, italic, underline
+  and strikethrough as they read, code on the code background, links in
+  the link colour, and a spoiler on the background a revealed one has.
+  What is typed keeps its place and its face, since the input draws one
+  font. A slash command takes no colours. In a room whose setting is not
+  resolved yet nothing is coloured, as a module's flag is off there
+  (GT-8).
+- **Where the rules live.** Reading the draft and writing HTML are the
+  libraries' side of the shell (EX-3, EX-5); which elements and links
+  may be sent is the core's. Three decisions over plain data are still
+  in the shell and belong in the core (D15): whether a draft goes out as
+  typed, formatted or not at all; the `body` written around a spoiler;
+  and what an unread `composer.markdown` does. [TODO.md](../TODO.md) has
+  the item. The crate is `comrak`, not the `pulldown-cmark` that
+  [implementation/rust.md](implementation/rust.md) had proposed through
+  matrix-sdk's `markdown` feature: `comrak` reads all three chat forms
+  itself and gives each node's place in the source, which the colours
+  need. Its crates and build script are recorded in
+  [dependencies.md](dependencies.md).
+
+Known limits: a spoiler does not reach across an empty line, and its
+bars are then sent as typed, which the missing colour shows; there is no
+way to give a spoiler's reason; and which HTML a client writes for a
+given text differs between clients, so a formatted message can hint at
+which client sent it (D23 hides the name, not the habits).
+
+Reason: the owner's request. Passing the message through the sanitizer
+that reads it back costs one more pass over a short text and leaves no
+second allowlist to keep in step.
+
 ### D195. Opus reviews risky changes to unverified code (accepted)
 
 The owner chose it on 2026-12-22. It supersedes the model D90 names; the
@@ -5297,3 +5386,157 @@ Reason: the owner's request. Text units rather than a changed scale
 factor because GPUI lets an application set the first (`set_rem_size`)
 and not the second, and because docks are sized in text units already
 (D17).
+
+### D190. Images in messages show a preview the verified core chose (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for basic image previews in the timeline,
+where an image message showed only its file's name. This builds the
+first part of [plans/media.md](plans/media.md) §1; the viewer, video,
+spoilers, galleries and downloads stay in the plan.
+
+- **The core chooses the file.** `kyubi_core::egress::preview_fetch`
+  ([verification.md §82](verification.md#82-image-previews)) answers
+  which one file a preview is fetched from, that it waits for a click,
+  or that it is too large; `preview_limit` says how large the fetched
+  body may be, and `preview_over` what a larger one means. An encrypted
+  image is never previewed from a file the homeserver could read or
+  swap. The limits of 8 MiB, and 64 MiB on a click, are **proposed**
+  ([Q355](open-questions.md#for-the-user)).
+- **The media rules stay the avatars'.** `media_loads` is asked for the
+  server of the very file that would be fetched, before the wait and
+  again just before the request. Avatars and previews share the code
+  that reads the settings, the membership and the homeserver's
+  configuration (`kyubi-matrix`, `media_rules.rs`).
+- **The actor hands over pixels.** Fetching, decrypting, decoding and
+  shrinking are the account actor's. The decode reads the four formats
+  avatars may have, under limits of 8192 pixels a side, 192 MiB of
+  pixels and 16 MiB for what a PNG packs beside them, one at a time over
+  all accounts. The window gets RGBA of at most 640 pixels a side, which
+  fills 320 design pixels at 200 % scale, and an interned key in place
+  of the URI.
+- **What is kept.** A file goes to the account's own media store only
+  after it was decoded, so one that breaks the decoder is not read again
+  at the next start. The store tells files apart by URI, and a server
+  chooses the URIs of the files it has; so a decrypted file is kept
+  under a hash of its keys and its own hash, and one message's image is
+  never drawn as another's.
+- **Drawing.** At the declared size within 320 by 320 design pixels
+  (**proposed**), one pixel to one device pixel as D143 has it. A
+  timeline scrolls while images come, so a preview is resized on GPUI's
+  background executor, unlike an avatar, and its last size stands in
+  until the new one is made. A window keeps 128 MiB of them
+  (**proposed**; Q355's budget).
+- **Asking for one.** A tile stands for an image that is not shown and
+  says why. `timeline::ShowImage` (`g i`, or a click on the tile) loads
+  it.
+- **Egress (D16).** No new host and no new kind of request: inventory
+  row 3 in [privacy-and-security.md](privacy-and-security.md) now names
+  previews. What is new is when requests go out, which the row and the
+  section on media say.
+
+Not decided here: whether an unencrypted image in an encrypted room gets
+a mark ([Q482](open-questions.md#for-the-user)), and whether the
+account's own images stay shown once sent
+([Q480](open-questions.md#for-the-user)).
+
+Reason: the owner's request. Previews by the server's thumbnail cost the
+least to fetch, and where encryption rules them out the file's size
+decides, since a download cannot be stopped at a limit today.
+
+### D185. Read receipts are drawn as the readers' avatars under a message's time (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for read receipts as Sable and other
+Matrix clients show them: the avatar of each person who has read up to a
+message, at the right beside it, under its time.
+
+- **Where they stand.** In a room's timeline and in a thread panel, each
+  row's right edge holds a column of a fixed width under the time. The
+  readers' avatars, 16 px and round, stand in it, flush right. Every row
+  keeps the column free, read or not, so a receipt that moves from one
+  message to the next changes no row's height or line breaks
+  (**proposed**). Event panels follow nothing live and draw none.
+- **Whose.** A person stands at the last message they have read, and at
+  no other. The account's own receipt is not drawn, and neither is a
+  sender's at their own message, which says as much already
+  (**proposed**).
+- **How many.** The newest receipt comes first, at the right edge. Up to
+  three readers are three avatars, overlapping; of more, two are drawn
+  and the rest are a count, `+n`, or `99+` where they are more than 99
+  (**proposed**).
+- **A row nothing draws**, such as a redacted message or a change of
+  membership, has no place for avatars: its readers stand at the nearest
+  drawn row before it, since they have read that one too.
+- **Threads.** A receipt made for one thread (MSC3771) says nothing of
+  the room's main timeline or of another thread. matrix-sdk 0.20.1 sorts
+  the receipts before a timeline sees them (`EphemeralEvents::from_sync`
+  in `event_cache/caches/aggregator.rs`, and
+  `load_read_receipts_for_event` in matrix-sdk-ui): a room's timeline
+  gets the unthreaded and the `main` ones, and a thread's its own. Kyubi
+  draws what it gets, and tests pin the sorting. So a thread panel does
+  not show somebody whose client knows no threads, and a room timeline
+  that shows thread replies inline does not show somebody at a reply
+  they read in the thread.
+- **A person's own events count as reading.** The SDK takes everybody to
+  have read up to the last event they sent, whether or not the timeline
+  draws it. Somebody who joins therefore stands at the last message
+  before their joining, and somebody who writes in a thread the room's
+  timeline hides stands at the last message before that reply. The SDK
+  does not say which receipts it made up, so kyubi cannot leave them
+  out; the SDK's other clients show the same.
+- **Who they are** is said by the group's tooltip, a line for each
+  reader with their name, their user ID in the monospace face (D123) and
+  the time of the receipt, and by `timeline::ShowRowNotes` in the status
+  line. The group is a `Status` node labelled with the readers' display
+  names, and the snapshot has their number; neither holds a user ID
+  (D92, D25).
+- **Nothing more is sent.** The receipts already arrive with the sync.
+  Kyubi's own receipts go out as before, private by default, under the
+  core's permit (D11, D61), so other people see the user's avatar only
+  where `privacy.receipts.public` is on. A reader's avatar image is
+  fetched as every other avatar is, from the account's homeserver.
+- **No "New messages" line yet.** The SDK's switch for receipts also
+  turns on its read-marker row, which follows `m.fully_read`. Kyubi
+  never moves that marker, so the line would stand where another client
+  left it. The row is drawn as nothing until
+  [Q470](open-questions.md#for-the-user) is answered.
+- **The core decides** which row a reader stands at, the order, and how
+  many are avatars (`kyubi-core::readers`, verification.md section 78).
+
+Reason: the owner's request. The fixed column costs some 40 px of a
+message's width and buys a timeline that stands still while people read:
+receipts move all the time, and a row that rewrapped with each would
+move everything above it.
+
+### D186. A line above the composer names the people typing (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 that kyubi show when others are typing.
+
+- **Where.** A timeline panel has a line of its own between the rows and
+  the composer, as tall with nobody typing, so neither the rows nor the
+  composer move when somebody starts or stops (**proposed**). Thread and
+  event panels have none: a typing notice names a room, not a thread.
+- **Who.** Up to three people are named. Of more, two are named and the
+  rest counted (**proposed**). Somebody without a display name is drawn
+  by their user ID in the monospace face (D123), escaped (D130). The
+  account itself is never among them; the SDK leaves it out. How many
+  are named is one comparison with a literal, which stays in the shell
+  and is pinned by a test (D88).
+- **Until when.** Until the homeserver's next list, which it sends when
+  somebody stops or their notice runs out. The line empties when the
+  account stops syncing or leaves the room, since no list would come
+  then, and when the room's timeline closes or is built again. A list
+  still on its way at that moment is dropped.
+- **Ignored users.** Kyubi has no ignore list yet. When it gets one
+  (`m.ignored_user_list`), an ignored person is to be left out here and
+  among a row's readers, which the SDK does for neither.
+- **What says it.** The line is a `Status` node labelled with display
+  names alone (D92), and the snapshot has the number (automation
+  protocol 38). It is not announced: a screen reader would be talked
+  over by people who start and stop.
+- **Nothing is sent.** The notices already arrive with the sync, and
+  showing them does not send the user's own, which stay off by default
+  (`privacy.typing.send`, D11). So the user can see others type while
+  they do not see the user type, as with receipts.
+
+Reason: the owner's request. The empty line costs 18 px of height and
+buys a composer that does not jump under the user's hands.

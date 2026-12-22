@@ -447,8 +447,28 @@ make kyubi stand out among SDK clients; privacy wins there
 - **Sends, edits, replies, reactions and redactions** run only with the
   `SendPermit` for that (account, room), and relations only within one
   context.
-- **Receipts** follow the table in
-  [Privacy defaults](#privacy-defaults-and-their-settings).
+- **Receipts** sent follow the table in
+  [Privacy defaults](#privacy-defaults-and-their-settings). Other
+  people's are tracked in room and thread timelines with
+  `TimelineReadReceiptTracking::MessageLikeEvents` ([D185][dr]); event
+  panels and the pinned list track none. Tracking sends nothing. Read at
+  0.20.1 on 2026-12-21 and pinned by `tests/readers.rs`:
+  - The event cache sorts receipts by thread before a timeline sees them
+    (`EphemeralEvents::from_sync`), so kyubi filters none.
+  - A user's own event counts as their receipt, also where the timeline
+    hides it, and nothing tells the two apart.
+  - `Room::room_member_updates_sender` says which members changed on
+    `/v3/sync` alone. Under sliding sync a changed name or avatar is in
+    `Room::subscribe_to_updates`, as `ambiguity_changes` and
+    `avatar_changes`; the sender still says when the whole list was
+    read. `account/readers.rs` follows both (`MemberChanges`), on a task
+    of its own, since the updates' channel holds eight.
+  - The store takes members from a sliding sync's `required_state`,
+    never from its `timeline`.
+- **Typing notices** of others come from
+  `Room::subscribe_to_typing_notifications`, which leaves the account
+  out and gives the whole list each time ([D186][dr]). The handler goes
+  with its guard.
 - **Spaces** ([Spaces](../features-and-mscs.md#spaces),
   [Spaces across accounts](../accounts-and-crypto.md#spaces-across-accounts)).
   Only the panel's own account pages a hierarchy; never page one space
