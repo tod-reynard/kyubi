@@ -3400,6 +3400,20 @@ Backfilled on 2026-12-19 (issue 2).
   permits, in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
+
+- **Check**: the same end-to-end test, the `e2e` job (mock tier) of CI
+  run 51060432757 on `ci/emoji-everywhere` at `bfd3aabd`: 29 of 30
+  passed.
+- **Change under test**: the emoji fixes (D211): `kyubi-ui`, its bundled
+  fonts and documents. Nothing the test runs.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:136`, the
+  message of the earlier entries.
+- **Cause**: inferred, as there: the order D111 leaves open.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: none; the same commits went on to their landing.
+- **Model**: none; the test's code predates this change.
+
 ### 2026-12-22, every click handler a hint target, slip
 
 - **Check**: `a11y::tests::every_click_handler_is_a_hint_target`,
