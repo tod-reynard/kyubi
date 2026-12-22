@@ -5664,113 +5664,6 @@ impl fmt::Debug for crate::copied::Piece {
     }
 }
 
-// Joining and leaving a room (JL-1 to JL-7): names of asks and answers, an
-// interned room, a join rule, and counts of members.
-debug_variants!(crate::membership::Ask {
-    Accept,
-    Decline,
-    Leave,
-    Withdraw
-});
-debug_variants!(crate::membership::LeaveWay {
-    WithTheSdk,
-    ThisRoomOnly
-});
-debug_variants!(crate::membership::Refusal {
-    UnknownRoom,
-    NotInvited,
-    NotJoined,
-    NotKnocked
-});
-
-impl fmt::Debug for crate::membership::Step {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
-            Self::Confirm => f.write_str("Confirm"),
-            Self::Join => f.write_str("Join"),
-            Self::Leave(permit) => f.debug_tuple("Leave").field(permit).finish(),
-        }
-    }
-}
-
-impl fmt::Debug for crate::membership::LeavePermit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LeavePermit")
-            .field("room", &self.room())
-            .field("way", &self.way())
-            .finish()
-    }
-}
-
-debug_variants!(crate::membership::JoinRule {
-    Public,
-    Knock,
-    Restricted,
-    KnockRestricted,
-    Invite,
-    Private,
-    Other
-});
-debug_variants!(crate::membership::Return {
-    Freely,
-    FromAnotherRoom,
-    ByAsking,
-    ByInvitation
-});
-
-impl fmt::Debug for crate::membership::Others {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Others")
-            .field("joined", &self.joined)
-            .field("managers", &self.managers)
-            .field("own_manages", &self.own_manages)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::membership::LeaveNotice {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LeaveNotice")
-            .field("again", &self.again)
-            .field("empties", &self.empties)
-            .field("last_manager", &self.last_manager)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::membership::Offers {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Offers")
-            .field("accept", &self.accept)
-            .field("decline", &self.decline)
-            .field("leave", &self.leave)
-            .field("withdraw", &self.withdraw)
-            .finish()
-    }
-}
-
-debug_variants!(crate::switcher::PlaceKind {
-    Room,
-    Direct,
-    Space,
-    Panel,
-    View
-});
-
-// A place's name and words are a user's text: their lengths are printed.
-impl fmt::Debug for crate::switcher::Place {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Place")
-            .field("kind", &self.kind)
-            .field("name_len", &self.name.len())
-            .field("words_len", &self.words.len())
-            .field("mentions", &self.mentions)
-            .field("unread", &self.unread)
-            .finish()
-    }
-}
-
 // Timed mutes, quiet hours and reasons (QT-1 to QT-12). A mute's end is a
 // time the user chose: it names nothing.
 impl fmt::Debug for crate::quiet::Mute {
@@ -5972,5 +5865,112 @@ impl fmt::Debug for crate::quiet::Outlook {
             Self::Off(push) => f.debug_tuple("Off").field(push).finish(),
             Self::Unknown => f.write_str("Unknown"),
         }
+    }
+}
+
+// Joining and leaving a room (JL-1 to JL-7): names of asks and answers, an
+// interned room, a join rule, and counts of members.
+debug_variants!(crate::membership::Ask {
+    Accept,
+    Decline,
+    Leave,
+    Withdraw
+});
+debug_variants!(crate::membership::LeaveWay {
+    WithTheSdk,
+    ThisRoomOnly
+});
+debug_variants!(crate::membership::Refusal {
+    UnknownRoom,
+    NotInvited,
+    NotJoined,
+    NotKnocked
+});
+
+impl fmt::Debug for crate::membership::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
+            Self::Confirm => f.write_str("Confirm"),
+            Self::Join => f.write_str("Join"),
+            Self::Leave(permit) => f.debug_tuple("Leave").field(permit).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::membership::LeavePermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LeavePermit")
+            .field("room", &self.room())
+            .field("way", &self.way())
+            .finish()
+    }
+}
+
+debug_variants!(crate::membership::JoinRule {
+    Public,
+    Knock,
+    Restricted,
+    KnockRestricted,
+    Invite,
+    Private,
+    Other
+});
+debug_variants!(crate::membership::Return {
+    Freely,
+    FromAnotherRoom,
+    ByAsking,
+    ByInvitation
+});
+
+impl fmt::Debug for crate::membership::Others {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Others")
+            .field("joined", &self.joined)
+            .field("managers", &self.managers)
+            .field("own_manages", &self.own_manages)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::membership::LeaveNotice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LeaveNotice")
+            .field("again", &self.again)
+            .field("empties", &self.empties)
+            .field("last_manager", &self.last_manager)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::membership::Offers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Offers")
+            .field("accept", &self.accept)
+            .field("decline", &self.decline)
+            .field("leave", &self.leave)
+            .field("withdraw", &self.withdraw)
+            .finish()
+    }
+}
+
+debug_variants!(crate::switcher::PlaceKind {
+    Room,
+    Direct,
+    Space,
+    Panel,
+    View
+});
+
+// A place's name and words are a user's text: their lengths are printed.
+impl fmt::Debug for crate::switcher::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("kind", &self.kind)
+            .field("name_len", &self.name.len())
+            .field("words_len", &self.words.len())
+            .field("mentions", &self.mentions)
+            .field("unread", &self.unread)
+            .finish()
     }
 }
