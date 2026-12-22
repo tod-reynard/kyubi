@@ -2497,7 +2497,12 @@ document in brackets at the end of an entry is the one that raised it.
   matrix-sdk 0.20.0's `Room::unpin_event` does, so after "Unpinned" the
   event stays pinned until a second unpin. Should an unpin remove every
   entry of the event instead? Until answered, the shell's unpin call is
-  held.
+  held. *Answered 2026-12-22 ([D380](architecture.md#decision-records)),
+  not by the user but under their go-ahead of that day for choices that
+  can be reversed, and theirs to overturn:* yes, an unpin removes every
+  entry of the event, and the other events' entries keep their order and
+  their repeats. PN-3 is specified again so; the shell's unpin call is
+  no longer held.
 
   [TODO.md, Pinned events; verification.md, component 40]
 
