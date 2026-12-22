@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The scan: at each position the leftmost, longest match, grown over every
-//! match that starts inside it, then on after it (LR-1, LR-8, LR-10).
+//! match that starts inside it, then on after it (LR-1, LR-8, LR-10); and
+//! whether the value holds a secret, whatever span it lies in (LR-13).
 use super::pattern::{Kind, KnownServers, Runs, longest_free, longest_server};
 #[cfg(verus_only)]
 use super::pattern::{
-    all_admissible, auth_value_at, authorization_title, bearer_secret, free_at, is_span_end,
-    is_token_byte, kind_longest, lemma_a_span_of, lemma_auth_value,
+    access_token_key, all_admissible, auth_colon_at, auth_name_at, auth_value_at,
+    authorization_title, bearer_secret, colon_example_org, free_at, is_auth_byte, is_ows,
+    is_span_end, is_token_byte, kind_longest, lemma_a_span_of, lemma_auth_value,
     lemma_lr8_no_names_no_server_match, match_at, server_at, token_key_at, token_ok,
 };
 #[cfg(verus_only)]
@@ -224,6 +226,12 @@ pub open spec fn in_a_match(
         i <= p < e && #[trigger] match_at(s, known, i, e, kind, ends_at(spans, i))
 }
 
+/// LR-13. Some text of `s` is a match of kind `Secret`, wherever it starts
+/// and whichever span it lies in.
+pub open spec fn secret_in(s: Seq<u8>) -> bool {
+    exists|i: int, e: int| #[trigger] free_at(s, i, e, Kind::Secret)
+}
+
 /// LR-1, LR-10. What holds of the spans found from `from` on: they lie in the
 /// input, in order and apart; each starts with the leftmost, longest match
 /// where it starts and is grown over every match that starts inside it; and
@@ -430,6 +438,29 @@ impl Found {
             },
             None => None,
         }
+    }
+
+    /// Whether the value holds a credential the redactor finds: an
+    /// `Authorization` header's value or an `access_token=` value. The
+    /// logging layer keeps no clear form of a value that does (D155).
+    ///
+    /// LR-13: it does when some text of it is a match of kind `secret`,
+    /// wherever that match starts. The kinds of the spans do not say so by
+    /// themselves: a span keeps the kind of the match it starts with (LR-10),
+    /// so a secret that starts inside another match lies in a span of that
+    /// match's kind.
+    pub fn holds_secret(&self) -> (r: bool)
+        ensures
+            r == secret_in(self.input()),
+            // A span of kind `secret` is enough, and a secret needs a span.
+            forall|k: int|
+                0 <= k < self.spans().len() && (#[trigger] self.spans()[k]).kind is Secret ==> r,
+            self.spans().len() == 0 ==> !r,
+    {
+        // A stub (D71): the verus-prover writes the body. It takes every
+        // value for a credential, which hides too much and never too little.
+        let _ = self;
+        true
     }
 
     /// The value, for `apply`.
@@ -1836,6 +1867,97 @@ pub proof fn lemma_lr10_no_match_is_cut_in_values()
         SpanModel { start: 0, end: 6, kind: Kind::User },
         SpanModel { start: 6, end: 8, kind: Kind::Event },
     ]);
+}
+
+/// LR-13, as a relation to the spans: a secret lies whole in one span,
+/// whatever that span's kind, so where the redacted form shows no tag the
+/// value holds none.
+pub proof fn lemma_lr13_a_secret_lies_in_one_span(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, e: int)
+    requires
+        free_at(s, i, e, Kind::Secret),
+    ensures
+        ({
+            let spans = spec_find(s, known);
+            exists|k: int|
+                0 <= k < spans.len() && (#[trigger] spans[k]).start <= i && e <= spans[k].end
+        }),
+{
+}
+
+/// LR-13, stated apart from `secret_ok`, in the bytes that make a secret: a
+/// value holds one exactly when `access_token=` stands in it before a token
+/// byte; or the name `authorization`, bytes that close a name, a `:` and
+/// optional whitespace stand in it before a header byte that is no
+/// whitespace. How far the secret runs on does not matter.
+pub proof fn lemma_lr13_the_bytes_that_make_a_secret(s: Seq<u8>)
+    ensures
+        secret_in(s) <==> {
+            ||| exists|i: int|
+                0 <= i && i + 13 < s.len() && #[trigger] token_key_at(s.subrange(i, s.len() as int))
+                    && is_token_byte(s[i + 13])
+            ||| exists|i: int, c: int, v: int|
+                0 <= i && i + v < s.len() && auth_name_at(s.subrange(i, s.len() as int))
+                    && #[trigger] auth_colon_at(s.subrange(i, s.len() as int), c, v) && !is_ows(
+                    s[i + v],
+                ) && is_auth_byte(s[i + v])
+        },
+{
+}
+
+/// LR-13 in values, with no known server name. These hold a secret:
+/// `#3:Authorization: Bearer syt_secret`, whose one span is a room alias;
+/// `!`, 200 times `a`, `&access_token=` and 100 times `x`, whose one span is a
+/// room ID; `Authorization: Bearer syt_secret`; and `access_token=x`. These
+/// hold none: the empty value; `access_token=`, and the same with `&x` after
+/// it, which give no token; `authorizations: x`, another name;
+/// `Authorization: <secret::ab12>`, the redacted form; and
+/// `@alice:example.org`, a span of another kind.
+pub proof fn lemma_lr13_secrets_in_values()
+    ensures
+        ({
+            let s = seq![b'#', b'3', b':'] + authorization_title() + seq![b':', b' ']
+                + bearer_secret();
+            &&& secret_in(s)
+            &&& spec_find(s, Seq::<Seq<u8>>::empty()) == seq![
+                SpanModel { start: 0, end: s.len() as int, kind: Kind::Alias },
+            ]
+        }),
+        ({
+            let s = seq![b'!'] + Seq::new(200, |_k: int| b'a') + seq![b'&'] + access_token_key()
+                + Seq::new(100, |_k: int| b'x');
+            &&& secret_in(s)
+            &&& spec_find(s, Seq::<Seq<u8>>::empty()) == seq![
+                SpanModel { start: 0, end: 315, kind: Kind::Room },
+            ]
+        }),
+        secret_in(authorization_title() + seq![b':', b' '] + bearer_secret()),
+        secret_in(access_token_key() + seq![b'x']),
+        !secret_in(Seq::<u8>::empty()),
+        !secret_in(access_token_key()),
+        !secret_in(access_token_key() + seq![b'&', b'x']),
+        !secret_in(authorization_title() + seq![b's', b':', b' ', b'x']),
+        !secret_in(
+            authorization_title() + seq![
+                b':',
+                b' ',
+                b'<',
+                b's',
+                b'e',
+                b'c',
+                b'r',
+                b'e',
+                b't',
+                b':',
+                b':',
+                b'a',
+                b'b',
+                b'1',
+                b'2',
+                b'>',
+            ],
+        ),
+        !secret_in(seq![b'@', b'a', b'l', b'i', b'c', b'e'] + colon_example_org()),
+{
 }
 
 } // verus!

@@ -1343,6 +1343,35 @@ What M6 built is under Done. What is left of the rules in
       exists, fails on the frozen spec's stub and passes on the proved
       body.
 
+- [ ] The log table's order, component 58 (LO-1 to LO-8), and whether a
+      log value holds a secret (LR-13 of component 6)
+      ([verification.md §58](docs/verification.md#58-the-log-tables-order)
+      and [§6](docs/verification.md#6-log-redactor),
+      [D155](docs/architecture.md#decision-records)): both specs were
+      frozen on 2026-12-21 with stub bodies (ledger entries "The log
+      table's order" and "Log redactor (whether a value holds a
+      secret)"). Left: the verus-auditor's audit
+      ([D89](docs/architecture.md#decision-records)), the bodies (a
+      merge sort for `log_order`) and lemmas by the verus-prover, and
+      the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the gate
+      passes with every body proved and the mutation pass has run.
+
+- [ ] The second checks of the log table's order and of LR-13
+      ([verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in
+      `crates/kyubi-ui/src/log_order_tests.rs`, written from D155 and
+      ui-and-keyboard.md's table of columns without reading the
+      specification functions: `log_order` against the standard
+      library's stable sort for every column both ways (no account, an
+      empty account, prefixes, equal texts, text outside ASCII, equal
+      sequence numbers) and the presses and steps from every sort; and
+      `Found::holds_secret` over values where a credential stands alone,
+      starts inside an alias, an opaque ID and a user ID, or is only a
+      name with no value, against a search with the standard library.
+      Done when the tests exist, fail on the frozen specs' stubs and
+      pass on the proved bodies.
+
 - [ ] Emoji presentation, component 50 (EP-1 to EP-8;
       [verification.md §50](docs/verification.md#50-emoji-presentation),
       [D133](docs/architecture.md#decision-records)): the spec of
