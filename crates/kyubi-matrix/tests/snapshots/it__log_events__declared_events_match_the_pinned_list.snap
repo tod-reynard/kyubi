@@ -72,6 +72,7 @@ account.space_edited info add:boolean,ok:boolean
 account.link_opened info 
 account.link_refused info reason:string
 account.link_asked info ask:string
+account.link_alias_resolved info ok:boolean
 account.link_joined info ok:boolean
 account.link_chat_started info ok:boolean
 account.room_created info outcome:string,space:boolean

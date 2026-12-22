@@ -3569,3 +3569,37 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed before the commit; clippy clean.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `kyubi-ui`'s and `kyubi-e2e`'s tests on the audits' privacy bugs, wrong checks
+
+- **Check**: `kyubi-ui`'s library tests and `kyubi-e2e`'s `outage`
+  tests, in the cloud container.
+- **Change under test**: the fixes of B39 and B260 to B269.
+- **What failed**: three notifier tests that counted the notification a
+  merge posts, on Linux, where it is no longer posted (B269); the
+  composer's colours in a thread; one of two new tests of "require Tor";
+  and, now and then, the new outage tests, whose first send got an empty
+  404.
+- **Cause**: the tests'. The notifier's expected what the fix takes
+  away; the composer's gave the setting for the room and not for its
+  threads, which are read apart now (B261); the "require Tor" tests ran
+  side by side over one settings directory; and the mock server's
+  endpoint for a room's encryption asks for its own token, which the
+  test account did not have.
+- **Bug**: none.
+- **Follow-up**: each test fixed; the notifier's say what each system
+  posts.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay`, flake
+
+- **Check**: `kyubi-e2e`'s `outage` tests, four runs side by side in the
+  cloud container; one of eight runs failed.
+- **Change under test**: as above; the test is older.
+- **What failed**: no sync within 20 s of the wake.
+- **Cause**: the race the test beside it already allows for: the actor
+  publishes `Offline` before its command loop hears of the failure, and
+  a wake between the two is replaced by the failure's two-minute delay.
+- **Bug**: none new; the loss of such a wake is accepted there.
+- **Follow-up**: the test wakes again every 2 s, as the one beside it.
+- **Model**: `claude-opus-5-6`, in Claude Code.

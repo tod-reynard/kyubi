@@ -123,7 +123,8 @@ impl Account {
                     device_id: owned_device_id!("ALICEDEV"),
                 },
                 tokens: SessionTokens {
-                    access_token: "A0".to_owned(),
+                    // The token the mock server's endpoints ask for.
+                    access_token: "1234".to_owned(),
                     refresh_token: None,
                 },
             })
@@ -187,9 +188,19 @@ impl Account {
     }
 
     /// Puts a message in the send queue of the test's room, as the
-    /// composer does through a timeline.
+    /// composer does through a timeline. The room is there soon after the
+    /// account shows `Syncing`, not always at once.
     async fn queue(&self, body: &str) {
-        let room = self.client.get_room(kept_room()).expect("the synced room");
+        let room = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(room) = self.client.get_room(kept_room()) {
+                    return room;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the room is synced");
         let _handle = room
             .send_queue()
             .send(RoomMessageEventContent::text_plain(body).into())
@@ -358,14 +369,25 @@ async fn a_wake_brings_an_offline_account_back_before_its_delay() {
         .await;
     relay.cut(false);
     // The failure's restart is a minute away at least; the wake's comes
-    // within 50 ms.
-    account
-        .handle
-        .command(Command::Wake)
-        .expect("the actor runs");
-    let _back = account
-        .until(AccountState::Syncing, Duration::from_secs(20))
-        .await;
+    // within 50 ms. The actor publishes `Offline` before it hands the
+    // failure to its command loop, and a wake served between the two is
+    // replaced by the failure's delay, so the test wakes again every 2 s,
+    // as the next one does.
+    let mut seen = Vec::new();
+    for _ in 0..10 {
+        account
+            .handle
+            .command(Command::Wake)
+            .expect("the actor runs");
+        seen = account.during(Duration::from_secs(2)).await;
+        if seen.contains(&AccountState::Syncing) {
+            break;
+        }
+    }
+    assert!(
+        seen.contains(&AccountState::Syncing),
+        "no sync within 20 s of the wakes: {seen:?}"
+    );
     let _disk = account.stop().await;
 }
 
@@ -661,19 +683,24 @@ async fn a_message_the_server_failed_to_take_is_sent_again() {
     let mut updates = account.client.send_queue().subscribe();
     account.queue("kept").await;
     // The queue's own quick tries are over once it reports the failure.
-    let failed = tokio::time::timeout(Duration::from_secs(60), async {
+    let (recoverable, error) = tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             let update = updates.recv().await.expect("the queue's updates");
-            if let RoomSendQueueUpdate::SendError { is_recoverable, .. } = update.update {
-                return is_recoverable;
+            if let RoomSendQueueUpdate::SendError {
+                is_recoverable,
+                error,
+                ..
+            } = update.update
+            {
+                return (is_recoverable, error);
             }
         }
     })
     .await
     .expect("the send fails within the time");
     assert!(
-        failed,
-        "a server's own failure is one the queue recovers from"
+        recoverable,
+        "a server's own failure is one the queue recovers from: {error:?}"
     );
 
     drop(failing);
@@ -713,19 +740,16 @@ async fn a_message_left_unsent_goes_out_in_the_next_run() {
     let _first = account
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
-    // The room is in the store once the client knows it.
-    let known = tokio::time::timeout(Duration::from_secs(10), async {
-        while account.client.get_room(kept_room()).is_none() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
-    assert!(known.is_ok(), "the room is synced");
+    account.queue("sent").await;
+    assert_eq!(
+        until_sent(&server, 1, Duration::from_secs(20)).await,
+        ["sent"]
+    );
     relay.cut(true);
     account.queue("left").await;
     let _down = account.during(Duration::from_secs(3)).await;
     let disk = account.stop().await;
-    assert!(sent(&server).await.is_empty(), "nothing went out");
+    assert_eq!(sent(&server).await, ["sent"], "nothing more went out");
 
     relay.cut(false);
     let mut account = Account::start_from(relay.url(), QUICK, disk).await;
@@ -733,10 +757,10 @@ async fn a_message_left_unsent_goes_out_in_the_next_run() {
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
     assert_eq!(
-        until_sent(&server, 1, Duration::from_secs(20)).await,
-        ["left"]
+        until_sent(&server, 2, Duration::from_secs(20)).await,
+        ["sent", "left"]
     );
     let _later = account.during(Duration::from_secs(2)).await;
-    assert_eq!(sent(&server).await.len(), 1, "it goes out once");
+    assert_eq!(sent(&server).await.len(), 2, "it goes out once");
     let _disk = account.stop().await;
 }

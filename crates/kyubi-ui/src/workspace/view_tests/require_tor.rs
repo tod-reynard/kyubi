@@ -57,7 +57,8 @@ fn stopped(
         stops: Arc::clone(&stops),
     });
     let (workspace, cx) = workspace(cx, handle);
-    settings(cx, "require-tor", acct, policy, on);
+    // A directory of its own: this module's tests run side by side.
+    settings(cx, &format!("require-tor-{acct}"), acct, policy, on);
     let status = workspace.update(cx, |ws, cx| {
         ws.status = None;
         if let Some(model) = ws.accounts.get_mut(0) {
