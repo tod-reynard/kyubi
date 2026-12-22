@@ -102,6 +102,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [74. Interface zoom](#74-interface-zoom)
   - [82. Image previews](#82-image-previews)
   - [78. Row readers](#78-row-readers)
+  - [86. Copied text](#86-copied-text)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -181,6 +182,7 @@ attempt, successful or not, is recorded in
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
+| 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -488,6 +490,7 @@ existing one:
 | Which grapheme clusters of a text are drawn as emoji, which face each takes from `appearance.emoji` and the platform, and the runs they are drawn in | [50. Emoji presentation](#50-emoji-presentation) | [D133](architecture.md#decision-records) |
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
+| Which parts of a selected stretch of a message's text are copied as text, and which as "(spoiler)" | [86. Copied text](#86-copied-text) | [D207](architecture.md#decision-records) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
@@ -23607,6 +23610,167 @@ avatars overlap (EX-1).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
+### 86. Copied text
+
+**Purpose.** What is copied of a message is what is shown
+([D207](architecture.md#decision-records)): a masked spoiler is copied
+as "(spoiler)", whichever part of it was selected, and none of its text.
+Which parts of a stretch of text are copied as text and which are masked
+is a decision over offsets, so under
+[D15](architecture.md#decision-records) it is the core's, in
+`kyubi-core::copied`. Specified and frozen on 2026-12-22 by the
+verus-specifier (ledger entry "Copied text") and audited the same day
+([D89](architecture.md#decision-records)), with no WRONG and no clause
+changed; proved the same day by the verus-prover (the entry of that name
+with the outcome "verified"). The mutation pass
+([D84](architecture.md#decision-records)) has not run. It is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule),
+since a wrong answer copies a hidden text in clear.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Piece { pub from: usize, pub to: usize, pub masked: bool }
+pub fn copied_pieces(from: usize, to: usize, masks: &[Range<usize>]) -> (pieces: Vec<Piece>)
+    ensures spec_copied(from, to, masks@, pieces@), /* and the clauses below */;
+```
+
+A mask *hides* the offsets from its start up to and without its end, so
+one that ends where it starts, or before it, hides none.
+
+**What the shell supplies** (`kyubi-ui`'s `workspace/rich_rows.rs`:
+`Block::push_shown`, which `masked_text` calls for a whole block and
+`Prepared::said` for a selected part):
+
+- `from` and `to`: byte offsets into one block's text, on character
+  boundaries and at most the text's length. The whole block is 0 and the
+  length. The core knows neither the text nor its length: a `to` past
+  the end gives a last piece past the end, which the shell cannot slice.
+  A selected part comes from gpui-base 1.0.0's text selection
+  (`TextSelectionProjection::ranges()`, read in its `text_selection.rs`
+  on 2026-12-22): one range for a block, or none, with its start before
+  its end, inside the text it was given and on character boundaries. The
+  range arrives when the block is painted, and the callback that copies
+  gets none, so a copy uses the range of the last paint, which may be
+  older than the text;
+- `masks`: the block's spoilers, `Block::spoilers`, where they are
+  masked, and none where the panel has revealed them.
+  **They must be of the text the shell slices, read together with it.**
+  The offsets of the stretch may be older: PC-1 holds for any stretch,
+  so an old one copies the wrong part and leaks nothing, while old masks
+  over a new text would leak. As `push_text` and `trim_end` build them
+  they are non-empty, rising and apart. Two never touch, since
+  `push_text` joins a stretch that runs on from the last one, so two
+  spoilers with nothing drawn between them are one mask and one
+  "(spoiler)". The contract relies on none of this.
+
+For a piece that is not `masked` the shell copies the text at its
+offsets, and for one that is it writes "(spoiler)".
+
+**Properties**, for any `from`, `to` and masks unless one says
+otherwise. PC-1 matters most.
+
+- PC-1. No leak. A text piece holds no offset that any mask hides,
+  however the masks are ordered and whether or not they overlap. Second
+  statement: the literal clause that a text piece ends before each mask
+  or starts after it.
+- PC-2. No text withheld. A masked piece holds only offsets that a mask
+  hides. Second statement: the literal clause on each offset.
+- PC-3. Whole and once. Every offset of the stretch is in exactly one
+  piece, the pieces hold no other offset, none is empty, and they stand
+  in the text's order. Second statement: the literal clauses (an offset
+  is in the stretch exactly when it is in a piece; each piece ends
+  before every later one starts), where `spec_copied` chains the pieces'
+  ends.
+- PC-4. One piece for each spoiler. Where no two masks that hide
+  something overlap, touching ones included, the masked pieces are
+  exactly the parts of the masks that the stretch takes in, one a mask.
+  Second statement: `lemma_pc4_one_piece_for_each_mask`, itself a
+  relation of masks to pieces that `spec_copied` does not speak of.
+- PC-5. Cuts. A copy is cut where text and mask meet and where a mask
+  that hides something starts, and nowhere else. Second statement: the
+  literal clauses (no text piece follows a text piece; a masked piece
+  right after a masked one starts where a mask does; a mask that starts
+  inside the stretch starts a piece).
+- PC-6. Where a piece can end. Each piece starts and ends at `from`, at
+  `to`, or at the start or the end of a mask that hides something. So
+  where all of these are character boundaries every piece can be sliced
+  out of the text. Second statement:
+  `lemma_pc6_pieces_end_on_boundaries`, for any property of offsets.
+- PC-7. Nothing, and text alone. There is no piece exactly when
+  `from >= to`, and exactly one, a text piece of the whole stretch, when
+  it holds something and no mask touches it. Second statement: the
+  literal clauses.
+- PC-8. The list of masks. Their order, repeats, and masks that hide
+  nothing change no answer. Second statement:
+  `lemma_pc8_how_masks_are_listed_is_no_matter`, itself a relation.
+- PC-9. Totality and one answer. The function has no precondition and
+  never panics, and the contract allows exactly one answer. Second
+  statement: the signature and `lemma_pc9_the_answer_is_the_only_one`.
+
+`lemma_pc_spoilers_in_values` (14 stretches, over masks as the shell has
+them) and `lemma_pc_other_masks_in_values` (10, over masks it never has)
+write answers out for PC-1 to PC-5, PC-7 and PC-8.
+
+*Determinacy.* The literal clauses alone fix the answer, without
+`spec_copied`. A stub that gives no piece fails PC-7; one text piece
+fails PC-1; one masked piece fails PC-2; leaving the spoilers out fails
+PC-3.
+
+**Readings chosen**, where D207 is silent:
+
+- **A stretch that ends before it starts holds nothing.** It is not
+  turned round: the shell orders the two ends of a drag, over blocks and
+  messages, before it asks.
+- **An empty stretch inside a spoiler copies nothing**, and not
+  "(spoiler)": the drag took in no part of it.
+- **A masked piece gives the part taken in**, not the whole spoiler's
+  offsets, so that the pieces hold the stretch and nothing else.
+- **Masks that touch are two spoilers**, and give two pieces.
+- **Masks that overlap** are not in the design, and the shell has none.
+  What any of them hides stays hidden, and a new piece starts where a
+  mask starts, so two that overlap give two pieces and two that start
+  together give one.
+- **A mask that ends before it starts hides nothing**, as Rust's `Range`
+  has it. `push_text` makes none.
+
+**The audit's findings.** Two weak and one in doubt, all about what the
+shell is left with:
+
+- *Whether a spoiler is revealed is not an input.* Kept so: a wrong
+  boolean is as easy to pass as a wrong list. The shell reads the masks
+  in one place, `Prepared`'s, for the row's label and for the copy, and
+  a view test copies a masked spoiler and a revealed one.
+- *The assumption about the library named another function, and said the
+  offsets must be new where the masks must.* The text above is the
+  corrected one.
+- *Masks that touch or nest give two pieces where the whole message's
+  copy gives one.* Kept: the shell has neither, and nothing leaks either
+  way.
+
+**Cost.** A note for the prover, no property. `masked_text` runs for a
+row's label and its snapshot, over a body that a stranger wrote: an
+event of 64 KiB has room for about 2,000 spoilers of one letter each
+(estimated from the length of the markup). Looking through all masks for
+each piece would take millions of steps for such a block, where today's
+loop takes one pass. The body should take one pass over masks that are
+rising and apart, and may be slower for others. As proved, it lists the
+masks that hide something in the order of their starts and makes the
+pieces in one pass over that list, up to the first mask that starts at
+`to` or after it. Each mask is put in its place from the list's end, so
+masks that rise take one step each, whether or not they overlap, and
+masks in the opposite order a number of steps that grows with the square
+of their number. Read off the code, not measured. The list is a copy of
+the block's masks, whichever part of the block is asked for.
+
+**Not proved.** That the shell passes the block's spoilers when they are
+masked, offsets of the same text, and no more than the text's length;
+that it writes "(spoiler)" for a masked piece; the space around a pill's
+name, which `push_said` leaves out; the line each block and message
+starts.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -23797,6 +23961,7 @@ island lands.
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
+| Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

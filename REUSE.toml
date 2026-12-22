@@ -47,3 +47,30 @@ path = "crates/kyubi-ui/assets/fonts/OpenMoji.ttf"
 precedence = "override"
 SPDX-FileCopyrightText = "2018-2026 HfG Schwäbisch Gmünd and the OpenMoji contributors"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# The interface's icons, unmodified from lucide-static 1.92.0 (D210;
+# docs/dependencies.md, Bundled icons).
+[[annotations]]
+path = "crates/kyubi-ui/assets/icons/lucide/*.svg"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Lucide Icons and Contributors"
+SPDX-License-Identifier = "ISC"
+
+# Those that Lucide's licence lists as derived from Feather. The last
+# annotation that matches a file is the one that holds.
+[[annotations]]
+path = [
+  "crates/kyubi-ui/assets/icons/lucide/check.svg",
+  "crates/kyubi-ui/assets/icons/lucide/chevron-down.svg",
+  "crates/kyubi-ui/assets/icons/lucide/chevron-right.svg",
+  "crates/kyubi-ui/assets/icons/lucide/clock.svg",
+  "crates/kyubi-ui/assets/icons/lucide/lock.svg",
+  "crates/kyubi-ui/assets/icons/lucide/minus.svg",
+  "crates/kyubi-ui/assets/icons/lucide/plus.svg",
+  "crates/kyubi-ui/assets/icons/lucide/search.svg",
+  "crates/kyubi-ui/assets/icons/lucide/square.svg",
+  "crates/kyubi-ui/assets/icons/lucide/x.svg",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Lucide Icons and Contributors", "2013-present Cole Bemis"]
+SPDX-License-Identifier = "ISC AND MIT"

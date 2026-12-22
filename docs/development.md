@@ -52,7 +52,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `.github/workflows/check.yml`, `check-verus.yml` | Feedback on a push to a working branch; gates nothing |
 | `.github/workflows/on-ci.yml` | Runs any command on a CI machine on request |
 | `.github/workflows/app.yml` | Builds the app `just app-install` installs, after each landing |
-| `.github/workflows/landing-lock.yml` | Deletes `ci/landing` once its landing is over (D142) |
+| `.github/workflows/landing-lock.yml` | Deletes `ci/landing` and the requests `land/*` once their landing is over (D142, D220) |
 | `justfile` | The build, check and harness recipes below |
 | [LICENSE](../LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
 | `.rumdl.toml` | Markdown formatting and lint settings |
@@ -152,10 +152,15 @@ checks (D25), are in
   seeded server for `kyubi-ctl` sessions
   ([testing-and-automation.md](testing-and-automation.md#a-throwaway-local-homeserver)).
 - `just land -F <message file>` checks HEAD on CI as one commit on the
-  latest `origin/master`, updates local `master` first, and then pushes
-  local `master` to `origin/master`
+  latest `origin/master`, in one run with the other features that wait,
+  updates local `master` first, and then pushes local `master` to
+  `origin/master`
   ([testing-and-automation.md](testing-and-automation.md#ci-as-the-gate),
-  D103). `just land-test` tests it and the next.
+  D103, D220). `just land --withdraw` takes the branch's landing back.
+  `just land-test` tests it and the next two.
+- `just merge-records` settles, in a merge that stopped, the conflicts
+  of `TODO.md` and the ledgers where both sides only added entries
+  (D221).
 - `just app-install` installs the app CI built from master for this
   user; `--wait` waits for the build, `--rollback` returns to the
   version before

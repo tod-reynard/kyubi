@@ -5581,3 +5581,14 @@ impl fmt::Debug for crate::readers::Readers {
             .finish()
     }
 }
+
+// A piece of a copy (PC-1 to PC-9): byte offsets and a flag, no text.
+impl fmt::Debug for crate::copied::Piece {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Piece")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("masked", &self.masked)
+            .finish()
+    }
+}

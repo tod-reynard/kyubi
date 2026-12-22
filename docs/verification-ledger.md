@@ -43065,3 +43065,225 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   read ones do not. `covers` asks it only of a `tighten-only` setting,
   the one merge kind whose steps read the anchor, and there the
   stand-in's own step sets it.
+
+### 2026-12-22, Copied text, not verified
+
+- **Component and properties**:
+  [86. Copied text](verification.md#86-copied-text), a new component,
+  PC-1 to PC-9, in a new module, `kyubi-core::copied` (`copied_pieces`
+  and `Piece`), from [D207](architecture.md#decision-records).
+  Attempted: all nine, specified and frozen with a stub body. Not
+  audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D207 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. Prover: not yet.
+
+- **Size**: `copied.rs`, 428 lines: one struct, nine closed
+  specification functions (three of them for the examples), six lemmas
+  with empty bodies and one exec function, a stub that gives no piece. A
+  `Debug` impl in `fmt.rs`.
+
+- **Effort**: one session. One Verus run on the frozen text,
+  `check-verus.yml` run 51018680929, the whole crate with
+  `--no-cheating`: 5,316 verified, 7 errors, each a postcondition of the
+  stub or of one of the six empty lemmas, none of names, types or
+  triggers. Clippy on the workspaces changed was clean (`check.yml` run
+  51018680928); that run's format check refused the layout of three
+  places in `copied.rs`, which the next commit corrects by layout and by
+  moving two comments, with no clause changed.
+
+- **Exec bugs a failed proof exposed**: none. The body is not written.
+
+- **Second statements**: the contract starts with `spec_copied`. PC-1,
+  PC-2, PC-3, PC-5 and PC-7: literal clauses of `copied_pieces`. PC-4:
+  `lemma_pc4_one_piece_for_each_mask`. PC-6: a literal clause and
+  `lemma_pc6_pieces_end_on_boundaries`. PC-8:
+  `lemma_pc8_how_masks_are_listed_is_no_matter`. PC-9: the signature and
+  `lemma_pc9_the_answer_is_the_only_one`. For PC-1 to PC-5, PC-7 and
+  PC-8 also `lemma_pc_spoilers_in_values` and
+  `lemma_pc_other_masks_in_values`, 24 stretches written out.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  ran none. Each misreading's answers were compared outside Verus, in
+  Python, with the clauses, PC-4's lemma and the examples, and the
+  statements named are among those that refused it. Misreadings, applied
+  to the body and to `spec_masked`, `spec_mask_starts`, `spec_cut` or
+  `spec_copied` together:
+  - (1) PC-2, the offset a mask ends before is hidden too: PC-2's
+    clause;
+  - (2) PC-1, the offset a mask starts at is not hidden: PC-1's clause;
+  - (3) PC-1, a spoiler is masked only when the stretch takes in all of
+    it: PC-1's clause and the examples 4 to 7, 0 to 5 and 5 to 10;
+  - (4) PC-1, a spoiler is masked only when its start is taken in:
+    PC-1's clause and the example 5 to 10;
+  - (5) PC-1, only the first mask read: PC-1's clause;
+  - (6) PC-1, of overlapping masks the one that started last decides:
+    PC-1's clause and the examples of overlapping masks;
+  - (7) PC-4, touching masks give one piece: PC-4's lemma, PC-5's clause
+    on a mask's start and the example of two that touch;
+  - (8) PC-5, a cut where a mask ends inside another: PC-5's clause on a
+    masked piece after a masked one;
+  - (9) PC-5, a mask that hides nothing cuts the one around it: the same
+    clause, PC-6's and the example 0 to 9 all masked;
+  - (10) PC-2, a mask that ends before it starts hides what lies
+    between: PC-2's and PC-7's clauses;
+  - (11) PC-3, a masked piece gives the whole spoiler's offsets: PC-3's
+    clause on each offset;
+  - (12) PC-7, a stretch that ends before it starts is turned round:
+    PC-7's clause and the example 9 to 2;
+  - (13) PC-7, an empty stretch inside a spoiler gives a masked piece:
+    PC-7's clause;
+  - (14) PC-3, the masked parts are left out of the answer: PC-3's
+    clause.
+
+  Slips, the body alone:
+  - (15) the shell's loop as it was, cut to the stretch, which takes the
+    masks as rising and apart: refused for masks out of order, by PC-1's
+    clause;
+  - (16) the text after the last mask dropped: PC-3's clause;
+  - (17) a mask that starts before `from` skipped: PC-1's clause;
+  - (18) an empty text piece pushed before a mask at `from`: PC-3's
+    clause that a piece holds something;
+  - (19) `masked` the wrong way round: PC-1's and PC-2's clauses.
+
+- **Second check**: the row "Copied text" of
+  *Property tests in the shell*: not built. A `TODO.md` item, "The
+  copied text's property test", for neither Verus role. One unit test in
+  `rich_rows.rs` covers one whole block, which is partial.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed. `vstd`
+  specifies `Range`.
+
+- **Spec review**: checked by the specifier against D207 and the brief
+  of the session that wrote it. The properties were written before the
+  shell's code was read; one difference was found, that `push_text`
+  joins spoilers that touch, where the brief said two may touch (section
+  86, *What the shell supplies*). A transcription of the specification
+  in Python, not kept, was compared with an answer painted offset by
+  offset, for all 47,988 inputs with offsets below six and up to two
+  masks: `spec_copied`, the literal clauses and PC-4's lemma hold of
+  every answer. For 2,628 of them every way to cut and mark the stretch
+  was tried: `spec_copied` allows one answer, and so do the literal
+  clauses without it. The 24 examples hold. The callers are
+  `masked_text` and `Prepared::said` in `kyubi-ui`'s
+  `workspace/rich_rows.rs`, planned for the same change and not written.
+  On the high-stakes list since this entry; the owner has not read the
+  top-level statements. The verus-auditor (D89), a fresh subagent
+  session that had not written the spec, audited the frozen commit the
+  same day: no WRONG, two WEAK and one DOUBT, all answered in section 86
+  without a change to a clause. The properties were frozen with the
+  prefix `CP-` and renamed `PC-` before the proof, since the unlanded
+  command palette, component 65, has that prefix.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and the lemmas, the verus-prover's; what
+  the shell does with the pieces (section 86, *Not proved*).
+
+- **Notes**: until the proof lands the stub gives no piece, so a caller
+  copies nothing. Section 86's *Cost* asks the body for one pass over
+  masks as the shell has them.
+
+### 2026-12-22, Copied text, verified
+
+- **Component and properties**:
+  [86. Copied text](verification.md#86-copied-text), PC-1 to PC-9, in
+  `kyubi-core::copied`, against the spec frozen in `54c9a4bc`. Proved:
+  all nine, the whole contract of `copied_pieces` and its six lemmas.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry "Copied text, not verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D207 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model, no escalation to
+    the specifier.
+
+- **Size**: `copied.rs` grows from 428 to 1,298 lines; the diff removes
+  only the stub's two lines. Counted by a script (not committed) over
+  the formatted file, as non-blank, non-comment lines: 92 exec (15
+  before), 99 specification (63 before), 782 proof functions (178
+  before) and 112 contracts, invariants and proof blocks of exec
+  functions (48 before). Ratio of the rest to exec about 10.8 to 1. New:
+  four private exec functions, five private specification functions and
+  23 private lemmas, seven of them only for the stretches written out.
+
+- **Effort**: one session of about an hour and a quarter, most of it
+  waiting for CI. Failed runs, all for the resource limit and none for a
+  wrong statement:
+  - `check-verus.yml` run 51024793356, the first: 5,348 verified, 1
+    error. `copied_pieces` held the proofs of all its literal clauses in
+    its own body.
+  - Run 51026411371, with those proofs in five lemmas: 5,352 verified, 2
+    errors, `copied_pieces` again and `lemma_pc_spoilers_in_values`,
+    which had gone through in the run before.
+  - Runs 51027535444 and, on the module alone, 51027531523: 1 error,
+    `copied_pieces`. The lemmas of values had been given
+    `hide(spec_copied)`.
+  - `on-ci.yml` run 51027899941 then tried eight variants of
+    `copied_pieces` and gave the cause: 264 million rlimit units with
+    `spec_copied` unfolded beside the literal clauses, 0.2 million with
+    it hidden.
+
+  Run 51028776654, commit `e2e264a6`: the first whole pass, 5,356
+  verified, 0 errors. Three rounds of trimming on the module alone, one
+  hint at a time (`on-ci.yml` runs 51028773595, 51032658908 and
+  51035097152), took out some 60 assertions, choices and lemma calls,
+  the branches they left empty, and three lemmas nothing called any
+  more. The gate on the final text, `check-verus.yml` run 51036789650 on
+  commit `c75006ad`: `just verus kyubi-core`
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+  5,353 verified, 0 errors, and `just erase kyubi-core` clean; the
+  `check.yml` run of the same commit had the API scan, `verusfmt` and
+  clippy clean. The module takes about 16 million rlimit units, the
+  heaviest function 3.6 million of its 30.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: a `TODO.md` item, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `Vec::insert`, a `Range` built
+  with `..` and `hide` in an exec function verified as written.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires` or `ensures`, found no statement
+  false, and noticed no slip or misreading that the spec lets through.
+  The owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part is in
+  section 86's *Not proved*.
+
+- **Notes**: `rising_masks` lists the masks that hide something by their
+  starts, and PC-8's lemma carries the answer back to the masks as
+  given, so the lemma that states the property is also what lets the
+  body sort. The pass, `pieces_over`, keeps how far the masks read so
+  far hide (`reach`); its invariant is `spec_copied` itself for the
+  stretch up to the last start, with `spec_walked` for what is known of
+  the masks. A list that is not rising takes a number of steps that
+  grows with the square of its length, which no list of the shell's is.

@@ -21,6 +21,8 @@ mod composer_tests;
 mod conflict_tests;
 #[cfg(test)]
 mod contrast_tests;
+#[cfg(test)]
+mod copied_tests;
 mod device_px;
 mod emoji;
 pub mod features;
@@ -42,6 +44,7 @@ pub mod palette;
 mod picture;
 #[cfg(test)]
 mod rich_text_tests;
+mod scroll;
 pub mod secret_clipboard;
 pub mod settings;
 pub mod settings_editor;

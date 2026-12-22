@@ -40,6 +40,8 @@ use crate::palette::Listing;
 pub(super) struct TimelineUi {
     /// The selected row.
     pub(super) selected: Option<RowKey>,
+    /// Where the pointer is among the rows.
+    pub(super) pointed: Pointed,
     /// The row the composer's next message replies to, whether the user
     /// confirmed acting on it, and the context of the panel it was selected
     /// in (the send-as check's relation, SA-5).
@@ -60,6 +62,53 @@ pub(super) struct TimelineUi {
     /// The `details` blocks shown open, by row and place among the row's
     /// `details` (`timeline::ToggleDetails`, D139).
     pub(super) details: std::collections::HashSet<(RowKey, usize)>,
+}
+
+/// Where the pointer is among a timeline panel's rows. The buttons lie over
+/// their row and take the pointer from it, so the pointer is on the row or
+/// on its buttons, never on both, and leaving one for the other is not
+/// leaving the message.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Pointed {
+    row: Option<RowKey>,
+    buttons: Option<RowKey>,
+}
+
+/// What of a message the pointer reached or left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PointedAt {
+    Row,
+    Buttons,
+}
+
+impl Pointed {
+    /// The message the pointer is at.
+    pub(super) fn message(self) -> Option<RowKey> {
+        self.buttons.or(self.row)
+    }
+
+    /// The pointer reached `at` of message `key` (`over`) or left it.
+    /// Whether another message is pointed at now.
+    ///
+    /// Reaching a row forgets another row's buttons: buttons that are gone
+    /// before the pointer leaves them, with their row scrolled away, never
+    /// say so.
+    pub(super) fn moved(&mut self, at: PointedAt, key: RowKey, over: bool) -> bool {
+        let before = self.message();
+        let slot = match at {
+            PointedAt::Row => &mut self.row,
+            PointedAt::Buttons => &mut self.buttons,
+        };
+        if over {
+            *slot = Some(key);
+        } else if *slot == Some(key) {
+            *slot = None;
+        }
+        if over && at == PointedAt::Row && self.buttons != Some(key) {
+            self.buttons = None;
+        }
+        self.message() != before
+    }
 }
 
 /// What the user does with a row, as the panel carries it out.
@@ -298,11 +347,17 @@ impl Workspace {
     }
 
     /// `timeline::CopyText`: puts the selected message's text on the
-    /// clipboard, with its spoilers masked as a quote has them.
-    pub(super) fn copy_text(&mut self, cx: &mut Context<'_, Self>) {
+    /// clipboard, with its spoilers masked as a quote has them, or the
+    /// selected text where that takes in some of the message (D207).
+    pub(super) fn copy_text(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(row) = self.chosen_row(cx) else {
             return;
         };
+        let panel = self.layout.focused_panel().raw();
+        if let Some(text) = self.selected_in(panel, row.key, window, cx) {
+            self.copied_selection(&text, cx);
+            return;
+        }
         self.status = Some(match &row.content {
             RowContent::Message { body } => {
                 let text = self.masked_body(&row, body);

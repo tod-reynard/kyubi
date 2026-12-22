@@ -471,10 +471,13 @@ Windows, runs `just test-ui` a second time with `ITERATIONS=50`, so
 every `#[gpui::test]` of `kyubi-ui` and the feature crates, the async
 wiring tests among them, runs under 50 seeds of the test dispatcher
 (locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
-one). The accessibility contract test is not built: gpui-base's query
-helpers need its `test-support` feature, which `cargo deny` refuses, and
-they see only elements that call `.test_support()`, which no kyubi view
-does ([TODO.md](../TODO.md), the in-process contract layer;
+one). Since 2026-12-22 the dev profile optimizes GPUI and its component
+crates, which halves the time these tests take
+([D222](architecture.md#decision-records)). The accessibility contract
+test is not built: gpui-base's query helpers need its `test-support`
+feature, which `cargo deny` refuses, and they see only elements that
+call `.test_support()`, which no kyubi view does ([TODO.md](../TODO.md),
+the in-process contract layer;
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### 5. Property and model-based tests
@@ -3289,7 +3292,10 @@ path, and it is reviewed under
   ([verification.md §19](verification.md#19-data-root-and-the-automation-gate),
   AG-5 to AG-8). The OS-channel subcommands run in `kyubi-ctl`, which
   the permit cannot reach: the endpoint answers them with a flag it
-  derives from a permit for the OS tree.
+  derives from a permit for the OS tree. Since 2026-12-22 the copies
+  that `do`, `keys` and `type` set off ask the same question, since what
+  is copied can be read from the clipboard
+  ([D156](architecture.md#decision-records)).
 - **Never against real accounts.** The endpoint's start gate, the
   isolated data root, the fixture credential store and the harness
   allowlist in the core mean that a dev build under automation does not
@@ -3775,10 +3781,13 @@ alone:
 alone compiles nothing. Neither run gates anything, and nobody waits for
 them. They are there so that an agent hears of broken code while it
 works and not from the gate. They leave out Windows-only code, the
-tests, rustdoc, `fuzz/` and the end-to-end tiers. Type checking starts
-from the dependencies' cache on a fresh machine each time, so kyubi's
-own crates are checked whole; with 30 s for all of them, keeping their
-incremental state between runs was judged not worth its download.
+tests, `fuzz/` and the end-to-end tiers. Since 2026-12-22 `check.yml`
+also builds the documentation of the workspaces that changed and runs
+the inventory test of `kyubi-e2e`: both had stopped landings that no
+check of the branch had warned of. Type checking starts from the
+dependencies' cache on a fresh machine each time, so kyubi's own crates
+are checked whole; with 30 s for all of them, keeping their incremental
+state between runs was judged not worth its download.
 
 ### Anything else on CI
 
@@ -3809,14 +3818,23 @@ them, so do not start many together.
 
 ### CI as the gate
 
-**Decided** ([D93, D103, D142](architecture.md#decision-records),
-2026-12-17 to 2026-12-21, superseding D76 of 2026-12-12 and D72 of
-2026-12-06). Every commit on `origin/master` passed `gate` as that same
-commit, except a Verus feature's frozen spec, which lands right under
-its proof (D71), and local `master` is updated before `origin/master` is
-pushed.
+**Decided**
+([D93, D103, D142, D220, D221](architecture.md#decision-records),
+2026-12-17 to 2026-12-22, superseding D76 of 2026-12-12 and D72 of
+2026-12-06). Whatever commit `origin/master` is moved to passed `gate`
+as that same commit. A commit below it that landed in the same run was
+checked together with those above it: another feature of the batch
+(D220), or a Verus feature's frozen spec, which lands right under its
+proof (D71). Local `master` is updated before `origin/master` is pushed.
 
-`just land -F <message file>` (`scripts/land.py`) lands HEAD:
+Until 2026-12-25, 00:00 UTC, features that wait share a run, as the
+owner allowed for those days (D220). From then on `just land` gives each
+feature a run of its own again, by itself: what the steps below say of
+requests, of other features and of halving a run no longer applies, and
+every commit on master has passed `gate` as itself, a frozen spec aside.
+
+`just land -F <message file>` (`scripts/land.py`, and
+`scripts/land_together.py` while features share a run) lands HEAD:
 
 1. It checks local `master` before taking the lock: when landing from
    another branch, local `master` must be an ancestor of `origin/master`
@@ -3824,26 +3842,41 @@ pushed.
    changes to tracked files. It then merges HEAD into the latest
    `origin/master` with `git merge-tree` and makes one commit of the
    result, in the object database alone: the landing worktree and its
-   branch stay as they are. A conflict or a dirty or diverged local
-   `master` ends it here.
+   branch stay as they are. Entries both sides added to TODO.md and the
+   ledgers are merged ([D221](architecture.md#decision-records)). Any
+   other conflict, or a dirty or diverged local `master`, ends it here.
+   The landing is announced as a request, the branch `land/<branch>`: a
+   commit on HEAD with the landing's message and no files, so that no
+   workflow runs for it.
 2. It pushes that commit to `ci/landing`, which the server accepts only
-   if the branch does not exist. The branch is the lock: while another
-   thread holds it, the script waits, then starts again at 1 from the
-   new master. A lock left behind is taken over by moving the branch to
-   the new landing's commit: at once when the lock's commit is on master
-   already, and otherwise when its CI runs have been over for 30
-   minutes, since its thread then died. A landing whose script was cut
-   off goes on with the CI run it has when the same command is run
-   again, as long as HEAD, the message and master are the same.
+   if the branch does not exist, with a commit on top for each other
+   request that waits and merges, the oldest first, six features at most
+   ([D220](architecture.md#decision-records)). The branch is the lock:
+   while a run without this feature holds it, the script waits, then
+   starts again at 1 from the new master; when a run holds this feature,
+   whoever started it, the script waits for that run. A lock left behind
+   is taken over by moving the branch to the new landing's commit: at
+   once when the lock's commit is on master already or CI failed on it,
+   and otherwise when its CI runs have been over for 30 minutes, since
+   its threads then died. A landing whose script was cut off goes on
+   when the same command is run again, as long as HEAD and the message
+   are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
-   started them. The first failure ends it, with the command that prints
-   the failed job's log.
+   started them. The first failure ends the run, with the command that
+   prints the failed job's log. If the feature was alone in it, the
+   landing has failed. Otherwise the next run takes at most half of the
+   features of the one that failed, and so on until the culprit is
+   alone; its landing fails, and the others go on.
+   `just land --withdraw` takes a feature out, for an agent that sees in
+   the log that it is at fault.
 4. It re-checks local `master`, updates local `master` to the checked
    commit first (fast-forwarding its checked-out worktree if any, or
    resetting with `--keep` when landing directly from `master`), and
    only then pushes `refs/heads/master:refs/heads/master` to `origin`
-   (rolling local `master` back if the push fails). It deletes
-   `ci/landing`, which it also does when anything above fails.
+   (rolling local `master` back if the push fails). Every script whose
+   feature is in the run does this, and the first one's push counts. It
+   deletes `ci/landing` and its request, which it also does when its
+   feature fails alone.
 
 **Who frees the lock** ([D142](architecture.md#decision-records),
 2026-12-21). `just land` deletes `ci/landing` where the machine may
@@ -3851,11 +3884,12 @@ delete branches. A cloud session's git proxy lets it push but not
 delete, so `.github/workflows/landing-lock.yml` does the same on GitHub:
 on each push to master, and when a workflow run on `ci/landing` ends, it
 runs `scripts/land.py --free`, which deletes the branch if its commit is
-on master or CI failed on it. Nobody has to delete the branch by hand. A
-failure in `ci` frees it when that whole run has ended, which can be
-later than `just land` gave up. A commit that passed but never landed
-keeps the lock until the next landing takes it over, 30 minutes after
-its runs ended.
+on master or CI failed on it, and the requests `land/*` that have landed
+or were withdrawn. Nobody has to delete a branch by hand. A failure in
+`ci` frees it when that whole run has ended; a landing that waits does
+not wait for that, and takes the lock over at the first failure. A
+commit that passed but never landed keeps the lock until the next
+landing takes it over, 30 minutes after its runs ended.
 
 It takes as long as CI's slowest gating job, so it runs in the
 background. `just land-test` tests it against a throwaway repository. A
@@ -3868,10 +3902,11 @@ Documentation alone runs the `fmt` job only: Markdown, skills, REUSE and
 the inventory test of `kyubi-e2e`, the one test that reads documents
 (`docs/implementation/rust.md` and `docs/privacy-and-security.md`),
 which `rustc` builds alone in seconds. A commit that reaches master
-having passed on `ci/landing` runs nothing more there, unless a lockfile
-or the toolchain changed or one of master's caches is missing:
-rust-cache saves caches only on master, since a run restores only its
-own branch's caches and the default branch's (GitHub's
+having passed on `ci/landing` runs nothing more there, unless a
+lockfile, a workspace's `Cargo.toml` or the toolchain changed or one of
+master's caches is missing: rust-cache saves caches only on master,
+since a run restores only its own branch's caches and the default
+branch's (GitHub's
 [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
 read 2026-12-06).
 

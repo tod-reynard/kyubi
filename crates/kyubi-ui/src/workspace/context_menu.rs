@@ -25,6 +25,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, anchored, div,
     point, prelude::FluentBuilder as _, px,
 };
+use gpui_base::ElementExt as _;
 use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_matrix::account::rows::{RowContent, RowKey};
 
@@ -531,7 +532,14 @@ impl Workspace {
         }
         items.line();
         if readable {
-            items.on_chosen("copy", "Copy text", accounts::CopyText);
+            let part = self.picked.takes_in(panel, key);
+            let label = if part {
+                "Copy selected text"
+            } else {
+                "Copy text"
+            };
+            items.on_chosen("copy", label, accounts::CopyText);
+            items.on_chosen("select_text", "Select text", accounts::SelectText);
         }
         items.on_chosen(
             "link",
@@ -956,7 +964,9 @@ impl Render for ContextMenu {
             .on_action(cx.listener(|this, _: &actions::SelectPrev, _, cx| this.step(false, cx)))
             .on_action(cx.listener(|this, _: &actions::Confirm, w, cx| this.confirm(w, cx)))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
-            .children(rows);
+            .children(rows)
+            // Its entries act on the selected text.
+            .keep_text_selection("keep-text");
         anchored()
             .position(self.at)
             .snap_to_window_with_margin(px(MARGIN))

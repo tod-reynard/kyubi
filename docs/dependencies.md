@@ -424,6 +424,35 @@ view will when kyubi has one.
 | Twemoji | `Twemoji.ttf` | Twemoji v17.0.3 (Emoji 17.0) SVGs from [jdecked/twemoji](https://github.com/jdecked/twemoji), built as a COLRv0 font by `scripts/build-twemoji-font.sh` with nanoemoji 0.16.0, since no current font build exists, with `U+FE0F` mapped to an empty glyph, then fitted by `scripts/fit-emoji-font.py --em 1120 --advance 1540` (D211): glyphs spaced as an emoji face spaces them, and the flags of England, Scotland and Wales mapped to private code points too; SHA-256 `66673acd63c67d3d46d99d54f3bbb855e8d6b48337c0a37f25a536c661db0817` | [CC-BY-4.0](../LICENSES/CC-BY-4.0.txt), which the FSF lists as compatible with every version of the GPL | 1.79 MB | Twitter, Inc and other contributors (2014 to 2021); Jason Sofonia, Justine De Caires and other contributors (since 2022) |
 | OpenMoji | `OpenMoji.ttf` | OpenMoji 17.0.0's `OpenMoji-color-glyf_colr_0.ttf` from [hfg-gmuend/openmoji](https://github.com/hfg-gmuend/openmoji) (tag `17.0.0`; SHA-256 `8376fee074649ece235faba0d157d851f3d93632f0540ad1165feba1aba9ba37`), its name table changed by `scripts/rename-openmoji-font.py` to family "OpenMoji", style "Regular", without the weight-width-slope family "OpenMoji Color" (names 21 and 22) by which DirectWrite finds the released face (B93), then fitted by `scripts/fit-emoji-font.py` (D211): 1,008 ligatures added for the sequences spelled without `U+FE0F`, and the same three flags mapped; its drawings and widths unchanged. SHA-256 `f775070462aaed8fbe8f4d125140cb91ad9d8db3cad1112ba3cf5ba8536358c7` | [CC-BY-SA-4.0](../LICENSES/CC-BY-SA-4.0.txt), which may be used one way in GPLv3 work ([Creative Commons, 2015](https://wiki.creativecommons.org/wiki/ShareAlike_compatibility:_GPLv3)); kyubi is GPL-3.0-or-later | 2.69 MB | HfG Schwäbisch Gmünd and the OpenMoji contributors |
 
+### Bundled icons
+
+The interface's icons ([D210](architecture.md#decision-records)), added
+2026-12-22, are unmodified files of
+[Lucide](https://github.com/lucide-icons/lucide) in
+`crates/kyubi-ui/assets/icons/lucide/`, compiled into the binary by
+`kyubi_ui::assets`. Kyubi's own mark, `kamon.svg` beside them, is not
+Lucide's.
+
+| Item | Value |
+|---|---|
+| Release | `lucide-static` 1.92.0 on npm, published 2026-12-15; 1.95.0 of 2026-12-22 was younger than the workspace's seven-day cooldown and has the same drawings of these icons (compared 2026-12-22) |
+| Checksum | the package's `integrity` on npm, compared 2026-12-22: `sha512-MEcHLzHewcNABIscsl7c/t9gFpx4SFsCaAE/S0oHBc/oD3+0+Xig6gDMyJNzR+gSoNd5GrPr8IAIrldXKpA49A==` |
+| Licence | [ISC](../LICENSES/ISC.txt), "Copyright (c) 2026 Lucide Icons and Contributors"; the icons that Lucide's licence lists as derived from Feather also [MIT](../LICENSES/MIT.txt), "Copyright (c) 2013-present Cole Bemis". `REUSE.toml` names which |
+
+To add an icon:
+
+1. Find it on [lucide.dev](https://lucide.dev/icons/) and copy
+   `icons/<name>.svg` from the release above, unchanged. A name the
+   release lacks is an old one or a newer one: look for the drawing's
+   current name first.
+2. Add a line to `icons!` in `crates/kyubi-ui/src/assets.rs`, a name for
+   what the icon is for and `"lucide/<name>"`.
+3. If the package's `LICENSE` lists the icon as derived from Feather,
+   add its path to the second Lucide entry in `REUSE.toml`.
+
+An upgrade replaces every file from one newer release, and changes this
+table with them.
+
 ### gpui\_tokio (vendored)
 
 **Proposed.** The [crate map](architecture.md#crate-map) lists Zed's

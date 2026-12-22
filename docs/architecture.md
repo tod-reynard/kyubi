@@ -2701,7 +2701,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 for 2026-12-22 to 2026-12-24)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -5043,6 +5043,45 @@ beside the log already show, and made the log useless for telling which
 room or server a failure was about. Keeping the redacted form as the
 default one means a new reader of the ring cannot leak by omission.
 
+### D156. Automation copies nothing from real accounts (accepted)
+
+The owner decided on 2026-12-22 ([Q440](open-questions.md#for-the-user))
+that an agent driving a development build must not be able to copy the
+log or messages out of real accounts. The endpoint shows none of that
+text, but the clipboard is one an agent can read. This amends D155's
+"What an agent can still learn".
+
+It is a second lock. The start gate already keeps the endpoint off every
+root that holds an account outside the harness (AG-1, AG-2), and an
+account outside it cannot be added there. As with each reveal, the copy
+asks again, so a fault in the gate does not by itself give anything
+away.
+
+- **The rule.** Input sent through the endpoint (`do`, `keys`, `type`)
+  copies only where the core would let the endpoint show a snapshot's
+  text in clear (`may_reveal`, AG-5): in a fixture session. Elsewhere
+  each copy is refused with "automation may not copy from real
+  accounts", and `do` answers `Refused`.
+- **Which copies.** All of them: the log's, redacted or not, a message's
+  text and source, a permalink, a link, the recovery key, and a text
+  field's copy and cut, since a field can hold a message being edited.
+  One rule at the clipboard needs no list of actions to keep up to date.
+- **Whose input.** The refusal lasts for the request, a few
+  milliseconds. A key sequence still waiting for its next key when the
+  request ends is dropped, so that nothing of it runs later. The user's
+  own copies at any other time are made as before.
+- **Which accounts.** Those the window holds and those removed from it
+  since it opened, because the log still holds their records. The same
+  now goes for every other reveal of the endpoint. The question is asked
+  as for a snapshot's text; the conditions are the same for every kind
+  (AG-8).
+- **What it does not cover.** The operating system's accessibility tree
+  could press a copy button, but `kyubi-ctl a11y` reads and presses only
+  in a fixture session. An agent with a shell can use any other tool of
+  the user's to press keys in the window; this rule is about kyubi's own
+  endpoint. The snapshot's rows still stand in the order the table is
+  sorted by, which tells little.
+
 ### D160. A dock is not closed or split as the centre's groups are (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-21 that the navigator's sidebar and the
@@ -5598,6 +5637,74 @@ the owner reported on 2026-12-21, such as no right-click menus, dividers
 that the mouse could not drag and buttons that did not name their keys,
 came from designing for one side at a time.
 
+### D206. A message's buttons show under the pointer, and lists have scroll bars (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 that what any chat app does by mouse work
+here too. This record is what shows without a key being pressed.
+
+- **Buttons.** The message the pointer is at shows its buttons, whether
+  it is selected or not, and pointing selects nothing. A press on one
+  acts on its message and selects it. The selected message keeps its
+  buttons as before, each with its key and its name. Those of a message
+  that is only pointed at are icons, with the name and the key in the
+  tooltip (**proposed**): a key drawn on them would be wrong, since keys
+  act on the selected message.
+- **Scroll bars.** Each list that scrolls has a bar down its right edge
+  that a drag moves. It is gpui-component's, so it shows as the system
+  shows its own: always, while the pointer is at the edge, or while
+  scrolling. It lies over the list and takes no width from it. A press
+  on the bar beside its thumb moves the list there.
+- **Keys.** Selecting a message shows its buttons, and each list's own
+  keys scroll it. Hint mode labels the buttons of the message pointed at
+  like any others, and labels no scroll bar.
+- **A list that grows past its panel scrolls.** The thread list and the
+  space browser cut off what did not fit. They scroll, and a selection
+  that a key moves is brought into view.
+
+Reason: until now a message had to be selected before anything could be
+pressed on it, which nothing on the screen said, and a long history
+could be crossed only by the wheel or the keys.
+
+### D207. Dragging over messages selects their text (accepted; the choices listed as proposed are proposed)
+
+The owner asked for it on 2026-12-22, with D206.
+
+- **Where.** The text of a message in a timeline, a thread and an event
+  panel. A double click selects a word, a triple click a line, and a
+  click with `shift` extends, as everywhere else. A selection stays in
+  the list it began in and may take in several messages (**proposed**).
+  It ends when the message at one of its ends is scrolled so far that it
+  is no longer drawn.
+- **What is copied is what is shown.** A masked spoiler is copied as
+  "(spoiler)", as the whole message's copy has it, whichever part of it
+  the drag took in, and none of its text. Once revealed it is copied as
+  text. A pill is copied without the space around its name. Each block
+  and each message starts a line. The core decides which parts of a
+  selected stretch are text and which are masked (component 86 of
+  [verification.md](verification.md)).
+- **What copies it.** `ctrl-c` (`cmd-c`) copies the selection from
+  anywhere, the composer included when nothing is selected in it. With
+  no selection and the keys on a timeline's messages it copies the
+  selected message (**proposed**). `timeline::CopyText` (`y`, and
+  *Copy text* in the menu) copies the selection when it takes in some of
+  the selected message, and the whole message otherwise; the menu says
+  which.
+- **A drag presses nothing.** A drag that selected text and ends on the
+  link, the spoiler or the summary it began on does not press it. A
+  click still selects its message, and the keys act on the messages
+  (D99).
+- **Keys.** `timeline::SelectText` (`shift-v`) opens the selected
+  message's text read-only under the messages, with its spoilers masked.
+  The text field's own keys select in it, `y` or `enter` copies the
+  part, or all of it when none is selected, and closes it, and `escape`
+  closes it.
+
+The selected text is kept in memory for as long as it is drawn. It is in
+no log and no snapshot. A copy is a plain one, as a message's is.
+
+Reason: copying a phone number or an address out of a message meant
+copying all of it and cutting it down elsewhere.
+
 ### D211. The bundled emoji fonts are fitted to the text around them and to DirectWrite (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-22 that emoji stand too close together in
@@ -5685,3 +5792,130 @@ Reason: the owner's report. A list that holds everything, most of it
 inert where it is read, teaches the reader that the palette does not
 work. The table costs a line for each new action, and buys a title
 written for a reader rather than cut from a doc comment.
+
+### D210. The interface's icons are Lucide's (accepted)
+
+The owner chose it on 2026-12-22, from the comparison of icon sets in
+[the research of 2026-12-21](research/2026-12-21-emoji-and-icon-sets.md)
+and a check that Lucide has a drawing for each icon kyubi uses. It
+supersedes the icons that came with D91's design, which a coding agent
+drew for kyubi, and D138's sentence that the pencil, key and clock are
+drawn by contributors.
+
+- **Every icon but the mark.** Each `Icon` that `kyubi-ui` draws is a
+  file of Lucide's. The nine-stroke mark (D129) stays kyubi's own.
+- **The files are not changed.** They are copied from one release of
+  `lucide-static`, under Lucide's names, into
+  `crates/kyubi-ui/assets/icons/lucide/`. The code names an icon by what
+  it is for (`Icon::Members`), and one table in `assets.rs` says which
+  drawing that is. A new icon is taken from the same release
+  ([how](dependencies.md#bundled-icons)); none is drawn by hand while
+  Lucide has one that fits.
+- **A heavier stroke.** Lucide draws a stroke of 2 on a grid of 24. Most
+  of kyubi's icons are 11 to 15 pixels, where that is about one pixel
+  and looks faint, so `assets.rs` gives GPUI each file with a stroke of
+  2.4, about the weight of the icons before.
+- **No choice of sets yet.** The owner also raised switchable icon
+  themes on 2026-12-21. This record gives one better default and no
+  setting; [TODO.md](../TODO.md) holds the question of a second set, and
+  the table in `assets.rs` is where one would go.
+
+Reason: one set drawn by one project to one set of rules reads better
+than icons made one at a time, has a drawing ready for each new button,
+and is the set gpui-component's own widgets ask for by name. Its licence
+(ISC, and MIT for the drawings that come from Feather) is compatible
+with the GPL.
+
+### D220. Features that wait land in one CI run (accepted)
+
+On 2026-12-22 about ten finished branches waited, landings went one at a
+time, and one took 25 to 43 minutes. The owner asked for as much work as
+possible in the days that followed, so the queue would only have grown.
+It amends D93, under which a landing checked one feature, and the owner
+accepted that on 2026-12-22 for the days until 25 December alone.
+
+- **It ends by itself.** From 2026-12-25, 00:00 UTC, `scripts/land.py`
+  lands one feature a run, as before. A run that is going by then ends
+  as it began. `scripts/land_together.py` holds what only shared runs
+  need, and goes after that day ([TODO.md](../TODO.md)).
+- **A landing is a request.** `just land` pushes `land/<branch>`, a
+  commit on the branch's head with the landing's message and no files,
+  so that no workflow runs for it. Whoever finds `ci/landing` free puts
+  the waiting requests there as one commit each, up to six, and CI
+  checks the last. Nobody coordinates: every script watches the run its
+  feature is in, and the first to see it pass pushes master, so a
+  feature lands although the machine that asked is gone.
+- **What is checked stays the same.** Every job runs, on the exact
+  commit master moves to. What changes is what is known of the commits
+  below it: they passed the full run together with what landed on top of
+  them, not alone. A bisection can meet such a commit that fails by
+  itself; the features of one run are then told apart by hand.
+- **A batch that fails is halved.** The next run takes at most half of
+  its features, then half of those, until the culprit is alone. Its
+  landing fails as before and the others land. A batch of six with one
+  culprit costs two or three failed runs, and a failed run ends at its
+  first failure. If a feature of the batch is withdrawn, it takes the
+  blame, and the others may share a run again.
+- **Six at most**, since a larger batch fails more often and takes more
+  runs to take apart. Six is a guess, to be changed by what the queue
+  shows.
+
+Rejected: checking several landings at once, each on top of the one
+before, as GitHub's merge queue does. GitHub runs at most 20 jobs at
+once for this account and a full run is 14, so two runs side by side
+take about as long as two in a row. The merge queue itself needs pull
+requests, which D93 decided against, and GitHub's documentation offers
+it to repositories owned by an organization, which this one is not
+([Managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue),
+read 2026-12-22).
+
+### D221. Additions to the records merge by themselves (accepted)
+
+Nearly every feature adds a D-record at the end of this document, a bug
+to the ledger and its family table, or a done item to `TODO.md`, and git
+calls two additions at one place a conflict. On 2026-12-22 that stopped
+most landings that waited for another.
+
+`scripts/merge_records.py` settles two kinds of conflict, in `TODO.md`,
+this document, the ledgers, `open-questions.md` and `verification.md`:
+
+- both sides added whole entries where the base has nothing: both stay,
+  numbered ones in the order of their numbers, and each side's in the
+  order that side has them;
+- both sides added bugs to a row of the bug ledger's family table: the
+  row gets both, counted anew.
+
+A number both sides took, an entry either side changed, text that is no
+whole entry and every other file stay conflicts. `just land` uses it for
+the commits it makes, and `just merge-records` for a merge in a
+worktree. Tried on every pair of the twelve branches on origin that day,
+it settled the records in most of the pairs that conflicted.
+
+Rejected: git's `union` merge driver, which keeps the lines of both
+sides and mixes two entries wherever they share a line, such as a blank
+one; and a file for each record, which would end the conflicts but break
+every link to a record.
+
+### D222. GPUI and its components are compiled with optimizations in dev builds (accepted)
+
+`[profile.dev.package]` in the root `Cargo.toml` sets `opt-level = 1`
+for `gpui`, `gpui-base` and `gpui-component`. Kyubi's own crates stay
+unoptimized, and debug assertions and overflow checks stay on in all of
+them, so the tests check what they did.
+
+The 50-seed run of the view tests (`test-ui`) is the longest job of a
+landing: 18 minutes on Linux and 27 on Windows in one run of 2026-12-22,
+34 and 39 in another on slower runners. Most of that time passes inside
+GPUI. Measured that day on a Linux machine with four cores, `kyubi-ui`'s
+643 tests at five seeds took 409 s of processor time before and 202 s
+after, and all passed. Compiling the GPUI crates and everything above
+them without a cache took 3 minutes instead of 1 min 45 s. Nothing was
+measured on Windows.
+
+`ci-plan.sh` now saves master's caches anew when a workspace's
+`Cargo.toml` changed too, since the profiles are part of what a cached
+build depends on.
+
+Rejected: optimizing every dependency. The slowest test ran 3.7 times
+faster instead of 2.6, but a build without a cache took 19 minutes
+instead of 7 on the same machine, with other tests running beside it.
