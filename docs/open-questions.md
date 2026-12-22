@@ -3184,7 +3184,9 @@ document in brackets at the end of an entry is the one that raised it.
   `kyubi logs --show` does (the plan's proposal)? A log on screen shows
   in screenshots and shared screens. *Answered by the user, 2026-12-18:*
   the outline, with the redacted value of a named field revealed on
-  request, for that panel only (D108). [plans/log-viewer.md]
+  request, for that panel only (D108).
+  *Changed by the user, 2026-12-21:* unredacted, always shown (D155).
+  [plans/log-viewer.md]
 
 - **Q359. Where the log viewer opens.** In the bottom dock by default
   (the plan's proposal, beside the work it explains), or in the centre?
@@ -3199,7 +3201,8 @@ document in brackets at the end of an entry is the one that raised it.
   always be the full redacted records?
   *Answered by the user, 2026-12-18:* the outline lines, with values of
   the revealed fields, and a copy carrying any value is marked as a
-  secret (D108). [plans/log-viewer.md]
+  secret (D108). *Changed by the user, 2026-12-21:* unredacted, or
+  redacted, as whole records (D155). [plans/log-viewer.md]
 
 - **Q361. Changing the log level from the viewer.** Should the viewer
   set `log.filter` for the running session (a session-scope write and a

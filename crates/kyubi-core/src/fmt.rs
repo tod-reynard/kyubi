@@ -5460,3 +5460,36 @@ impl fmt::Debug for crate::settings_search::SettingEntry {
             .finish()
     }
 }
+
+debug_variants!(crate::log_order::Column {
+    Time,
+    Level,
+    Account,
+    Event,
+    Source,
+    Details
+});
+
+impl fmt::Debug for crate::log_order::Sort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sort")
+            .field("column", &self.column)
+            .field("descending", &self.descending)
+            .finish()
+    }
+}
+
+// A row of the log table (LO-1 to LO-8). Its texts are the user's values in
+// the clear (D155): their lengths are printed, never the texts.
+impl fmt::Debug for crate::log_order::LogRow<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogRow")
+            .field("seq", &self.seq)
+            .field("level", &self.level)
+            .field("account", &self.account.map(<[u8]>::len))
+            .field("event", &self.event.len())
+            .field("source", &self.source.len())
+            .field("details", &self.details.len())
+            .finish()
+    }
+}

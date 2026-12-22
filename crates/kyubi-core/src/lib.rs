@@ -37,7 +37,9 @@
 //! For the navigator's room tree: its rows
 //! with subspaces that fold, and which tab and folds show a room
 //! ([`room_tree`]). For the log viewer: its query, which records it keeps,
-//! and the edits of the query its quick keys make ([`log_filter`]). For
+//! and the edits of the query its quick keys make ([`log_filter`]), and
+//! the order its table shows them in and the sort a press gives
+//! ([`log_order`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
@@ -116,6 +118,8 @@ pub mod key_verification;
 pub mod keys;
 
 pub mod log_filter;
+
+pub mod log_order;
 
 pub mod logs;
 

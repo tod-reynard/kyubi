@@ -1401,7 +1401,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
-| Log viewer | `LogViewer` | none; optional filter by `acct-id` | the redacted in-memory log (`kyubi-core` redactor) | `kyubi-ui` | |
+| Log viewer | `LogViewer` | none; optional filter by `acct-id` | the in-memory log, unredacted (D155) | `kyubi-ui` | |
 | Account manager | `AccountManager` | none | account registry, login and logout, network policy, device names | `kyubi-ui` | |
 | Features | `Features` | none; one section per account | each account's account-level gate resolutions and its module services' last statuses, as `kyubi-ui`'s `FeatureState` keeps them ([features-and-mscs.md](features-and-mscs.md#the-gate)) | `kyubi-ui` (built 2026-12-13) | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
@@ -2108,21 +2108,48 @@ resolutions.
 
 #### LogViewer
 
-Context `LogViewer`. *Built, 2026-12-18 (D108):* `workspace::OpenLog`
-(`space o l`) opens the log viewer in the bottom dock, or focuses it
-where it is. Its keys and actions are listed in the
-[plan](plans/log-viewer.md#actions-and-keys-d25): `/` edits the query
-(`LogFilter > Input`, where `escape` clears it and `enter` keeps it),
-`1` to `5` set its level, `a` keeps the account of the panel focused
-before, `j`/`k` select, `v` starts a range, `y` and `shift-y` copy,
-`enter` shows the fields, `h`/`l` move among them, `r` reveals the
-values of the one under the cursor and `shift-r` hides them all, and
-`shift-l` opens the session's `log.filter` (`LogSessionFilter > Input`),
-`shift-x` resetting it. In the vim-like preset `f` and `shift-f` stay
-hint mode's. The rows are a `uniform_list` (`kyubi.panel.log.<p>.list`)
-whose items are labelled with the outline alone; a revealed value is
-drawn as text with no role, so neither the accessibility tree nor the
-snapshot's `log` model (protocol 29) holds it.
+Context `LogViewer`. `workspace::OpenLog` (`space o l`) opens the log
+viewer in the bottom dock, or focuses it where it is, and gives a dock
+that nobody has sized 16 lines
+([D108, D155](architecture.md#decision-records)). It is a table: one row
+a record, under a header of six columns, each a button that sorts by its
+column and reverses the sort on a second press.
+
+| Column | Shows | First press sorts |
+|---|---|---|
+| Time | local time to the millisecond | oldest first, by the order recorded |
+| Level | `error` to `trace`, coloured | most severe first |
+| Account | the account's user ID, or its `acct-id` tag once it is gone | A to Z, records of no account first |
+| Event | the event's name | A to Z |
+| Source | the module that emitted it | A to Z |
+| Details | the event's message, then its other fields and its spans' as `name=value`, in the clear | A to Z |
+
+Two rows a column does not tell apart stand in the order recorded. The
+opposite direction is the exact reverse of the first. The table opens
+sorted by time, oldest first, following the newest record.
+
+| Keys | Action | Not in text |
+|---|---|---|
+| `j` / `down`, `k` / `up` | select the next / previous row | yes |
+| `g g`, `home` | select the first row | yes |
+| `shift-g`, `end` | follow the newest record, or stop | yes |
+| `v` | start or end a range (a `shift`-click takes in the rows up to it) | yes |
+| `secondary-a` | select every record shown | yes |
+| `s` / `shift-s` | sort by the next column / reverse the sort | yes |
+| `y` (`secondary-c` in `standard`) | copy the selected records as JSON Lines, unredacted | yes |
+| `shift-y` | copy the selected records as JSON Lines, redacted | yes |
+| `enter` | show or hide the selected record's fields, one a line | yes |
+| `l` / `right`, `h` / `left` | the next / previous of those fields | yes |
+| `/` | edit the query; there `escape` clears it and `enter` keeps it | yes |
+| `1` … `5` | keep `error` … `trace` and above | yes |
+| `a` | keep the account of the panel focused before | yes |
+| `shift-l`, `shift-x` | set / reset the session's `log.filter` | yes |
+
+In the vim-like preset `f` and `shift-f` stay hint mode's. The rows are
+a `uniform_list` (`kyubi.panel.log.<p>.list`) whose items are labelled
+with the record's names and types alone; a value and an account's user
+ID are drawn as text with no role, so neither the accessibility tree nor
+the snapshot's `log` model holds one.
 
 #### RoomList
 

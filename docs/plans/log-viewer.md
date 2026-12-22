@@ -2,7 +2,12 @@
 
 Status: **accepted** (researched 2026-12-18; the owner answered Q358 to
 Q361 the same day as recommended, recorded as
-[D108](../architecture.md#decision-records)). Being built. Tracked in
+[D108](../architecture.md#decision-records)), and built. On 2026-12-21
+[D155](../architecture.md#decision-records) replaced its rows, its
+revealed values and its copies: the viewer is now a sortable table of
+unredacted records, described in
+[ui-and-keyboard.md](../ui-and-keyboard.md#logviewer). What follows is
+the plan as accepted on 2026-12-18. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans) and in
 the TODO item "A log viewer" under the same heading. Its open questions
 are Q358 to Q361 in [open-questions.md](../open-questions.md).

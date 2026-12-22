@@ -40854,3 +40854,225 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   point between words, and the value lemmas take every query of several
   words apart with it. `nearest_scope` answers an `edited` past the end
   before it computes `edited + 1`, so `usize::MAX` cannot overflow.
+
+### 2026-12-21, The log table's order, not verified
+
+- **Component and properties**:
+  [58. The log table's order](verification.md#58-the-log-tables-order),
+  LO-1 to LO-8, in a new module, `kyubi-core::log_order`. Attempted: all
+  eight, specified and frozen with stub bodies. Not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  Claude Code subagent of the session that wrote D155; the session's
+  system turns gave a reasoning-effort setting of 8. No switch of model.
+  Prover: not yet, frozen spec only.
+
+- **Size**: `log_order.rs`, 594 lines formatted: one enum and two
+  structs (`Column`, `Sort`, `LogRow`), 13 closed specification
+  functions, four exec functions with stub bodies and ten lemmas with
+  empty bodies. Exec and proof lines are for the prover's entry to
+  count.
+
+- **Effort**: one session. Verus runs: one, `on-ci.yml` run 50914081508,
+  the whole crate with `--no-cheating`, together with LR-13 (next
+  entry): 5,227 verified, 15 errors, every one a postcondition of a stub
+  or an empty lemma, none of names, types or triggers; the API scan 0
+  findings, clippy and rustdoc clean. Of this module 11 functions fail:
+  the four exec functions, `lemma_lo3_the_first_difference_decides`,
+  `lemma_lo3_texts_in_values`, `lemma_lo5_descending_is_the_reverse`,
+  both lemmas of LO-6, `lemma_lo_a_table_in_values` and
+  `lemma_lo7_what_a_first_press_shows`.
+  `lemma_lo2_what_each_column_compares`,
+  `lemma_lo4_ties_stand_as_recorded` and `lemma_lo7_presses_and_steps`
+  verified with their empty bodies. The run before it (50913802521)
+  stopped at a missing `verusfmt` on the runner and checked nothing.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: LO-1 the literal clauses of `log_order`; LO-2
+  `lemma_lo2_what_each_column_compares` and
+  `lemma_lo_a_table_in_values`; LO-3
+  `lemma_lo3_the_first_difference_decides` and
+  `lemma_lo3_texts_in_values`; LO-4 `lemma_lo4_ties_stand_as_recorded`
+  and the table; LO-5 the two literal clauses of `log_order` on every
+  two places and `lemma_lo5_descending_is_the_reverse`; LO-6
+  `lemma_lo6_every_two_rows_are_ordered` and
+  `lemma_lo6_the_order_is_the_only_one`; LO-7 the literal clauses of
+  `first_sort`, `sort_after_press` and `next_sort`,
+  `lemma_lo7_what_a_first_press_shows` and
+  `lemma_lo7_presses_and_steps`; LO-8 the signatures.
+
+- **Mutants**: planned by the specifier; the mutation pass runs them
+  (D84). Misreadings, the body and the specification function together:
+  - (1) LO-2, `Time` puts the newest first (`spec_column_before`):
+    `lemma_lo2_what_each_column_compares` and the table;
+  - (2) LO-2, ascending levels from `trace` (`spec_level_place`): the
+    same lemma, the table and `lemma_lo7_what_a_first_press_shows`;
+  - (3) LO-2, `Event` and `Source` swapped: the same lemma, the table;
+  - (4) LO-3, a longer text before its prefix (`spec_text_before_from`):
+    `lemma_lo3_the_first_difference_decides`, the values and the table's
+    `Event`;
+  - (5) LO-3, the shorter text first, whatever the bytes: the values
+    (`ab` before `b`) and the first-difference lemma;
+  - (6) LO-3, bytes compared as signed numbers: the values (`z` before
+    the bytes of `é`);
+  - (7) LO-3, no account last, or no account taken as an empty text:
+    LO-2's lemma and the table's `Account`, where row 3's account is
+    empty and row 4 was recorded after it;
+  - (8) LO-4, ties by place alone, without `seq`:
+    `lemma_lo4_ties_stand_as_recorded` and the table's `Level`, where
+    row 3 stands before row 1;
+  - (9) LO-4, ties by `seq` alone: LO-6's first lemma (two places of one
+    `seq` are not ordered) and the table's `Time`;
+  - (10) LO-5, descending turns the column round and leaves the ties
+    ascending (`spec_shown`): `lemma_lo5_descending_is_the_reverse` and
+    the table's descending `Level`;
+  - (11) LO-7, `first_sort(Level)` descending (`spec_first_sort`): the
+    literal clause and `lemma_lo7_what_a_first_press_shows`;
+  - (12) LO-7, a press on another column keeps the direction
+    (`spec_sort_after_press`): the literal clause and
+    `lemma_lo7_presses_and_steps`;
+  - (13) LO-7, `next_sort` keeps the direction, or stops at `Details`
+    (`spec_next_sort`): the literal clauses and the six steps.
+
+  Slips, the body alone, each rejected by the exec contract:
+  - (14) the merge takes the right run's row where neither row stands
+    before the other by column and `seq` (not stable): LO-4 through
+    LO-5's clauses;
+  - (15) the merge drops what is left of one run: LO-1's length;
+  - (16) the reversal is done by turning the comparison round for the
+    column only;
+  - (17) the text comparison stops at the shorter text and answers
+    "equal";
+  - (18) `sort_after_press` compares the pressed column with
+    `Column::Time` instead of the current one.
+
+- **Amended before the audit**, by the shell's author (Claude Opus 5.6)
+  on the specifier's own suggestion: `LogRow` borrows its texts
+  (`&[u8]`) instead of owning them, so a sort copies no clear value. No
+  property, spec function body or lemma changed, only the types they
+  name.
+
+- **Second check**: the row "The log table's order" of
+  *Property tests in the shell*: planned,
+  `crates/kyubi-ui/src/log_order_tests.rs`, by neither Verus role; a
+  `TODO.md` item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D155,
+  ui-and-keyboard.md's table of columns and the ring in `kyubi-ui::logs`
+  (`LogRing::push` numbers records from 1, one apart). The table's six
+  ascending orders were compared outside Verus with every permutation of
+  the five rows, under a comparison written in Python: each is the only
+  one that passes. The determinacy of the contract: LO-6. A stub that
+  gives no places fails LO-1 (the run above). The caller, the log view's
+  table, is being written in the same milestone against this API. Not on
+  the high-stakes list: it decides an order and shows nothing the view
+  does not already show. The verus-auditor has not read it. Not reviewed
+  by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the failing lemmas, the
+  verus-prover's.
+
+- **Notes**: the body must sort in O(n log n), a merge sort: section
+  58's *Cost*. Since `log_order`'s text comparison repeats
+  `members.rs`'s name comparison over bytes, its loop's invariant can be
+  taken from there.
+
+### 2026-12-21, Log redactor (whether a value holds a secret), not verified
+
+- **Component and properties**:
+  [6. Log redactor](verification.md#6-log-redactor), LR-13, in
+  `kyubi-core::redact`: `Found::holds_secret`, for D155. Specified and
+  frozen with a stub body. Not audited, not proved. LR-1 to LR-12, their
+  functions and their contracts are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as in the entry above. Prover: not yet, frozen
+  spec only.
+
+- **Size**: in `redact/scan.rs`, one specification function
+  (`secret_in`), one method with a stub body, three lemmas with empty
+  bodies; in `redact/pattern.rs`, one byte string for the value lemma
+  (`access_token_key`).
+
+- **Effort**: one session, with the entry above; the same run, which
+  reports `holds_secret` and its three lemmas, four functions, and
+  nothing else of `redact`.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the two literal clauses of `holds_secret` on
+  the spans; `lemma_lr13_the_bytes_that_make_a_secret`, the condition in
+  bytes without `secret_ok` or an end;
+  `lemma_lr13_a_secret_lies_in_one_span`, the relation to the scan; and
+  `lemma_lr13_secrets_in_values`.
+
+- **Mutants**: planned by the specifier; the mutation pass runs them
+  (D84). Misreadings, `holds_secret` and `secret_in` together:
+  - (1) the kinds of the spans alone: rejected by the alias and the room
+    value of `lemma_lr13_secrets_in_values`, each one span of another
+    kind;
+  - (2) only a secret at the start of the value, or of a span: the same
+    two values and `lemma_lr13_the_bytes_that_make_a_secret`;
+  - (3) only the `Authorization` pattern, or only `access_token=`: the
+    values `access_token=x` and `Authorization: Bearer syt_secret`;
+  - (4) the name alone is enough: `access_token=` alone and
+    `authorizations: x`;
+  - (5) any span at all: `@alice:example.org`.
+
+  Slips, the body alone:
+  - (6) the loop over the positions stops one short of the last place a
+    secret can start, or skips the first byte: the contract, with
+    `access_token=x`;
+  - (7) the body looks at the spans' first bytes only: the contract;
+  - (8) it answers false for a value with a span of kind `secret` after
+    one of another kind: the literal clause.
+
+- **Second check**: the log redactor's row of
+  *Property tests in the shell*: planned with the entry above's, by
+  neither Verus role; a `TODO.md` item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D155's "What stays
+  hidden", D33, LR-10 and LR-12, and the caller, `kyubi`'s
+  `logs::Redactor::redact`, which holds the `Found` of the whole value
+  before `apply` takes it, so it can ask first. The ten values were
+  checked outside Verus against a regular expression written from LR-12.
+  A stub that always answers true fails the contract (the run above),
+  and one that always answers false fails the same clause and the one on
+  spans of kind `secret`. Component 6 is on the high-stakes list: the
+  owner has not read the new top-level statement, which the specifier's
+  report quotes. The verus-auditor has not read it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and the lemmas, the verus-prover's.
+
+- **Notes**: the stub answers true, so until the proof lands no value
+  keeps a clear form: the wrong answer that hides too much. Two ways to
+  a body: `longest_free(.., Kind::Secret, ..)` at every position, whose
+  contract gives the answer at once, or a look only inside the spans,
+  which `lemma_lr13_a_secret_lies_in_one_span` justifies and which
+  leaves a value without spans at no cost.
