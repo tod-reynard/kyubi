@@ -291,9 +291,7 @@ pub mod navigator {
             /// Keep the filter and go back to the room tree.
             LeaveFilter,
             /// Find a room by name: show the navigator, opening it or its
-            /// dock if needed, and put focus in its filter field. What
-            /// `secondary-k` does in the `kyubi` preset until a quick
-            /// switcher is built (D119).
+            /// dock if needed, and put focus in its filter field.
             FindRoom,
             /// Show the tab of rooms outside any space, the first of the
             /// strip (D119).

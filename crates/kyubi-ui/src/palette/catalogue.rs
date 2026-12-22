@@ -129,7 +129,13 @@ const fn each(
 /// The actions the palette offers, once each.
 pub(crate) const ROWS: &[Row] = &[
     // What a newcomer looks for.
-    one(GO, ANYWHERE, "navigator::FindRoom", "Find a room"),
+    found_by(
+        GO,
+        ANYWHERE,
+        "switcher::Open",
+        "Go to a room, a space or a view",
+        "find open switch quick switcher jump chat person",
+    ),
     found_by(
         APP,
         ANYWHERE,
@@ -187,6 +193,12 @@ pub(crate) const ROWS: &[Row] = &[
     each(GO, ANYWHERE, "navigator::ShowNthSpace", show_spaces),
     each(GO, ANYWHERE, "navigator::ShowDirect", show_direct),
     each(GO, ANYWHERE, "navigator::ShowOutside", show_outside),
+    one(
+        GO,
+        ANYWHERE,
+        "navigator::FindRoom",
+        "Find a room in the navigator",
+    ),
     one(
         GO,
         ANYWHERE,

@@ -27,7 +27,7 @@ use super::{
     report_dialog_actions as report, verification_actions as verification,
 };
 use crate::accounts::{self, composer, pooled_row, send_as};
-use crate::actions::palette;
+use crate::actions::{palette, switcher};
 
 /// The actions of the spaces module that answer a question, which this crate
 /// knows by name.
@@ -82,6 +82,10 @@ fn once_a_press(action: &dyn Action) -> bool {
             pooled_row::Continue::name_for_type(),
             send_as::Confirm::name_for_type(),
             palette::Confirm::name_for_type(),
+            switcher::Open::name_for_type(),
+            switcher::OpenTab::name_for_type(),
+            switcher::OpenRight::name_for_type(),
+            switcher::OpenBelow::name_for_type(),
             menu::Confirm::name_for_type(),
             menu::Open::name_for_type(),
             link::Confirm::name_for_type(),

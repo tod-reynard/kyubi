@@ -98,7 +98,7 @@ mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
 #[cfg(test)]
 mod invite_tests;
-mod key_tip;
+pub(crate) mod key_tip;
 mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
@@ -153,6 +153,7 @@ mod source;
 mod space_browser;
 mod space_edit;
 mod status;
+pub(crate) mod switcher;
 mod thread_rows;
 mod threads;
 mod timeline_list;
@@ -1308,10 +1309,14 @@ impl Workspace {
         }
     }
 
-    /// Focuses the focused timeline panel's composer.
+    /// Focuses the focused timeline panel's composer, which a panel opened
+    /// since the last frame does not have yet.
     fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         self.activate_sidebar(panel.raw(), false);
+        if !self.composers.contains_key(&panel.raw()) {
+            self.reconcile_composers(window, cx);
+        }
         if let Some(composer) = self.composers.get(&panel.raw()) {
             let handle = composer.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
@@ -1984,13 +1989,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.palette.is_some() {
-            return;
+        if let Some(open) = self.palette.as_ref().map(|p| p.read(cx).listing()) {
+            // The switcher's key closes it, and each of the two changes to
+            // the other (D370).
+            if open == listing && listing != Listing::Places {
+                return;
+            }
+            self.close_palette(window, cx);
+            if open == listing {
+                return;
+            }
         }
         self.menu = None;
         let workspace = cx.entity().downgrade();
         let offer = self.palette_offer(query, listing, cx);
-        let palette = cx.new(|cx| Palette::new(workspace, &offer, window, cx));
+        let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
         cx.notify();
@@ -3526,6 +3539,9 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
+            .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
+                this.open_palette_with(None, Listing::Places, w, cx);
+            }))
             .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
             .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
                 this.zoom_by(ZoomStep::In, w, cx);
