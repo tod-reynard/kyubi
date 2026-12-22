@@ -738,6 +738,10 @@ impl Peer {
     /// # Errors
     ///
     /// When the room is unknown or the request fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer leaves rooms of the test homeserver alone, and none names a predecessor (D281 is about the app)"
+    )]
     pub async fn leave(&self, room: &RoomId) -> Result<(), PeerError> {
         self.room(room)?
             .leave()

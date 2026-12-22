@@ -73,6 +73,7 @@ pub(super) fn account_one() -> AccountModel {
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {
+        membership: kyubi_matrix::account::rows::Membership::Joined,
         messages: 0,
         notifications: 0,
         room: RoomKey(1),

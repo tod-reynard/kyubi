@@ -42836,6 +42836,269 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   take one comparison each, and a list given newest first a quadratic
   number.
 
+### 2026-12-22, Joining and leaving a room, and a space not joined on the tabs, not verified
+
+- **Component and properties**:
+  [95. Joining and leaving a room](verification.md#95-joining-and-leaving-a-room),
+  a new component, JL-1 to JL-7, in a new module,
+  `kyubi-core::membership` (`step` and its `LeavePermit`, `offers`,
+  `leave_notice` and their types); and
+  [14. Room list](verification.md#14-room-list), RL-24, a change of the
+  contract of `room_facts`. Specified and frozen in the commit "Freeze
+  the spec of joining and leaving a room (JL-1 to JL-6, RL-24)"
+  (`5c550a42`), audited, and frozen again in the commit "Freeze the
+  revised spec of joining and leaving a room (JL-1 to JL-7)"; not
+  proved. The other properties of component 14 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D280 and D281
+  (Claude Code harness, at a reasoning-effort setting of 8). No switch
+  of model; no subagent was started. The revision after the audit, the
+  same model and setting, as another verus-specifier.
+
+- **Size**: `membership.rs` 604 lines, 360 without blank and comment
+  lines: eight specification functions, two views, the permit's two
+  specification functions and two accessors, three exec functions with
+  stub bodies and five lemmas with empty bodies. `room_list.rs`: one
+  specification function, one lemma with an empty body, and one clause
+  of `room_facts` replaced by two. And `Debug` of the ten types in
+  `fmt.rs`.
+
+- **Effort**: one session, and one for the revision. No Verus run:
+  neither Verus nor verusfmt is installed where the spec was written, so
+  whether it is well formed is for CI to say, and the layout was made by
+  hand. Plain `cargo check` and `cargo clippy` of `kyubi-core` pass.
+  Expected failures: the stubs of `step`, `offers` and `leave_notice`,
+  and `room_facts`.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: JL-1, JL-2 and JL-6, the literal clauses of
+  `step`; for JL-2's permit also `lemma_jl2_what_a_permit_stands_for`.
+  JL-3, its clause, and
+  `lemma_jl3_confirming_only_answers_the_question`. JL-4, the two
+  clauses of `step`, and `lemma_jl4_a_predecessor_changes_only_the_way`.
+  JL-5, the four literal clauses of `offers`, and
+  `lemma_jl5_the_offers_are_what_is_not_refused`. JL-7, the six literal
+  clauses of `leave_notice`, and `lemma_jl7_the_warnings_by_example`.
+  RL-24, the literal clause of `room_facts`, and
+  `lemma_rl24_a_space_not_joined_is_listed_as_a_room`, over what the
+  tabs list.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  in Verus. Misreadings, applied to the specification function and the
+  body together, with what is to reject each: (1) JL-1, `Accept` also
+  joins a room the account left: the clauses on `Join` and `NotInvited`,
+  and the clause of `offers` on `accept`; (2) JL-2, `Leave` also leaves
+  an invited or knocked room: the clauses on `Leave` and `NotJoined`;
+  (3) JL-3, declining asks first: the clauses on `Confirm` and `Leave`;
+  (4) JL-3, withdrawing asks first: the same two; (5) JL-4, the ways
+  swapped: the JL-4 clauses of `step`, and
+  `lemma_jl4_a_predecessor_changes_only_the_way`; (6) JL-4, the
+  predecessor read for a declined invitation only, so that a joined room
+  that names one is left with the SDK: the JL-4 clauses of `step` and
+  the same lemma; (7) JL-5, an invited room offers `leave` in place of
+  `decline`: the clauses of `offers`, and
+  `lemma_jl5_the_offers_are_what_is_not_refused`; (8) JL-6, an unknown
+  room refused with what the ask lacks: the four refusal clauses; (9)
+  RL-24, only an invitation counts as a room and a knocked space as a
+  space: the clause of `room_facts`, and the knocked lines of its lemma;
+  (10) RL-24, every space counts as a room, joined ones too: the clause,
+  and the lemma's two lines on a joined space; (11) RL-24, as before, a
+  space of any membership counts as a space: the clause, and the lemma's
+  first line; (18) JL-2, a joined room is left, and its permit issued,
+  unconfirmed: the clauses on `Leave` and `Confirm`, and
+  `lemma_jl2_what_a_permit_stands_for`; (19) JL-7, a restricted room can
+  be joined again freely: the clauses on `Freely` and `FromAnotherRoom`;
+  (20) JL-7, a rule not known counts as public: the clauses on `Freely`
+  and `ByInvitation`; (21) JL-7, the account counted among the others,
+  so that a room is emptied at `joined == 1`: the clause on `empties`,
+  and the lemma; (22) JL-7, any manager who leaves is the last: the
+  clause on `last_manager`, and the lemma's line with one other manager;
+  (23) JL-7, members that could not be read count as none, so that the
+  room is emptied: the clause on `empties`, and the lemma's first line.
+  Slips, the body alone: (12) JL-1, `Decline` answers `Join`; (13) JL-3,
+  `confirmed` read the wrong way round; (14) JL-4, the permit's way
+  always `WithTheSdk`; (15) JL-5, `withdraw` offered for an invitation;
+  (16) JL-6, `NotJoined` for a `Withdraw`; (17) RL-24, `left` read in
+  place of `Joined`, so that an invited space is still a space; (24)
+  JL-2, the permit names room 0; (25) JL-7, `own_manages` not read.
+
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes it, with RL-24's, and
+  `TODO.md`'s "The tests of joining and leaving a room, and of an
+  invitation to a space" holds it, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D280, D281 and
+  matrix-sdk 0.20.1's `Room::leave`, `leave_impl` and `predecessor_room`
+  and matrix-sdk-base 0.20.1's `state_events.rs`. A script outside the
+  tree put the literal clauses of `step` to each of its 96 inputs: they
+  leave exactly one answer, the specification function's, and they
+  reject misreadings (1) to (6). The clauses say when each answer is
+  given (`<==>`), so a function that always refuses fails, and so does
+  one that offers nothing. For RL-24, components 41 and 70 were read:
+  neither reads `RoomFacts`; each takes whether an entry is a space from
+  the shell in a field of its own, and their statements hold for an
+  unjoined space given either way. On the high-stakes list, since `step`
+  decides which request ends or starts a membership; the top-level
+  clauses are quoted in the specifier's report, and the owner has not
+  read them.
+
+  Audit (D89): the `verus-auditor`, on 2026-12-22, on the spec of
+  `5c550a42`. Its agent file names Fable 5.2 at high; the specifier was
+  not told which model the run used. It found nothing wrong. Its
+  remarks, as the specifier was given them by the session that builds
+  the shell, and what became of each:
+
+  1. *Weak: the answers that authorise a leave can be made by anyone and
+     name no room* (D15). Changed: `Step::Leave` carries a
+     `LeavePermit`, which only `step` makes, which names the room and
+     the way and holds the facts it was issued under in its type
+     invariant (JL-2, JL-4). `step` takes the room. The public
+     `leave_way` is gone: each room left with its space is asked about
+     in `step`.
+  2. *Weak: what the question warns of is a choice over plain data, made
+     in the shell.* Changed: `leave_notice` (JL-7).
+  3. *Weak, low: a client that holds no create event was counted as a
+     room that names no predecessor.* The SDK reads the predecessor
+     again when it leaves, and the event may have arrived by then.
+     Changed: `names_predecessor` is `may_name_predecessor`, `true` for
+     such a room too, and the passage of §95 that called it safe says
+     why it is not.
+  4. *Doubt: §95 did not say all that the two ways differ in.* Changed:
+     the SDK's leave of an invitation also sends `/forget` and may write
+     `m.direct`, which `ThisRoomOnly` does not.
+  5. *Doubt: that the next sync brings the new membership is nowhere
+     shown.* Kept, and named in §95 as an assumption, to be tested end
+     to end against the test homeserver.
+
+  The reading that withdrawing a request asks nothing was looked at and
+  stands. For the revision, a script outside the tree put the literal
+  clauses of `step` to its 96 inputs with the room and way of the
+  permit, and those of `leave_notice` to the seven join rules with
+  members unknown and with 0 to 2 others, 0 to 2 managers and the
+  account managing or not: each input is left one answer, the
+  specification function's, and misreadings (1) to (6) and (18) to (23)
+  and slips (24) and (25) are rejected.
+
+  Second audit (D89): the `verus-auditor`, `claude-fable-5-2`, on
+  2026-12-22, on the revised spec of `331300ee`. Its verdict is that the
+  spec stands. Its remarks, and what became of each:
+
+  1. *Doubt: the supply text named an owner by the SDK's role alone,
+     while the SDK's own question about a space's rooms asks for a power
+     level of 150 beside creators of unlimited power.* The shell judges
+     as the SDK does, and §95 says so.
+  2. *Doubt: a notice is silent about owners when the members could not
+     be read.* Kept (JL-7). The actor passes on whether they could, and
+     the question says that they could not.
+  3. *That nothing but `step` makes a permit rests on the privacy of its
+     fields and not on a proved clause.* Kept: §95 states it, and the
+     module exports no constructor.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; the shell's
+  calls, being written on the same branch.
+
+- **Notes**: the shell's `listed_facts` in `kyubi-ui` passes `Joined`
+  for every row and has to pass the row's membership once RL-24 holds
+  (verification.md §14).
+
+### 2026-12-22, Joining and leaving a room, and a space not joined on the tabs, verified
+
+- **Component and properties**:
+  [95. Joining and leaving a room](verification.md#95-joining-and-leaving-a-room),
+  JL-1 to JL-7, and [14. Room list](verification.md#14-room-list),
+  RL-24, against the spec frozen in `331300ee`. Proved: the whole
+  contracts of `step`, `offers`, `leave_notice` and `room_facts`, with
+  the type invariant of the `LeavePermit` that `step` makes. The
+  permit's two accessors and the six lemmas verified before, with the
+  bodies the specifier froze, and are unchanged. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D280 and D281 (Claude Code harness, at a
+    reasoning-effort setting of 8); the agent definition names Opus 5.5
+    at `high`. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: `membership.rs` grows from 604 to 626 lines. The diff
+  against `331300ee` adds, besides the two lines verusfmt laid out anew,
+  45 lines that are neither blank nor comment, all exec: the three
+  bodies, one line of which gives the permit its ghost facts, and one
+  line of `room_facts`. Proof: no line. Ratio of proof to exec 0.
+
+- **Effort**: one session, most of it waiting for CI. The proof went
+  through at the first Verus run; no run of the bodies failed. Runs of
+  `check-verus`, each `kyubi-core` with `--no-cheating` and
+  `--check-toolchain`: 51109655810 on the frozen stubs (`331300ee`),
+  5,527 verified and 4 errors, the four functions named above and
+  nothing else, as the specifier expected; 51111060946 on the bodies
+  (`e1f51077`), 5,531 verified, 0 errors; and 51113579708 on the layout
+  commit (`9ca8f451`), the same count. `check` 51111061127 passed clippy
+  and failed `verusfmt --check` on the layout of one call in the frozen
+  spec ([check-ledger.md](check-ledger.md)); `check` 51113579767 on
+  `9ca8f451` passed. The crate's compile and verification took 4 min 32
+  s in run 51111060946.
+
+- **Exec bugs a failed proof exposed**: none; no run of the bodies
+  failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above. The RL-17 test of
+  `kyubi-matrix`'s `tests/room_list.rs` expected `room_facts` to pass
+  `is_space` on. The prover changed it to RL-24, so it is an example and
+  not the independent check the property is owed; all 25 tests of that
+  file pass on the proved body, with Verus erased, in a scratch crate
+  that depends on `kyubi-core` alone.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A guard on one arm of a `match`
+  over a tuple of two enums, with alternatives in the arms after it,
+  verifies.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable; the layout of `spec_leave_allowed` alone changed,
+  to verusfmt's. No slip or misreading was noticed that the spec lets
+  through. The owner has not read the top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the two components; the shell's calls,
+  written on the same branch since, and what section 95's *Not proved*
+  says.
+
+- **Notes**: a room the client does not have is refused first, and then
+  `step` is one `match` over the ask and the membership, in which each
+  answer has one arm. `kyubi-ui`'s `listed_facts` still passes `Joined`
+  for every row (verification.md §14).
+
 ### 2026-12-22, Settings resolver (what could not be read), not verified
 
 - **Component and properties**:

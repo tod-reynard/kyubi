@@ -818,6 +818,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       text element) and a view test shows the heart's run in the emoji
       face.
 
+- [ ] Decide on switchable icon themes
+      ([D210](docs/architecture.md#decision-records)). The owner raised
+      them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
+      `appearance.emoji` switches the emoji face; icons have one set.
+      [The research](docs/research/2026-12-21-emoji-and-icon-sets.md)
+      names the sets with a free licence, Phosphor (six weights) and
+      Tabler among them. Done when the owner has said whether kyubi gets
+      a second set and which, and either a setting chooses between them,
+      with every `Icon` drawn from each set in a test, or this item is
+      closed with that answer.
+
 - [ ] Every emoji sequence drawn as Unicode presents it (bug-ledger
       family U, [B89](docs/bug-ledger.md#entries),
       [D133](docs/architecture.md#decision-records)). A view test that
@@ -1634,6 +1645,50 @@ What M6 built is under Done. What is left of the rules in
       `crates/kyubi-ui/tests/core/room_tree.rs` and
       `crates/kyubi-matrix/tests/room_list.rs`; they fail on the stubs.
       What remains is to pass on the proved bodies.
+
+- [ ] The navigator's selection follows its room (B221). It is a place
+      in the list, so a new message or a new room puts another room
+      under it, and `enter` opens that one. Wanted: after the list, the
+      folds or the order change, the selection is on the room it was on,
+      under the same subspace where that still lists it, or else on a
+      row the design names. Which row that is, is a decision over plain
+      data and belongs in `kyubi_core::navigator` (D15), and
+      `nav_style.rs` already makes it in the shell after a change of
+      order. Done when the core decides it, every path uses it, and
+      `Workspace::note_strayed` with its refusal is gone.
+
+- [ ] Report to matrix-rust-sdk that `Room::leave` follows a room's
+      `predecessor` without checking it
+      ([D281](docs/architecture.md#decision-records), B220). The report
+      is the owner's to send, to the project's security contact first.
+      Done when it is reported and the answer is recorded; once the SDK
+      checks, `ThisRoomOnly` is needed only where the client holds no
+      create event.
+
+- [ ] The tests of joining and leaving a room, and of an invitation to a
+      space (JL-1 to JL-5, JL-7, RL-24;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), written from
+      [D280 and D281](docs/architecture.md#decision-records) without
+      reading the specification functions of `membership` or
+      `room_list`. In `kyubi-matrix`: each ask for a room of each
+      membership and for an unknown one, confirmed or not, with and
+      without a possible predecessor, against the expected step, and the
+      room and the way its permit names, as a `match` with no wildcard
+      arm; the offers for each membership; what the leave question warns
+      of for each join rule, with members unknown, none, one and
+      several, managing or not; the actor against the mock homeserver,
+      where a leave or a decline sends one `/leave` and names no other
+      room, also when the room names a joined room or itself as its
+      predecessor or its create event is not held, and an ask that is
+      refused or waits for the user sends nothing; against the test
+      homeserver, that the next sync brings the new membership after a
+      leave the actor sent itself; and in `tests/room_list.rs` the tab
+      that lists a space of each membership, in a joined space's list or
+      in none, direct or not. The test of RL-17 there expects only
+      `room_facts`' own answer for such a space, since the proof
+      (2026-12-22). Done when the tests exist, fail on the frozen spec's
+      stubs and pass on the proved bodies.
 
 - [ ] A row's head in a very narrow timeline (B121,
       [bug-ledger.md](docs/bug-ledger.md)). At about 150 text units a
@@ -4053,8 +4108,9 @@ What M6 built is under Done. What is left of the rules in
     `SystemNotification` in `gpui-pre` 0.3.14's `platform.rs` holds a
     tag, a title, a body and actions, no image); nothing has been posted
     upstream;
-  - whether an invite should notify, which is the owner's to say (the
-    core's NT-14 reports none);
+  - whether an invite should notify, which is the owner's to say
+    ([Q580](docs/open-questions.md#for-the-user); the core's NT-14
+    reports none);
   - T1b steps at the `sender` and `full` levels. Built 2026-12-14 (M6
     task 16C), passed in the same run, in the same test:
     `notifications.content` set through the settings editor (application
@@ -10868,6 +10924,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] Invitations are answered, and rooms left, by mouse and by keyboard
+      ([D280 and D281](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
+      Done 2026-12-22: an invited room's panel is its invitation, with
+      buttons, keys, menu entries and palette rows to accept, decline or
+      withdraw; leaving asks first and says what is lost; invitations to
+      spaces are listed (RL-24). The rule is `kyubi_core::membership`
+      (JL-1 to JL-7, verified), and no leave follows a room's
+      `predecessor` (B220). Tested: `kyubi-matrix`'s `membership` tests
+      against the mock homeserver, `kyubi-ui`'s
+      `workspace/membership_tests.rs`, and `kyubi-e2e`'s `membership`
+      tests against tuwunel. Left: the independent tests of component 95
+      and the report upstream, each an item of its own, and
+      [Q580](docs/open-questions.md#for-the-user), whether an invitation
+      notifies.
 
 - [x] Copies refused to automation outside a fixture session
       ([D156](docs/architecture.md#decision-records), Q440). Done

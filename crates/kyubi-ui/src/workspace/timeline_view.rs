@@ -224,6 +224,15 @@ impl Workspace {
             return div().into_any_element();
         };
         let room_name = model.room_name(room);
+        if self.not_joined_yet(account, room) {
+            return div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(self.render_timeline_header(panel, account, room, model, &room_name))
+                .child(self.render_invitation(p, account, room))
+                .into_any_element();
+        }
         // What draws the rows the core timeline does not: a module's
         // renderer or the generic fallback, as the core chooses for the
         // room's resolutions (features-and-mscs.md, Renderer registry).
@@ -314,6 +323,7 @@ impl Workspace {
                                     .px(scaled(14.))
                                     .children(self.render_confirms(p, model))
                                     .children(self.render_link_ask(p))
+                                    .children(self.render_leaving(p, "timeline"))
                                     .children(self.render_failed_invites(p, account, room))
                                     .children(self.render_report(p, &room_name))
                                     .children(self.render_invite(p, &room_name))
@@ -396,6 +406,9 @@ impl Workspace {
             )
         };
         let shown = self.members_shown(p);
+        // Of a room the account is not in, its members and threads are not
+        // to be had, and the invitation says nothing of its encryption.
+        let joined = !self.not_joined_yet(account, room);
         let dock = self
             .layout
             .group_of(panel)
@@ -521,7 +534,11 @@ impl Workspace {
                     .text_color(t.warning)
                     .when(!syncing, |d| d.child(state)),
             )
-            .children(entry.map(|e| self.encryption_badge(p, e.encrypted)))
+            .children(
+                entry
+                    .filter(|_| joined)
+                    .map(|e| self.encryption_badge(p, e.encrypted)),
+            )
             .child(
                 div()
                     .flex_none()
@@ -529,8 +546,8 @@ impl Workspace {
                     .flex_row()
                     .gap(scaled(3.))
                     .children(keep)
-                    .children(self.threads_button(p, account))
-                    .child(
+                    .children(joined.then(|| self.threads_button(p, account)).flatten())
+                    .children(joined.then(|| {
                         button(
                             "members",
                             Icon::Members,
@@ -538,8 +555,8 @@ impl Workspace {
                             shown,
                             Box::new(super::members::actions::ToggleMembers),
                         )
-                        .aria_toggled(shown.into()),
-                    )
+                        .aria_toggled(shown.into())
+                    }))
                     .children(dock.map(|dock| self.hide_dock_button(dock, p)))
                     // A dock is not split or closed as a group is (D160).
                     .when(dock.is_none(), |d| {

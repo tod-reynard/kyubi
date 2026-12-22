@@ -427,6 +427,35 @@ one.
 | Noto | `KyubiNotoEmoji.ttf` | Noto Emoji's SVGs (Emoji 18.0) from [googlefonts/noto-emoji](https://github.com/googlefonts/noto-emoji) at `3f09871a`, `2D/svg` and `third_party/region-flags/waved-svg`, built by `scripts/build-noto-font.sh`: gradients and layers reduced to what COLRv0 holds by `scripts/flatten-noto-emoji.py`, the font made with nanoemoji 0.16.0, named by `scripts/name-emoji-font.py` and fitted as Twemoji is (D212); SHA-256 `5d8c4d8e0590970060b7356572b6cc7fa40fffecd2101450b93bc00ff189ea53` | [OFL-1.1](../LICENSES/OFL-1.1.txt) for its fonts, no reserved font name; its images are Apache-2.0 and its flags in the public domain or otherwise exempt (the project's `README.md`, read 2026-12-22) | 4.45 MB | Google Inc. and the Noto Emoji contributors |
 | Blobmoji2 | `Blobmoji2.ttf` | `fonts/Noto-COLRv0.ttf` (Emoji 18.0) of [DavidBerdik/blobmoji2](https://github.com/DavidBerdik/blobmoji2) at `9b35516a`, 2026-12-04 (SHA-256 `4436d2b4996777e62da490d5e3617f89bf08905b500db8e7cc799afbb661dbf7`), its drawings unchanged, named and fitted by `scripts/build-blobmoji-font.sh` in the same way (D212); SHA-256 `b439abf45f62426125674f833d9fda69940cdcb5034193e61210729c0967ac14` | [OFL-1.1](../LICENSES/OFL-1.1.txt), no reserved font name | 3.68 MB | Google Inc. and the Noto Emoji contributors; David Berdik and the Blobmoji2 contributors |
 
+### Bundled icons
+
+The interface's icons ([D210](architecture.md#decision-records)), added
+2026-12-22, are unmodified files of
+[Lucide](https://github.com/lucide-icons/lucide) in
+`crates/kyubi-ui/assets/icons/lucide/`, compiled into the binary by
+`kyubi_ui::assets`. Kyubi's own mark, `kamon.svg` beside them, is not
+Lucide's.
+
+| Item | Value |
+|---|---|
+| Release | `lucide-static` 1.92.0 on npm, published 2026-12-15; 1.95.0 of 2026-12-22 was younger than the workspace's seven-day cooldown and has the same drawings of these icons (compared 2026-12-22) |
+| Checksum | the package's `integrity` on npm, compared 2026-12-22: `sha512-MEcHLzHewcNABIscsl7c/t9gFpx4SFsCaAE/S0oHBc/oD3+0+Xig6gDMyJNzR+gSoNd5GrPr8IAIrldXKpA49A==` |
+| Licence | [ISC](../LICENSES/ISC.txt), "Copyright (c) 2026 Lucide Icons and Contributors"; the icons that Lucide's licence lists as derived from Feather also [MIT](../LICENSES/MIT.txt), "Copyright (c) 2013-present Cole Bemis". `REUSE.toml` names which |
+
+To add an icon:
+
+1. Find it on [lucide.dev](https://lucide.dev/icons/) and copy
+   `icons/<name>.svg` from the release above, unchanged. A name the
+   release lacks is an old one or a newer one: look for the drawing's
+   current name first.
+2. Add a line to `icons!` in `crates/kyubi-ui/src/assets.rs`, a name for
+   what the icon is for and `"lucide/<name>"`.
+3. If the package's `LICENSE` lists the icon as derived from Feather,
+   add its path to the second Lucide entry in `REUSE.toml`.
+
+An upgrade replaces every file from one newer release, and changes this
+table with them.
+
 ### gpui\_tokio (vendored)
 
 **Proposed.** The [crate map](architecture.md#crate-map) lists Zed's

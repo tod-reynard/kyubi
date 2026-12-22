@@ -204,6 +204,7 @@ impl Workspace {
                                     .child(self.render_tree(p, &label, cx))
                                     .children(self.render_on_screen(p)),
                             })
+                            .children(self.render_leaving(p, "navigator"))
                             .children(self.render_navigator_report(p)),
                     ),
             )
@@ -452,6 +453,23 @@ impl Workspace {
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(scaled(10.))
             .child(count_text(count))
+    }
+
+    /// A word at the end of a row, for a room the account is not in.
+    pub(super) fn word_pill(&self, word: &'static str) -> Div {
+        let t = &self.tokens;
+        div()
+            .flex_none()
+            .h(scaled(16.))
+            .px(scaled(5.))
+            .flex()
+            .items_center()
+            .rounded(scaled(4.))
+            .bg(t.unread_badge)
+            .text_color(t.text)
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(scaled(10.))
+            .child(word)
     }
 
     pub(super) fn unread_dot(&self, mentions: bool) -> Div {
@@ -927,8 +945,10 @@ impl Workspace {
         let focused =
             self.panel_kind(self.layout.focused_panel()) == PanelKind::View(ViewKind::Navigator);
         let space = row.space;
-        let bright = badge.unread || open_here;
         let room = self.nav_entry(row.room);
+        // An invitation asks for an answer, as an unread message does.
+        let invited = room.and_then(labels::membership_mark);
+        let bright = badge.unread || open_here || room.is_some_and(labels::entry_calls);
         let face = room.map_or_default(|e| e.face);
         let place = under.map_or_else(|| k.to_string(), |s| format!("{k}.under.{s}"));
         // A subspace's name and avatar have switches of their own (D116).
@@ -968,7 +988,7 @@ impl Workspace {
                 d.child(icon(which, CHEVRON).text_color(t.text_muted))
             });
         // The exception is marked: most rooms are encrypted.
-        let unencrypted = (!space && !room.is_some_and(|e| e.encrypted))
+        let unencrypted = (!space && invited.is_none() && !room.is_some_and(|e| e.encrypted))
             .then(|| icon(Icon::Unlock, 11.).text_color(t.text_muted));
         // What a folded space hides says so on the space.
         let hidden = if space && !row.open {
@@ -1014,7 +1034,7 @@ impl Workspace {
         let entry = div()
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)
-            .aria_label(labels::entry_label(&row.name, badge, label))
+            .aria_label(labels::entry_label(&row.name, badge, invited, label))
             .when_some(
                 latest.clone(),
                 gpui::StatefulInteractiveElement::aria_description,
@@ -1108,6 +1128,7 @@ impl Workspace {
                     .children(under_name),
             )
             .when(hidden.0 || hidden.1, |d| d.child(self.unread_dot(hidden.1)))
+            .children(invited.map(|mark| self.word_pill(mark)))
             .when(badge.unread && !space, |d| {
                 d.child(self.count_pill(badge.count, badge.mentions > 0))
             })

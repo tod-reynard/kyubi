@@ -80,6 +80,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
         };
         for (key, name) in [(1, "general"), (2, "random")] {
             let entry = RoomEntry {
+                membership: kyubi_matrix::account::rows::Membership::Joined,
                 messages: 0,
                 notifications: 0,
                 room: RoomKey(key),

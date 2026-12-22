@@ -21,12 +21,11 @@ use gpui::{
 };
 use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_core::switcher::{Place, PlaceKind, switcher_order};
-use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
 use super::identity::Element;
-use super::labels::{entry_badge, entry_label};
+use super::labels::{entry_badge, entry_calls, entry_label, entry_marks, membership_mark};
 use super::navigator_view::id_text;
 use super::{PanelKind, Workspace};
 use crate::accounts::{Reader, Text};
@@ -199,7 +198,10 @@ impl Workspace {
                 continue;
             };
             let mut named: HashMap<&str, RoomKey> = HashMap::new();
-            for entry in model.rooms.iter().filter(|r| !r.space) {
+            // A joined space stands among the spaces; one the account is
+            // invited to is a room's entry, as in the navigator (RL-24).
+            let rooms_of = model.rooms.iter();
+            for entry in rooms_of.filter(|r| !r.space || membership_mark(r).is_some()) {
                 if let Some(other) = named.insert(&entry.name, entry.room) {
                     places.namesakes.insert((account, other));
                     places.namesakes.insert((account, entry.room));
@@ -216,10 +218,8 @@ impl Workspace {
                     room_title(&entry.name).into(),
                     &[alias(entry), &model.label],
                 );
-                let badge = entry_badge(entry);
                 if let Some(facts) = places.facts.last_mut() {
-                    facts.mentions = badge.mentions > 0;
-                    facts.unread = badge.unread;
+                    (facts.unread, facts.mentions) = entry_marks(entry);
                 }
             }
         }
@@ -365,21 +365,21 @@ impl Workspace {
         }
     }
 
-    /// The badge of the room at `to`; none for another place, and for a room
+    /// The entry of the room at `to`; none for another place, and for a room
     /// that is gone.
-    fn place_badge(&self, to: Destination) -> Option<RoomBadge> {
+    fn place_entry(&self, to: Destination) -> Option<&RoomEntry> {
         let Destination::Room(account, room) = to else {
             return None;
         };
         let model = self.accounts.get(account)?;
-        let entry = model.rooms.iter().find(|r| r.room == room)?;
-        Some(entry_badge(entry))
+        model.rooms.iter().find(|r| r.room == room)
     }
 
     /// What a place says it is, beside its name; nothing for a room.
-    fn place_kind(to: Destination, direct: bool) -> &'static str {
+    fn place_kind(to: Destination, entry: Option<&RoomEntry>) -> &'static str {
         match to {
-            Destination::Room(..) if direct => "Direct message",
+            Destination::Room(..) if entry.is_some_and(|e| e.space) => "Space",
+            Destination::Room(..) if entry.is_some_and(|e| e.direct) => "Direct message",
             Destination::Room(..) => "",
             Destination::Space(..) => "Space",
             Destination::Panel(_) => "Open panel",
@@ -397,8 +397,8 @@ impl Workspace {
                     .accounts
                     .get(account)
                     .map_or("", |a| a.name(Reader::Tree));
-                match self.place_badge(to) {
-                    Some(badge) => entry_label(name, badge, label),
+                match self.place_entry(to) {
+                    Some(e) => entry_label(name, entry_badge(e), membership_mark(e), label),
                     None if matches!(to, Destination::Space(..)) => {
                         format!("{name}, space, as {label}")
                     }
@@ -416,14 +416,11 @@ impl Workspace {
     /// is.
     pub(crate) fn render_place(&self, places: &Places, to: Destination, title: &Text) -> Div {
         let t = &self.tokens;
-        let badge = self.place_badge(to);
-        let entry = |account: usize, room: RoomKey| {
-            let model = self.accounts.get(account)?;
-            model.rooms.iter().find(|r| r.room == room)
-        };
-        let (picture, account, direct): (AnyElement, _, bool) = match to {
+        let entry = self.place_entry(to);
+        let badge = entry.map(entry_badge);
+        let invited = entry.and_then(membership_mark);
+        let (picture, account): (AnyElement, _) = match to {
             Destination::Room(account, room) => {
-                let entry = entry(account, room);
                 let face = entry.map_or_default(|e| e.face);
                 let avatar = self.room_avatar(
                     account,
@@ -433,11 +430,7 @@ impl Workspace {
                     AVATAR,
                     Element::RoomListAvatar,
                 );
-                (
-                    avatar.flex_none().into_any_element(),
-                    Some(account),
-                    entry.is_some_and(|e| e.direct),
-                )
+                (avatar.flex_none().into_any_element(), Some(account))
             }
             Destination::Space(account, space) => {
                 let face = self
@@ -453,7 +446,7 @@ impl Workspace {
                     AVATAR,
                     Element::RoomListSubspaceAvatar,
                 );
-                (avatar.flex_none().into_any_element(), Some(account), false)
+                (avatar.flex_none().into_any_element(), Some(account))
             }
             Destination::Panel(_) | Destination::View(_) => {
                 let shown = match to {
@@ -478,16 +471,14 @@ impl Workspace {
                     .flex()
                     .justify_center()
                     .child(icon(which, 14.).text_color(t.text_muted));
-                (holder.into_any_element(), None, false)
+                (holder.into_any_element(), None)
             }
         };
         let unread = badge.filter(|b| b.unread);
-        let address = places.namesake(to).then(|| match to {
-            Destination::Room(account, room) => {
-                entry(account, room).map_or_else(String::new, |e| e.address.clone())
-            }
-            _ => String::new(),
-        });
+        let address = places
+            .namesake(to)
+            .then(|| entry.map_or_else(String::new, |e| e.address.clone()));
+        let calls = entry.is_some_and(entry_calls);
         let several = self.live_accounts().len() > 1;
         let marker = account
             .filter(|_| several)
@@ -519,7 +510,7 @@ impl Workspace {
                             .min_w_0()
                             .truncate()
                             .text_color(t.text)
-                            .when(unread.is_some(), |d| d.font_weight(FontWeight::SEMIBOLD))
+                            .when(calls, |d| d.font_weight(FontWeight::SEMIBOLD))
                             .child(crate::emoji::text(title.drawn.clone())),
                     )
                     .children(address.map(|address| {
@@ -532,6 +523,7 @@ impl Workspace {
                             .child(id_text(address.clone(), &[&address]))
                     })),
             )
+            .children(invited.map(|mark| self.word_pill(mark)))
             .children(unread.map(|b| {
                 if b.count > 0 {
                     self.count_pill(b.count, b.mentions > 0)
@@ -544,7 +536,7 @@ impl Workspace {
                     .flex_none()
                     .text_size(scaled(11.))
                     .text_color(t.text_muted)
-                    .child(Self::place_kind(to, direct)),
+                    .child(Self::place_kind(to, entry)),
             )
             .children(marker)
     }

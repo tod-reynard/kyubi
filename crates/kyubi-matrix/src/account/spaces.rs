@@ -763,28 +763,35 @@ impl Hierarchies {
     /// Leaves browser `browser`'s space and, with it, the rooms of the
     /// leave question that `rooms` names, through this account, in the
     /// SDK's order: the deepest first, the space last. The space is always
-    /// left; a room the question did not list is not.
+    /// left; a room the question did not list is not. Each is left by
+    /// `super::membership::leave_listed`, since the SDK's own
+    /// `LeaveSpaceHandle::leave` would also leave whatever rooms their
+    /// creators named as predecessors (D281, B220).
     ///
     /// # Errors
     ///
     /// [`HierarchyError::NotOpen`], [`HierarchyError::NoLeave`] when no
     /// question is open, or [`HierarchyError::Failed`] when a leave failed:
-    /// the SDK stops at the first failure, so the rooms before it are left.
+    /// leaving stops at the first failure, so the rooms before it are left.
     pub async fn leave(
         &mut self,
+        client: &Client,
         keys: &Keys,
         browser: u64,
         rooms: &[RoomKey],
     ) -> Result<(), HierarchyError> {
         let open = self.open.get_mut(&browser).ok_or(HierarchyError::NotOpen)?;
         let handle = open.leave.take().ok_or(HierarchyError::NoLeave)?;
-        let space = open.space.clone();
-        handle
-            .leave(|r| {
-                r.space_room.room_id == space || rooms.contains(&keys.room(&r.space_room.room_id))
-            })
-            .await
-            .map_err(|_e| HierarchyError::Failed)
+        let space = keys.room(&open.space);
+        for listed in handle.rooms() {
+            let room = keys.room(&listed.space_room.room_id);
+            if room == space || rooms.contains(&room) {
+                super::membership::leave_listed(client, keys, room)
+                    .await
+                    .map_err(|_e| HierarchyError::Failed)?;
+            }
+        }
+        Ok(())
     }
 
     /// Drops browser `browser`'s leave question, if it has one.

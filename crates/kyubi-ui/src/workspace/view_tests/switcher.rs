@@ -16,7 +16,7 @@ use gpui::{
 use kyubi_core::layout::{NodeView, OpenKind, Region};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab};
+use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 
@@ -64,6 +64,7 @@ impl AccountHandle for Noting {
 
 fn room(key: u64, name: &str, address: &str) -> RoomEntry {
     RoomEntry {
+        membership: Membership::Joined,
         messages: 0,
         notifications: 0,
         room: RoomKey(key),
@@ -575,6 +576,39 @@ fn no_entry_names_a_matrix_identifier(cx: &mut TestAppContext) {
             !label.contains("example.org") && !label.contains(['#', '!', '@']),
             "{label}"
         );
+    }
+}
+
+/// An invitation, to a room or to a space, is listed with the unread and
+/// says what it is; going there shows it, without asking for a timeline.
+#[gpui::test]
+fn an_invitation_is_gone_to_and_not_opened(cx: &mut TestAppContext) {
+    let (workspace, asked, cx) = at_home(cx, KeymapPreset::Kyubi);
+    workspace.update(cx, |ws, _| {
+        let mut attic = room(6, "attic", "!attic:example.org");
+        attic.membership = Membership::Invited;
+        let mut club = room(7, "club", "!club:example.org");
+        club.membership = Membership::Invited;
+        club.space = true;
+        ws.accounts[0].rooms.push_back(attic);
+        ws.accounts[0].rooms.push_back(club);
+    });
+    press(cx, "secondary-k");
+    let names = listed(&workspace, cx).expect("it is open");
+    assert_eq!(names[..4], ["ship", "attic", "club", "kernel"]);
+    let labels = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.palette.as_ref().map(|p| p.read(cx).place_labels(ws))
+    });
+    let labels = labels.expect("it is open");
+    assert!(labels[1].starts_with("attic, Invited, as "), "{labels:?}");
+    for (name, key) in [("attic", 6), ("club", 7)] {
+        press(cx, "escape secondary-k");
+        cx.simulate_input(name);
+        press(cx, "enter");
+        let kind = PanelKind::Timeline(0, RoomKey(key));
+        assert_eq!(focused(&workspace, cx).0, kind);
+        assert_eq!(take(&asked), [], "{name}");
     }
 }
 

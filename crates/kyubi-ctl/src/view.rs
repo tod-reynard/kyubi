@@ -162,6 +162,14 @@ fn panel_node(panel: &PanelSnapshot, active: bool, snapshot: &Snapshot) -> Node 
     }
 }
 
+/// The question before a room is left: which room, and what it warns of.
+fn leaving_node(question: &kyubi_automation_proto::LeavingSnapshot) -> Node {
+    Node::new("alertdialog", "leave the room")
+        .attr("room", question.room.clone())
+        .attr("state", question.state.clone())
+        .attr("warnings", question.warnings.join(","))
+}
+
 /// An open report dialog: what it reports and the reason's length only.
 fn report_node(report: &kyubi_automation_proto::ReportSnapshot) -> Node {
     Node::new("dialog", "report")
@@ -180,6 +188,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             sort,
             rows,
             create,
+            leaving,
             entries,
             report,
         } => {
@@ -219,6 +228,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                             "mentions",
                             (entry.mentions > 0).then(|| entry.mentions.to_string()),
                         )
+                        .attr_opt("membership", entry.membership.clone())
                         .attr_opt("latest", entry.latest.clone()),
                 );
             }
@@ -240,6 +250,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .flag("sending", create.sending)
                         .attr_opt("problem", create.problem.clone()),
                 );
+            }
+            if let Some(question) = leaving {
+                panel = panel.child(leaving_node(question));
             }
             if let Some(report) = report {
                 panel = panel.child(report_node(report));
@@ -266,6 +279,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             attachment,
             invite,
             failed_invites,
+            invitation,
+            leaving,
             members,
         } => {
             let mut panel = panel
@@ -382,6 +397,19 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .with_ref(failed.reference.clone())
                         .flag("sending", failed.sending),
                 );
+            }
+            if let Some(page) = invitation {
+                panel = panel.child(
+                    Node::new("group", "invitation")
+                        .attr("as", page.state.clone())
+                        .flag("space", page.space)
+                        .flag("inviter", page.inviter)
+                        .attr("reason", format!("{} chars", page.reason_chars))
+                        .attr_opt("sending", page.sending.clone()),
+                );
+            }
+            if let Some(question) = leaving {
+                panel = panel.child(leaving_node(question));
             }
             if let Some(members) = members {
                 panel = panel.child(model_nodes(Node::new("complementary", "members"), members));

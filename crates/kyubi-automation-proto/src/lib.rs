@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 38;
+pub const PROTOCOL_VERSION: u32 = 39;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -429,6 +429,10 @@ pub enum PanelModel {
         /// is open in place of the rows (protocol 36).
         #[serde(default)]
         create: Option<CreateJoinSnapshot>,
+        /// The question before a room is left, while it waits (D280,
+        /// protocol 39).
+        #[serde(default)]
+        leaving: Option<LeavingSnapshot>,
         /// The rows shown, each seen through the browsed account: the
         /// chosen tab's rooms and subspaces as a tree, or what the filter
         /// lists.
@@ -493,6 +497,14 @@ pub enum PanelModel {
         /// wait for the user's choice, oldest first (protocol 20).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         failed_invites: Vec<FailedInviteSnapshot>,
+        /// The invitation shown in the place of the rows, or the account's
+        /// request to join (D280, protocol 39).
+        #[serde(default)]
+        invitation: Option<Box<InvitationSnapshot>>,
+        /// The question before the room is left, while it waits (D280,
+        /// protocol 39).
+        #[serde(default)]
+        leaving: Option<Box<LeavingSnapshot>>,
         /// The member sidebar, while it is shown: a `Members` model of the
         /// panel's room, whose report dialog is the panel's `report`
         /// (protocol 24).
@@ -944,6 +956,38 @@ pub struct AddAccountSnapshot {
     pub problem: Option<String>,
 }
 
+/// The page of a room the account is not in, without who invited it or
+/// what they wrote.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct InvitationSnapshot {
+    /// `invited`, `asked` for the account's own request to join, or `gone`
+    /// once neither is there any more.
+    #[serde(rename = "as")]
+    pub state: String,
+    /// Whether it is an invitation to a space.
+    pub space: bool,
+    /// Whether the page names who sent it.
+    pub inviter: bool,
+    /// How many characters their reason has.
+    pub reason_chars: usize,
+    /// `accept`, `decline` or `withdraw` while that request is out.
+    pub sending: Option<String>,
+}
+
+/// The question before a room is left.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LeavingSnapshot {
+    /// `room:<k>`: the room.
+    pub room: String,
+    /// `reading` while what it says is read, `asked`, or `leaving` once the
+    /// request is out.
+    pub state: String,
+    /// What it warns of: `empties`, `last_manager` or `members_unknown`,
+    /// and one of `freely`, `from_another_room`, `by_asking` and
+    /// `by_invitation` for how the account can come back.
+    pub warnings: Vec<String>,
+}
+
 /// The navigator's dialog that creates or joins, without what was typed.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreateJoinSnapshot {
@@ -1242,6 +1286,10 @@ pub struct EntrySnapshot {
     /// The badge's unread mentions (TH-6).
     #[serde(default)]
     pub mentions: u64,
+    /// The account's membership where it is not joined: `invited`, or
+    /// `asked` for its request to join (protocol 39).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub membership: Option<String>,
     /// The line under the name while the rows are `preview`, or a length
     /// marker: the room's latest message, and `You: ` before the account's
     /// own (protocol 36).
