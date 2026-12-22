@@ -52,6 +52,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `.github/workflows/check.yml`, `check-verus.yml` | Feedback on a push to a working branch; gates nothing |
 | `.github/workflows/on-ci.yml` | Runs any command on a CI machine on request |
 | `.github/workflows/app.yml` | Builds the app `just app-install` installs, after each landing |
+| `.github/workflows/landing-lock.yml` | Deletes `ci/landing` once its landing is over (D142) |
 | `justfile` | The build, check and harness recipes below |
 | [LICENSE](../LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
 | `.rumdl.toml` | Markdown formatting and lint settings |
