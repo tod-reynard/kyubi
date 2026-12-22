@@ -61,18 +61,18 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 45: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B221, B223, B241, B242, B243, B310, B311, B312, B313, B314, B315 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 49: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B221, B223, B241, B242, B243, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 29: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B270 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 4: B2, B4, B39, B222 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 5: B7, B51, B130, B141, B240 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 4: B6, B80, B127, B220 | no |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 6: B6, B80, B127, B220, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 7: B17, B21, B22, B23, B59, B74, B140 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 3: B16, B93, B126 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
-| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 6: B40, B41, B44, B45, B48, B142 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
+| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 7: B40, B41, B44, B45, B48, B142, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 2: B49, B110 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
@@ -3657,3 +3657,135 @@ found is answered under I or V, which would have come before it.
 - **Regression test**:
   `walk_tests::the_palette_drops_the_keys_of_a_panel_that_closes_behind_it`.
 - **Fixed by**: this entry's commit (D370).
+
+### B320. 2026-12-22, adding a room to a space also changes the room, unasked
+
+- **Found by**: the reading behind Q146 (2026-12-06) and the audit of
+  2026-12-16 (RL-2, `docs/audits/2026-12-16-core-specs/RL.md`); recorded
+  here when it was fixed.
+- **Where**: `kyubi_matrix::account::space_edits`, unverified shell,
+  through matrix-sdk-ui 0.20.0's `add_child_to_space` and
+  `remove_child_from_space`.
+- **What goes wrong**: wherever the account's level in the room allows
+  it, an add also writes the room's `m.space.parent`, and a removal
+  clears it. The room's members and their servers read there which space
+  the room now belongs to. The dialog said nothing of it.
+- **Since**: the actor's side of the edits (2026-12-05).
+- **Would have caught it first**: random calls of the actor's commands
+  against a mock homeserver, judged by "every state event sent is one
+  the core's permit names" (family [R](#checks-the-entries-call-for)).
+  It does not exist.
+- **Regression test**: `kyubi-matrix`'s
+  `space_edits::a_home_space_is_written_only_when_asked_for`.
+- **Fixed by**: this entry's commit: the actor sends each event itself,
+  the parent only where the user ticked the option (D81, D381).
+
+### B321. 2026-12-22, a space's tab lists every space's rooms, or none, while the SDK replaces its lists
+
+- **Found by**: the audit of 2026-12-16 (RL-6); read in the source, not
+  seen in the app.
+- **Where**: `kyubi_matrix::account::actor`, unverified shell.
+- **What goes wrong**: matrix-sdk-ui 0.20.0 replaces the space lists
+  with a clear and an append. Where two batches carry them, the filter
+  of the browsed tab is set from the empty lists in between.
+- **Since**: the navigator's tabs (D38).
+- **Would have caught it first**: the library's own sequences of diffs
+  cut into batches at random places, judged by "the tab's rooms are
+  those of the lists before or after" (family
+  [R](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**:
+  `actor::space_lists::tests::the_tabs_keep_their_lists_while_these_are_replaced`.
+- **Fixed by**: this entry's commit: the core's `strip_after` (RL-20)
+  says when the lists are whole.
+
+### B322. 2026-12-22, an edit of a space is offered on power levels that were not read
+
+- **Found by**: the audit of 2026-12-16 (RL-8).
+- **Where**: `kyubi_matrix::account::space_edits`, unverified shell.
+- **What goes wrong**: when a room's power levels cannot be read, the
+  account's facts for the edit are built from Matrix's defaults, and an
+  edit the homeserver refuses is offered.
+- **Since**: the actor's side of the edits (2026-12-05).
+- **Would have caught it first**: any fallible call failing at any call
+  under the workspace walk (family [W](#checks-the-entries-call-for)),
+  judged by "what the UI offers is what the account may do". The walk's
+  accounts are fakes, so it does not reach the actor.
+- **Regression test**: `space_edits::unread_power_levels_offer_no_edit`.
+- **Fixed by**: this entry's commit: levels that cannot be read give no
+  level, which asks for the highest (RL-18), and one read serves both.
+
+### B323. 2026-12-22, a removed account stays marked as joined in a space browser
+
+- **Found by**: the audit of 2026-12-16 (RL-5).
+- **Where**: `kyubi-ui`'s `workspace/space_edit.rs`, unverified shell.
+- **What goes wrong**: the rows of an open space browser go on naming an
+  account that was removed from kyubi among those that joined a room.
+- **Since**: the rows' marks (2026-12-05).
+- **Would have caught it first**: the workspace walk (family
+  [W](#checks-the-entries-call-for)), which removes accounts between
+  steps, judged by "every account a snapshot names is one the window
+  has". That judge does not exist.
+- **Regression test**:
+  `view_tests::spaces::a_removed_account_is_named_joined_on_no_row`.
+- **Fixed by**: this entry's commit.
+
+### B324. 2026-12-22, a thread list that cannot be opened leaves its user waiting
+
+- **Found by**: an agent reading the code (2026-12-16), then the
+  `shell-reviewer` (D90) for the second half.
+- **Where**: `kyubi_matrix::account::threads` and `kyubi-ui`'s
+  `workspace/threads.rs`, unverified shell.
+- **What goes wrong**: a thread list asked for in a room the account's
+  client does not hold gets no answer, so a move to the next unread
+  thread waits until the user leaves the panel. And a list that was
+  refused is never asked for again by a later press.
+- **Since**: the thread list (2026-12-03).
+- **Would have caught it first**: the workspace walk (family
+  [W](#checks-the-entries-call-for)) with an account that refuses any
+  command, judged by "a press asks an account, changes the snapshot or
+  says something". The walk's accounts refuse nothing.
+- **Regression test**: `kyubi-matrix`'s
+  `threads::an_unknown_rooms_list_fails`, and `kyubi-ui`'s
+  `view_tests::threads::a_list_that_fails_at_once_drops_the_waiting_move`
+  and `a_press_after_a_refused_list_asks_again`.
+- **Fixed by**: this entry's commit.
+
+### B325. 2026-12-22, three slips in the change that fixes B320 to B324, before it landed
+
+- **Found by**: the `shell-reviewer` (D90).
+- **Where**: `kyubi-ui`'s `workspace/threads.rs` and `space_edit.rs`,
+  and `kyubi_matrix::account::space_edits`, unverified shell.
+- **What goes wrong**: a thread list asked for again kept saying that
+  its first page had ended, so a move was answered from an empty list.
+  An account's answer about a room to add, coming after the user had
+  dropped that room, was taken for the next one. And an account's level
+  that dropped after the dialog opened was not looked at again before
+  the event was sent.
+- **Since**: the change itself; none reached master.
+- **Would have caught it first**: the workspace walk (family
+  [W](#checks-the-entries-call-for)) with answers that arrive any number
+  of steps after their question. The walk's accounts answer at once or
+  not at all.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::threads::a_list_asked_for_again_is_waited_for` and
+  `view_tests::spaces::a_late_answer_about_a_room_the_user_dropped_adds_nothing`,
+  and `kyubi-matrix`'s
+  `space_edits::a_level_that_dropped_since_the_permit_sends_nothing`.
+- **Fixed by**: this entry's commit.
+
+### B326. 2026-12-22, a space may be added to itself
+
+- **Found by**: the audit of 2026-12-16 (RL-10), as a doubt; then an
+  agent using the app, where a query for a room took the space.
+- **Where**: `kyubi-ui`'s `workspace/space_edit.rs`, unverified shell.
+- **What goes wrong**: the room picker of `spaces::AddChild` lists the
+  space it adds to. Choosing it sends an `m.space.child` event that
+  names the space itself, which the SDK leaves out of its graph, so
+  nothing seems to happen while every other client reads it.
+- **Since**: the picker (2026-12-05).
+- **Would have caught it first**: the audit did (family
+  [A](#checks-the-entries-call-for)).
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::spaces::the_offer_names_the_editor_and_the_picker_adds_through_it`,
+  whose picker is given the space among the account's rooms.
+- **Fixed by**: this entry's commit: the picker leaves the space out.

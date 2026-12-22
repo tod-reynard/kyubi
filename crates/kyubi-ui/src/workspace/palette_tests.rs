@@ -272,6 +272,24 @@ fn an_action_not_offered_is_reached_otherwise() {
 /// refused.
 const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers"];
 
+/// Whether `when` holds in every context `context` does. GPUI's
+/// `is_superset` never takes an alternative inside `context` apart, so a
+/// binding of three panels would look wider than a row of the same three.
+fn covers(when: &KeyBindingContextPredicate, context: &KeyBindingContextPredicate) -> bool {
+    use KeyBindingContextPredicate::{And, Or};
+    if let Or(one, other) = context {
+        return covers(when, one) && covers(when, other);
+    }
+    if let And(one, other) = when {
+        return covers(one, context) && covers(other, context);
+    }
+    let by_part = match context {
+        And(one, other) => covers(when, one) || covers(when, other),
+        _ => false,
+    };
+    by_part || when.is_superset(context)
+}
+
 /// Wherever a key of a preset runs an offered action, the palette offers it
 /// too: its predicate holds in every context the binding's does.
 #[test]
@@ -289,7 +307,7 @@ fn an_action_is_offered_wherever_a_key_runs_it() {
                 }
                 let context = binding.context;
                 let covered = KeyBindingContextPredicate::parse(context)
-                    .is_ok_and(|context| when.is_superset(&context));
+                    .is_ok_and(|context| covers(&when, &context));
                 let wider = context == "Workspace" && BOUND_WIDER.contains(&row.name);
                 if !covered && !wider {
                     problems.push(format!("{}: bound in {context}", row.name));

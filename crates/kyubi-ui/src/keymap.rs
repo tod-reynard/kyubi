@@ -248,6 +248,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const EVENT: &str = "EventPanel && !Input";
+    // The panels that show messages, whose rich text acts in each (D136).
+    const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
     const CONFIRM: &str = "Timeline && confirming && !Input";
     const SEND_AS: &str = "Timeline && send_confirming && !Input";
     const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
@@ -617,21 +619,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", menu::Close, MENU),
         ]);
     }
-    rows.extend(media_rows(ROW, EVENT));
+    rows.extend(media_rows(ROW, "EventPanel && !Input && !link_asking"));
     // The selected message's spoilers, revealed or masked again
     // (ui-and-keyboard.md, Rich text). `standard` reaches it from the
     // palette (D50).
     rows.push(bare(
         "g h",
         crate::workspace::rich_text_actions::ToggleSpoilers::default(),
-        TL,
+        MESSAGES,
     ));
     // The selected message's `details` blocks, opened or closed again
     // (ui-and-keyboard.md, Rich text, D139).
     rows.push(bare(
         "g d",
         crate::workspace::rich_text_actions::ToggleDetails::default(),
-        TL,
+        MESSAGES,
     ));
     // The selected message's image, where its preview was held back or did
     // not load (ui-and-keyboard.md, Image previews, D190).
@@ -669,7 +671,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // which the panel's context names `link_asking` while it waits.
     {
         use crate::workspace::link_actions as link;
-        const LINK: &str = "Timeline && link_asking && !Input";
+        const LINK: &str = "(Timeline || ThreadPanel || EventPanel) && link_asking && !Input";
         rows.extend([
             all("enter", link::Confirm, LINK),
             all("ctrl-c", link::Copy, LINK),
@@ -1055,7 +1057,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
-    const THREAD: &str = "ThreadPanel && !Input && !send_confirming";
+    const THREAD: &str = "ThreadPanel && !Input && !send_confirming && !link_asking";
     const VIEWER: &str = "MediaViewer";
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),

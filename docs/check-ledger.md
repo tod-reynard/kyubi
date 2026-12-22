@@ -3696,6 +3696,24 @@ Backfilled on 2026-12-19 (issue 2).
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the palette's test of keys that run where an action is offered, a limit of the test
+
+- **Check**: `kyubi-ui`'s
+  `palette_tests::an_action_is_offered_wherever_a_key_runs_it`, in the
+  cloud container.
+- **Change under test**: links, spoilers and `details` that act in
+  thread and event panels (D382).
+- **What failed**: the rows of `timeline::OpenLink` and its two
+  neighbours, although each names the contexts of its keys.
+- **Cause**: GPUI's `KeyBindingContextPredicate::is_superset` does not
+  take an `||` inside a `>` or `&&` apart, so
+  `(Timeline || ThreadPanel || EventPanel) && !Input` was not found to
+  cover its own three cases.
+- **Bug**: none.
+- **Follow-up**: the test compares each case of an `||` by itself
+  (`covers`).
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the switcher's first test run, slip
 
 - **Check**: `cargo test -p kyubi-ui --lib`, 674 of 679 passed.
@@ -3831,4 +3849,48 @@ Backfilled on 2026-12-19 (issue 2).
   clear it when it did something.
 - **Bug**: none on master; fixed before the first commit of the code.
 - **Follow-up**: it clears the line first.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a test of a space edit that never ends, wrong check
+
+- **Check**: `kyubi-matrix`'s
+  `space_edits::an_account_with_the_level_adds_a_child_under_its_permit`,
+  run in the cloud container on the merge that was about to land.
+- **Change under test**: threads, spaces, pins and polls (D380 to D382),
+  merged with sign-in (D310).
+- **What failed**: the test's own checks passed, and then it used a
+  whole core without end: 8 of 861 runs.
+- **Cause**: `wiremock` 0.6.5 waits for its own locks with
+  `futures::executor::block_on` when a `MockServer` is dropped. In an
+  async test that happens inside one poll of tokio's. `tokio` 1.54.1
+  lets a poll take a fixed number of steps, and a lock past them says
+  "not yet" and wakes itself, which `block_on` answers by asking again,
+  in the same poll, for ever. The test's last poll used the steps up in
+  about one run in a hundred.
+- **Bug**: none in kyubi.
+- **Follow-up**: `Space::sent`, which that test ends with, begins a new
+  poll; 0 of 891 runs hung after that. The other tests over a mock
+  server can hang in the same way: `TODO.md`, "Mock servers dropped in a
+  fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a poll asked for again after an outage, wrong check
+
+- **Check**:
+  `kyubi-e2e::it outage::a_failed_poll_is_asked_for_again_after_an_outage`,
+  run by another thread on the merge that was about to land.
+- **Change under test**: threads, spaces, pins and polls (PL-26 in the
+  shell).
+- **What failed**: "no return asked for the votes again", in 4 of 7
+  runs; 6 of 6 passed on another machine, in 15 to 23 of the 29 seconds
+  they had.
+- **Cause**: the test cut the network eight times. A wait that ended
+  after a cut, but before the account showed `Offline`, asked into the
+  dead network, and its request made the waits drawn before it void.
+  Only the last returns counted, whose waits could be longer than the
+  time left.
+- **Bug**: none in the actor.
+- **Follow-up**: the room holds twelve polls, each with a wait of its
+  own, and the network goes once: 60 of 60 runs passed, and the test
+  still fails when a return arms no wait.
 - **Model**: `claude-opus-5-6`, in Claude Code.

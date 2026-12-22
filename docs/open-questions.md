@@ -2165,6 +2165,11 @@ document in brackets at the end of an entry is the one that raised it.
   whether the child room already has a canonical parent.
   [verification.md, features-and-mscs.md]
 
+  *Answered 2026-12-22 ([D381](architecture.md#decision-records)):* the
+  five readings hold; chosen under the owner's go-ahead of that day for
+  choices that can be reversed, and the owner's to overturn. The shell
+  asks for the permit since that day.
+
 - **Q286. Is a poll's back-fill on the return of sync read right?** The
   answer to Q179 is specified
   ([verification.md §26](verification.md#26-poll-tally), PL-26 to PL-28,
@@ -2180,6 +2185,11 @@ document in brackets at the end of an entry is the one that raised it.
   (5) A wait that is over while sync is not running is spent. (6) A room
   of many failed polls sends one request a poll within the 30 seconds;
   the core sets no cap. [verification.md, features-and-mscs.md]
+
+  *Answered 2026-12-22 ([D381](architecture.md#decision-records)):* the
+  six readings hold; chosen under the owner's go-ahead of that day for
+  choices that can be reversed, and the owner's to overturn. The
+  account's actor steps the watches on a return since that day.
 
 - **Q295. Are the readings of "a video always needs a confirmation"
   right?** The owner's answer to Q161 (D80) leaves to the
@@ -2561,10 +2571,15 @@ document in brackets at the end of an entry is the one that raised it.
   looks after every focus change; one decision at a moment the layout
   can change replaces deciding on an event and checking again after the
   frame. The third, sixth and seventh differ from today's shell. Keep
-  each, or say what to do instead? Until answered, the shell's call of
-  `UnreadWait` is held; the proof is not.
+  each, or say what to do instead? The shell's call of `UnreadWait` was
+  held until this was answered.
 
   [TODO.md, NextUnread; verification.md §27]
+
+  *Answered 2026-12-22 ([D381](architecture.md#decision-records)):* the
+  seven readings hold; chosen under the owner's go-ahead of that day for
+  choices that can be reversed, and the owner's to overturn. The shell
+  calls `UnreadWait` since that day.
 
 - **Q321. The event panel's newer rows and its reopening.** Spec batch
   S2 (plan task 19B, 2026-12-14) froze TL-20 to TL-25
@@ -2767,7 +2782,8 @@ document in brackets at the end of an entry is the one that raised it.
   right? (L2-11) (h) Which tab shows a space the account is invited to?
   Today none (RL-4). (i) A room inside a subspace is on no tab until the
   tree is built. May it be? (RL-7) (j) May a space be added to itself?
-  (RL-10) (k) Is "the centre's first group" of a saved layout the first
+  (RL-10; no since 2026-12-22, by the picker, under the go-ahead D381
+  names) (k) Is "the centre's first group" of a saved layout the first
   in its node table, as today, or the first in reading order? (L2-12)
 
   [TODO.md, the layout in the shell]
