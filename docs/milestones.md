@@ -500,9 +500,11 @@ beyond the T1a ones, in "The end-to-end harness".
 - Q106 (HEIC and AVIF attachments);
 - Q112 (the EXIF parser).
 
-**Scope still open:** whether the gaps for someone who uses only the
-mouse belong to this milestone ([Q501](open-questions.md#for-the-user),
-2026-12-22).
+**Counted in for now:** the gaps for someone who uses only the mouse,
+which are the items "One place that a click opens into" and "What the
+mouse cannot do yet" in [TODO.md](../TODO.md). This is a working choice
+of 2026-12-22, not yet the user's answer
+([Q501](open-questions.md#for-the-user)).
 
 **State: under way since 2026-12-03, not done on 2026-12-18.** The six
 blocking questions were answered on 2026-12-03 (`aa9d12534`). The owner

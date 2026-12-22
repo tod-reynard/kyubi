@@ -4413,7 +4413,9 @@ document in brackets at the end of an entry is the one that raised it.
   usable release, and its list was written before D200. Recommended:
   yes, the items "One place that a click opens into" and "What the mouse
   cannot do yet" in [TODO.md](../TODO.md), since a newcomer meets each
-  of them in the first minutes. [milestones.md]
+  of them in the first minutes. *Working choice, 2026-12-22:* yes, as
+  recommended, picked by an agent while both are being built. The user
+  has not answered and may still take them out. [milestones.md]
 
 - **Q480. Does the account's own image stay shown once it is sent?**
   (Raised 2026-12-21 by the second audit of the image previews' spec,
