@@ -79,6 +79,20 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["settings_editor::SelectNext", "settings_editor::SelectPrev"],
     ),
     (
+        "settings_editor::SelectSection",
+        "absolute select",
+        &[
+            "settings_editor::NextSection",
+            "settings_editor::PrevSection",
+        ],
+    ),
+    (
+        "settings_editor::Set",
+        "what a click on a checkbox or a listed value does; the keyboard edits \
+         the selected setting",
+        &["settings_editor::Edit", "settings_editor::Apply"],
+    ),
+    (
         "settings_editor::SetTarget",
         "absolute select",
         &["settings_editor::NextTarget", "settings_editor::PrevTarget"],

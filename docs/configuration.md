@@ -39,12 +39,12 @@ What [D9](architecture.md#decision-records) already decides:
 Everything else in this document is **proposed** unless marked
 otherwise.
 
-Decided on 2026-12-21 and not built, so the sections below still
-describe the earlier design: settings are settable as narrowly as they
-can take effect, with the application scope shown as "All profiles"
-([D145](architecture.md#decision-records)), and the values of one room
-or space move from the account's file into a sealed file, with presets
-to follow ([D146](architecture.md#decision-records)).
+Decided and built on 2026-12-21: settings are settable as narrowly as
+they can take effect, with the application scope shown as "All profiles"
+([D145](architecture.md#decision-records)). Decided the same day and not
+built, so the sections below still describe the earlier design: the
+values of one room or space move from the account's file into a sealed
+file, with presets to follow ([D146](architecture.md#decision-records)).
 [plans/settings-scopes.md](plans/settings-scopes.md) lists each
 setting's new max scope and the work.
 
@@ -1814,21 +1814,35 @@ model belong to [ui-and-keyboard.md](ui-and-keyboard.md). What it shows:
   the edit target is a YAML file, the settings editor says that a
   changed value may be re-indented or rewritten in block style.
 
-*As built (M3, 2026-12-01), minimal:* `kyubi_ui::settings_editor`. The
-editor's context is the focused panel's: an account, account-wide, or a
-window and its profile. Its edit targets are the application file, the
-profile's file and, for an account, the account's file. Each row shows
-the value in the context, its origin (a layer's name or `default`), the
-target's own value, and "overridden by", "limited by", "managed by" and
-"also set in", from `inspect` and `occurrences`, without an `acct-id` or
-room ID; a value from `kyubi --set` shows the origin `command-line`. A
-setting the target may not hold is marked with the core's reason and
-cannot be edited there. Edits and resets go through `Settings::write`,
-synchronously on the UI thread, and a `WriteError` is shown by its own
-text. The editor reads the store as it is; with no watcher yet, a file
-edited outside kyubi is seen at the next start ([TODO.md](../TODO.md)).
-The keys are in
+*As built (M3, 2026-12-01; rebuilt 2026-12-21,
+[D150](architecture.md#decision-records)):* `kyubi_ui::settings_editor`.
+The editor's context is the focused panel's: an account, account-wide,
+or a window and its profile. Its edit targets are the application file,
+shown as "All profiles", the profile's file and, for an account, the
+account's file. A setting the target may not hold is not refused: a
+change goes to the nearest scope that may hold it, and the row says whom
+it applies to.
+
+The widget comes from the value type's own schema
+(`kyubi_settings::shape`): a checkbox for a boolean, a drop-down list
+with each choice's description for an enum, a text field for text, a
+number with its bounds, and a list of words, and a field of JSON for a
+map or anything else. There is no table editor for a map yet.
+
+A row's notes name an origin by its layer or `default`, without an
+`acct-id` or room ID; a value from `kyubi --set` shows the command line
+as its origin. The search takes free text, `@modified`, `@tag:`,
+`@scope:`, `@id:` and `@feature:`; `@stored:`, `@managed` and
+`@deprecated` are not built. Edits and resets go through
+`Settings::write`, synchronously on the UI thread, and a `WriteError` is
+shown by its own text. The editor reads the store as it is; with no
+watcher yet, a file edited outside kyubi is seen at the next start
+([TODO.md](../TODO.md)). The keys are in
 [ui-and-keyboard.md](ui-and-keyboard.md#settingseditor).
+
+A setting's title is its field's name in words, or the `# Title` line
+that opens its doc comment. Write one wherever the name does not read on
+its own: search shows a setting apart from its section.
 
 ## Keymap files
 

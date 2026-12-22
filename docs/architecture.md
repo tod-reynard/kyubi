@@ -4857,6 +4857,65 @@ Reason: the owner's choice. One room and a group of rooms are separate
 jobs: a sealed value keeps the first simple, and a preset does the
 second without a generated group for every customised room.
 
+### D150. The settings editor scrolls, searches and gives each setting a widget of its type (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for an editor closer to VS Code's that
+stays easy to drive from the keyboard: the first form did not scroll, so
+the settings past the panel's edge could not be reached (B100), and it
+showed keys and JSON where a reader wants titles, descriptions and
+controls. Which scopes a setting may be set in is a separate plan and
+does not change here.
+
+- **Layout** (**proposed**). A search field, the scope tabs, then the
+  settings in one scrolling list under a heading for each section, with
+  the sections listed at the left where the panel has room. A setting
+  shows its title, its description, its widget, its key and its notes.
+  The selected setting is always scrolled into view.
+- **Search.** The query is split at white space into words (the shell
+  turns every Unicode white space into a space, EX-3), and a setting is
+  listed exactly when every word finds it. A word that starts with `@`
+  is a filter: it finds a setting that has a tag beginning with the
+  word. Any other word finds a setting whose text holds it: its section,
+  title, description, key and extra search words, case-folded. The
+  settings listed keep the order they have without a query, so a section
+  never moves. The tags are `@modified` (the edited scope's file sets
+  it), `@tag:<tag>`, `@id:<key>`, `@scope:<scope>` for each scope that
+  may hold it, and `@feature:<module>`. Matching the beginning of a tag
+  lets a filter work while it is typed (**proposed**). Decided in the
+  core ([verification.md](verification.md#55-settings-search)).
+- **Widgets by type.** The value type's own schema picks the widget: a
+  checkbox for a boolean, a drop-down list with each choice's
+  description for an enum, a text field for text, a bounded number, a
+  list of words and, as JSON, a map. Nothing is written by hand for a
+  setting. A choice and a checkbox write at once; a text field writes on
+  `enter`.
+- **No setting is refused for its scope.** The scope tabs read "All
+  profiles" for the application's file, "Profile: " with the profile's
+  name, and the account, and an editor opens on the profile. A setting
+  the edited file may not hold is edited in the nearest scope that may
+  hold it, broader ones first and then narrower, from whichever tab is
+  open, and says whom the change applies to ("Applies to all profiles").
+  A set is written there. A reset removes the setting from the edited
+  file where that file sets it, so that a stray value can be cleared,
+  and otherwise from the file a set would go to; it never touches a
+  third file. The modified bar and `@modified` follow the same file as
+  the reset. Which scope that is is decided in the core. A scope that
+  may hold only the empty set counts as one that may hold the setting,
+  and the store refuses a value that does not fit. Only policy makes a
+  row read-only.
+- **Every mouse affordance is an action** (D25). `settings_editor::Set`
+  writes a value named by its text, which is what a click on a checkbox
+  or a choice dispatches and what automation uses.
+- **A settings button** stands in the window bar beside the docks'
+  buttons, where it is in reach whether or not the navigator is shown
+  (**proposed**; the owner named the space rail's foot as the
+  alternative).
+
+Reason: the owner's request. Taking the widget from the schema keeps
+[configuration.md](configuration.md#the-settings-ui)'s rule that no
+hand-written table of settings exists, so a new setting gets its control
+without a change to the editor.
+
 ### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed)
 
 The owner said on 2026-12-21 that the command palette had no clear use:

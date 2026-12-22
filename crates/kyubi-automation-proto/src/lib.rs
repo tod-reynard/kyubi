@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 33;
+pub const PROTOCOL_VERSION: u32 = 34;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -498,12 +498,22 @@ pub enum PanelModel {
         editing: bool,
         /// How many characters the value field holds.
         draft_chars: usize,
+        /// The value selected in the open list of a setting's values
+        /// (protocol 34).
+        #[serde(default)]
+        choosing: Option<String>,
+        /// What is searched for, or a length marker (protocol 34).
+        #[serde(default)]
+        search: String,
+        /// How many settings there are, listed or not (protocol 34).
+        #[serde(default)]
+        total: usize,
         /// The editor's last message: a write's outcome or a refusal. It
         /// names the step, never a value.
         message: Option<String>,
         /// Whether that message reports a failure.
         error: bool,
-        /// Every registered setting, in the editor's order.
+        /// The settings the search lists, in the editor's order.
         rows: Vec<SettingRowSnapshot>,
     },
     /// A space browser: one space's children, browsed as one account
@@ -1083,16 +1093,31 @@ pub struct SettingsTargetSnapshot {
 pub struct SettingRowSnapshot {
     /// The setting's key, such as `composer.send_key`.
     pub key: String,
+    /// Its title (protocol 34).
+    #[serde(default)]
+    pub title: String,
+    /// The name of the section it is listed under (protocol 34).
+    #[serde(default)]
+    pub section: String,
+    /// Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`
+    /// (protocol 34).
+    #[serde(default)]
+    pub widget: String,
     /// Its value in the editor's context, as JSON, or a length marker.
     pub value: String,
     /// Where the value came from: `default`, `application`,
     /// `profile:<name>`, `account`, `space`, `room`, `session`,
     /// `command-line`, `policy`, `machine-policy` or `derived-policy`.
     pub origin: String,
-    /// The edited scope's own value, as JSON, or a length marker; none when
-    /// the edited scope does not set it.
+    /// The value a reset would remove, as JSON, or a length marker: the
+    /// edited scope's own, or that of the scope in `set_in`. None when there
+    /// is none.
     pub here: Option<String>,
-    /// Why the edited scope may not hold it, as the core's reason code.
+    /// The scope a change is written to: the edited one, or the nearest
+    /// that may hold the setting (protocol 34).
+    #[serde(default)]
+    pub set_in: Option<String>,
+    /// Why no scope of the editor may hold it, as the core's reason code.
     pub refusal: Option<String>,
     /// Later layers that win over the edited scope's value.
     pub overridden_by: Vec<String>,

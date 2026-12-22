@@ -630,10 +630,10 @@ settings of a module whose maturity is `Experimental` are listed after
 every other, in a group under "Experimental" (no linked module is
 `Experimental` yet), and a key a module lists in
 `FeatureModule::start_settings`, read when an account's client is built,
-carries the note "takes effect at the account's next start"; the threads
+carries the note "Takes effect at the account's next start"; the threads
 module lists `features.threads` and `threads.subscriptions`. The panel,
 its selection and its snapshot take the same order (`kyubi-ui`'s
-`settings_editor::ordered`).
+`settings_editor::view`).
 
 Rules. Status: **proposed**.
 

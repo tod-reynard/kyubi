@@ -3000,6 +3000,54 @@ Backfilled on 2026-12-19 (issue 2).
   which the core refuses before anything connects, clears the status
   before each and fails if a login has not ended.
 
+### 2026-12-21, clippy's semicolon_if_nothing_returned on the settings search proof, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets --locked` in the
+  cloud container.
+- **Change under test**: the first proof of component 55, settings
+  search: the body of `settings_listed` in
+  `kyubi-core::settings_search`, not committed yet.
+- **What failed**: `clippy::semicolon_if_nothing_returned` (pedantic) on
+  a `proof` block that ended an `if`.
+- **Cause**: the proof of a step stood after the statement it supports;
+  [verus.md](implementation/verus.md#findings-of-2026-12-05) says to put
+  it before.
+- **Bug**: none.
+- **Follow-up**: the lemma is called before the push, in the commit that
+  adds this entry; clippy clean.
+- **Model**: `claude-opus-5-6`, in Claude Code, as the verus-prover.
+
+### 2026-12-21, four kyubi-ui tests on the settings editor's first full build, slip
+
+- **Check**: `cargo test -p kyubi-ui --lib --locked` in the cloud
+  container.
+- **Change under test**: the rebuilt settings editor (D150), not
+  committed yet.
+- **What failed**: two keymap tests, on a `space` binding in the
+  editor's rows; the drift test, on two actions no key reaches; and one
+  of the change's own tests, which expected a setting's origin to be
+  named twice.
+- **Cause**: `space` begins the presets' sequences, so no view may bind
+  it alone; `SelectSection` and `Set` take arguments and were not in the
+  test's list of actions without a key; the fourth test's expectation
+  was wrong.
+- **Bug**: none.
+- **Follow-up**: the binding is gone (`enter` switches a checkbox), the
+  two actions are listed with what reaches them, and the notes name an
+  origin once.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-21, clippy on the rebuilt settings editor, slip
+
+- **Check**: `cargo clippy --all-targets --locked` over `kyubi-ui` and
+  the crates it changed with, in the cloud container.
+- **Change under test**: as above.
+- **What failed**: `single_match_else`, `redundant_closure` and
+  `cloned_ref_to_slice_refs`, once each.
+- **Cause**: style slips.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit; clippy clean.
+
 ### 2026-12-21, the spaces module's test of where its actions are meant for, on narrower predicates
 
 - **Check**: `cargo test -p kyubi-feature-spaces --test it`,

@@ -22,6 +22,7 @@ use crate::{SafeOrder, Setting};
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "log", order = 900)]
 pub struct Log {
+    /// # Log filter
     /// Which log records are kept, in `EnvFilter` directive syntax: `info`
     /// for kyubi itself and `warn` for everything else by default.
     ///
@@ -85,22 +86,26 @@ pub enum EmojiStyle {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
 pub struct Appearance {
+    /// # Colour mode
     /// Whether kyubi is light, dark, or follows the system.
     #[setting(max_scope = "profile", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
 
+    /// # Focused panel's border
     /// The colour of the focused panel's border while the centre is split:
     /// the colour of the room it shows, the theme's accent, or a neutral
     /// grey.
     #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
     pub focus_border: FocusBorder,
 
+    /// # More identity colours
     /// Whether the theme's few identity colours grow to as many as it
     /// allows, so that fewer people, rooms and spaces share one. Off, the
     /// theme's anchors are the whole palette.
     #[setting(max_scope = "profile", keywords = ["identity", "palette", "colour", "expand"])]
     pub expand_palette: bool,
 
+    /// # Emoji style
     /// The face emoji are drawn in: the system's own, or the bundled
     /// Twemoji or OpenMoji.
     #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "flags"])]
@@ -288,6 +293,7 @@ pub enum KeymapPreset {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "keymap", order = 110)]
 pub struct Keymap {
+    /// # Keymap preset
     /// The preset the default keymap starts from. Your own keymap file is
     /// applied over it either way.
     #[setting(max_scope = "application", keywords = ["vim", "keys", "bindings"])]
@@ -298,6 +304,7 @@ pub struct Keymap {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "keyboard", order = 120)]
 pub struct Keyboard {
+    /// # Hint letters
     /// The letters hint mode (`secondary-j`) labels targets with, in the
     /// order it uses them. It needs at least two different letters; with
     /// fewer, hint mode does not start.
@@ -341,6 +348,7 @@ impl JsonSchema for MarkerTag {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "accounts", order = 200)]
 pub struct AccountMarkers {
+    /// # Account tag
     /// A short tag of up to three characters shown beside the marker's
     /// colour. Empty shows the account's label instead.
     #[setting(max_scope = "account")]
@@ -377,6 +385,7 @@ impl JsonSchema for ProfileName {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "window", order = 300)]
 pub struct Window {
+    /// # Profile of new windows
     /// The profile a new window opens with, unless `kyubi --profile` names
     /// one or the window is restored with its own.
     #[setting(max_scope = "application", keywords = ["profile"])]
@@ -412,6 +421,7 @@ pub enum ConfirmSend {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "composer", order = 500)]
 pub struct Composer {
+    /// # Confirm before sending
     /// Ask before sending, naming the account the message goes out as. For
     /// accounts you want to be careful with.
     #[setting(keywords = ["confirm", "send", "account"])]
@@ -425,6 +435,7 @@ pub struct Composer {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "composer.spellcheck", order = 510)]
 pub struct Spellcheck {
+    /// # Spelling languages
     /// Languages the composer checks spelling in, as language tags such as
     /// `en-GB`. Languages set at every scope are combined.
     #[setting(merge = "union", keywords = ["spelling", "dictionary"])]
@@ -462,15 +473,18 @@ pub enum UnsupportedEvents {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "timeline", order = 400)]
 pub struct Timeline {
+    /// # Show membership changes
     /// Show joins, leaves, invites and other membership changes.
     pub show_membership_events: bool,
 
+    /// # Events shown, by type
     /// How each event type is shown, by type, such as
     /// `"m.room.member": "collapsed"`. Entries set at different scopes are
     /// merged; a type you do not list keeps its value from a broader scope.
     #[setting(merge = "deep-merge")]
     pub event_visibility: BTreeMap<String, EventVisibility>,
 
+    /// # Events kyubi cannot show
     /// How an event kyubi cannot show is drawn: its text with an
     /// "unsupported" tag, a one-line note, or nothing. An unknown change
     /// of room state always gets its note, and an edit of an unknown event
@@ -525,11 +539,13 @@ pub enum MediaAutoload {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.media", order = 605)]
 pub struct Media {
+    /// # Load media automatically
     /// When images, other media and avatars load without a click. They load
     /// from your homeserver, which then knows that you saw them.
     #[setting(safe = "variants", sync = "default", tags = ["privacy", "network"], keywords = ["images", "avatars", "pictures"])]
     pub autoload: MediaAutoload,
 
+    /// # Load media from other servers
     /// Also load media that other servers host without a click. Your
     /// homeserver fetches it for you, so the other server sees your
     /// homeserver and never this computer.
@@ -550,6 +566,7 @@ impl Default for Media {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.receipts", order = 610)]
 pub struct Receipts {
+    /// # Send public read receipts
     /// Send public read receipts, which tell everyone in the room how far
     /// you have read. Off, kyubi sends private receipts only.
     #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["read", "seen"])]
@@ -560,6 +577,7 @@ pub struct Receipts {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.typing", order = 615)]
 pub struct Typing {
+    /// # Send typing notices
     /// Tell the room while you type a message. Off, kyubi sends no typing
     /// notices. On, they still go only from the account of the panel you
     /// type in.
@@ -745,6 +763,7 @@ pub struct Attachments {
     #[setting(safe = true, tags = ["privacy"], keywords = ["metadata", "exif", "location", "gps", "strip"])]
     pub strip: bool,
 
+    /// # Keep original quality
     /// Keep an image's own encoding, and remove its metadata part by part
     /// instead of encoding it again. The review panel's toggle changes it
     /// for one file.
@@ -759,6 +778,7 @@ pub struct Attachments {
     #[setting(safe = false, tags = ["privacy"], keywords = ["file name", "filename", "name"])]
     pub keep_filenames: bool,
 
+    /// # When metadata cannot be removed
     /// What happens to a file whose metadata kyubi cannot remove. A narrower
     /// scope can make this stricter, never looser.
     #[setting(merge = "tighten-only", safe = "variants", tags = ["privacy"], keywords = ["metadata", "exif"])]
@@ -819,6 +839,7 @@ impl Default for Attachments {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.screen_capture", order = 630)]
 pub struct ScreenCapture {
+    /// # Hide windows from screen capture
     /// Hide kyubi's windows from screenshots, screen recording, screen
     /// sharing and Windows Recall. While it is on, the window is blank in
     /// screen shares and screenshots you take on purpose too. Best effort:
@@ -851,6 +872,7 @@ pub struct Clipboard {
     #[setting(max_scope = "profile", tags = ["privacy"], keywords = ["copy", "recovery key", "secret", "clear"])]
     pub secret_clear_secs: u32,
 
+    /// # Mark copied messages as sensitive
     /// Mark message text you copy as sensitive, as secrets always are. Not
     /// applied yet: kyubi does not mark copied message text, whatever this
     /// says.
@@ -869,7 +891,7 @@ impl Default for Clipboard {
     }
 }
 
-/// # Timing
+/// # Connection timing
 /// Delays that keep your accounts from acting at the same moment, so a
 /// server cannot link them by when they connect.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
@@ -958,12 +980,14 @@ pub enum SendTo {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "encryption", order = 690)]
 pub struct Encryption {
+    /// # Download keys from the backup
     /// When this account downloads room keys from its key backup. Read when
     /// the account starts, so a change applies to accounts added or started
     /// after it.
     #[setting(max_scope = "account", safe = "variants", tags = ["security"], keywords = ["backup", "recovery", "keys"])]
     pub backup_download: BackupDownload,
 
+    /// # Decrypt messages from
     /// Which devices this account decrypts messages from: only cross-signed
     /// ones, those and sessions older than the record of the sending device,
     /// or any device. It also decides which messages another account of this
@@ -973,6 +997,7 @@ pub struct Encryption {
     #[setting(max_scope = "account", merge = "tighten-only", safe = "variants", tags = ["security"], keywords = ["trust", "cross-signing", "devices", "decrypt"])]
     pub receive_from: ReceiveFrom,
 
+    /// # Share room keys with
     /// Which devices this account shares its room keys with when it sends
     /// an encrypted message, and the history it shares when it invites
     /// someone: only verified ones, cross-signed ones, or every device. A
@@ -989,6 +1014,7 @@ pub struct Encryption {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "key_pool", order = 700)]
 pub struct KeyPool {
+    /// # Decrypt with other accounts
     /// Let another signed-in account of this profile decrypt, on this
     /// machine, a message this account has no key for. The message is shown
     /// with a badge naming that account, and replying to, quoting or
@@ -1008,6 +1034,7 @@ impl Default for KeyPool {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "network", order = 800)]
 pub struct Network {
+    /// # Require Tor
     /// Require Tor for every account, or for a profile's accounts when set
     /// on the profile. Accounts that do not use Tor do not start while this
     /// is on. A profile can add the requirement, never remove it.
@@ -1019,6 +1046,7 @@ pub struct Network {
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "network.direct", order = 805)]
 pub struct NetworkDirect {
+    /// # Connect over IPv4 only
     /// Connect "Direct" accounts over IPv4 only. Turn this on if your VPN
     /// tunnels only IPv4: otherwise a direct account can leave over IPv6
     /// from your real address, outside the VPN. Tor and proxy accounts only
@@ -1031,6 +1059,7 @@ pub struct NetworkDirect {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "network.tor", order = 810)]
 pub struct Tor {
+    /// # Detect Tails and Whonix
     /// Detect Tails and Whonix at startup, and require Tor when either is
     /// found.
     #[setting(max_scope = "application", tags = ["network"], keywords = ["tails", "whonix"])]
@@ -1065,26 +1094,32 @@ pub enum NotifyContent {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "notifications", order = 450)]
 pub struct Notifications {
+    /// # Desktop notifications
     /// Show desktop notifications. "Do not disturb" turns this off until
     /// kyubi exits or the time you chose.
     #[setting(session, effect = "account", keywords = ["do not disturb", "dnd"])]
     pub enabled: bool,
+    /// # Notification content
     /// What a notification shows: `generic` ("New message" and the account's
     /// label), `sender` (the sender's name as well) or `full` (the message
     /// text as well, never for an encrypted room). The operating system
     /// keeps what a notification shows.
     #[setting(effect = "account", safe = "variants", tags = ["privacy"], keywords = ["preview", "sender", "message", "text"])]
     pub content: NotifyContent,
+    /// # Show the sender's picture
     /// Show the sender's picture in a notification. It would mean writing a
     /// decrypted image file for the operating system to read.
     #[setting(safe = false, tags = ["privacy"], keywords = ["avatar", "picture", "image"])]
     pub images: bool,
+    /// # Name the account
     /// Name the account a notification is for.
     #[setting(max_scope = "account", keywords = ["account", "label"])]
     pub show_account: bool,
+    /// # Notify for my own accounts
     /// Notify for messages that another of your accounts here sent.
     #[setting(keywords = ["own", "accounts", "self"])]
     pub from_own_accounts: bool,
+    /// # Mute this account
     /// Mute this account: it shows no desktop notification and adds nothing
     /// to the unread total in the window title. Its push rules on the
     /// homeserver stay as they are.

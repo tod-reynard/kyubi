@@ -235,6 +235,14 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .gap(px(3.))
+                            .child(self.icon_button(
+                                "kyubi.bar.settings".to_owned(),
+                                Icon::Settings,
+                                "Settings",
+                                false,
+                                None,
+                                Box::new(actions::OpenSettings),
+                            ))
                             .children(dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"))
                             .children(dock(
                                 Region::Bottom,

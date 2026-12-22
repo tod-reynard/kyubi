@@ -461,6 +461,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         SETTINGS,
         IN_SETTINGS,
+        "settings_editor::FocusSearch",
+        "Search the settings",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
         "settings_editor::Reset",
         "Reset the selected setting here",
     ),
