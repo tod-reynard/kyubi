@@ -295,6 +295,7 @@ implementation document.
 | **start panel** | The panel a centre tab group shows when nothing is open in it: recent contexts and the main keys. It is never the only thing keeping a dock alive. |
 | **new-tab panel** | A panel listing everything that opens in a tab (the profile's rooms and the other views), with a filter; what is chosen opens in its place. `secondary-t` and the split keys open one. It is not a start panel and not a navigation panel (D104, D105, D112). |
 | **focus** | The one panel that receives keystrokes. It is also the context that receipts and typing notices may be sent from (D11). |
+| **interface zoom** | The percentage everything in a window is drawn at, `appearance.zoom` (D170). Not a *zoomed* tab group, which fills the window while the others are hidden. |
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
 | **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), the machine policy file, and the user's lock file. |

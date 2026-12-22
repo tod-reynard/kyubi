@@ -19,7 +19,7 @@ use std::fmt::Write as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kyubi_core::thread_rules::{ThreadBadge, ThreadMark, thread_badge};
 use kyubi_matrix::account::focused::FocusTarget;
@@ -174,12 +174,12 @@ impl Workspace {
                     .cursor_pointer()
                     .self_start()
                     .max_w_full()
-                    .h(px(24.))
-                    .px(px(8.))
+                    .h(scaled(24.))
+                    .px(scaled(8.))
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(7.))
+                    .gap(scaled(7.))
                     .rounded(RADIUS_CONTROL)
                     .border_1()
                     .border_color(t.divider)
@@ -188,7 +188,7 @@ impl Workspace {
                     .text_size(scaled(11.5))
                     .child(icon(Icon::Thread, 12.).text_color(t.link))
                     .when(unread, |d| {
-                        d.child(div().flex_none().size(px(6.)).rounded_full().bg(t.link))
+                        d.child(div().flex_none().size(scaled(6.)).rounded_full().bg(t.link))
                     })
                     .child(
                         div()

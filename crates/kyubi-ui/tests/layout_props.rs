@@ -23,6 +23,8 @@ mod background;
 mod do_answers;
 #[path = "core/identity_colours.rs"]
 mod identity_colours;
+#[path = "core/interface_zoom.rs"]
+mod interface_zoom;
 #[path = "layout/profiles.rs"]
 mod profiles;
 #[path = "core/room_tree.rs"]

@@ -26,6 +26,7 @@ use super::add_account::actions as add_account;
 use super::create_join::actions as create_join;
 use super::id_draw;
 use super::identity::Element;
+use super::key_tip::Words;
 use super::navigator::NavRow;
 use super::{PanelKind, Workspace, labels, nav_style, notifier};
 use crate::a11y::{self, Pressable as _};
@@ -195,10 +196,10 @@ impl Workspace {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(5.))
-            .px(px(7.))
-            .pt(px(6.))
-            .pb(px(7.))
+            .gap(scaled(5.))
+            .px(scaled(7.))
+            .pt(scaled(6.))
+            .pb(scaled(7.))
             .bg(t.background)
             .border_b_1()
             .border_color(t.divider)
@@ -210,7 +211,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .flex_wrap()
-                    .gap(px(6.))
+                    .gap(scaled(6.))
                     .children(chips),
             )
             .child(self.icon_button(
@@ -258,6 +259,11 @@ impl Workspace {
             accounts::state_name(a.state)
         );
         let browse = navigator::BrowseAccount { account: i + 1 };
+        let tip = self.key_tip(
+            Words::naming(&said, a.drawn_id().as_slice()),
+            Some(p),
+            Box::new(browse.clone()),
+        );
         // The chosen account has no ring: its indicator and its tile mark it
         // (D127). An account that is not syncing has a dashed edge, a layer
         // of its own: GPUI draws an element's border over its children, and
@@ -266,24 +272,24 @@ impl Workspace {
             .absolute()
             .inset_0()
             .rounded(RADIUS_ACCOUNT)
-            .border(px(1.5))
+            .border(scaled(1.5))
             .border_color(t.border)
             .border_dashed()
             .debug_selector(|| format!("rail-{p}-{}-edge", i + 1));
         let underline = div()
             .absolute()
-            .bottom(px(-7.5))
-            .left(px(6.5))
-            .right(px(6.5))
-            .h(px(2.5))
-            .rounded(px(2.))
+            .bottom(scaled(-7.5))
+            .left(scaled(6.5))
+            .right(scaled(6.5))
+            .h(scaled(2.5))
+            .rounded(scaled(2.))
             .bg(indicator)
             .debug_selector(|| format!("rail-{p}-{}-indicator", i + 1));
         let shield = div()
             .absolute()
-            .bottom(px(-2.5))
-            .right(px(-2.5))
-            .p(px(1.))
+            .bottom(scaled(-2.5))
+            .right(scaled(-2.5))
+            .p(scaled(1.))
             .rounded_full()
             .bg(t.background)
             .child(icon(Icon::ShieldWarning, 11.).text_color(t.warning));
@@ -304,11 +310,11 @@ impl Workspace {
                 format!("kyubi.panel.navigator.{p}.account.{}", i + 1),
                 a11y::click_handler(None, Box::new(browse)),
             )
-            .tooltip(id_tip(said, a.drawn_id().as_slice()))
+            .tooltip(tip)
             .cursor_pointer()
             .relative()
             .flex_none()
-            .p(px(3.5))
+            .p(scaled(3.5))
             .rounded(RADIUS_ACCOUNT)
             .debug_selector(|| format!("rail-{p}-{}", i + 1))
             .when(selected, |d| d.bg(t.surface_raised))
@@ -335,7 +341,7 @@ impl Workspace {
     /// mark, since GPUI lets an element's fill show faintly around its own
     /// border.
     fn mark_edge(colour: Hsla) -> Div {
-        div().absolute().p(px(1.5)).rounded_full().bg(colour)
+        div().absolute().p(scaled(1.5)).rounded_full().bg(colour)
     }
 
     /// The dot on the account at `place` (from 1) of navigator `p` with an
@@ -350,12 +356,12 @@ impl Workspace {
         };
         Some(
             Self::mark_edge(edge)
-                .top(px(-1.5))
-                .left(px(-1.5))
+                .top(scaled(-1.5))
+                .left(scaled(-1.5))
                 .debug_selector(|| format!("rail-{p}-{place}-presence-edge"))
                 .child(
                     div()
-                        .size(px(5.))
+                        .size(scaled(5.))
                         .rounded_full()
                         .bg(fill)
                         .debug_selector(|| format!("rail-{p}-{place}-presence")),
@@ -367,13 +373,13 @@ impl Workspace {
     fn corner_badge(&self, count: u64) -> Div {
         let t = &self.tokens;
         Self::mark_edge(t.background)
-            .top(px(-3.5))
-            .right(px(-4.5))
+            .top(scaled(-3.5))
+            .right(scaled(-4.5))
             .child(
                 div()
-                    .min_w(px(12.))
-                    .h(px(12.))
-                    .px(px(3.))
+                    .min_w(scaled(12.))
+                    .h(scaled(12.))
+                    .px(scaled(3.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -401,13 +407,13 @@ impl Workspace {
         };
         div()
             .flex_none()
-            .min_w(px(18.))
-            .h(px(16.))
-            .px(px(4.))
+            .min_w(scaled(18.))
+            .h(scaled(16.))
+            .px(scaled(4.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
+            .rounded(scaled(4.))
             .bg(back)
             .text_color(ink)
             .font_family(MONO)
@@ -420,7 +426,7 @@ impl Workspace {
         let t = &self.tokens;
         div()
             .flex_none()
-            .size(px(7.))
+            .size(scaled(7.))
             .rounded_full()
             .bg(if mentions {
                 t.highlight_badge
@@ -477,12 +483,12 @@ impl Workspace {
             .role(Role::TabList)
             .aria_label(format!("Spaces of {label}"))
             .flex_none()
-            .w(px(RAIL))
+            .w(scaled(RAIL))
             .h_full()
             .flex()
             .flex_col()
-            .py(px(6.))
-            .gap(px(2.))
+            .py(scaled(6.))
+            .gap(scaled(2.))
             .bg(t.background)
             .border_r_1()
             .border_color(t.divider)
@@ -492,24 +498,29 @@ impl Workspace {
                 d.child(
                     div()
                         .flex_none()
-                        .mx(px(12.))
-                        .my(px(4.))
+                        .mx(scaled(12.))
+                        .my(scaled(4.))
                         .h(px(1.))
                         .bg(t.divider),
                 )
             })
             .children(spaces)
             .when(self.browsed().is_some(), |d| {
-                d.child(div().flex_none().pt(px(4.)).flex().justify_center().child(
-                    self.icon_button(
-                        format!("kyubi.panel.navigator.{p}.create_join.open"),
-                        Icon::Plus,
-                        "Create or join a room or a space",
-                        self.creating(),
-                        None,
-                        Box::new(create_join::OpenCreateJoin),
-                    ),
-                ))
+                d.child(
+                    div()
+                        .flex_none()
+                        .pt(scaled(4.))
+                        .flex()
+                        .justify_center()
+                        .child(self.icon_button(
+                            format!("kyubi.panel.navigator.{p}.create_join.open"),
+                            Icon::Plus,
+                            "Create or join a room or a space",
+                            self.creating(),
+                            None,
+                            Box::new(create_join::OpenCreateJoin),
+                        )),
+                )
             })
             .into_any_element()
     }
@@ -532,13 +543,34 @@ impl Workspace {
             .unwrap_or(t.link);
         let key = super::navigator::tab_key(tab);
         let show = navigator::ShowTab { tab: key.clone() };
+        let spaces: Vec<Tab> = self.nav_spaces().collect();
+        let place = spaces.iter().position(|space| *space == tab);
+        let last = place.is_some_and(|at| at + 1 == spaces.len());
+        let tip = self.key_tip_for(Words::say(name.to_owned()), Some(p), {
+            let show = show.clone();
+            move |_| {
+                let mut acts: Vec<Box<dyn gpui::Action>> = vec![Box::new(show.clone())];
+                match (tab, place) {
+                    (Tab::Outside, _) => acts.push(Box::new(navigator::ShowOutside)),
+                    (Tab::Direct, _) => acts.push(Box::new(navigator::ShowDirect)),
+                    (Tab::Space(_), Some(at)) => {
+                        acts.push(Box::new(navigator::ShowNthSpace { space: at + 1 }));
+                    }
+                    (Tab::Space(_), None) => {}
+                }
+                if last {
+                    acts.push(Box::new(navigator::ShowLastSpace));
+                }
+                acts
+            }
+        });
         let bar = div()
             .absolute()
             .left_0()
-            .top(px(8.))
-            .bottom(px(8.))
-            .w(px(3.))
-            .rounded_r(px(2.))
+            .top(scaled(8.))
+            .bottom(scaled(8.))
+            .w(scaled(3.))
+            .rounded_r(scaled(2.))
             .bg(indicator)
             .debug_selector(|| format!("navtab-{p}-{key}-indicator"));
         div()
@@ -554,18 +586,18 @@ impl Workspace {
                 format!("kyubi.panel.navigator.{p}.tab.{key}"),
                 a11y::click_handler(None, Box::new(show)),
             )
-            .tooltip(tip(name.to_owned()))
+            .tooltip(tip)
             .cursor_pointer()
             .relative()
             .flex_none()
             .w_full()
-            .h(px(36.))
+            .h(scaled(36.))
             .flex()
             .items_center()
             .justify_center()
             .child(
                 div()
-                    .p(px(2.))
+                    .p(scaled(2.))
                     .rounded(RADIUS_ACCOUNT)
                     .when(selected, |d| d.bg(t.selection))
                     .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
@@ -579,8 +611,8 @@ impl Workspace {
                 let out = if mark.1 { 1. } else { 0. };
                 d.child(
                     Self::mark_edge(t.background)
-                        .top(px(2. - out))
-                        .right(px(5. - out))
+                        .top(scaled(2. - out))
+                        .right(scaled(5. - out))
                         .child(
                             self.space_dot(seed, mark.1)
                                 .debug_selector(|| format!("navtab-{p}-{key}-unread")),
@@ -603,7 +635,11 @@ impl Workspace {
             let own = seed.and_then(|seed| self.identity(Element::SpaceRailUnread, seed));
             (7., own.unwrap_or(t.text_muted))
         };
-        div().flex_none().size(px(size)).rounded_full().bg(colour)
+        div()
+            .flex_none()
+            .size(scaled(size))
+            .rounded_full()
+            .bg(colour)
     }
 
     /// The tree's head: the chosen space, with its avatar, and the account
@@ -652,7 +688,7 @@ impl Workspace {
                 .aria_label(format!("{}: {state}", model.label))
                 .accessibility_id(format!("kyubi.panel.navigator.{p}.sync"))
                 .ml_auto()
-                .max_w(px(aside_width))
+                .max_w(scaled(aside_width))
                 .truncate()
                 .text_size(scaled(11.5))
                 .text_color(if syncing { t.text_muted } else { t.warning })
@@ -660,12 +696,12 @@ impl Workspace {
         });
         div()
             .flex_none()
-            .h(px(34.))
-            .px(px(11.))
+            .h(scaled(34.))
+            .px(scaled(11.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.))
+            .gap(scaled(8.))
             .border_b_1()
             .border_color(t.divider)
             .children(avatar)
@@ -698,7 +734,7 @@ impl Workspace {
                 .flex_none()
                 .flex()
                 .flex_row()
-                .mr(px(-5.))
+                .mr(scaled(-5.))
                 .child(self.icon_button(
                     format!("kyubi.panel.navigator.{p}.sort"),
                     Icon::Sort,
@@ -732,15 +768,15 @@ impl Workspace {
                     focus,
                 ))
                 .flex_none()
-                .mx(px(8.))
-                .mt(px(8.))
-                .mb(px(4.))
+                .mx(scaled(8.))
+                .mt(scaled(8.))
+                .mb(scaled(4.))
                 .h(scaled(27.))
-                .px(px(7.))
+                .px(scaled(7.))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(6.))
+                .gap(scaled(6.))
                 .rounded(RADIUS_CONTROL)
                 .border_1()
                 .border_color(t.divider)
@@ -792,12 +828,12 @@ impl Workspace {
             (false, false) => "No rooms here",
         };
         let empty = div()
-            .px(px(12.))
-            .py(px(10.))
+            .px(scaled(12.))
+            .py(scaled(10.))
             .flex()
             .flex_col()
             .items_start()
-            .gap(px(10.))
+            .gap(scaled(10.))
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
             .child(said)
@@ -818,7 +854,7 @@ impl Workspace {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .py(px(3.))
+            .py(scaled(3.))
             .map(|d| {
                 if count == 0 {
                     d.child(empty)
@@ -883,7 +919,7 @@ impl Workspace {
         // stands where a room's of its depth does (Q345, D105).
         let fold = div()
             .flex_none()
-            .w(px(CHEVRON))
+            .w(scaled(CHEVRON))
             .flex()
             .justify_center()
             .when(space, |d| {
@@ -929,11 +965,11 @@ impl Workspace {
         });
         let edge = div()
             .absolute()
-            .left(px(-1.))
-            .top(px(4.))
-            .bottom(px(4.))
-            .w(px(2.5))
-            .rounded(px(2.))
+            .left(scaled(-1.))
+            .top(scaled(4.))
+            .bottom(scaled(4.))
+            .w(scaled(2.5))
+            .rounded(scaled(2.))
             .bg(room
                 .and(self.identity(Element::RoomListIndicator, face.seed))
                 .unwrap_or(t.link))
@@ -994,11 +1030,11 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .h_full()
-            .px(px(6.))
+            .px(scaled(6.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(7.))
+            .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(if selected && focused {
@@ -1020,14 +1056,14 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .gap(px(1.))
+                    .gap(scaled(1.))
                     .child(
                         div()
                             .min_w_0()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(7.))
+                            .gap(scaled(7.))
                             .child(name)
                             .children(unencrypted),
                     )
@@ -1050,7 +1086,7 @@ impl Workspace {
         let guides = (0..row.depth).map(|_| {
             div()
                 .flex_none()
-                .w(px(INDENT))
+                .w(scaled(INDENT))
                 .h_full()
                 .flex()
                 .justify_center()
@@ -1059,7 +1095,7 @@ impl Workspace {
         div()
             .w_full()
             .h(scaled(height))
-            .px(px(5.))
+            .px(scaled(5.))
             .flex()
             .flex_row()
             .children(guides)
@@ -1091,19 +1127,19 @@ impl Workspace {
                 .role(Role::Group)
                 .aria_label("On screen")
                 .flex_none()
-                .max_h(px(190.))
+                .max_h(scaled(190.))
                 .overflow_y_scroll()
-                .px(px(5.))
-                .pt(px(6.))
-                .pb(px(8.))
+                .px(scaled(5.))
+                .pt(scaled(6.))
+                .pb(scaled(8.))
                 .flex()
                 .flex_col()
                 .border_t_1()
                 .border_color(t.divider)
                 .child(
                     div()
-                        .px(px(7.))
-                        .pb(px(3.))
+                        .px(scaled(7.))
+                        .pb(scaled(3.))
                         .text_size(scaled(11.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(t.text_muted)
@@ -1135,11 +1171,11 @@ impl Workspace {
             .cursor_pointer()
             .flex_none()
             .h(scaled(25.))
-            .px(px(7.))
+            .px(scaled(7.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(7.))
+            .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
             .when(focused, |d| d.bg(t.selection))
             .when(!focused, |d| d.hover(|d| d.bg(t.hover)))

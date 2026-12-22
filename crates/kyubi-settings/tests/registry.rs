@@ -29,6 +29,7 @@ fn inventory_collects_every_first_setting() {
     for key in [
         "log.filter",
         "appearance.mode",
+        "appearance.zoom",
         "keymap.preset",
         "keyboard.hint_alphabet",
         "accounts.marker_tag",
@@ -83,6 +84,7 @@ fn defaults_are_the_documented_ones() {
     let expect = [
         ("log.filter", json!("warn,kyubi=info")),
         ("appearance.mode", json!("system")),
+        ("appearance.zoom", json!(100)),
         ("appearance.focus_border", json!("room")),
         ("appearance.expand_palette", json!(true)),
         ("appearance.emoji", json!("system")),

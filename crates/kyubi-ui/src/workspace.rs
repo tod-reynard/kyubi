@@ -16,7 +16,7 @@ use gpui::{
     relative, rems,
 };
 use gpui_base::input::{InputAccessibility, TextareaState};
-use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
+use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode, ZoomStep};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::composer::{
     ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
@@ -51,7 +51,7 @@ use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
-use crate::theme::Tokens;
+use crate::theme::{Tokens, scaled};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
@@ -93,6 +93,7 @@ mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
 #[cfg(test)]
 mod invite_tests;
+mod key_tip;
 mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
@@ -157,6 +158,9 @@ mod view_tests;
 mod walk_tests;
 pub(crate) mod window_geometry;
 mod window_place;
+mod zoom;
+#[cfg(test)]
+mod zoom_tests;
 
 pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
@@ -279,6 +283,9 @@ pub struct Workspace {
     identity_colours: kyubi_settings::groups::IdentityColours,
     /// `appearance.focus_border` (D117), as of the last read.
     focus_border: kyubi_settings::groups::FocusBorder,
+    /// `appearance.zoom` (D170), as of the last read: what everything is
+    /// drawn at.
+    zoom: kyubi_settings::groups::Zoom,
     /// What the last action said, refused or not, shown in the status line.
     status: Option<StatusLine>,
     /// A notice that is not a refusal (the screen-capture notice, D42),
@@ -459,6 +466,7 @@ impl Workspace {
             tokens: Tokens::for_mode(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
             focus_border: kyubi_settings::groups::FocusBorder::default(),
+            zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
             revision: 0,
@@ -617,6 +625,7 @@ impl Workspace {
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
         let expand = setting.expand_palette;
+        let zoom = setting.zoom;
         let setting = match setting.mode {
             kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,
             kyubi_settings::groups::AppearanceMode::Light => AppearanceMode::Light,
@@ -624,7 +633,17 @@ impl Workspace {
         };
         self.mode = appearance::resolve(setting, os);
         self.tokens = Tokens::with_expansion(self.mode, expand);
-        crate::theme::apply_to_components(self.mode, window, cx);
+        if self.zoom != zoom {
+            self.zoom = zoom;
+            // The lists keep each row's height, and every height changed.
+            self.lists.remeasure();
+            self.threads.remeasure();
+            self.focused.remeasure();
+            for editor in self.editors.values() {
+                editor.remeasure();
+            }
+        }
+        crate::theme::apply_to_components(self.mode, zoom, window, cx);
         cx.notify();
     }
 
@@ -2587,9 +2606,9 @@ impl Workspace {
                 self.frame_keys.start_accounts(p),
                 StatefulInteractiveElement::aria_keyshortcuts,
             )
-            .mt(gpui::px(6.))
-            .px(gpui::px(14.))
-            .py(gpui::px(6.))
+            .mt(scaled(6.))
+            .px(scaled(14.))
+            .py(scaled(6.))
             .rounded(crate::theme::RADIUS_CONTROL)
             .border_1()
             .border_color(self.tokens.divider)
@@ -2603,6 +2622,11 @@ impl Workspace {
                     window.dispatch_action(Box::new(actions::OpenAccountManager), cx);
                 },
             )
+            .tooltip(self.key_tip(
+                key_tip::Words::OnButton("Open accounts".into()),
+                Some(p),
+                Box::new(actions::OpenAccountManager),
+            ))
             .child("Open accounts")
             .into_any_element()
     }
@@ -2712,9 +2736,9 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(gpui::px(10.))
-                        .px(gpui::px(8.))
-                        .py(gpui::px(6.))
+                        .gap(scaled(10.))
+                        .px(scaled(8.))
+                        .py(scaled(6.))
                         .rounded(crate::theme::RADIUS_CONTROL)
                         .when(chosen, |d| d.bg(t.selection))
                         .selectable(
@@ -2735,7 +2759,7 @@ impl Workspace {
                                 ))
                                 .child(
                                     div()
-                                        .text_size(crate::theme::scaled(11.5))
+                                        .text_size(scaled(11.5))
                                         .text_color(t.text_muted)
                                         .child(format!("{state}{marks}")),
                                 ),
@@ -2750,7 +2774,7 @@ impl Workspace {
             .id(SharedString::from(format!("no-accounts-{p}")))
             .role(Role::Heading)
             .aria_label("No accounts")
-            .text_size(crate::theme::scaled(16.))
+            .text_size(scaled(16.))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .child("No accounts");
         let add = div().flex().flex_row().child(self.text_button(
@@ -2767,7 +2791,7 @@ impl Workspace {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(gpui::px(12.))
+            .gap(scaled(12.))
             .when(!none, |d| d.child(list))
             .when(none && !adding, |d| d.child(heading))
             .when(!adding, |d| d.child(add))
@@ -2934,7 +2958,7 @@ impl Render for Workspace {
             .bg(t.background)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
-            .text_size(crate::theme::scaled(13.5))
+            .text_size(scaled(13.5))
             .on_action(cx.listener(|this, _: &actions::FocusLeft, w, cx| {
                 this.focus_move(Direction::Left, w, cx);
             }))
@@ -3389,6 +3413,15 @@ impl Render for Workspace {
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
             .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
+                this.zoom_by(ZoomStep::In, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ZoomOut, w, cx| {
+                this.zoom_by(ZoomStep::Out, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ResetZoom, w, cx| {
+                this.zoom_by(ZoomStep::Reset, w, cx);
+            }))
             .on_action(cx.listener(|this, a: &accounts::AddPassword, w, cx| {
                 let _runs = this.log_in(a, None, w, cx);
             }))

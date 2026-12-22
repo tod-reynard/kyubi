@@ -142,6 +142,12 @@ actions!(
     [
         /// Quit kyubi.
         Quit,
+        /// Zoom in: draw everything in the window one step larger.
+        ZoomIn,
+        /// Zoom out: draw everything in the window one step smaller.
+        ZoomOut,
+        /// Reset the zoom to 100 %.
+        ResetZoom,
     ]
 );
 

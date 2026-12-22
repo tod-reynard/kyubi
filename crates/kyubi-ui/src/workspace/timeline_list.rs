@@ -323,6 +323,14 @@ impl TimelineLists {
         self.watches.remove(&(account, room));
     }
 
+    /// Measures every row of every list again, each list keeping its place:
+    /// the zoom changed every height (D170).
+    pub(super) fn remeasure(&self) {
+        for shown in self.panels.values() {
+            shown.list.remeasure();
+        }
+    }
+
     /// The list of `panel`, if it is a timeline panel that was drawn.
     pub(super) fn list(&self, panel: u64) -> Option<&ListState> {
         self.panels.get(&panel).map(|p| &p.list)

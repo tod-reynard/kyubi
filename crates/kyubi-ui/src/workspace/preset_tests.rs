@@ -43,6 +43,52 @@ impl AccountHandle for Quiet {
     }
 }
 
+/// `Account 1`, whose actor takes every command and answers none, and which
+/// has joined room 1, `general`.
+pub(super) fn account_one() -> AccountModel {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
+        acct: AcctId::new_random(),
+    });
+    let mut model = AccountModel {
+        removed: false,
+        policy: kyubi_core::egress::NetworkPolicy::Direct,
+        acct: handle.acct(),
+        handle,
+        label: "Account 1".to_owned(),
+        profile: "default".to_owned(),
+        marker: Marker::default(),
+        muted: false,
+        navigator: kyubi_settings::groups::Navigator::default(),
+        homeserver: "https://hs.invalid".to_owned(),
+        state: kyubi_matrix::account::actor::AccountState::Syncing,
+        rooms: eyeball_im::Vector::new(),
+        timelines: std::collections::HashMap::new(),
+        spaces: eyeball_im::Vector::new(),
+        strip: eyeball_im::Vector::new(),
+        tab_rooms: eyeball_im::Vector::new(),
+        tab_rooms_for: Some(Tab::Outside),
+        space_children: Vec::new(),
+        own_profile: None,
+        user_id: None,
+    };
+    model.rooms.push_back(RoomEntry {
+        messages: 0,
+        notifications: 0,
+        room: RoomKey(1),
+        name: "general".to_owned(),
+        direct: false,
+        highlights: 0,
+        space: false,
+        encrypted: true,
+        topic: None,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        address: "#room:example.org".to_owned(),
+        direct_with: Vec::new(),
+        latest: None,
+    });
+    model
+}
+
 /// A workspace in a test window, with the `standard` preset bound and one
 /// account, `Account 1`, that has joined room 1.
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
@@ -60,49 +106,7 @@ pub(super) fn workspace_with(
         crate::keymap::bind_preset(cx, preset);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
-    workspace.update(cx, |ws, _| {
-        let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
-            acct: AcctId::new_random(),
-        });
-        let mut model = AccountModel {
-            removed: false,
-            policy: kyubi_core::egress::NetworkPolicy::Direct,
-            acct: handle.acct(),
-            handle,
-            label: "Account 1".to_owned(),
-            profile: "default".to_owned(),
-            marker: Marker::default(),
-            muted: false,
-            navigator: kyubi_settings::groups::Navigator::default(),
-            homeserver: "https://hs.invalid".to_owned(),
-            state: kyubi_matrix::account::actor::AccountState::Syncing,
-            rooms: eyeball_im::Vector::new(),
-            timelines: std::collections::HashMap::new(),
-            spaces: eyeball_im::Vector::new(),
-            strip: eyeball_im::Vector::new(),
-            tab_rooms: eyeball_im::Vector::new(),
-            tab_rooms_for: Some(Tab::Outside),
-            space_children: Vec::new(),
-            own_profile: None,
-            user_id: None,
-        };
-        model.rooms.push_back(RoomEntry {
-            messages: 0,
-            notifications: 0,
-            room: RoomKey(1),
-            name: "general".to_owned(),
-            direct: false,
-            highlights: 0,
-            space: false,
-            encrypted: true,
-            topic: None,
-            face: kyubi_matrix::account::avatars::Face::default(),
-            address: "#room:example.org".to_owned(),
-            direct_with: Vec::new(),
-            latest: None,
-        });
-        ws.accounts.push(model);
-    });
+    workspace.update(cx, |ws, _| ws.accounts.push(account_one()));
     cx.run_until_parked();
     (workspace, cx)
 }

@@ -1,0 +1,449 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of the interface zoom and of the keys in button tooltips
+//! (D170): the keys of every preset change the zoom, from the composer too;
+//! a press is kept in the profile's settings file and holds over the
+//! application's value; a zoom something else holds is refused and nothing
+//! is written; what the window draws grows with it; and a button's tooltip
+//! has the key in force where the button acts.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, px};
+use gpui_component::Root;
+use kyubi_core::layout::OpenKind;
+use kyubi_matrix::account::rows::RoomKey;
+use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::schema::FileFormat;
+use kyubi_settings::store::{Options, Settings};
+
+use super::Workspace;
+use super::preset_tests::account_one;
+use crate::accounts::navigator;
+use crate::actions;
+use crate::settings::SettingsGlobal;
+
+const PRESETS: [KeymapPreset; 3] = [
+    KeymapPreset::Kyubi,
+    KeymapPreset::VimLike,
+    KeymapPreset::Standard,
+];
+
+/// An empty configuration directory of this test's own, with `user` as the
+/// application's settings file.
+fn config(name: &str, user: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("kyubi-zoom-{name}-{}", std::process::id()));
+    let _clean = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the config directory");
+    std::fs::write(dir.join("settings.jsonc"), user).expect("the user file");
+    dir
+}
+
+fn load(dir: &Path) -> Settings {
+    Settings::load(Options {
+        config: dir.to_owned(),
+        machine_policy: Some(dir.join("machine")),
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Jsonc,
+    })
+    .expect("the settings load")
+}
+
+/// A workspace under gpui-component's `Root`, which sets the text size each
+/// frame as in the app, with `settings`, `preset`'s keys and one account.
+fn workspace(
+    cx: &mut TestAppContext,
+    preset: KeymapPreset,
+    settings: Settings,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        crate::keymap::bind_preset(cx, preset);
+        cx.set_global(SettingsGlobal(settings));
+    });
+    let mut made = None;
+    let (_root, cx) = cx.add_window_view(|window, cx| {
+        let ws = gpui::AppContext::new(cx, |cx| Workspace::new(window, cx));
+        made = Some(ws.clone());
+        Root::new(ws, window, cx)
+    });
+    let ws = made.expect("the window made its workspace");
+    ws.update(cx, |ws, _| ws.accounts.push(account_one()));
+    cx.run_until_parked();
+    (ws, cx)
+}
+
+fn open_room(ws: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    ws.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+}
+
+fn zoom(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> u32 {
+    cx.update(|_, cx| ws.read(cx).zoom.get())
+}
+
+fn said(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+    cx.update(|_, cx| {
+        let status = ws.read(cx).status.as_ref();
+        status.map_or_else(String::new, |s| s.text().to_string())
+    })
+}
+
+/// What the default profile's settings file holds, or nothing.
+fn profile_file(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("profiles/default/settings.jsonc")).unwrap_or_default()
+}
+
+fn text_size(cx: &mut VisualTestContext) -> Pixels {
+    cx.update(|window, _| window.rem_size())
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+/// A press writes the zoom to the profile the window is in, and a switch
+/// of profile brings that profile's own zoom (D145).
+#[gpui::test]
+fn each_profile_keeps_its_own_zoom(cx: &mut TestAppContext) {
+    let dir = config("profiles", "{}");
+    std::fs::create_dir_all(dir.join("profiles/work")).expect("the profile's directory");
+    let work = dir.join("profiles/work/settings.jsonc");
+    std::fs::write(&work, "{ \"appearance.zoom\": 150 }").expect("the profile's file");
+    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    let switch = |cx: &mut VisualTestContext, profile: Option<&str>| {
+        let _restored = ws
+            .update_in(cx, |ws, window, cx| {
+                ws.switch_profile_now(profile.map(str::to_owned), window, cx)
+            })
+            .expect("the window switches");
+        cx.run_until_parked();
+    };
+    assert_eq!(zoom(&ws, cx), 100);
+    switch(cx, Some("work"));
+    assert_eq!(zoom(&ws, cx), 150, "the other profile's zoom");
+    cx.simulate_keystrokes("secondary-=");
+    assert_eq!(zoom(&ws, cx), 175);
+    let written = std::fs::read_to_string(&work).expect("the profile's file");
+    assert!(written.contains("\"appearance.zoom\": 175"), "{written}");
+    assert!(
+        !profile_file(&dir).contains("zoom"),
+        "the default's is left"
+    );
+    switch(cx, None);
+    assert_eq!(zoom(&ws, cx), 100, "the default profile's again");
+    ws.update(cx, |ws, _| {
+        ws.session.saving = super::session_plan::Saving::Off;
+    });
+}
+
+#[gpui::test]
+fn the_keys_of_every_preset_zoom_and_the_profile_keeps_it(cx: &mut TestAppContext) {
+    for (i, preset) in PRESETS.into_iter().enumerate() {
+        let dir = config(&format!("keys-{i}"), "{ \"appearance.zoom\": 90 }");
+        let (ws, cx) = workspace(cx, preset, load(&dir));
+        assert_eq!(zoom(&ws, cx), 90, "the application's zoom");
+        assert_eq!(text_size(cx), px(14.4));
+        for (keys, now) in [
+            ("secondary-=", 100),
+            ("secondary-+", 110),
+            ("secondary-=", 125),
+            ("secondary--", 110),
+        ] {
+            cx.simulate_keystrokes(keys);
+            assert_eq!(zoom(&ws, cx), now, "{preset:?} {keys}");
+            assert_eq!(said(&ws, cx), format!("Zoom: {now} %"));
+        }
+        assert_eq!(text_size(cx), px(17.6));
+        assert!(
+            profile_file(&dir).contains("\"appearance.zoom\": 110"),
+            "{}",
+            profile_file(&dir)
+        );
+        // Reading the files afresh gives the zoom back, over the
+        // application's.
+        let again = load(&dir);
+        cx.update(|_, cx| cx.set_global(SettingsGlobal(again)));
+        ws.update_in(cx, Workspace::apply_appearance);
+        assert_eq!(zoom(&ws, cx), 110);
+        cx.simulate_keystrokes("secondary-0");
+        assert_eq!((zoom(&ws, cx), text_size(cx)), (100, px(16.)));
+        let _clean = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[gpui::test]
+fn the_zoom_keys_work_while_writing_a_message(cx: &mut TestAppContext) {
+    for (i, preset) in PRESETS.into_iter().enumerate() {
+        let dir = config(&format!("composer-{i}"), "{}");
+        let (ws, cx) = workspace(cx, preset, load(&dir));
+        open_room(&ws, cx);
+        cx.dispatch_action(crate::accounts::FocusComposer);
+        cx.run_until_parked();
+        cx.simulate_input("hi");
+        cx.simulate_keystrokes("secondary-+ secondary-+ secondary--");
+        assert_eq!(zoom(&ws, cx), 110, "{preset:?}");
+        let written = cx.update(|_, cx| {
+            let ws = ws.read(cx);
+            let p = ws.layout.focused_panel().raw();
+            ws.composers.get(&p).map(|c| c.read(cx).value().to_string())
+        });
+        assert_eq!(written.as_deref(), Some("hi"), "no key typed anything");
+        let _clean = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[gpui::test]
+fn the_zoom_stops_at_its_ends(cx: &mut TestAppContext) {
+    let dir = config("ends", "{ \"appearance.zoom\": 290 }");
+    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    cx.simulate_keystrokes("secondary-+");
+    assert_eq!(said(&ws, cx), "Zoom: 300 %");
+    cx.simulate_keystrokes("secondary-+");
+    assert_eq!(
+        (zoom(&ws, cx), said(&ws, cx)),
+        (300, "Zoom: 300 %, the largest".into())
+    );
+    for _ in 0..12 {
+        cx.simulate_keystrokes("secondary--");
+    }
+    assert_eq!((zoom(&ws, cx), said(&ws, cx)), (50, "Zoom: 50 %".into()));
+    cx.simulate_keystrokes("secondary--");
+    assert_eq!(
+        (zoom(&ws, cx), said(&ws, cx)),
+        (50, "Zoom: 50 %, the smallest".into())
+    );
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn a_zoom_the_command_line_holds_is_refused_and_not_written(cx: &mut TestAppContext) {
+    let dir = config("held", "{}");
+    let mut settings = load(&dir);
+    settings
+        .set_command_line("appearance.zoom", serde_json::json!(150))
+        .expect("the zoom can be set for one run");
+    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, settings);
+    assert_eq!(zoom(&ws, cx), 150);
+    cx.simulate_keystrokes("secondary-+");
+    assert_eq!(zoom(&ws, cx), 150);
+    assert_eq!(
+        said(&ws, cx),
+        "Refused: the command line holds the zoom at 150 %"
+    );
+    assert_eq!(profile_file(&dir), "", "nothing is written");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// At twice the zoom, every part measured is twice its size, so nothing is
+/// left at a fixed size beside text that grew. An avatar's picture is
+/// resized for the bounds it is painted at (D143), so it follows these.
+#[gpui::test]
+fn what_is_drawn_grows_with_the_zoom(cx: &mut TestAppContext) {
+    let dir = config("sizes", "{}");
+    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    open_room(&ws, cx);
+    cx.simulate_resize(gpui::size(px(3200.), px(2000.)));
+    let (nav, room) = cx.update(|_, cx| {
+        let ws = ws.read(cx);
+        let nav = ws
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| {
+                ws.panel_kind(*p) == super::PanelKind::View(crate::views::ViewKind::Navigator)
+            })
+            .expect("the navigator is open");
+        (nav.raw(), ws.layout.focused_panel().raw())
+    });
+    let parts: Vec<&'static str> = [
+        format!("rail-{nav}-1-avatar"),
+        format!("rail-{nav}-1"),
+        format!("navtab-{nav}-outside-tile"),
+        format!("timeline-header-{room}-avatar"),
+        format!("composer-{room}-avatar"),
+    ]
+    .map(|s| &*s.leak())
+    .to_vec();
+    cx.run_until_parked();
+    let at_100: Vec<_> = parts.iter().map(|part| bounds(cx, part).size).collect();
+    for _ in 0..5 {
+        cx.simulate_keystrokes("secondary-+");
+    }
+    assert_eq!(zoom(&ws, cx), 200);
+    cx.run_until_parked();
+    for (part, before) in parts.iter().zip(at_100) {
+        let after = bounds(cx, part).size;
+        for (after, before) in [(after.width, before.width), (after.height, before.height)] {
+            assert!(
+                (after - before * 2.).abs() <= px(1.),
+                "{part}: {before} at 100 %, {after} at 200 %"
+            );
+        }
+    }
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// The palette's field keeps room for its key at the largest zoom, where the
+/// bar's ends, measured in text units too, would leave it none, and stays
+/// centred on the window.
+#[gpui::test]
+fn the_palette_field_keeps_its_room_at_the_largest_zoom(cx: &mut TestAppContext) {
+    let dir = config("bar", "{ \"appearance.zoom\": 300 }");
+    let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    cx.simulate_resize(gpui::size(px(1600.), px(1000.)));
+    cx.run_until_parked();
+    let field = bounds(cx, "bar-search");
+    assert_eq!(field.size.width, px(480.));
+    assert!((field.center().x - px(800.)).abs() <= px(1.), "{field:?}");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// Rests the pointer on `part` until its tooltip opens.
+fn rest_on(cx: &mut VisualTestContext, part: &'static str) {
+    let at = bounds(cx, part).center();
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+/// [`rest_on`] the pressable element whose ID ends in `end`.
+fn rest_on_pressable(cx: &mut VisualTestContext, end: &str) {
+    let at = cx.update(|window, cx| {
+        crate::a11y::Pressables::drawn(window, cx)
+            .into_iter()
+            .find(|p| p.id.ends_with(end))
+            .map(|p| p.bounds.center())
+    });
+    let at = at.unwrap_or_else(|| panic!("{end} is drawn"));
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+/// The navigator's tabs that are no space's each name their own key.
+#[gpui::test]
+fn the_tabs_outside_the_spaces_name_their_own_keys(cx: &mut TestAppContext) {
+    let dir = config("tabs", "{}");
+    let tabs: [(&str, &dyn gpui::Action); 2] = [
+        (".tab.outside", &navigator::ShowOutside),
+        (".tab.direct", &navigator::ShowDirect),
+    ];
+    let mut shown = Vec::new();
+    for (tab, action) in tabs {
+        let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+        let keys = cx.update(|window, cx| {
+            let ws = ws.read(cx);
+            let p = ws.layout.focused_panel().raw();
+            crate::a11y::shortcut(action, &ws.focus_handles[&p], window, cx)
+        });
+        let keys = keys.expect("the preset binds the tab");
+        rest_on_pressable(cx, tab);
+        let cap: &'static str = format!("tip-key-{keys}").leak();
+        assert!(cx.debug_bounds(cap).is_some(), "{tab} names {keys}");
+        shown.push(keys);
+    }
+    assert_ne!(shown[0], shown[1]);
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn a_buttons_tooltip_shows_its_key(cx: &mut TestAppContext) {
+    let dir = config("tips", "{}");
+    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    let key = |action: &dyn gpui::Action, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let ws = ws.read(cx);
+            let p = ws.layout.focused_panel().raw();
+            crate::a11y::shortcut(action, &ws.focus_handles[&p], window, cx)
+        })
+    };
+    let toggle = actions::ToggleDock {
+        side: actions::Side::Left,
+    };
+    let keys = key(&toggle, cx).expect("the preset binds the left dock");
+    let cap: &'static str = format!("tip-key-{keys}").leak();
+    assert!(cx.debug_bounds(cap).is_none(), "no tooltip yet");
+    rest_on(cx, "kyubi.bar.dock.left");
+    assert!(cx.debug_bounds(cap).is_some(), "the tooltip has {keys}");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// A key bound while the button is on screen is the one its tooltip shows.
+#[gpui::test]
+fn a_tooltip_reads_the_keymap_when_it_opens(cx: &mut TestAppContext) {
+    let dir = config("rebound", "{}");
+    let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    let toggle = actions::ToggleDock {
+        side: actions::Side::Left,
+    };
+    cx.update(|_, cx| {
+        cx.bind_keys([gpui::KeyBinding::new(
+            "ctrl-alt-f9",
+            toggle,
+            Some("Workspace"),
+        )]);
+    });
+    rest_on(cx, "kyubi.bar.dock.left");
+    assert!(cx.debug_bounds("tip-key-ctrl-alt-f9").is_some());
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// The settings editor grows with the zoom that is pressed in it, its rows
+/// measured again so that none lies over the next, and a setting's reset
+/// names its key.
+#[gpui::test]
+fn the_settings_editor_follows_the_zoom(cx: &mut TestAppContext) {
+    use crate::a11y::Pressables;
+
+    let dir = config("editor", "{}");
+    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    ws.update(cx, |ws, _| ws.accounts.clear());
+    cx.simulate_resize(gpui::size(px(1600.), px(1400.)));
+    cx.dispatch_action(actions::OpenSettings);
+    cx.dispatch_action(crate::settings_editor::Select {
+        key: "appearance.zoom".to_owned(),
+    });
+    cx.run_until_parked();
+    let rows = |cx: &mut VisualTestContext| {
+        let mut rows: Vec<_> = cx.update(|window, cx| {
+            Pressables::drawn(window, cx)
+                .into_iter()
+                .filter(|p| p.id.contains(".setting.appearance."))
+                .filter(|p| p.id.ends_with(".zoom") || p.id.ends_with(".mode"))
+                .map(|p| p.bounds)
+                .collect()
+        });
+        rows.sort_by(|a, b| f32::from(a.top()).total_cmp(&f32::from(b.top())));
+        assert_eq!(rows.len(), 2, "both rows are drawn");
+        assert!(rows[0].bottom() <= rows[1].top() + px(1.), "{rows:?}");
+        rows
+    };
+    let before = rows(cx);
+    for _ in 0..3 {
+        cx.simulate_keystrokes("secondary-=");
+    }
+    assert_eq!(zoom(&ws, cx), 150);
+    cx.run_until_parked();
+    let after = rows(cx);
+    for (a, b) in before.iter().zip(&after) {
+        assert!(b.size.height > a.size.height * 1.3, "{a:?} {b:?}");
+    }
+    rest_on_pressable(cx, ".setting.appearance.zoom.reset");
+    assert!(cx.debug_bounds("tip-key-delete").is_some());
+    let _clean = std::fs::remove_dir_all(&dir);
+}

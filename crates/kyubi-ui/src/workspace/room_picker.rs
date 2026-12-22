@@ -11,7 +11,7 @@
 
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render, Role,
-    SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*, px,
+    SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::appearance::ThemeMode;
@@ -22,7 +22,7 @@ use crate::a11y::Pressable as _;
 use crate::accounts::Text;
 use crate::actions;
 use crate::palette::fold;
-use crate::theme::Tokens;
+use crate::theme::{Tokens, scaled};
 
 /// How many rooms the picker shows at once.
 const SHOWN: usize = 12;
@@ -209,9 +209,9 @@ impl Render for RoomPicker {
             .key_context("Palette mode=rooms")
             .absolute()
             .child(crate::paint::overlay_mark())
-            .top(px(48.))
-            .left(px(120.))
-            .right(px(120.))
+            .top(scaled(48.))
+            .left(scaled(120.))
+            .right(scaled(120.))
             .flex()
             .flex_col()
             .gap_1()
@@ -236,7 +236,7 @@ impl Render for RoomPicker {
                     .text_color(t.text_muted)
                     .child(format!("Add a room as {}", self.account.drawn)),
             )
-            .child(div().h(px(32.)).child(Input::new(&self.input)))
+            .child(div().h(scaled(32.)).child(Input::new(&self.input)))
             .child(
                 div()
                     .id("room-picker-entries")

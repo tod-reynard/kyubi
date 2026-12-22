@@ -70,6 +70,7 @@ use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
 use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
+use crate::theme::scaled;
 use crate::views::ViewKind;
 
 /// The ID of the module whose resolution enables the view.
@@ -2123,7 +2124,7 @@ impl Workspace {
                         Box::new(actions::Select { entry: k, list }),
                     )
                     .px_1()
-                    .pl(gpui::px(4.0 + 16.0 * indent))
+                    .pl(scaled(4.0 + 16.0 * indent))
                     .flex()
                     .flex_row()
                     .gap_2()

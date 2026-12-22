@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable as _, IntoElement, ParentElement, Role,
-    SharedString, Styled, Subscription, Window, div, prelude::*, px,
+    SharedString, Styled, Subscription, Window, div, prelude::*,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{ContextKey, NodeView, OpenKind, PanelFacts, PanelId, Region};
@@ -33,6 +33,7 @@ use crate::accounts::Reader;
 use crate::actions;
 use crate::palette::fold;
 use crate::snapshot::{ModelSnap, NewTabEntrySnap};
+use crate::theme::scaled;
 use crate::views::ViewKind;
 
 /// What the filter field says while it is empty.
@@ -453,12 +454,12 @@ impl Workspace {
                     .items_center()
                     .gap_2()
                     .px_2()
-                    .py(px(3.))
+                    .py(scaled(3.))
                     .rounded_sm()
                     .cursor_pointer()
                     .when(is_selected, |d| d.bg(t.selection))
                     .when(!is_selected, |d| d.hover(|d| d.bg(t.hover)))
-                    .child(div().w(px(40.)).text_color(t.text_muted).child(kind))
+                    .child(div().w(scaled(40.)).text_color(t.text_muted).child(kind))
                     // The name gives way in a narrow panel, so the marker
                     // stays inside its row (B71).
                     .child(
@@ -509,7 +510,7 @@ impl Workspace {
             .gap_2()
             .size_full()
             .min_h_0()
-            .child(div().h(px(32.)).child(Input::new(&ui.input)))
+            .child(div().h(scaled(32.)).child(Input::new(&ui.input)))
             .child(
                 div()
                     .id(SharedString::from(format!("new-tab-{p}-entries")))

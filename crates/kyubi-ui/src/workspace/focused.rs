@@ -351,6 +351,14 @@ impl FocusedUi {
         }
     }
 
+    /// Measures every row of every event panel's list again, as
+    /// `TimelineLists::remeasure` does (D170).
+    pub(super) fn remeasure(&self) {
+        for panel in self.contexts.values() {
+            panel.list.remeasure();
+        }
+    }
+
     /// The list of event panel `focus`, for the view tests.
     #[cfg(test)]
     pub(super) fn list_of(&self, focus: u64) -> Option<&ListState> {

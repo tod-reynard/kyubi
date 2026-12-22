@@ -41848,3 +41848,73 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the caller is `kyubi-ui`'s zoom actions, written in
   parallel with the spec. `Reset` at 100 answers the zoom in force,
   which is not an end (ZM-5), so the caller tells it apart by the step.
+
+### 2026-12-21, Interface zoom, verified
+
+- **Component and properties**:
+  [74. Interface zoom](verification.md#74-interface-zoom), ZM-1 to ZM-6,
+  against the spec frozen in `d486d8b`. Proved: the whole contract of
+  `zoom_after`. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D170 (Claude Code harness), at a reasoning-effort
+    setting of 8. No switch of model; no subagent was started; no
+    escalation to the specifier.
+- **Size**: the stub's two lines became 61 exec lines, a `match` on the
+  step with a chain of comparisons for `In` and one for `Out`; no proof
+  line, invariant, lemma or hint. Counted as the lines of the diff, none
+  of them blank or a comment.
+- **Effort**: one session. The proof went through at the first run, with
+  no failed run. The body is commit `ad634bc`, pushed with this entry
+  open; the entry was completed from its runs. `check-verus`
+  50916870202:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  5,226 verified, 0 errors (the stub's run had 5,225 and 1), and the
+  erasure build of `kyubi-core`. `check` 50916870222: clippy, the format
+  check with verusfmt 0.7.4, and the API scan with 0 findings, all
+  passed. Verification time: about two minutes for the whole crate; the
+  function's own share was not measured.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the entry above; all proved.
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+- **Second check**: missing, as in the entry above: the `TODO.md` item
+  "The interface zoom's property test", for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: audited before this proof (D89) with nothing found
+  wrong, as the session that started the proof reported it; this entry
+  does not name the auditor's model, which the prover was not told. The
+  prover changed no specification function, `requires`, `ensures` or
+  public signature, and noticed no slip or misreading that the spec lets
+  through. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Left unverified**: the shell's reading and writing of
+  `appearance.zoom`, and the drawing, as section 74's *Not proved* says.
+- **Notes**: the body names the constants at the two ends and for a
+  reset, and the levels between them as numbers.
+
+### 2026-12-21, Interface zoom, audit (D89) and property test, verified
+
+- **Component and properties**:
+  [74. Interface zoom](verification.md#74-interface-zoom), ZM-1 to ZM-6,
+  the spec frozen in `d486d8b`; completes the two entries above.
+- **Kind**: core (`kyubi-core`).
+- **Audit**: by the `verus-auditor`, a subagent of the session that
+  wrote D170, before the proof. Its definition names Fable 5.2 at
+  `high`; the model that ran was not reported. Nothing wrong and nothing
+  weak: the contract admits one answer for each zoom and step, by either
+  statement alone, checked over 0 to 419, 1000, 2^31 and `u32::MAX`
+  outside the repository. One doubt: D170 did not say what a reset
+  resets to where the application's value is not 100. D170 now lists "to
+  100 %" as a proposed choice; no clause changed.
+- **Second check**: `kyubi-ui`'s `tests/core/interface_zoom.rs`, written
+  from D170 by neither Verus role (D77). With the stub of `d486d8b` in
+  place two of its three tests fail; with the proved body all pass.
+- **Mutants**: still planned for the independent pass (D84).
+- **Human help**: none.
