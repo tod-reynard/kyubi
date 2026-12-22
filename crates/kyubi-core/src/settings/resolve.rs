@@ -129,7 +129,7 @@ fn effective_merge_of(meta: &SettingMeta) -> (kind: MergeKind)
 }
 
 /// SR-14. Whether a layer may set a setting to a value.
-fn is_permitted(meta: &SettingMeta, key: &LayerKey, v: &Value) -> (ok: bool)
+pub(super) fn is_permitted(meta: &SettingMeta, key: &LayerKey, v: &Value) -> (ok: bool)
     ensures
         ok == permitted(meta@, *key, v@),
 {

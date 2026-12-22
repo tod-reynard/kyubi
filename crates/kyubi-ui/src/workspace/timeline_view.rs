@@ -49,7 +49,7 @@ use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
 use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_TEXT};
 use crate::module_rows;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
 
 /// The height of a panel's header.
 const HEADER: f32 = 41.;
@@ -61,6 +61,16 @@ const NAME_LEAST: f32 = 40.;
 const SENDER_GAP: f32 = 6.;
 /// How strong a composer's hint is, beside other muted text.
 const HINT: f32 = 0.75;
+/// The line height of a row's body, as a multiple of its text size.
+const BODY_LINE: f32 = 1.48;
+/// The gap between a row's head and what stands below it, in design
+/// pixels.
+const ROW_GAP: f32 = 3.;
+/// The size of a sender's avatar beside their message, in design pixels:
+/// the head's line, the gap below it and one line of the body, so the
+/// avatar spans the two lines every message has, its top on the head's
+/// and its bottom on the first body line's.
+pub(super) const SENDER_AVATAR: f32 = head_line::LINE + ROW_GAP + TEXT * BODY_LINE;
 /// The width below which a selected message's buttons are icons alone.
 const ROW_BUTTONS: gpui::Rems = scaled(420.);
 /// The action that opens a room's thread list, which the threads module
@@ -1454,7 +1464,7 @@ impl Workspace {
                             room,
                             r.face,
                             &r.sender_name,
-                            28.,
+                            SENDER_AVATAR,
                             Some(Element::TimelineAvatars),
                         )
                         .debug_selector(|| format!("row-{p}-{key}-avatar")),
@@ -1465,8 +1475,8 @@ impl Workspace {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(scaled(3.))
-                            .line_height(relative(1.48))
+                            .gap(scaled(ROW_GAP))
+                            .line_height(relative(BODY_LINE))
                             .child(head)
                             .map(|content| {
                                 let quote = r.reply.as_deref().map(|r| self.render_quote(r));

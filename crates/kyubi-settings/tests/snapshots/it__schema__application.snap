@@ -813,7 +813,10 @@ expression: s
       "x-kyubi-tags": [
         "network",
         "privacy"
-      ]
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
     },
     "network.require_tor": {
       "type": "boolean",
@@ -1216,7 +1219,10 @@ expression: s
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
         "privacy"
-      ]
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
     },
     "privacy.timing.startup_delay_max_secs": {
       "type": "integer",
@@ -2612,7 +2618,10 @@ expression: s
           "x-kyubi-tags": [
             "network",
             "privacy"
-          ]
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
         },
         "require_tor": {
           "type": "boolean",
@@ -2660,7 +2669,10 @@ expression: s
               "x-kyubi-tags": [
                 "network",
                 "privacy"
-              ]
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
             }
           },
           "additionalProperties": false
@@ -3066,7 +3078,10 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
             "privacy"
-          ]
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
         },
         "timing.startup_delay_max_secs": {
           "type": "integer",
@@ -3410,7 +3425,10 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
                 "privacy"
-              ]
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
             }
           },
           "additionalProperties": false

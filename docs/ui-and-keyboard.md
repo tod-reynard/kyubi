@@ -1,9 +1,9 @@
 # UI and keyboard
 
 This document designs kyubi's interface: the tiling workspace, the views
-that fill it, the keyboard model that drives all of it, the timeline and
-composer, themes, and accessibility. It covers requirements R2 and R3
-from
+that fill it, how the mouse and the keyboard each drive all of it, the
+timeline and composer, themes, and accessibility. It covers requirements
+R2 and R3 from
 [architecture.md](architecture.md#requirements).
 
 Status: **built in part**, checked 2026-12-18. The workspace's regions,
@@ -30,6 +30,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 ## Contents
 
 - [Requirements covered](#requirements-covered)
+- [For newcomers and power users alike](#for-newcomers-and-power-users-alike)
 - [What kyubi-core decides](#what-kyubi-core-decides)
 - [The workspace model](#the-workspace-model)
 - [The layout tree](#the-layout-tree)
@@ -55,22 +56,82 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 | R2 | GPUI layout of tiling panels | [The workspace model](#the-workspace-model), [The layout tree](#the-layout-tree) |
 | R2 | Optimized for the keyboard | [The keyboard model](#the-keyboard-model), [Default keymap](#default-keymap), [Keyboard tools](#keyboard-tools-which-key-palette-switcher-hints) |
 | R2 | Mouse fully optional | [Mouse gestures and their keyboard equivalents](#mouse-gestures-and-their-keyboard-equivalents), the click rule below |
+| R2 | Familiar to someone who uses only the mouse (clarified 2026-12-22, D200) | [For newcomers and power users alike](#for-newcomers-and-power-users-alike) |
 | R3 | Light and dark themes, following the system by default | [Themes and appearance](#themes-and-appearance) |
 
 R2 is held to one testable rule (**proposed**): every mouse handler in
 `kyubi-ui` dispatches a registered GPUI action instead of running a
-closure. Every action is listed in the command palette with its binding,
-so anything the mouse can do, the keyboard can do. The same rule serves
+closure. Every action has a key where it acts, or an entry in the
+command palette, or an entry there that does the same (D165), so
+anything the mouse can do, the keyboard can do. The same rule serves
 D19's "actions are the interface" rule, which D25 (accepted) keeps:
 every behaviour in kyubi is reachable through a named action, so the
 automation endpoint (which `kyubi-ctl actions` lists and `kyubi-ctl do`
-dispatches), the palette, the keymap and the mouse all reach the same
+dispatches), the palette, the keymap and the mouse all draw on the same
 set. A unit test walks the action registry and fails on any kyubi action
 that has no documentation (`App::action_documentation`), cannot be built
 from its name and JSON arguments, or is neither bound in the default
 keymap nor listed in the palette
 ([testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests),
 the action-registry drift test).
+
+That rule covers the keyboard's side of R2. The mouse's side is the next
+section's ([D200](architecture.md#decision-records)).
+
+## For newcomers and power users alike
+
+**Decided** ([D200](architecture.md#decision-records)); what is not
+built says so. One interface serves two people, and neither gets it as
+an afterthought.
+
+**The newcomer** has used Discord or Element and has never split a
+window. They see a list of rooms, one conversation and its members. They
+click, scroll, right-click and type, and meet no mode and no key they
+must learn. What they click opens in the one place there is, the
+[preview](#preview-panels), and a group of one panel draws no tab bar. A
+room they write in is kept (D99), so the first tab bar appears when they
+then open another.
+
+**The power user** never touches the mouse. Focus decides what the bare
+keys do ([the keyboard model](#the-keyboard-model)), chords and the
+palette reach the rest from the composer too, and the keys are the ones
+that vim, tmux and VS Code users have in their hands, except where
+another is easier to reach. They split the window to watch several
+rooms, link panels, act on many things at once and script the app.
+
+The first becomes the second a step at a time. A tooltip and a menu name
+the key of what was just clicked, the palette teaches the rest, and a
+drag to an edge makes the first split. No setting has to be found first.
+
+What a change to the interface is asked, before it is done:
+
+- **With the mouse alone:** is it where someone coming from another chat
+  app looks for it? A thing done to a message, a room or a person is on
+  its right-click menu, and a frequent one is a button too, on hover or
+  always. Does typing after a click on a room write a message?
+- **With the keyboard alone:** is it one chord, or one key where it
+  acts, or an entry of the palette found by plain words?
+- **At rest:** does a window with one room open look the same as before?
+  What only a power user wants does not show until it is used.
+- **In words:** does it say what it does without kyubi's own terms? The
+  [glossary](architecture.md#glossary) is for the documents.
+
+| What someone with a mouse expects | State on 2026-12-22 |
+|---|---|
+| A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99) |
+| Typing after a click on a room writes in its composer | decided (D200), not built: the click leaves the keyboard in the navigator, where letters are commands |
+| Settings and accounts open in that same place | not so: each opens as a kept tab, and a tab bar appears |
+| A right click opens a menu of what can be done | built (D161, [the table of gestures](#mouse-gestures-and-their-keyboard-equivalents)) |
+| Pointing at a message shows its buttons | not so: they show once it is selected |
+| A scroll bar on the timeline, the rooms and the members | not built; the wheel scrolls |
+| Dragging over a message's text selects it | not built; the menu copies the whole message |
+| The mouse's back and forward buttons | not built; `workspace::JumpBack` and `JumpForward` exist |
+| Dividers and docks' edges drag | built (D161) |
+| A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
+| The empty window says what to click | not so: the start panel lists keys, as text that takes no click |
+
+[TODO.md](../TODO.md) has the items: "One place that a click opens into"
+and "What the mouse cannot do yet", under *Workspace*.
 
 ## What kyubi-core decides
 
@@ -341,10 +402,10 @@ open (D15):
    way to get a second panel of one context. An open of kind `Preview`
    (a click or `p` in the navigator) only *reveals* the existing panel:
    it activates its tab and shows its region, clearing a zoom if the
-   panel is outside the zoomed group, but focus stays in the navigation
-   panel and no preview is made or closed. Glancing at a room that is
-   already open in a background tab therefore sends no read receipt
-   (D11).
+   panel is outside the zoomed group, and no preview is made or closed.
+   After `p` focus stays in the navigation panel, so glancing at a room
+   that is already open in a background tab sends no read receipt (D11).
+   After a click it goes on to the room's composer (D200; not built).
 2. **Explicit target.** If the opening panel has a target link to a live
    group, the open lands there, in a dock too.
 3. **Default target.** Otherwise it lands in the default target above,
@@ -386,11 +447,13 @@ instead of opening a second one (**proposed**).
 **Decided** ([D99](architecture.md#decision-records)), built on
 2026-12-17. A **preview panel** is a room opened to look at. A click on
 a room in the navigator, `p` and `enter` open one, by the rules above
-(rule 4 puts it in place of the previous one). A click and `p` leave
-focus in the navigator; `enter` focuses the preview. Its title is in
-italics in the tab, in the header of a room without a tab bar and in the
-navigator's *On screen*, and its accessible name ends in "preview", the
-convention of VS Code's preview editors
+(rule 4 puts it in place of the previous one). `p` leaves focus in the
+navigator, `enter` focuses the preview, and a click puts the keyboard in
+the room's composer ([D200](architecture.md#decision-records), decided
+2026-12-22; as built, a click still leaves it in the navigator). Its
+title is in italics in the tab, in the header of a room without a tab
+bar and in the navigator's *On screen*, and its accessible name ends in
+"preview", the convention of VS Code's preview editors
 ([VS Code user interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface),
 read 2026-11-28). The next preview from the same navigation panel
 replaces it. It becomes an ordinary tab when:
@@ -512,7 +575,11 @@ space's tab show the key of their place.
   timeline links the successor room
   ([features-and-mscs.md](features-and-mscs.md), room upgrades).
 
-Empty states say what to press:
+Empty states say what to do next, for either hand
+([D200](architecture.md#decision-records)): the next step is a button,
+with its key beside it. The table gives the words and the keys; the
+start panel and the filters draw no button yet ([TODO.md](../TODO.md),
+"What the mouse cannot do yet"):
 
 | Where | Shown | Hints |
 |---|---|---|
@@ -1969,9 +2036,10 @@ rooms are a tree.
   selects it. Focus does not move.
 - **On screen** lists the open panels below the tree, by tab group, once
   there are two.
-- A click previews a room and a double click opens it as a tab that
-  stays (D99); a click on a subspace folds or unfolds it. A room's row
-  and a row of *On screen* can be dragged into the workspace
+- A click previews a room, ready to type in (D200; that part is not
+  built), and a double click opens it as a tab that stays (D99); a click
+  on a subspace folds or unfolds it. A room's row and a row of
+  *On screen* can be dragged into the workspace
   ([Drag and drop](#drag-and-drop)). A preview's name in *On screen* is
   in italics.
 
@@ -2988,54 +3056,50 @@ All API names above exist in `gpui-pre` 0.3.14 (`src/window.rs`,
 
 ### Command palette
 
-**Proposed.** The palette is the universal entry point. It lists every
-action that can run where focus was when it opened, each with its
-binding.
+**Built 2026-12-21** ([D165](architecture.md#decision-records)). The
+palette answers "what can I do from here". It lists, in plain words with
+their keys, the commands that do something where focus was when it
+opened. It does not list every action: `kyubi-ctl actions` does.
 
-- **Entries.** All registered action names (`App::all_action_names()`)
-  filtered with
-  `Window::is_action_available_in(action, &previous_focus)`. kyubi's
-  action registry adds a human title, a group and, for actions with
-  arguments, preset entries ("Split right", "Split below", "Open
-  settings: room scope"). A toggle shows unavailable actions, greyed
-  out, with the reason.
-- **Binding shown.** From
-  `Window::highest_precedence_binding_for_action_in(action, &previous_focus)`,
-  rendered with gpui-component's `Kbd`.
-- **Running.** Closing the palette restores focus to `previous_focus`
-  and then dispatches the action, so it runs exactly as if its key had
-  been pressed there.
-- **Ranking.** Fuzzy match on title and action name, with recently run
-  actions first. The score and the order are a `kyubi-core` function
-  (D15). `kyubi-ui` passes it the query and candidates already
-  case-folded by a Unicode library, plus the run history. The switcher
-  ranks rooms with the same function.
+- **Entries.** Each action of `kyubi-ui` that is a command has a row in
+  `palette/catalogue.rs`: its title, a group, more words that find it
+  ("preferences" finds "Open settings"), and the key-context predicate
+  of the panels it works in. It is offered where that predicate matches
+  the focused panel, a handler is there (`Window::is_action_available`),
+  and the workspace does not know that it would be refused or change
+  nothing now (`workspace/commands.rs`, `idle`). A module's entry
+  (`PaletteEntry`) is offered by the same rules, from its own `when`.
+- **Arguments.** An action that takes arguments has an entry for each
+  set worth offering now, by name: each account and space of the
+  navigator, each tab of the group, each dock, layout preset and theme
+  mode, a reaction of the selected message, the directions a panel can
+  move in.
+- **What is left out.** Moving a selection, stepping to the next of
+  something, and answering a question on screen. Those are keys.
+  `workspace::palette_tests` names each action left out, with the
+  offered action that does the same or, where there is none, a check
+  that every preset binds it where it acts.
+- **Order.** With nothing typed, the table's: what a newcomer looks for,
+  then what the focused panel can do, then the modules' entries, then
+  the layout. With a query, the core's `rank` (KT-9 to KT-11) over the
+  title, the finding words, the group and the action's name, case-folded
+  by the shell; equal ranks keep the table's order.
+- **The list** scrolls, twelve entries in view, and the selection wraps
+  from the last to the first. An entry draws its title, its group and
+  its key. The action's name is its accessible description. A query
+  nothing fits says "Nothing here matches". The space around the palette
+  grows with the interface zoom (D170) up to a tenth of the window.
+- **Running.** Closing the palette restores the previous focus and then
+  dispatches the action, so it runs as if its key had been pressed
+  there.
+- **Accessibility IDs.** An entry's is `kyubi.palette.item.<action>`,
+  with `.<j>` appended for the `j`th entry offered of an action that
+  takes arguments, counted from 0. No title of an account or space
+  enters it.
 
-**Preset entries, built 2026-12-12** (`kyubi-ui`'s `palette.rs`): the
-palette lists every action that builds without arguments, and each
-preset entry of an action that takes arguments. Every entry reads the
-same way: what it does, then the action's name, then its key. What it
-does is the first clause of the action's documentation, a module's
-palette title, or the preset entry's title (one order for all since
-2026-12-17; before it, only preset entries began with words). An action
-that has preset entries is listed by them alone, so `OpenLayout` without
-a name, which only opens the palette, is not: "Toggle the left dock" and
-the other docks (`workspace::ToggleDock`), "Toggle auto-hide of the left
-dock" (`ToggleDockAutoHide`), "Move the panel to the right dock" and
-"Move the group to the right dock", for each place but the left dock
-(`MoveToRegion`, `MoveGroupToRegion`), "Open the classic layout" for
-each layout preset (`OpenLayout`), and "Browse account 1" for each
-account on the navigator's rail (`navigator::BrowseAccount`, by
-position, never by label or ID). Since 2026-12-17 also "Move the panel
-left" and the other three directions (`tab_group::MovePanel`), "Move the
-group left" and the other three (`tab_group::MoveGroup`), "Focus tab
-group 1" to 9 (`workspace::FocusGroup`) and "Toggle reaction 1" to 9 of
-the selected message (`timeline::ToggleNthReaction`). The query matches
-the name and the title together. A preset entry's accessibility ID is
-the action's with `.<j>` appended, `j` counted from 0 in the order
-above. So in the `standard` preset every action of the vim-like preset
-is reached by a chord or from the palette. Groups, the run history and
-greyed unavailable actions are not built.
+Not built: recently run actions first ([TODO.md](../TODO.md), KT-4),
+unavailable actions greyed with the reason, and editing an action's
+binding from its entry.
 
 **The reaction picker, built 2026-12-17.** `timeline::PickReaction`
 opens the palette over a short fixed list of emoji, found by name, in
@@ -3150,7 +3214,9 @@ and `shift-f` outside text.
 ## Mouse gestures and their keyboard equivalents
 
 **Proposed.** Every mouse affordance has a keyboard path. The table
-below lists the ones that most often lack one.
+below lists the ones that most often lack one. The reverse, what the
+mouse must reach by itself, is in
+[For newcomers and power users alike](#for-newcomers-and-power-users-alike).
 
 | Mouse gesture | Keyboard equivalent |
 |---|---|
@@ -3168,7 +3234,7 @@ below lists the ones that most often lack one.
 | Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode (`secondary-j`) |
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
 | Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode, `secondary-j`) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
-| Single-click a room (opens a preview) | `p` in the navigator |
+| Single-click a room (opens a preview and, once built, focuses its composer, D200) | `enter` in the navigator, then `i`; `p` to look without entering |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
@@ -3291,12 +3357,13 @@ built.
   a shared entry. D11 restricts automatic sending and fan-out, and a
   deliberate action on one account is neither.
 - **Unfocused panels** send nothing automatically, previews among them.
-  A click or `p` in the navigator leaves focus there, so peeking at a
-  room sends no receipt ([Preview panels](#preview-panels)), and on a
-  room that is already open it reveals it without focusing it. A preview
-  asked for from another panel, as the palette can, moves the focus to
-  the navigator, so that it never lands on the new one. A preview that
-  has focus, after `enter` or a click in it, is a focused panel like any
+  `p` in the navigator leaves focus there, so peeking at a room sends no
+  receipt ([Preview panels](#preview-panels)), and on a room that is
+  already open it reveals it without focusing it. A click does focus the
+  room (D200, not built; until then it is as `p`). A preview asked for
+  from another panel, as the palette can, moves the focus to the
+  navigator, so that it never lands on the new one. A preview that has
+  focus, after `enter` or a click in it, is a focused panel like any
   other and sends what one sends (D99).
 - **The focused group is always drawn in full.** A panel in a hidden or
   auto-hide dock cannot hold focus while undrawn: focusing it shows the
@@ -3312,9 +3379,13 @@ built.
 - **Closing** a panel moves focus as the `close` edit defines (the most
   recent live group of its region in `mru`, or the most recent group
   when a dock empties).
+- **After a click** on a room in the navigator the keyboard is in that
+  room's composer ([D200](architecture.md#decision-records); not built:
+  it stays in the navigator). After a click on a message it is on the
+  timeline's rows, where bare keys act on that message.
 - **Opening** from a navigation panel moves focus to the opened panel,
-  except for a preview. Opening an already-open context focuses its
-  panel (D17).
+  except for a preview opened with `p`. Opening an already-open context
+  focuses its panel (D17).
 - **Overlays** (palette, switcher, hint mode, dialogs, the media viewer)
   trap GPUI focus while open and restore the previous focus on close.
   `gpui-base` 0.11.0 has a `focus_trap` module to build on. They never
@@ -4417,6 +4488,13 @@ D106).
   as for everything else a homeserver answers.
 - **Nothing is said of it** in a snapshot or an accessible label. The
   log has `account.avatar` with the outcome alone.
+- **A sender's avatar spans the two lines every message has** (since
+  2026-12-21, the owner's request): beside a message it is the head's
+  line, the gap below it and one line of the body high (18 + 3 + 13.5 ×
+  1.48, about 41 design pixels, `timeline_view::SENDER_AVATAR`), its top
+  on the head's top and its bottom on the first body line's, so a
+  one-line message's row is no taller than it was with the 28-pixel
+  avatar before.
 - **Drawn one pixel to one device pixel** (since 2026-12-21,
   [D143](architecture.md#decision-records)). The 96-pixel PNG is decoded
   once and, at each size it is drawn at, resized on the CPU to exactly
@@ -4613,17 +4691,18 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   (for example `kyubi.panel.timeline.<p>`), the composer of a panel as
   `kyubi.panel.<view>.<p>.composer`, and
   `kyubi.palette.item.<action-name>`, with `.<j>` appended for the `j`th
-  preset entry of an action that has several ("Split right", "Split
-  below"), counted from 0. `<i>` and `<g>` are a tab group's `NodeId`
-  index and generation, so a reused slot never repeats an ID, and `<p>`
-  is the raw `PanelId`. The composer ID is scoped to its panel, rather
-  than being one window-wide ID, because a window holds a composer per
-  timeline and thread panel. Room-list entries append the per-process
-  interned integer their element IDs already use (`.entry.<k>`). In the
-  navigator (built M3, 2026-12-01) `<k>` is the interned (account, room)
-  context, so the same room through two accounts gets two IDs; its rail
-  markers are `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the
-  account's place on the rail, and its tabs
+  entry offered of an action that takes arguments ("Show or hide the
+  left dock"), counted from 0. `<i>` and `<g>` are a tab group's
+  `NodeId` index and generation, so a reused slot never repeats an ID,
+  and `<p>` is the raw `PanelId`. The composer ID is scoped to its
+  panel, rather than being one window-wide ID, because a window holds a
+  composer per timeline and thread panel. Room-list entries append the
+  per-process interned integer their element IDs already use
+  (`.entry.<k>`). In the navigator (built M3, 2026-12-01) `<k>` is the
+  interned (account, room) context, so the same room through two
+  accounts gets two IDs; its rail markers are
+  `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the account's
+  place on the rail, and its tabs
   `kyubi.panel.navigator.<p>.tab.outside`, `.tab.direct` and `.tab.<k>`,
   with `<k>` the space's interned key. The buttons of its tree's head
   are `.sort` and `.rows`, and the dialog that creates or joins is

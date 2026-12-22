@@ -474,7 +474,8 @@ inheritance, which VS Code profiles do not offer
 - A cycle, a missing base, or a chain longer than 8 is an error
   diagnostic on the `extends` key. The chain is cut just before the
   repeated, missing or ninth profile, so the profile still applies with
-  the part of the chain that is valid.
+  the part of the chain that is valid. A missing or ninth profile then
+  counts as a layer that [cannot be read](#what-cannot-be-read).
 - [Inspecting a setting](#inspecting-a-setting) names the profile in the
   chain that supplied a value.
 
@@ -1095,7 +1096,7 @@ security-ordered, with the safe end first.
 | `privacy.at_rest.key_storage` | **`keyring`**, `passphrase` | application | replace | `keyring` falls back to a passphrase where no keyring exists (D14) |
 | `log.filter` | `EnvFilter` directives; default `info` for kyubi's crates and `warn` for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*` | application | replace | [D34](architecture.md#decision-records): the level filter. `kyubi --log-filter` overrides it for one run in every build, and `RUST_LOG` overrides it in development builds only. Session allowed: the log view sets it until kyubi exits and reloads the running filter ([D108](architecture.md#decision-records)). No filter disables the redactor |
 | `privacy.screen_capture.exclude` | `false`, `true`; **`true`** on Windows, **`false`** elsewhere ([D42](architecture.md#decision-records)) | profile | replace | `true` in the built-in `private` profile; on Windows a first-time notice explains a blank share |
-| `network.direct.ipv4_only` | **`false`**, `true` | account | replace | [D43](architecture.md#decision-records): `direct` clients connect over IPv4 only, for an IPv4-only VPN; an input of the egress decision. An account may set its own ([D145](architecture.md#decision-records)); read when kyubi starts |
+| `network.direct.ipv4_only` | **`false`**, `true` | account | replace | [D43](architecture.md#decision-records): `direct` clients connect over IPv4 only, for an IPv4-only VPN; an input of the egress decision. Its safe value is `true`, which stands in for one that [cannot be read](#what-cannot-be-read). An account may set its own ([D145](architecture.md#decision-records)); read when kyubi starts |
 | `privacy.clipboard.mark_messages` | **`false`**, `true` | room | replace | ordered `true` ⊑ `false`; secrets are always marked. Registered 2026-12-12 and read by nothing yet: copied message text is not marked (TODO.md) |
 | `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | profile | replace | Registered 2026-12-12 as a `u32`, whose range is its only bound so far ([Q268](open-questions.md#for-the-user)); read at each secret copy for the clear step's timer ([privacy-and-security.md](privacy-and-security.md#clipboard)) |
 | `notifications.enabled` | **`true`**, `false` | room | replace | session allowed; effect account |
@@ -1320,7 +1321,8 @@ Each file scope has exactly one file, in one of three formats chosen by
 its extension: `.jsonc`, `.yaml` or `.yml`, `.toml`. If two exist for
 one scope (for example `settings.jsonc` and `settings.toml`), kyubi
 reports an error on both and uses **neither**, since the user's intent
-is unknown. Files kyubi creates use `settings.new_file_format`.
+is unknown; the scope then [cannot be read](#what-cannot-be-read). Files
+kyubi creates use `settings.new_file_format`.
 `kyubi config convert <scope> --to toml` rewrites a scope file in
 another format through the reader and a fresh writer. Comments are not
 carried across formats, and the command says so before it runs.
@@ -1633,10 +1635,10 @@ For each file read:
    records its key span and value span. On a syntax error the file's
    last successful parse in this run stays in effect, so a half-saved
    file does not reset settings. At startup, with no earlier parse, the
-   scope is empty. Either way the error is shown. A parser library that
-   panics on a file instead of returning an error gives a syntax error
-   over the whole file, and the file is handled the same way
-   ([D113](architecture.md#decision-records)).
+   layer [could not be read](#what-cannot-be-read). Either way the error
+   is shown. A parser library that panics on a file instead of returning
+   an error gives a syntax error over the whole file, and the file is
+   handled the same way ([D113](architecture.md#decision-records)).
 2. **Normalise** flat and nested keys into one canonical tree, and build
    a side table from canonical JSON Pointer to source span. Duplicates,
    null, reserved-key misuse and alias room keys are diagnosed here.
@@ -1660,11 +1662,51 @@ For each file read:
    span.
 5. **Deserialise per key** into the content twin, one setting at a time,
    using `serde_path_to_error` for nested values. A key that fails is
-   dropped from that layer and the layers below show through. The file
-   stays partly effective.
+   dropped from that layer. The file stays partly effective.
+
+Where a security-ordered setting is lost on the way, in any of these
+steps but the scope checks, its layer holds the setting's safest value
+instead ([below](#what-cannot-be-read)). The layers below show through
+for every other setting.
 
 Spans are byte ranges. They are converted to 1-based line and column (in
 characters) for display and for the CLI.
+
+### What cannot be read
+
+A layer, or a key of it, that could not be read may have held the
+stricter value. So it counts as holding the safest value of each
+[security-ordered](#safety-orders) setting that it may set and that
+could not be read ([D147](architecture.md#decision-records), proposed).
+The safest value is the least of the setting's safety order: the safe
+value of a boolean, the first variant of an enum and the empty set of an
+allow-list. An order without a least value (`lower`, `higher`,
+`superset`) gives none; no registered setting has one.
+
+| What could not be read | What counts as unreadable |
+|---|---|
+| The file does not parse at the start, is not UTF-8 text, its top level is not an object, or it has a second YAML document | Every setting each layer from the file may set: its top level, and in an account's file the context's room and spaces |
+| The scope has two files | The same |
+| A name that would be the file's, or its directory's, is a link whose target is gone, or a directory stands under the file's name | The same |
+| A room or space table is given twice or is not an object | Every setting that table may set |
+| `rooms` or `spaces` is given twice or is not an object | The same, for every table of that kind |
+| A condition block is given twice or is not an object | Every setting that block may set, while its conditions hold |
+| A table's `settings_parent` is given twice or is not a room ID | Every setting that table may set, since the spaces the pin would have brought are lost (Q425) |
+| A key is given twice, is null or fails the schema or its type | That key, in that layer |
+| A group of keys such as `privacy` has a value that is not an object | Every setting of the group, in that layer |
+| `extends` is given twice or is not a string, or its chain is cut because the base does not exist or would be the ninth profile | Every setting a profile may set, in a layer below the chain's root |
+
+These are not unreadable: a file that does not exist, a key that names
+no setting, a key its layer may not set, a condition kyubi does not
+know, a table keyed by an alias, an `extends` in `default`, and a base
+that is already in the chain. None of them could have been in force.
+
+The layer takes its usual place, so the ordinary rules apply to it. A
+narrower layer that was read overrides a `replace` setting; a
+`tighten-only` setting stays at the safest value; a policy layer pins as
+always, and a policy file that cannot be read pins the safest values.
+`inspect` marks the layer as unreadable, and the settings editor says so
+beside the setting.
 
 ### Diagnostic shape
 
@@ -1682,12 +1724,12 @@ pub struct Diagnostic {
 }
 ```
 
-Initial codes: `syntax`, `two-files`, `duplicate`, `null`, `unknown-key`
-(with a "did you mean"), `module-absent` (info: a `features.<id>` or
-`<id>.*` key for a module not in this build), `max-scope`,
-`condition-content`, `nonempty-scope`, `stored-on-homeserver`,
-`alias-key`, `reserved-key`, `type` (from the schema), `deprecated`,
-`extends-chain`, `restricted-from-sync`.
+Initial codes: `syntax`, `two-files`, `not-a-file`, `duplicate`, `null`,
+`unknown-key` (with a "did you mean"), `module-absent` (info: a
+`features.<id>` or `<id>.*` key for a module not in this build),
+`max-scope`, `condition-content`, `nonempty-scope`,
+`stored-on-homeserver`, `alias-key`, `reserved-key`, `type` (from the
+schema), `deprecated`, `extends-chain`, `restricted-from-sync`.
 
 ### Where diagnostics appear
 
@@ -2073,6 +2115,8 @@ pub fn trust(layer: &LayerKey, facts: &Facts) -> Trust;
 pub fn space_chain(graph: &SpaceGraph, start: RoomRef, cap: u8) -> Vec<ChainEntry>;
 pub struct ChainEntry { pub space: RoomRef, pub pinned: bool }
 pub fn profile_chain(profiles: &[ProfileDecl], active: ProfileId) -> ProfileChain;
+pub fn unread_value(meta: &SettingMeta, layer: &LayerKey) -> Option<Value>;
+pub fn base_unread(profiles: &[ProfileDecl], active: ProfileId, unread: &[ProfileId]) -> bool;
 pub fn derived_policy(env: &EnvFacts, detect_environment: bool,
                       account: Option<NetworkPolicy>) -> Layer;
 ```
@@ -2091,6 +2135,11 @@ pub fn derived_policy(env: &EnvFacts, detect_environment: bool,
   layer is untrusted unless pinned, and a condition block is untrusted
   if any of its conditions is (see [the initial set](#the-initial-set)).
   The shell never supplies trust or pin flags.
+- `unread_value` gives what a layer counts as holding for a setting that
+  [could not be read](#what-cannot-be-read) there, and `base_unread`
+  says whether a profile chain lost a base. The shell adds both to the
+  layers as ordinary entries, so `resolve` and `inspect` treat them as
+  any other.
 - `space_chain` receives the raw facts listed under
   [the primary-parent rule](#the-primary-parent-rule) and decides
   candidacy and parent-event validity itself. Each entry says whether
@@ -2175,6 +2224,16 @@ padding and upload delays.
     is not a space layer with an unpinned entry and its condition set
     holds no untrusted condition. No input other than the layer's key
     and the facts' chain affects it.
+17. **What could not be read is never less safe.** For a
+    security-ordered setting whose order has a least value, a layer that
+    [could not be read](#what-cannot-be-read) and counts as holding that
+    value gives a result ⊑ the one the layer would have given, whatever
+    it held. No other key changes, nor a setting without an order.
+18. **A lost base profile.** `base_unread` holds exactly when the
+    chain's root is not `default` and its `extends` could not be read,
+    or names a profile that is missing or would be the ninth. A layer of
+    the safest values below the root then gives results ⊑ those the lost
+    base would have given.
 
 ### As built in kyubi-settings
 
@@ -2229,8 +2288,17 @@ resolved first without them.
   `settings.new_file_format` is registered.
 - **With no room** (an account-wide or window lookup) the store passes
   facts under which no condition holds.
-- Not built yet: the watcher, the `extends-chain` diagnostic, built-in
-  profiles and conditional defaults ([TODO.md](../TODO.md)).
+- **What cannot be read** (2026-12-22, D147). The reader records each
+  place it could not read (`read::Unread`), and the store adds what the
+  core's `unread_value` names for it as ordinary values of that layer,
+  or, where `base_unread` says that a base was lost, as a layer below
+  the chain's root. `LayerReport::unread` marks them in an inspection,
+  `Settings::unread_files` lists the files, and a window that opens on
+  such settings says so in its status line. A cut chain also has its
+  `extends-chain` diagnostic, from the core's `profile_chain_cut`. A
+  write starts from the file's text, so it never saves one.
+- Not built yet: the watcher, built-in profiles and conditional defaults
+  ([TODO.md](../TODO.md)).
 
 ### What is not verified
 

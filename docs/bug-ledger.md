@@ -61,8 +61,8 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it | 30: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B124, B125, B128 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 26: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B150, B151, B152 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 32: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 28: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 4: B7, B51, B130, B141 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
@@ -76,7 +76,7 @@ found is answered under I or V, which would have come before it.
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 2: B49, B110 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
-| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 4: B56, B71, B111, B120 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
+| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 5: B56, B71, B111, B116, B120 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 5: B82, B83, B85, B86, B121 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
@@ -2539,6 +2539,51 @@ found is answered under I or V, which would have come before it.
   origin that refuses deletions.
 - **Fixed by**: this entry's commit (D142).
 
+### B96. 2026-12-21, a settings file that does not parse silently stops requiring Tor
+
+- **Found by**: reading the store for the plan of settings per profile,
+  account and room.
+- **Where**: `kyubi-settings`' `store.rs` and `read.rs`, unverified
+  shell.
+- **What goes wrong**: a file with a syntax error when kyubi starts left
+  its scope empty, and a key whose value had the wrong type was dropped.
+  If it held `network.require_tor = true`, or excluded kyubi's windows
+  from screen capture, the setting was off for that run: a `direct`
+  account connected without Tor. Only `kyubi config check` said that the
+  file was broken.
+- **Since**: the store's first form (M3, 2026-12-01). Q390 (a), of
+  2026-12-19, asked about the screen-capture half.
+- **Would have caught it first**: an independent test of the resolver
+  through its files ([I](#checks-the-entries-call-for)): a random store
+  with one place broken, against the same store with that place
+  readable, judged by "a setting is never less safe because it could not
+  be read". It does not exist; `TODO.md`, "The test of what cannot be
+  read".
+- **Regression test**: `kyubi-settings`' `tests/unread.rs` and `kyubi`'s
+  `a_settings_file_that_cannot_be_read_requires_tor`.
+- **Fixed by**: this entry's commit (D147).
+
+### B97. 2026-12-22, the settings of a linked profile directory are never read
+
+- **Found by**: the `shell-reviewer` on the change that fixes B96, by a
+  probe against the store.
+- **Where**: `kyubi-settings`' `store.rs`, `subdirectories`, unverified
+  shell.
+- **What goes wrong**: the listing of `profiles/` and `accounts/` asked
+  each entry's own type, which for a symlink is not a directory. A
+  profile a dotfile manager had linked was then taken as one without a
+  file, with no diagnostic, so a `network.require_tor` in it was not in
+  force and its `direct` accounts connected without Tor. A linked
+  settings file was read.
+- **Since**: the store's first form (M3, 2026-12-01).
+- **Would have caught it first**: the independent test through files
+  that B96 asks for ([I](#checks-the-entries-call-for)), with each file
+  and directory put in place at random as itself or through a link,
+  judged by "the same settings however the files are reached".
+- **Regression test**: `kyubi-settings`' `tests/unread.rs`,
+  `a_name_that_leads_to_no_file_counts_as_the_safest`.
+- **Fixed by**: this entry's commit.
+
 ### B100. 2026-12-21, the settings editor does not scroll
 
 - **Found by**: the owner using the app: settings past the panel's lower
@@ -2605,6 +2650,65 @@ found is answered under I or V, which would have come before it.
   not 12, the height D155 gives the log's table, and the design's table
   now says so. D155's own rule still raises a dock that an older session
   saved at 4 lines.
+
+### B115. 2026-12-21, most of the command palette's first entries do nothing where it is opened
+
+- **Found by**: the owner using the app: selecting the next account from
+  the palette did nothing, and opening the settings was not to be found.
+- **Where**: `kyubi-ui`'s `palette.rs`, unverified shell.
+- **What goes wrong**: the palette offered every action with a handler
+  on the focus path. The workspace root handles most of them and ignores
+  those whose panel is not focused or shown, so they ran and changed
+  nothing, silently. `navigator::NextAccount` moved the navigator's
+  account while the navigator was hidden. The entries were sorted by the
+  action's name and only the first twelve were drawn, with no scrolling:
+  `workspace::OpenSettings` stood near the end of about 320.
+- **Since**: the palette's first version (M2), more with each panel.
+- **Would have caught it first**: every entry offered in each state of
+  the workspace, run, and judged by "the snapshot changed, an account
+  was asked or something was said" (a judge for
+  [W](#checks-the-entries-call-for), which runs actions at random but
+  asks only that nothing breaks).
+- **Regression test**: `workspace::palette_tests`: ten
+  `every_entry_does_something_*` tests, and
+  `the_first_entries_are_the_ones_everyone_needs`.
+- **Fixed by**: this entry's commit (D165).
+
+### B116. 2026-12-21, the command palette is as tall as the window whenever its list scrolls
+
+- **Found by**: Claude, in screenshots of the running app under Xvfb,
+  before D165's change landed.
+- **Where**: `kyubi-ui`'s `palette.rs`, unverified shell.
+- **What goes wrong**: the list had GPUI's `ListSizingBehavior::Infer`
+  under a maximum height. The list kept to the maximum, but the box
+  around it took the height of every entry, so the palette ran past the
+  window's foot with nothing below the twelfth entry.
+- **Since**: D165's branch; never on master.
+- **Would have caught it first**: every overlay a view test or the
+  workspace walk draws, judged by its bounds staying inside the window
+  (a judge for [Z](#checks-the-entries-call-for), which already collects
+  the overlays' bounds).
+- **Regression test**:
+  `workspace::palette_tests::the_palette_is_as_tall_as_what_it_shows`,
+  seen to fail on the old layout.
+- **Fixed by**: this entry's commit.
+
+### B117. 2026-12-22, the palette says a theme is in use when something else holds it
+
+- **Found by**: Claude, reading the zoom's code (D170) while merging it:
+  the zoom refuses what the command line or a policy holds, and the
+  theme's entries did not.
+- **Where**: `kyubi-ui`'s `workspace/commands.rs`, unverified shell.
+- **What goes wrong**: "Use the light theme" wrote the profile's file
+  and said the light theme was in use, while a mode set on the command
+  line or by a policy stayed in force.
+- **Since**: D165's branch; never on master.
+- **Would have caught it first**: every entry run with each setting it
+  writes held by the command line, judged by "what the status line says
+  is what the window has" (a judge for
+  [W](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**: `workspace::zoom_tests`:
+  `a_theme_the_command_line_holds_is_refused_and_not_written`.
 - **Fixed by**: this entry's commit.
 
 ### B125. 2026-12-22, a late answer to the create or join dialog takes the focus

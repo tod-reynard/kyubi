@@ -1816,7 +1816,7 @@ impl Workspace {
     /// The timeline panel and row `action` names, with the row's place in
     /// the room's timeline and how many `details` its message holds, where
     /// it holds one, and the one `action` names if it names one (D139).
-    fn find_details(
+    pub(super) fn find_details(
         &self,
         action: &actions::ToggleDetails,
     ) -> Result<(u64, RowKey, usize, usize), &'static str> {
@@ -1842,7 +1842,7 @@ impl Workspace {
     /// the room's timeline, where the row's message holds a spoiler, or
     /// the representation of its `m.text` the fallback shows does
     /// ([`Self::fallback_html`]).
-    fn find_spoilers(
+    pub(super) fn find_spoilers(
         &self,
         action: &actions::ToggleSpoilers,
         cx: &App,
@@ -1963,7 +1963,10 @@ impl Workspace {
     }
 
     /// The timeline panel, account and target of the link `action` names.
-    fn find_link(&self, action: &actions::OpenLink) -> Result<(u64, usize, String), &'static str> {
+    pub(super) fn find_link(
+        &self,
+        action: &actions::OpenLink,
+    ) -> Result<(u64, usize, String), &'static str> {
         let (panel, account, room) = self.find_panel(action.panel)?;
         let row = self.find_row(panel, action.row)?;
         let html = self

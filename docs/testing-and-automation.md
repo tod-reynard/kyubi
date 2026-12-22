@@ -446,30 +446,35 @@ nextest filter on the package so the build stays the workspace's.
 `kyubi-ui`'s test binary outside the namespaces GPUI, gpui-base and
 gpui-component register, and outside the actions `kyubi-ui`'s own tests
 declare. Each must have documentation, build without arguments or have a
-JSON Schema, and be bound in either preset's default keymap or listed by
-the palette. The actions reached neither way are named in the test with
-the reason and, where `kyubi-ui`'s test binary holds them, the actions
-the keyboard reaches the same effect through, which it checks are
-reached in each preset. Four name none (2026-12-13, M6 tasks 8A and
-11B): the selects of the space browser and of the thread panel and list,
-whose relative moves are the spaces and threads modules' actions, which
-the test binary does not link, so their reasons name them instead.
-`event::SelectRow` names the event panel's `event::SelectNextRow` and
-`SelectPrevRow`. The exceptions are the absolute selects, which are what
-selecting through the accessibility tree does, the divider's resize, and
-three with an open [TODO.md](../TODO.md) item (login and recovery, which
-wait for masked fields, and `workspace::ResizeDock`, whose `space d`
-keys are unbound). The feature-module crates are not linked into
-`kyubi-ui`'s tests, so their actions are not checked there. CI's `test`
-job, on Linux and Windows, runs `just test-ui` a second time with
-`ITERATIONS=50`, so every `#[gpui::test]` of `kyubi-ui` and the feature
-crates, the async wiring tests among them, runs under 50 seeds of the
-test dispatcher (locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s,
-against 18 s at one). The accessibility contract test is not built:
-gpui-base's query helpers need its `test-support` feature, which
-`cargo deny` refuses, and they see only elements that call
-`.test_support()`, which no kyubi view does ([TODO.md](../TODO.md), the
-in-process contract layer;
+JSON Schema, and be bound in either preset's default keymap or have a
+row in the palette's table. `workspace/palette_tests.rs` holds the
+palette's side (D165): it runs every entry offered from each of ten
+places (no account, a selected message, the composer, the members, the
+navigator, the account manager, the settings, the log, a split window, a
+dock) and fails on one that changes nothing in the snapshot, asks
+nothing of an account and says nothing. The actions reached neither way
+are named in the test with the reason and, where `kyubi-ui`'s test
+binary holds them, the actions the keyboard reaches the same effect
+through, which it checks are reached in each preset. Four name none
+(2026-12-13, M6 tasks 8A and 11B): the selects of the space browser and
+of the thread panel and list, whose relative moves are the spaces and
+threads modules' actions, which the test binary does not link, so their
+reasons name them instead. `event::SelectRow` names the event panel's
+`event::SelectNextRow` and `SelectPrevRow`. The exceptions are the
+absolute selects, which are what selecting through the accessibility
+tree does, the divider's resize, and three with an open
+[TODO.md](../TODO.md) item (login and recovery, which wait for masked
+fields, and `workspace::ResizeDock`, whose `space d` keys are unbound).
+The feature-module crates are not linked into `kyubi-ui`'s tests, so
+their actions are not checked there. CI's `test` job, on Linux and
+Windows, runs `just test-ui` a second time with `ITERATIONS=50`, so
+every `#[gpui::test]` of `kyubi-ui` and the feature crates, the async
+wiring tests among them, runs under 50 seeds of the test dispatcher
+(locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
+one). The accessibility contract test is not built: gpui-base's query
+helpers need its `test-support` feature, which `cargo deny` refuses, and
+they see only elements that call `.test_support()`, which no kyubi view
+does ([TODO.md](../TODO.md), the in-process contract layer;
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### 5. Property and model-based tests
@@ -931,7 +936,7 @@ the crates that hold harnesses.
 | `kyubi-net` | the helper's bootstrap `percent` (EX-5) | `every_fraction_is_a_percentage`: at most 100; 0 for NaN and nothing done, 100 for done | every `f32` |
 | `kyubi-settings` | number conversion to and from the core's `Value` | `every_i64_converts_and_back` (each direction alone), `a_larger_integer_is_refused`, `a_fraction_is_refused` | every `i64`, `u64` and finite `f64` |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::window_place::place`, where a saved window opens (EX-1 geometry, D121) | `one_display_places_within_it`, `two_displays_place_within_one`: no overflow; `None` only for no display or a size below the grab; a kept window is unchanged and its display shows the grab of its bar; a moved one lies within the main display and is no larger than it or than it was | every `i32` place, `u32` size, main and named display and grab, with one and two displays |
-| `kyubi-ui`, built by Kani in `kyubi-media` | `device_px`: the device pixels a picture covers and a thumbnail's drawn size (EX-1 geometry, D143) | `every_span_is_within_a_pixel_of_its_length`: no panic; for finite inputs within a thousand and a scale up to 8, the span is within two pixels of length times scale; `a_thumbnail_fits_its_bound`: no panic; never negative, larger than the picture, or larger than a positive bound | every `f32` start, length and scale; sides up to 4096 and every `f32` bound |
+| `kyubi-ui`, built by Kani in `kyubi-media` | `device_px`: the device pixels a picture covers and a thumbnail's drawn size (EX-1 geometry, D143) | `a_span_never_panics`, `a_thumbnail_size_never_panics`: no panic and no NaN computed, and nothing more | every `f32` start and length within a million and scale up to 100; every `u32` side and `f32` bound |
 
 Condition names to and from `CondSet` are checked by an exhaustive unit
 test of all 128 sets (`every_condition_set_reads_back` in
@@ -946,6 +951,13 @@ Not covered by Kani, and why:
   fuzz target runs `strip` on whole files.
 - `frame_chunks`' wrapping of each span in `Bytes`, whose reference
   counting Kani did not finish; the spans are checked.
+- What `kyubi-ui`'s `device_px` answers (D143): a harness holding a
+  thumbnail within its bound ran into the job's 150-minute limit on
+  2026-12-21, on a division of two symbolic `f32`s. Unit tests state the
+  properties instead: `every_thumbnail_fits_its_bound` over every
+  picture up to 4096 pixels a side at the 240-pixel bound, and
+  `every_span_is_within_a_pixel_of_its_length` over a grid of places,
+  lengths and nine scale factors.
 - GIFs of 18 bytes and more, and any GIF holding an image (26 bytes at
   least): the 18-byte check lost its runner while solving.
 - The divider drag's pixel rounding and other EX-1 geometry in
@@ -2270,8 +2282,8 @@ command, `kyubi-ctl`, that agents and scripts run to drive it
 
 ### Why actions are the automation surface
 
-Kyubi is driven entirely from the keyboard (R2). Every behaviour is a
-named GPUI action, `namespace::Name` with optional JSON arguments,
+Kyubi can be driven entirely from the keyboard (R2). Every behaviour is
+a named GPUI action, `namespace::Name` with optional JSON arguments,
 invoked by a binding, the palette or a menu
 ([glossary](architecture.md#glossary)). GPUI's action registry is
 self-describing: `all_action_names()`, `action_documentation()`,

@@ -175,7 +175,7 @@ impl Notifier {
     }
 
     /// The context notification `id` opens, or the latest's.
-    fn opens(&self, id: Option<u64>) -> Option<(usize, RoomKey)> {
+    pub(super) fn opens(&self, id: Option<u64>) -> Option<(usize, RoomKey)> {
         id.or(self.latest)
             .and_then(|id| self.opens.get(&id).copied())
     }
