@@ -21,13 +21,14 @@ use gpui::{
     Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query,
     div, list, px, relative,
 };
+use gpui_base::ElementExt as _;
 use gpui_base::input::{Textarea, TextareaState};
 use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::rows::{
-    Divider, Reaction, ReplyPreview, RoomEntry, RoomKey, RowContent, RowPool, SendState,
+    Divider, Reaction, ReplyPreview, RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendState,
     TimelineRow,
 };
 
@@ -39,6 +40,7 @@ use super::id_words::id_halves;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::{id_tip, id_wrap};
+use super::row_actions::PointedAt;
 use super::row_readers::{self, Group};
 use super::{DrawnRows, Workspace, labels, row_actions, send_as, thread_rows, trust_mark};
 use crate::a11y::{self, Pressable as _};
@@ -48,7 +50,11 @@ use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
 use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_TEXT};
 use crate::module_rows;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::scroll::list_scroll_bar;
+use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
+
+/// How tall a message not drawn yet is taken to be, for the scroll bar.
+pub(super) const ROW_ABOUT: f32 = 44.;
 
 /// The height of a panel's header.
 const HEADER: f32 = 41.;
@@ -60,6 +66,16 @@ const NAME_LEAST: f32 = 40.;
 const SENDER_GAP: f32 = 6.;
 /// How strong a composer's hint is, beside other muted text.
 const HINT: f32 = 0.75;
+/// The line height of a row's body, as a multiple of its text size.
+const BODY_LINE: f32 = 1.48;
+/// The gap between a row's head and what stands below it, in design
+/// pixels.
+const ROW_GAP: f32 = 3.;
+/// The size of a sender's avatar beside their message, in design pixels:
+/// the head's line, the gap below it and one line of the body, so the
+/// avatar spans the two lines every message has, its top on the head's
+/// and its bottom on the first body line's.
+pub(super) const SENDER_AVATAR: f32 = head_line::LINE + ROW_GAP + TEXT * BODY_LINE;
 /// The width below which a selected message's buttons are icons alone.
 const ROW_BUTTONS: gpui::Rems = scaled(420.);
 /// The action that opens a room's thread list, which the threads module
@@ -269,16 +285,25 @@ impl Workspace {
                             .child(
                                 div()
                                     .id(SharedString::from(format!("rows-{p}")))
+                                    .debug_selector(|| format!("rows-{p}"))
                                     // A feed: rows are added and removed at
                                     // either end as history loads (WAI-ARIA
                                     // 1.2, feed).
                                     .role(Role::Feed)
                                     .aria_label(format!("Messages in {room_name}"))
+                                    .relative()
                                     .flex()
                                     .flex_col()
                                     .flex_grow(1.)
                                     .min_h_0()
-                                    .children(rows),
+                                    .children(rows)
+                                    .children(
+                                        self.lists
+                                            .list(p)
+                                            .map(|l| list_scroll_bar(l, px(ROW_ABOUT))),
+                                    )
+                                    // A selection stays in its list (D207).
+                                    .contain_text_selection("text"),
                             )
                             .child(
                                 // The dialogs, which the composer waits for.
@@ -293,6 +318,7 @@ impl Workspace {
                                     .children(self.render_report(p, &room_name))
                                     .children(self.render_invite(p, &room_name))
                                     .children(self.render_poll_dialog(p))
+                                    .children(self.render_message_text(p))
                                     .children(self.render_review(p, model, cx)),
                             )
                             .child(self.render_typing(p, account, room))
@@ -1109,7 +1135,7 @@ impl Workspace {
             }
             let body = div()
                 .when(muted, |d| d.text_color(self.tokens.text_muted))
-                .child(self.render_body(p, (account, room), r, text.drawn, cx))
+                .child(self.render_body((p, ix), (account, room), r, text.drawn, cx))
                 .into_any_element();
             (label, body)
         };
@@ -1150,10 +1176,36 @@ impl Workspace {
                 selected,
                 gpui::StatefulInteractiveElement::aria_active_descendant,
             )
-            .when(selected && shown, |d| {
-                d.child(self.render_row_buttons(p, account, r))
+            .on_hover(Self::pointed_at(p, r.key, PointedAt::Row, cx))
+            .map(|d| {
+                let pointed = self.timeline_ui.get(&p).and_then(|u| u.pointed.message());
+                // The keys act on the selected message, so its buttons name
+                // them; those of the one pointed at are icons alone.
+                let named = selected && shown;
+                if named || pointed == Some(r.key) {
+                    d.child(self.render_row_buttons(p, account, r, named, cx))
+                } else {
+                    d
+                }
             })
             .into_any_element()
+    }
+
+    /// The hover handler of a message's row or of its buttons, which shows
+    /// the buttons of the message the pointer is at (D206).
+    fn pointed_at(
+        p: u64,
+        key: RowKey,
+        at: PointedAt,
+        cx: &Context<'_, Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, over: &bool, _, cx| {
+            if let Some(ui) = this.timeline_ui.get_mut(&p)
+                && ui.pointed.moved(at, key, *over)
+            {
+                cx.notify();
+            }
+        })
     }
 
     /// The shared-key badge of a row shown from another account's keys
@@ -1449,7 +1501,7 @@ impl Workspace {
                             room,
                             r.face,
                             &r.sender_name,
-                            28.,
+                            SENDER_AVATAR,
                             Some(Element::TimelineAvatars),
                         )
                         .debug_selector(|| format!("row-{p}-{key}-avatar")),
@@ -1460,8 +1512,8 @@ impl Workspace {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(scaled(3.))
-                            .line_height(relative(1.48))
+                            .gap(scaled(ROW_GAP))
+                            .line_height(relative(BODY_LINE))
                             .child(head)
                             .map(|content| {
                                 let quote = r.reply.as_deref().map(|r| self.render_quote(r));
@@ -1617,13 +1669,22 @@ impl Workspace {
         )
     }
 
-    /// What can be done with the selected message, each beside its key.
-    /// The buttons float over the row's top right corner, so selecting a
-    /// row never changes its height.
-    /// In a narrow panel they are icons alone.
-    fn render_row_buttons(&self, p: u64, account: usize, r: &TimelineRow) -> AnyElement {
+    /// What can be done with a message, selected or pointed at. The buttons
+    /// float over the row's top right corner, so neither changes the row's
+    /// height. Where they are `named` each has its key and its name; in a
+    /// narrow panel, and otherwise, they are icons alone.
+    fn render_row_buttons(
+        &self,
+        p: u64,
+        account: usize,
+        r: &TimelineRow,
+        named: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let t = &self.tokens;
-        let wide = self.row_buttons(p, account, r, true);
+        let row = r.key.0;
+        let pointed = Self::pointed_at(p, r.key, PointedAt::Buttons, cx);
+        let wide = self.row_buttons(p, account, r, named);
         let narrow = self.row_buttons(p, account, r, false);
         let back = t.overlay;
         let edge = t.divider;
@@ -1635,7 +1696,10 @@ impl Workspace {
             };
             div().w_full().flex().flex_row().justify_end().child(
                 div()
+                    .id(SharedString::from(format!("row-buttons-{p}-{row}")))
+                    .debug_selector(|| format!("row-buttons-{p}-{row}"))
                     .occlude()
+                    .on_hover(pointed)
                     .flex()
                     .flex_row()
                     .p(scaled(1.))

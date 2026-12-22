@@ -37,6 +37,7 @@ functions they call may differ from those in the code.
 - [Focus](#focus)
 - [The timeline](#the-timeline)
 - [Images](#images)
+- [Selecting text](#selecting-text)
 - [The composer](#the-composer)
 - [Appearance and themes](#appearance-and-themes)
 - [Accessibility](#accessibility)
@@ -323,6 +324,13 @@ lists and `kyubi-ctl do` dispatches
 ([D25](../architecture.md#decision-records), accepted, which keeps D19's
 rule).
 
+**The mouse has its own side**
+([D200](../architecture.md#decision-records)). What ordinary use needs
+is reached by a click where people look for it: a button, on hover or
+always, or the right-click menu of the thing it acts on. An action that
+only a power user wants may be a key and a palette entry alone
+([For newcomers and power users alike](../ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
+
 **Names** are `namespace::Name`, as in the
 [glossary](../architecture.md#glossary). A feature module's actions, and
 its keymap fragment's bindings, use only the module's own namespace
@@ -603,6 +611,38 @@ Do not use gpui-component's `MessageScroller` for the timeline: it fixes
 `ListAlignment::Top`, and kyubi needs direct control of
 `splice_focusable` and the diff mapping. Read it for its scroll-handler
 `cx.defer` pattern.
+
+**A list's scroll bar needs a height for every row** (`gpui` 0.3.0,
+`list.rs`, read 2026-12-22). A `ListState` counts a row it has not drawn
+as nothing, so a bar over it spans only the rows drawn so far, and a
+drag to the top stops at the first of those. `splice` and a change of
+the list's width each forget heights. `scroll.rs`'s `list_scroll_bar`
+gives such rows a guess with `with_uniform_item_height` whenever
+`is_scrolled_to_end` says that a height is unknown; `measure_all` would
+draw every loaded message instead. A new `ListState` with a scroll bar
+uses it.
+
+## Selecting text
+
+Messages take part in gpui-base's window text selection
+(`text_selection.rs`, read in 1.0.0 on 2026-12-22), through
+`workspace/text_select.rs`
+([D207](../architecture.md#decision-records)).
+
+- **Give every participant `copy_with`.** Without it gpui-base copies
+  the run's own text, a masked spoiler's too. The callback gets no
+  range, so what it gives is worked out when the block is painted, from
+  the text and the masks of that paint.
+- **`Root` copies on `input::Copy`** and says nothing of the outcome.
+  The workspace's own handler comes first, copies through `clipboard.rs`
+  and says so in the status line.
+- **`contain_text_selection` goes on a list**, not on a row: the window
+  keeps every ID it was given, and rows come and go.
+- **`keep_text_selection` goes on what acts on a selection**, such as
+  the context menu, since a press anywhere else clears it.
+- **A click handler inside selectable text** asks
+  `text_select::selecting` first, so that a drag which ends on it does
+  not press it.
 
 ## Images
 
@@ -986,6 +1026,10 @@ until:
   absolute select that only the accessibility tree dispatches goes in
   the test's `UNREACHED` list instead, with the relative actions the
   keyboard reaches its effect through);
+- every new behaviour that ordinary use needs has a visible mouse path,
+  not a key and a palette entry alone, and a window with one room open
+  shows nothing new that only a power user wants
+  ([D200](../architecture.md#decision-records));
 - any account-side effect (send, receipt, typing) goes through a core
   permit and the panel's `AccountHandle`;
 - code under a D15 exception names its class by ID in a comment, and

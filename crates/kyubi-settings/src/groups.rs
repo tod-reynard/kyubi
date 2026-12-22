@@ -69,7 +69,7 @@ pub enum FocusBorder {
     Neutral,
 }
 
-/// The face emoji are drawn in (D133).
+/// The face emoji are drawn in (D133, D212).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum EmojiStyle {
@@ -81,6 +81,11 @@ pub enum EmojiStyle {
     /// OpenMoji, bundled with kyubi.
     #[serde(rename = "openmoji")]
     OpenMoji,
+    /// Noto, Google's emoji, bundled with kyubi without their shading.
+    Noto,
+    /// Blobmoji, Google's older blob-shaped emoji kept up to date, bundled
+    /// with kyubi.
+    Blobmoji,
 }
 
 /// The size everything in a window is drawn at, in percent: from 50 to 300,
@@ -168,8 +173,8 @@ pub struct Appearance {
 
     /// # Emoji style
     /// The face emoji are drawn in: the system's own, or the bundled
-    /// Twemoji or OpenMoji.
-    #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "flags"])]
+    /// Twemoji, OpenMoji, Noto or Blobmoji.
+    #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "noto", "blobmoji", "flags"])]
     pub emoji: EmojiStyle,
 }
 
@@ -966,7 +971,7 @@ pub struct ScreenCapture {
     /// screen shares and screenshots you take on purpose too. Best effort:
     /// Windows 10 version 2004 and later honour it; it has no effect on
     /// current macOS or on Linux.
-    #[setting(max_scope = "profile", tags = ["privacy"], keywords = ["recall", "screenshot", "screen share"])]
+    #[setting(max_scope = "profile", safe = true, tags = ["privacy"], keywords = ["recall", "screenshot", "screen share"])]
     pub exclude: bool,
 }
 
@@ -1172,7 +1177,7 @@ pub struct NetworkDirect {
     /// tunnels only IPv4: otherwise a direct account can leave over IPv6
     /// from your real address, outside the VPN. Tor and proxy accounts only
     /// ever connect to their own endpoint and are unaffected.
-    #[setting(max_scope = "account", tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
+    #[setting(max_scope = "account", safe = true, tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
     pub ipv4_only: bool,
 }
 

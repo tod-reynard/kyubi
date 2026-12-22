@@ -27,6 +27,7 @@ use kyubi_matrix::account::crypto::{
 use super::{AccountCrypto, CryptoMark, FLOW_ACTIONS, FlowRow, VERIFICATION_VIEW, actions};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, MONO, icon};
+use crate::scroll::scrolled;
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::workspace::Workspace;
 use crate::workspace::identity::Element;
@@ -202,11 +203,8 @@ impl Workspace {
                 .text_color(t.warning)
                 .child(text)
         });
-        div()
+        let body = div()
             .id(SharedString::from(format!("verification-{p}")))
-            .size_full()
-            .min_h_0()
-            .overflow_y_scroll()
             .child(
                 div()
                     .max_w(scaled(MEASURE))
@@ -235,8 +233,13 @@ impl Workspace {
                         d.child(self.render_flows(p, state))
                     })
                     .child(self.render_recovery(p, state)),
-            )
-            .into_any_element()
+            );
+        scrolled(
+            format!("verification-{p}-scroll"),
+            div().size_full().min_h_0(),
+            body,
+        )
+        .into_any_element()
     }
 
     /// Whether this device is verified, and the ways to verify it.

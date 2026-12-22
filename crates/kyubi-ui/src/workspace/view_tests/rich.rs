@@ -48,7 +48,7 @@ fn quiet() -> Arc<dyn AccountHandle> {
 }
 
 /// A message with `html` as its body and `body` as its plain text.
-pub(super) fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
+pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
     TimelineRow {
         time: None,
         key: RowKey(key),

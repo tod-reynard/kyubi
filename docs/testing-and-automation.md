@@ -936,7 +936,7 @@ the crates that hold harnesses.
 | `kyubi-net` | the helper's bootstrap `percent` (EX-5) | `every_fraction_is_a_percentage`: at most 100; 0 for NaN and nothing done, 100 for done | every `f32` |
 | `kyubi-settings` | number conversion to and from the core's `Value` | `every_i64_converts_and_back` (each direction alone), `a_larger_integer_is_refused`, `a_fraction_is_refused` | every `i64`, `u64` and finite `f64` |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::window_place::place`, where a saved window opens (EX-1 geometry, D121) | `one_display_places_within_it`, `two_displays_place_within_one`: no overflow; `None` only for no display or a size below the grab; a kept window is unchanged and its display shows the grab of its bar; a moved one lies within the main display and is no larger than it or than it was | every `i32` place, `u32` size, main and named display and grab, with one and two displays |
-| `kyubi-ui`, built by Kani in `kyubi-media` | `device_px`: the device pixels a picture covers and a thumbnail's drawn size (EX-1 geometry, D143) | `every_span_is_within_a_pixel_of_its_length`: no panic; for finite inputs within a thousand and a scale up to 8, the span is within two pixels of length times scale; `a_thumbnail_fits_its_bound`: no panic; never negative, larger than the picture, or larger than a positive bound | every `f32` start, length and scale; sides up to 4096 and every `f32` bound |
+| `kyubi-ui`, built by Kani in `kyubi-media` | `device_px`: the device pixels a picture covers and a thumbnail's drawn size (EX-1 geometry, D143) | `a_span_never_panics`, `a_thumbnail_size_never_panics`: no panic and no NaN computed, and nothing more | every `f32` start and length within a million and scale up to 100; every `u32` side and `f32` bound |
 
 Condition names to and from `CondSet` are checked by an exhaustive unit
 test of all 128 sets (`every_condition_set_reads_back` in
@@ -951,6 +951,13 @@ Not covered by Kani, and why:
   fuzz target runs `strip` on whole files.
 - `frame_chunks`' wrapping of each span in `Bytes`, whose reference
   counting Kani did not finish; the spans are checked.
+- What `kyubi-ui`'s `device_px` answers (D143): a harness holding a
+  thumbnail within its bound ran into the job's 150-minute limit on
+  2026-12-21, on a division of two symbolic `f32`s. Unit tests state the
+  properties instead: `every_thumbnail_fits_its_bound` over every
+  picture up to 4096 pixels a side at the 240-pixel bound, and
+  `every_span_is_within_a_pixel_of_its_length` over a grid of places,
+  lengths and nine scale factors.
 - GIFs of 18 bytes and more, and any GIF holding an image (26 bytes at
   least): the 18-byte check lost its runner while solving.
 - The divider drag's pixel rounding and other EX-1 geometry in
@@ -2275,8 +2282,8 @@ command, `kyubi-ctl`, that agents and scripts run to drive it
 
 ### Why actions are the automation surface
 
-Kyubi is driven entirely from the keyboard (R2). Every behaviour is a
-named GPUI action, `namespace::Name` with optional JSON arguments,
+Kyubi can be driven entirely from the keyboard (R2). Every behaviour is
+a named GPUI action, `namespace::Name` with optional JSON arguments,
 invoked by a binding, the palette or a menu
 ([glossary](architecture.md#glossary)). GPUI's action registry is
 self-describing: `all_action_names()`, `action_documentation()`,
@@ -3282,7 +3289,10 @@ path, and it is reviewed under
   ([verification.md §19](verification.md#19-data-root-and-the-automation-gate),
   AG-5 to AG-8). The OS-channel subcommands run in `kyubi-ctl`, which
   the permit cannot reach: the endpoint answers them with a flag it
-  derives from a permit for the OS tree.
+  derives from a permit for the OS tree. Since 2026-12-22 the copies
+  that `do`, `keys` and `type` set off ask the same question, since what
+  is copied can be read from the clipboard
+  ([D156](architecture.md#decision-records)).
 - **Never against real accounts.** The endpoint's start gate, the
   isolated data root, the fixture credential store and the harness
   allowlist in the core mean that a dev build under automation does not

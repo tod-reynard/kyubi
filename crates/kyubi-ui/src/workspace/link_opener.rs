@@ -63,7 +63,7 @@ use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
 
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
-use crate::clipboard;
+use crate::clipboard::{self, ClipboardError};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::LinkAskSnap;
 
@@ -387,6 +387,11 @@ impl Workspace {
     /// `timeline::CopyPermalink`: asks the focused timeline's account for
     /// the selected row's permalink and puts it on the clipboard.
     pub(super) fn copy_permalink(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // The copy is made once the account has answered, when nothing
+        // tells any more who asked for it.
+        if self.copy_withheld("Permalink", cx) {
+            return;
+        }
         let focused = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(focused) else {
             self.status = Some("Refused: the focused panel is no timeline".into());
@@ -421,6 +426,17 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Whether copies are withheld from who asks now (D156), which the
+    /// status line then says of the copy of `what`.
+    pub(super) fn copy_withheld(&mut self, what: &str, cx: &mut Context<'_, Self>) -> bool {
+        let withheld = clipboard::withheld(cx);
+        if withheld {
+            self.status = Some(StatusLine::copied(what, Err(ClipboardError::Withheld)));
+            cx.notify();
+        }
+        withheld
     }
 
     /// Puts `href` on the clipboard, as `timeline::CopySource` puts a

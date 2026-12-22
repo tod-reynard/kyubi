@@ -36,6 +36,12 @@ look and why. Sizes are design pixels, `scaled()` in
 
 ### Colour and type
 
+The language serves a newcomer with a mouse and a power user without one
+([D200](architecture.md#decision-records)). At rest a window with one
+room open looks like any chat app. Tab bars, link chips, hint labels and
+the like are drawn when they are in use, and a key is named beside the
+thing it does, never in its place.
+
 Two warm and cool signals never change places. **Amber-copper**
 (`accent`) says where the keyboard is and what needs the user: the
 focused panel's frame (one quiet solid pixel), a mention, the count of
@@ -61,7 +67,7 @@ room names stay in the text face
 ([D123](architecture.md#decision-records)). Both are in the binary
 ([dependencies.md](dependencies.md#bundled-fonts)), so kyubi looks the
 same on every system. Emoji are drawn in an emoji face, the system's or
-the bundled Twemoji or OpenMoji as `appearance.emoji` says
+one of the four bundled ones, as `appearance.emoji` says
 ([D133](architecture.md#decision-records)). Panels are square with 1 px
 dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 
@@ -281,6 +287,9 @@ choices a proposal makes:
   account colours since D140: an account is in its identity colour or
   neutral), and colour never the only signal
   ([Account identity markers](ui-and-keyboard.md#account-identity-markers)).
+- **Both hands** ([D200](architecture.md#decision-records)): a screen
+  works for someone who only clicks and for someone who only types, and
+  what only a power user wants is not drawn until it is used.
 - **The glossary's terms** in mockups and rules: region, dock, tab
   group, panel, link.
 - **Licences** ([D21](architecture.md#decision-records)): fonts and any
