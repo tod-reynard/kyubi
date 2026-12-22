@@ -1,12 +1,13 @@
 # Architecture
 
 Kyubi is a desktop Matrix client in Rust. Its interface is built with
-GPUI and laid out in tiling panels that the keyboard drives completely.
-Several Matrix accounts are online at once in one window. It has a
-privacy posture strict enough to route any account through Tor, a
-feature-module system for MSCs, and a scoped configuration system
-modelled on VS Code's. Its small, pure decision-making core is formally
-verified with Verus.
+GPUI, for the mouse and the keyboard alike: familiar to anyone who has
+used a chat app, and laid out in tiling panels that the keyboard can
+drive completely (D200). Several Matrix accounts are online at once in
+one window. It has a privacy posture strict enough to route any account
+through Tor, a feature-module system for MSCs, and a scoped
+configuration system modelled on VS Code's. Its small, pure
+decision-making core is formally verified with Verus.
 
 This document is the spine the other design documents hang from. Its
 crate names, glossary and decision records are the ones every other
@@ -42,7 +43,7 @@ the document that designs it.
 | # | Requirement | Designed in |
 |---|---|---|
 | R1 | Rust, with parts verified with Verus | this document; [verification.md](verification.md) |
-| R2 | GPUI layout of tiling panels, optimized for the keyboard, mouse fully optional | [ui-and-keyboard.md](ui-and-keyboard.md) |
+| R2 | GPUI layout of tiling panels, optimized for the keyboard, mouse fully optional. Clarified 2026-12-22: and equally a familiar app for someone who uses only the mouse, designed for both from the start | [ui-and-keyboard.md](ui-and-keyboard.md); D200 |
 | R3 | Light and dark themes, following the system by default | [ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance) |
 | R4 | Several accounts live and usable at once (not a switcher), sharing session keys | [accounts-and-crypto.md](accounts-and-crypto.md) |
 | R5 | Privacy and security first: no PII in device display names, built-in optional Tor routing, and the rest | [privacy-and-security.md](privacy-and-security.md) |
@@ -2887,7 +2888,7 @@ status into one editable source of truth, replaces a monochrome mark
 that read as three tails rather than nine, and gives space and room
 creation a clear affordance right beside the spaces.
 
-### D99. A preview ends by a deliberate act, not by focus (accepted)
+### D99. A preview ends by a deliberate act, not by focus (accepted; a click leaving focus in the navigator superseded by D200 on 2026-12-22)
 
 The owner asked on 2026-12-17 for preview tabs that a double click
 keeps, as in VS Code. Until then the core ended a preview when focus
@@ -4858,6 +4859,49 @@ Reason: the owner's choice. One room and a group of rooms are separate
 jobs: a sealed value keeps the first simple, and a preset does the
 second without a generated group for every customised room.
 
+### D147. What cannot be read of a settings layer counts as its safest value (proposed)
+
+Until 2026-12-22 a settings file that did not parse at the start left
+its scope empty, and a key whose value had the wrong type was dropped,
+so the broader layers showed through. A `network.require_tor` or a
+`privacy.screen_capture.exclude` in it was then silently not in force
+([Q390](open-questions.md#for-the-user), part a). This record follows
+the recommendation made there and extends it to every security-ordered
+setting, which D146 needs for a room's sealed values.
+
+- **The rule.** Where a layer, or one key of it, cannot be read, the
+  layer holds the safest value of each security-ordered setting it may
+  set and that could not be read. It takes part in the resolution as any
+  other layer does: a narrower layer that was read still overrides it
+  where the setting's merge kind lets it, and policy still wins. The
+  result is never less safe than it would have been had the layer been
+  read, whatever it held.
+- **What counts as unreadable**: a file that does not parse or is not
+  text, a link in the file's or its directory's place whose target is
+  gone, a scope with two files, a table, condition block or key that is
+  given twice or has the wrong type, and the profiles an `extends` chain
+  names and cannot reach (a missing base, a ninth profile, an `extends`
+  that is no name). A file that does not exist is empty, not unreadable,
+  and a key that no setting has, or that its layer may not set, was
+  never in force.
+- **While kyubi runs**, a file that stops parsing keeps the values of
+  its last good read, as before, so a half-saved file changes nothing.
+- **Said, not silent.** `inspect` names the layer as one that could not
+  be read, and the settings editor shows it.
+- **Which value is safest** is decided in the core, from the setting's
+  safety order. A setting without an order keeps the old behaviour.
+  `privacy.screen_capture.exclude` and `network.direct.ipv4_only` had
+  none and now have the safe value `true`, so an account whose file is
+  lost connects over IPv4 only until the file is repaired.
+
+The price is that a typing slip in the application's file keeps every
+`direct` account offline at the next start, until the file is repaired,
+because the file may have required Tor.
+
+Reason: the lost value may have been the strict one, and only the user
+can say. Failing towards the safe value is what D6 does for Tor and what
+the screen-capture rule already did for a failed read.
+
 ### D150. The settings editor scrolls, searches and gives each setting a widget of its type (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-21 for an editor closer to VS Code's that
@@ -4989,6 +5033,45 @@ Reason: the owner's request. The tags hid from the user what the rooms
 beside the log already show, and made the log useless for telling which
 room or server a failure was about. Keeping the redacted form as the
 default one means a new reader of the ring cannot leak by omission.
+
+### D156. Automation copies nothing from real accounts (accepted)
+
+The owner decided on 2026-12-22 ([Q440](open-questions.md#for-the-user))
+that an agent driving a development build must not be able to copy the
+log or messages out of real accounts. The endpoint shows none of that
+text, but the clipboard is one an agent can read. This amends D155's
+"What an agent can still learn".
+
+It is a second lock. The start gate already keeps the endpoint off every
+root that holds an account outside the harness (AG-1, AG-2), and an
+account outside it cannot be added there. As with each reveal, the copy
+asks again, so a fault in the gate does not by itself give anything
+away.
+
+- **The rule.** Input sent through the endpoint (`do`, `keys`, `type`)
+  copies only where the core would let the endpoint show a snapshot's
+  text in clear (`may_reveal`, AG-5): in a fixture session. Elsewhere
+  each copy is refused with "automation may not copy from real
+  accounts", and `do` answers `Refused`.
+- **Which copies.** All of them: the log's, redacted or not, a message's
+  text and source, a permalink, a link, the recovery key, and a text
+  field's copy and cut, since a field can hold a message being edited.
+  One rule at the clipboard needs no list of actions to keep up to date.
+- **Whose input.** The refusal lasts for the request, a few
+  milliseconds. A key sequence still waiting for its next key when the
+  request ends is dropped, so that nothing of it runs later. The user's
+  own copies at any other time are made as before.
+- **Which accounts.** Those the window holds and those removed from it
+  since it opened, because the log still holds their records. The same
+  now goes for every other reveal of the endpoint. The question is asked
+  as for a snapshot's text; the conditions are the same for every kind
+  (AG-8).
+- **What it does not cover.** The operating system's accessibility tree
+  could press a copy button, but `kyubi-ctl a11y` reads and presses only
+  in a fixture session. An agent with a shell can use any other tool of
+  the user's to press keys in the window; this rule is about kyubi's own
+  endpoint. The snapshot's rows still stand in the order the table is
+  sorted by, which tells little.
 
 ### D160. A dock is not closed or split as the centre's groups are (accepted; the choices listed as proposed are proposed)
 
@@ -5489,6 +5572,130 @@ The owner asked on 2026-12-21 that kyubi show when others are typing.
 Reason: the owner's request. The empty line costs 18 px of height and
 buys a composer that does not jump under the user's hands.
 
+### D200. Kyubi is designed for the mouse and the keyboard alike (accepted; the choices listed as proposed are proposed)
+
+The owner clarified R2 on 2026-12-22. That kyubi can be driven by the
+keyboard alone was never meant to make the mouse second: the design had
+given every mouse gesture a key and never asked the reverse. Kyubi is
+neither a modal editor that also takes clicks nor an ordinary app with a
+keyboard layer over it. Both ways of working are designed in from the
+start.
+
+- **Familiar at first sight.** Someone who has used Discord or Element
+  knows what to do: rooms at the left, one conversation, its members
+  beside it. What they click opens in that one place, the preview, whose
+  tab bar is hidden, as if kyubi had no tabs and no splits, until they
+  keep a room by writing in it (D99) and open another. Right-click
+  menus, hover, scrolling, dragging and tooltips work where such a
+  person expects them. Nothing in ordinary use needs a key, a command or
+  a word of kyubi's own.
+- **The mouse stays optional.** Everything can be done from the
+  keyboard, in the fewest and easiest keys, and with keys that people
+  who know vim, tmux or VS Code already have in their hands (D119).
+- **Power is there when it is asked for.** Splits that watch several
+  rooms at once, tabs, docks, links, bulk actions and automation do not
+  show themselves until used, and are one drag, menu entry or key away.
+  There is no beginner's mode to leave: it is one interface, and it
+  grows with what the user does (**proposed**).
+- **Each side is checked.** D25's rule stays: whatever the mouse does, a
+  named action and a key do. Its counterpart is new: whatever ordinary
+  use needs has a visible mouse path, where people look for it. An
+  action that only a power user wants may be on a key and in the
+  palette, whose entries take a click.
+- **What a click opens stays in the one place** (**proposed**).
+  Settings, the account manager and the other views opened by a click
+  take the preview's place, as a room does, so that opening one does not
+  bring out a tab bar.
+- **A click on a room is ready to type.** Clicking a room in the
+  navigator puts the keyboard in that room's composer, whether the click
+  opened the room or it was open already. This supersedes the part of
+  D99 by which a click left focus in the navigator. The clicked room is
+  then the focused panel, so it sends the receipts D11 allows one, where
+  before it sent none. `p` still looks at a room without entering it,
+  and `enter` still focuses the preview.
+- **The rest of D99 stays.** A draft or a sent message keeps a preview
+  as a tab, and a click on a message still selects it and leaves the
+  keyboard on the timeline's rows, where bare keys act on it. The owner
+  chose this in answer to [Q500](open-questions.md#for-the-user), over
+  previews that writing does not keep and over a composer that a click
+  on a message leaves ready.
+
+[ui-and-keyboard.md](ui-and-keyboard.md#for-newcomers-and-power-users-alike)
+applies this and lists what the app does not do yet.
+
+Reason: the owner's intent, which R2's wording had lost. Several faults
+the owner reported on 2026-12-21, such as no right-click menus, dividers
+that the mouse could not drag and buttons that did not name their keys,
+came from designing for one side at a time.
+
+### D206. A message's buttons show under the pointer, and lists have scroll bars (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 that what any chat app does by mouse work
+here too. This record is what shows without a key being pressed.
+
+- **Buttons.** The message the pointer is at shows its buttons, whether
+  it is selected or not, and pointing selects nothing. A press on one
+  acts on its message and selects it. The selected message keeps its
+  buttons as before, each with its key and its name. Those of a message
+  that is only pointed at are icons, with the name and the key in the
+  tooltip (**proposed**): a key drawn on them would be wrong, since keys
+  act on the selected message.
+- **Scroll bars.** Each list that scrolls has a bar down its right edge
+  that a drag moves. It is gpui-component's, so it shows as the system
+  shows its own: always, while the pointer is at the edge, or while
+  scrolling. It lies over the list and takes no width from it. A press
+  on the bar beside its thumb moves the list there.
+- **Keys.** Selecting a message shows its buttons, and each list's own
+  keys scroll it. Hint mode labels the buttons of the message pointed at
+  like any others, and labels no scroll bar.
+- **A list that grows past its panel scrolls.** The thread list and the
+  space browser cut off what did not fit. They scroll, and a selection
+  that a key moves is brought into view.
+
+Reason: until now a message had to be selected before anything could be
+pressed on it, which nothing on the screen said, and a long history
+could be crossed only by the wheel or the keys.
+
+### D207. Dragging over messages selects their text (accepted; the choices listed as proposed are proposed)
+
+The owner asked for it on 2026-12-22, with D206.
+
+- **Where.** The text of a message in a timeline, a thread and an event
+  panel. A double click selects a word, a triple click a line, and a
+  click with `shift` extends, as everywhere else. A selection stays in
+  the list it began in and may take in several messages (**proposed**).
+  It ends when the message at one of its ends is scrolled so far that it
+  is no longer drawn.
+- **What is copied is what is shown.** A masked spoiler is copied as
+  "(spoiler)", as the whole message's copy has it, whichever part of it
+  the drag took in, and none of its text. Once revealed it is copied as
+  text. A pill is copied without the space around its name. Each block
+  and each message starts a line. The core decides which parts of a
+  selected stretch are text and which are masked (component 86 of
+  [verification.md](verification.md)).
+- **What copies it.** `ctrl-c` (`cmd-c`) copies the selection from
+  anywhere, the composer included when nothing is selected in it. With
+  no selection and the keys on a timeline's messages it copies the
+  selected message (**proposed**). `timeline::CopyText` (`y`, and
+  *Copy text* in the menu) copies the selection when it takes in some of
+  the selected message, and the whole message otherwise; the menu says
+  which.
+- **A drag presses nothing.** A drag that selected text and ends on the
+  link, the spoiler or the summary it began on does not press it. A
+  click still selects its message, and the keys act on the messages
+  (D99).
+- **Keys.** `timeline::SelectText` (`shift-v`) opens the selected
+  message's text read-only under the messages, with its spoilers masked.
+  The text field's own keys select in it, `y` or `enter` copies the
+  part, or all of it when none is selected, and closes it, and `escape`
+  closes it.
+
+The selected text is kept in memory for as long as it is drawn. It is in
+no log and no snapshot. A copy is a plain one, as a message's is.
+
+Reason: copying a phone number or an address out of a message meant
+copying all of it and cutting it down elsewhere.
+
 ### D211. The bundled emoji fonts are fitted to the text around them and to DirectWrite (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-22 that emoji stand too close together in
@@ -5576,6 +5783,52 @@ Reason: the owner's report. A list that holds everything, most of it
 inert where it is read, teaches the reader that the palette does not
 work. The table costs a line for each new action, and buys a title
 written for a reader rather than cut from a doc comment.
+
+### D212. Noto Color Emoji and Blobmoji2 are bundled too, in COLRv0 (accepted)
+
+The owner asked on 2026-12-22 which other freely licensed sets have the
+newest emoji, compared Noto and Blobmoji2 in COLRv0 beside their
+originals and Twemoji, and chose to add both: "noto" with its gradients
+flattened with care, and Blobmoji2 as its project publishes it. This
+adds to D133's setting and faces; the rest of D133 and D211 stands.
+
+- **The setting.** `appearance.emoji` also takes `noto` and `blobmoji`.
+  Each draws every emoji cluster, flags too, in its bundled face, and as
+  `system` where bundled colour faces are not drawn, exactly as
+  `twemoji` and `openmoji` do. Under `system`, a flag the platform's
+  face lacks is still drawn in Twemoji. The default stays `system`.
+- **Noto** is built by `scripts/build-noto-font.sh` from Google's
+  drawings. They are shaded with gradients, which COLRv0 lacks, so each
+  gradient becomes one colour: its mean over the part of the shape that
+  shows it. The middle of the gradient, the simpler choice, gives
+  colours the drawing never shows (grey eyes on `U+1FAEA`). So does the
+  mean where a gradient joins very different colours (a khaki face on
+  `U+1F628`, which goes from blue to yellow), so such a shape is cut
+  into two to four bands, each in its own mean, if it covers a tenth of
+  the drawing or more. COLRv0 also holds at most 65,535 layers in a
+  font, and the drawings have 110,166 shapes before any is cut. Shapes
+  whose colours differ by at most 8 of 255 share a colour, and shapes of
+  one colour are joined where nothing between them touches the one that
+  moves, which leaves 61,964 layers with every drawing kept.
+- **Blobmoji2** is the project's own COLRv0 font, its drawings
+  unchanged. Its flags of the United States and India lack the stars and
+  the wheel, as published.
+- **Their names.** Both fonts call themselves "Noto Color Emoji", which
+  is also the system's face on Linux, so the bundled files are renamed
+  to "Kyubi Noto Emoji" and "Blobmoji2". Both are under OFL-1.1 and
+  reserve no font name.
+- **The newest emoji.** `unicode-properties` is held at Unicode 16 by
+  gpui (D137), so the 16 characters new in Emoji 17.0 and 18.0 were read
+  as text and drawn in no emoji face, whatever the setting. The shell
+  adds them (`kyubi_ui::emoji::NEWER`). Twemoji and OpenMoji have those
+  of 17.0 only. The list goes when gpui lets the crate move on.
+- **Both are fitted as D211 fits Twemoji**: the spacing, the private
+  code points of the three flags spelled in tags, and the test that no
+  emoji is cut in a reaction.
+
+Reason: the owner's choice, made from pictures at the sizes kyubi draws.
+COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
+neither on Windows.
 
 ### D220. Features that wait land in one CI run (accepted)
 

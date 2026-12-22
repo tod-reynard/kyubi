@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Which parts of a text are drawn as emoji, and in which face: component 50
 //! of [verification.md](../../../docs/verification.md), properties EP-1 to
-//! EP-8 (D133, Q411).
+//! EP-8 (D133, D212, Q411).
 //!
 //! The shell splits a text into grapheme clusters and looks up each
 //! character's `Emoji` and `Emoji_Presentation` properties (EX-3), and passes
@@ -51,7 +51,7 @@ pub enum TextKind {
     ReactionKey,
 }
 
-/// The `appearance.emoji` setting (D133).
+/// The `appearance.emoji` setting (D133, D212).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EmojiSetting {
     /// The platform's emoji face, the default.
@@ -60,13 +60,17 @@ pub enum EmojiSetting {
     Twemoji,
     /// The bundled OpenMoji face.
     OpenMoji,
+    /// The bundled Noto face (D212).
+    Noto,
+    /// The bundled Blobmoji face (D212).
+    Blobmoji,
 }
 
 /// Two facts of the platform the window is drawn on (D133).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct EmojiPlatform {
-    /// Whether the bundled colour faces (Twemoji, OpenMoji) are drawn in
-    /// colour here.
+    /// Whether the bundled colour faces (Twemoji, OpenMoji, Noto, Blobmoji)
+    /// are drawn in colour here.
     pub bundled_colour: bool,
     /// Whether the platform's emoji face has country flags.
     pub system_flags: bool,
@@ -83,6 +87,10 @@ pub enum Face {
     Twemoji,
     /// The bundled OpenMoji face.
     OpenMoji,
+    /// The bundled Noto face (D212).
+    Noto,
+    /// The bundled Blobmoji face (D212).
+    Blobmoji,
 }
 
 /// A run of consecutive characters drawn in one face.
@@ -213,6 +221,16 @@ pub closed spec fn spec_face(
             },
             EmojiSetting::OpenMoji => if platform.bundled_colour {
                 Face::OpenMoji
+            } else {
+                Face::System
+            },
+            EmojiSetting::Noto => if platform.bundled_colour {
+                Face::Noto
+            } else {
+                Face::System
+            },
+            EmojiSetting::Blobmoji => if platform.bundled_colour {
+                Face::Blobmoji
             } else {
                 Face::System
             },
@@ -483,6 +501,20 @@ fn face_of(setting: EmojiSetting, platform: EmojiPlatform, emoji: bool, flag: bo
                     Face::System
                 }
             },
+            EmojiSetting::Noto => {
+                if platform.bundled_colour {
+                    Face::Noto
+                } else {
+                    Face::System
+                }
+            },
+            EmojiSetting::Blobmoji => {
+                if platform.bundled_colour {
+                    Face::Blobmoji
+                } else {
+                    Face::System
+                }
+            },
         }
     } else {
         Face::Text
@@ -499,6 +531,8 @@ fn same_face(a: Face, b: Face) -> (r: bool)
         Face::System => matches!(b, Face::System),
         Face::Twemoji => matches!(b, Face::Twemoji),
         Face::OpenMoji => matches!(b, Face::OpenMoji),
+        Face::Noto => matches!(b, Face::Noto),
+        Face::Blobmoji => matches!(b, Face::Blobmoji),
     }
 }
 
@@ -516,7 +550,8 @@ fn same_face(a: Face, b: Face) -> (r: bool)
 ///   emoji modifier, a zero-width joiner or a tag character follows the first
 ///   in the cluster, or EP-8 makes it emoji; every other cluster is `Text`.
 /// - EP-5: an emoji cluster takes the setting's face, and `System` in place of
-///   `Twemoji` or `OpenMoji` where `bundled_colour` is false.
+///   `Twemoji`, `OpenMoji`, `Noto` or `Blobmoji` where `bundled_colour` is
+///   false.
 /// - EP-6: under `System`, a flag cluster (two regional indicators, or
 ///   `U+1F3F4` and a tag character) takes `Twemoji` exactly where the
 ///   platform's face has no flags and `bundled_colour` is true.
@@ -639,6 +674,12 @@ pub fn emoji_runs(
                 &&& platform.bundled_colour && setting == EmojiSetting::OpenMoji ==> spec_expand(
                     runs@,
                 )[k] == Face::OpenMoji
+                &&& platform.bundled_colour && setting == EmojiSetting::Noto ==> spec_expand(
+                    runs@,
+                )[k] == Face::Noto
+                &&& platform.bundled_colour && setting == EmojiSetting::Blobmoji ==> spec_expand(
+                    runs@,
+                )[k] == Face::Blobmoji
                 &&& setting == EmojiSetting::System ==> (spec_expand(runs@)[k] == Face::System
                     || spec_expand(runs@)[k] == Face::Twemoji)
                 &&& setting == EmojiSetting::System && platform.system_flags ==> spec_expand(
@@ -1457,6 +1498,10 @@ proof fn lemma_faces_ep5(
                     == Face::Twemoji
                 &&& platform.bundled_colour && setting == EmojiSetting::OpenMoji ==> faces[k]
                     == Face::OpenMoji
+                &&& platform.bundled_colour && setting == EmojiSetting::Noto ==> faces[k]
+                    == Face::Noto
+                &&& platform.bundled_colour && setting == EmojiSetting::Blobmoji ==> faces[k]
+                    == Face::Blobmoji
                 &&& setting == EmojiSetting::System ==> (faces[k] == Face::System || faces[k]
                     == Face::Twemoji)
                 &&& setting == EmojiSetting::System && platform.system_flags ==> faces[k]
@@ -1999,6 +2044,15 @@ pub proof fn lemma_ep5_faces_in_values()
             == Face::OpenMoji,
         spec_face(EmojiSetting::OpenMoji, spec_platform(false, true), true, false) == Face::System,
         spec_face(EmojiSetting::OpenMoji, spec_platform(false, false), true, false) == Face::System,
+        spec_face(EmojiSetting::Noto, spec_platform(true, true), true, false) == Face::Noto,
+        spec_face(EmojiSetting::Noto, spec_platform(true, false), true, false) == Face::Noto,
+        spec_face(EmojiSetting::Noto, spec_platform(false, true), true, false) == Face::System,
+        spec_face(EmojiSetting::Noto, spec_platform(false, false), true, false) == Face::System,
+        spec_face(EmojiSetting::Blobmoji, spec_platform(true, true), true, false) == Face::Blobmoji,
+        spec_face(EmojiSetting::Blobmoji, spec_platform(true, false), true, false)
+            == Face::Blobmoji,
+        spec_face(EmojiSetting::Blobmoji, spec_platform(false, true), true, false) == Face::System,
+        spec_face(EmojiSetting::Blobmoji, spec_platform(false, false), true, false) == Face::System,
         // A flag.
         spec_face(EmojiSetting::System, spec_platform(true, true), true, true) == Face::System,
         spec_face(EmojiSetting::System, spec_platform(true, false), true, true) == Face::Twemoji,
@@ -2012,21 +2066,31 @@ pub proof fn lemma_ep5_faces_in_values()
         spec_face(EmojiSetting::OpenMoji, spec_platform(true, false), true, true) == Face::OpenMoji,
         spec_face(EmojiSetting::OpenMoji, spec_platform(false, true), true, true) == Face::System,
         spec_face(EmojiSetting::OpenMoji, spec_platform(false, false), true, true) == Face::System,
+        spec_face(EmojiSetting::Noto, spec_platform(true, true), true, true) == Face::Noto,
+        spec_face(EmojiSetting::Noto, spec_platform(true, false), true, true) == Face::Noto,
+        spec_face(EmojiSetting::Noto, spec_platform(false, true), true, true) == Face::System,
+        spec_face(EmojiSetting::Noto, spec_platform(false, false), true, true) == Face::System,
+        spec_face(EmojiSetting::Blobmoji, spec_platform(true, true), true, true) == Face::Blobmoji,
+        spec_face(EmojiSetting::Blobmoji, spec_platform(true, false), true, true) == Face::Blobmoji,
+        spec_face(EmojiSetting::Blobmoji, spec_platform(false, true), true, true) == Face::System,
+        spec_face(EmojiSetting::Blobmoji, spec_platform(false, false), true, true) == Face::System,
 {
 }
 
 /// EP-6, in values: flags in text. Germany (two regional indicators) under
 /// `System` is `Twemoji` only where the platform's face lacks flags and
-/// bundled colour faces are drawn; under `OpenMoji` it is `OpenMoji`. The
-/// England flag (`U+1F3F4` and tag characters) is a flag; a lone regional
-/// indicator, a lone `U+1F3F4` and the pirate flag (`U+1F3F4 U+200D U+2620
-/// U+FE0F`) are not. The first and last regional indicators make a flag, and
-/// the characters either side of their range do not, second or first; so do
-/// `U+1F3F4` with the first and the last tag character, and not with the
-/// characters either side of the tags' range. Two flags side by side are each
-/// a flag, and a flag beside another emoji leaves it `System`. A pair joined
-/// here into one cluster that real text would split is joined so that the
-/// range alone decides, as the core takes the flags as given.
+/// bundled colour faces are drawn; under `OpenMoji`, `Noto` and `Blobmoji` it
+/// is in that setting's face, on the same platform, and under `Twemoji`,
+/// `Noto` and `Blobmoji` it is `System` where bundled colour faces are not
+/// drawn. The England flag (`U+1F3F4` and tag characters) is a flag; a lone
+/// regional indicator, a lone `U+1F3F4` and the pirate flag (`U+1F3F4 U+200D
+/// U+2620 U+FE0F`) are not. The first and last regional indicators make a
+/// flag, and the characters either side of their range do not, second or
+/// first; so do `U+1F3F4` with the first and the last tag character, and not
+/// with the characters either side of the tags' range. Two flags side by side
+/// are each a flag, and a flag beside another emoji leaves it `System`. A pair
+/// joined here into one cluster that real text would split is joined so that
+/// the range alone decides, as the core takes the flags as given.
 pub proof fn lemma_ep6_flags_in_values()
     ensures
         spec_char_faces(
@@ -2057,6 +2121,30 @@ pub proof fn lemma_ep6_flags_in_values()
             seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
             TextKind::Prose,
             EmojiSetting::Twemoji,
+            spec_platform(false, false),
+        ) == seq![Face::System, Face::System],
+        spec_char_faces(
+            seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+            TextKind::Prose,
+            EmojiSetting::Noto,
+            spec_platform(true, false),
+        ) == seq![Face::Noto, Face::Noto],
+        spec_char_faces(
+            seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+            TextKind::Prose,
+            EmojiSetting::Noto,
+            spec_platform(false, false),
+        ) == seq![Face::System, Face::System],
+        spec_char_faces(
+            seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+            TextKind::Prose,
+            EmojiSetting::Blobmoji,
+            spec_platform(true, false),
+        ) == seq![Face::Blobmoji, Face::Blobmoji],
+        spec_char_faces(
+            seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+            TextKind::Prose,
+            EmojiSetting::Blobmoji,
             spec_platform(false, false),
         ) == seq![Face::System, Face::System],
         // England: U+1F3F4 U+E0067 U+E0062 U+E0065 U+E006E U+E0067 U+E007F.

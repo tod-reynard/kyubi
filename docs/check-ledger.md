@@ -3304,6 +3304,15 @@ Backfilled on 2026-12-19 (issue 2).
   `verusfmt`; clippy and Verus passed the same commit.
 - **Bug**: none.
 - **Follow-up**: `a961c32`, with the tool's own layout.
+
+### 2026-12-22, clippy on a new test of D156, slip
+
+- **Check**: `cargo clippy --all-targets` in the cloud thread's
+  container.
+- **What failed**: `redundant_closure_for_method_calls` in
+  `verification_tests.rs`.
+- **Cause**: a closure around `to_string`.
+- **Bug**: none.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `ctl::snapshot_as_aria_text_is_ascii_and_names_refs`, slip
@@ -3349,6 +3358,38 @@ Backfilled on 2026-12-19 (issue 2).
   lines, which made the lint apply; it was not run again after.
 - **Bug**: none.
 - **Follow-up**: the semicolon, in the next commit.
+
+### 2026-12-22, the format check of the copied text's spec, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` run
+  51018680928, job 157512858527.
+- **Change under test**: the frozen spec of component 86, copied text
+  (`kyubi-core::copied`), on its working branch.
+- **What failed**: the layout of one `ensures` clause, and of a comment
+  that is the first thing after `ensures` in two lemmas, which verusfmt
+  0.7.4 moves to the line's start.
+- **Cause**: verusfmt is not installed in the cloud container, so the
+  layout was written by hand.
+- **Bug**: none.
+- **Follow-up**: fixed in the commit that adds this entry. The two
+  comments moved into the lemmas' doc comments.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the format check of the copied text's proof, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` runs
+  51024793365 and 51026411365.
+- **Change under test**: the first two drafts of the proof of component
+  86, copied text (`kyubi-core::copied`), on its working branch.
+- **What failed**: the layout of five places in the first draft and of
+  three signatures in the second.
+- **Cause**: verusfmt is not installed in the cloud container, so the
+  layout was written by hand, as in the entry above. Verus's own failed
+  runs are in the verification ledger.
+- **Bug**: none.
+- **Follow-up**: fixed in the next draft each time, from the difference
+  the check prints; later drafts were formatted by verusfmt in an
+  `on-ci.yml` run.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, a preview test and two layouts of the image previews
@@ -3401,6 +3442,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; the shipped code has the one upload.
 - **Follow-up**: the test sends through `attachments::upload` under both
   permits, in the commit that adds this entry.
+
+### 2026-12-22, clippy on the copied text's property test, slip
+
+- **Check**: `check.yml`, clippy, run 51040297284.
+- **Change under test**: selecting text in messages (D207), on its
+  working branch.
+- **What failed**: `string_slice` and `single_range_in_vec_init` in
+  `copied_tests.rs`.
+- **Cause**: the test was compiled and run in the cloud session, but
+  clippy had last run there before it was written.
+- **Bug**: none.
+- **Follow-up**: fixed in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, every click handler a hint target, slip
@@ -3446,6 +3499,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none new; the open limit of B2's remainder.
 - **Follow-up**: none; the same commits went on to their landing.
 - **Model**: none; the test's code predates this change.
+
+### 2026-12-22, the palette's table against the select-text box, slip
+
+- **Check**: `an_action_not_offered_is_reached_otherwise`
+  (`workspace/palette_tests.rs`), in a cloud session, on the merge of
+  the command palette (D165) into the branch of D207.
+- **Change under test**: `message_text::Copy` named among the actions
+  the palette never offers.
+- **What failed**: "message_text::Copy: not bound in Standard".
+- **Cause**: its only key was a bare `y`, which the `standard` preset
+  leaves out. There the box could be read and closed by key, and copied
+  from with `ctrl-c` alone, which leaves it open.
+- **Bug**: none in the ledger; it never left the branch.
+- **Follow-up**: `enter` copies and closes too, in every preset; the
+  view test presses it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, `device_px::model_check::a_thumbnail_fits_its_bound`, wrong check
 
@@ -3535,4 +3604,51 @@ Backfilled on 2026-12-19 (issue 2).
   second.
 - **Follow-up**: the test gives each landing a second of its own. With
   one second for all, it fails as it did on CI.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the tests of what cannot be read of the settings, slip
+
+- **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud
+  container.
+- **Change under test**: the store's stand-ins for what cannot be read
+  (D147).
+- **What failed**: one of the change's own tests, which expected an
+  account's readable `privacy.media.autoload` to hold.
+- **Cause**: the test wrote `"always"`, which is not one of the
+  setting's values (`never`, `joined`, `all`), so the store rightly put
+  the safest value in its place.
+- **Bug**: none.
+- **Follow-up**: the test writes `"all"`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy and a registry test on the same change, slip
+
+- **Check**: `cargo clippy --all-targets --locked` over the changed
+  crates, and `kyubi-settings`' `tests/registry.rs`, in the cloud
+  container.
+- **Change under test**: as above.
+- **What failed**: `single_match_else` twice and
+  `semicolon_if_nothing_returned` once; and the new test that every
+  safety order has a least value, on `fixture.derive.speed`.
+- **Cause**: style slips; the derive tests register groups of their own
+  in the same binary, one for each order, and the test did not leave
+  them out.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit; clippy clean.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the test of lost space tables, slip
+
+- **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud
+  container.
+- **Change under test**: the answers to the `shell-reviewer`'s findings
+  on D147.
+- **What failed**: the change's new test of a lost space table, twice: a
+  room did not take its space's value.
+- **Cause**: the test's space facts gave the room no parent event, so it
+  was in no space; and it then expected a space nobody pinned to loosen
+  a setting, which an untrusted layer may not do.
+- **Bug**: none.
+- **Follow-up**: the test gives the parent event and checks first that a
+  readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.

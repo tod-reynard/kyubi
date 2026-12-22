@@ -75,6 +75,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::a11y::Pressable as _;
+use crate::scroll::scroll_bar;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
@@ -1630,8 +1631,10 @@ impl Workspace {
                     .flex_col()
                     .flex_grow(1.)
                     .min_h_0()
+                    .relative()
                     .overflow_hidden()
-                    .child(rows),
+                    .child(rows)
+                    .children(state.map(|s| scroll_bar(&s.scroll))),
             )
             .children(
                 self.selected_identity(p, account)
