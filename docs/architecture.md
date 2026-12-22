@@ -5539,17 +5539,30 @@ account's actor now makes that one call, which covers both, at times
 `kyubi-core` decides:
 
 - **At each step into `Syncing`**, from any other state: the first of a
-  run, and each return from `Offline` or `Error`, which only a sync
-  response makes (AS-16, D107). So what an outage held goes as soon as
-  the account is known to reach its server.
-- **After a delay, for a send that failed while sync runs.** A sending
-  request can fail alone, and one in flight when the network went can
-  fail after sync is back; no step into `Syncing` follows either. So
-  each recoverable send error arms one timer, with D107's window for the
-  number of failures since a request was last sent: 1–2 s, doubling up
-  to 30–60 s. When it ends the queue is switched on if the account is
-  `Syncing` then. If it is not, nothing is sent, and the next step into
-  `Syncing` covers it.
+  run, and each return from `Offline` or `Error`. A return from those
+  two only a sync response makes (AS-16, D107), so what an outage held
+  goes as soon as the server has answered. The first step of a run, and
+  a Tor account's after its bridge restarts, follows the sync service's
+  start, before any response (AS-5); there the call costs at most one
+  more failed attempt for each room.
+- **After a delay, for a send that failed while the server can still
+  take one.** A sending request can fail alone, and one in flight when
+  the network went can fail after sync is back; no step into `Syncing`
+  follows either. So a recoverable send error arms a timer, with D107's
+  window for the number of timers armed since a request was last sent:
+  1–2 s, doubling up to 30–60 s. When it ends the queue is switched on
+  if the account is `Syncing` or `Error` then. `Error` counts because
+  the server still accepts the account's token and may take sends while
+  its sync fails. In any other state nothing is sent, and the next step
+  into `Syncing` covers it.
+- **One timer at a time.** One outage makes every room with a waiting
+  message report its own error. An error heard while a timer runs
+  changes neither the timer nor the count, since that timer's end tries
+  every room again. Otherwise six rooms failing together would read as
+  six failures in a row, and a report from a slow room would put the
+  retry off again.
+- **The state is read when the call is made**, for a step as for a
+  timer, so an account paused or signed out in between sends nothing.
 - **An error that is not recoverable arms nothing.** The SDK marks that
   request as wedged; sending it again is the user's choice.
 - A request that was sent sets the count of failures back to none. Error
@@ -5562,10 +5575,12 @@ response, so accounts that lose one network together do not send again
 together (D11). The call goes through the account's own `Client`: it
 builds nothing and changes no route (D6). A signed-out, paused, stopped,
 locked or unsupported account, and a Tor account that waits for its
-bridge, is never `Syncing`, so nothing of it is sent again.
+bridge, is neither `Syncing` nor `Error`, so nothing of it is sent
+again. What a server's own `retry_after` should change is open
+([Q621](open-questions.md#for-the-user)).
 
 Reason: the SDK asks its caller to do this, and the sync's state is the
-one sign the account already has that its server answers. Retrying on
+best sign the account already has that its server answers. Retrying on
 the state alone would leave a message unsent for good when only the send
 failed. Never giving up is D107's choice, for the same reason.
 

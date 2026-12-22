@@ -4431,6 +4431,18 @@ document in brackets at the end of an entry is the one that raised it.
   adds nothing to the wire. `g u` (jump to the first unread) waits on
   the same answer. [ui-and-keyboard.md, The timeline]
 
+- **Q621. Should a send wait as long as the server asks?** After a
+  recoverable send error the actor waits D320's own delay, 1–2 s at
+  first and 30–60 s at most, whatever the server said. A rate-limited
+  server names a wait (`retry_after`), which the SDK's error carries.
+  Honouring it is kinder to the server, but it is the server's value:
+  without a cap it could hold a message back as long as it likes. The
+  count of failures is also one for the whole account, so a room whose
+  server limits it is tried again after 1–2 s for as long as another
+  room's sends go through. Leaning: the longer of the two waits, capped
+  at 60 s. Raised 2026-12-22 by the specification of component 99.
+  [architecture.md, D320]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
