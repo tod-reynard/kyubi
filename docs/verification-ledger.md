@@ -42499,3 +42499,88 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: no signature or type changed, so the shell compiles as it
   is. Until the proof lands, the stubs show no preview of any image.
+
+### 2026-12-22, Image previews, a large thumbnail comes first on a click, verified
+
+- **Component and properties**:
+  [82. Image previews](verification.md#82-image-previews), PI-1 to PI-9,
+  against the spec frozen in `ba97ed87`. Proved: the whole contracts of
+  `preview_fetch`, `preview_limit` and `preview_over`, whose stubs
+  failed before. The eleven lemmas verified before with their empty
+  bodies and are unchanged. Not proved: none. The entry of the
+  specification is
+  ["Image previews, a large thumbnail comes first on a click, not verified"](#2026-12-22-image-previews-a-large-thumbnail-comes-first-on-a-click-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the image previews in the shell (Claude Code
+    harness); the reasoning-effort setting was not shown to the task. No
+    switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: the three bodies are 58 lines of exec code and four of
+  comment, in place of the stubs. No proof line is added: no lemma,
+  invariant, assert or helper specification function. The eleven lemmas
+  keep their empty bodies.
+
+- **Effort**: one session, from 08:40 UTC. The proof went through at the
+  first run. Of `9aab3e03`, the commit of the bodies: `check-verus`
+  51013564797,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  5,336 verified, 0 errors (5,333 and 3 errors with the stubs), and the
+  erasure stage built. The Verus step of the crate, with the build of
+  vstd, took about 4 minutes; the verification time alone was not
+  measured. `scripts/verus-api-check.py`, run where the proof was
+  written, found nothing in 453 files. One check failed: `check`
+  51013564774, clippy passed and the lint stage failed on verusfmt
+  0.7.4's layout, which wants an empty line between a comment and the
+  `let` with a `match` after it in `preview_fetch`. The commit that
+  holds this paragraph adds that line and changes nothing else in the
+  code. The first commit of this entry, in `9aab3e03`, was titled "proof
+  attempt", since the runs came after it.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none. `kyubi-matrix`'s `tests/preview_rules.rs` was
+  not touched or run by the prover, and the `TODO.md` item "The image
+  preview's property test" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `ba97ed87` was audited by the verus-auditor (Fable
+  5.2) before this proof (D89), as the session that launched both
+  reports it. It found nothing that stops the proof. It raised one
+  doubt, that a sender's thumbnail refused for its size is downloaded
+  again at each new ask, which that session answers in the shell: the
+  length of a refused thumbnail is passed as the thumbnail's own `size`
+  from then on, as an image's is as `size`. It also found one error in
+  the text of a reading, which is corrected. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  in `preview.rs` corrected the module's comment and those of the two
+  sizes to say what the shell now passes. The owner has not read the
+  top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's calls (TODO.md, "Image previews,
+  component 82"), and so that the shell passes the measured lengths.
+
+- **Notes**: `preview_limit` has the shape of its specification
+  function, and `preview_over` asks it for both limits, as before.
+  `preview_fetch` asks of a thumbnail over the auto limit only whether a
+  click may fetch it, since the smaller ones have been answered by then.

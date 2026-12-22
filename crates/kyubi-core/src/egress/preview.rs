@@ -23,10 +23,11 @@
 //! before the shell can measure it. So these functions bound what is fetched
 //! by its *declared* size, and what is kept and decoded by its true one; a
 //! file of undeclared or falsely declared size is downloaded whole first. The
-//! shell remembers the length of an image body it refused and gives it as the
-//! image's size from then on, so that body is not downloaded again only to be
-//! refused again. The account's client gives a fetch 60 seconds, so on a slow
-//! route a file these functions answer with may never arrive.
+//! shell remembers the length of a body it refused, and gives it from then on
+//! as the size of the file it came of, the image's or its sender's
+//! thumbnail's, so that body is not downloaded again only to be refused
+//! again. The account's client gives a fetch 60 seconds, so on a slow route a
+//! file these functions answer with may never arrive.
 //!
 //! The two byte limits are proposed values, the subject of Q355, which the
 //! owner has not answered.
@@ -147,8 +148,11 @@ pub enum SenderThumbnail {
     Plain,
     /// The event names an encrypted thumbnail (`info.thumbnail_file`).
     Encrypted {
-        /// The thumbnail's size in bytes as the sender declared it
-        /// (`info.thumbnail_info.size`); `None` when the event does not say.
+        /// The thumbnail's size in bytes: the length of its body where the
+        /// shell has measured one, which it does when it refuses the
+        /// thumbnail for its size ([`preview_over`]); else as the sender
+        /// declared it (`info.thumbnail_info.size`); `None` when neither is
+        /// known.
         size: Option<u64>,
     },
 }
@@ -173,7 +177,7 @@ pub struct PreviewImage {
     /// measured one, which it does when it refuses the image itself for its
     /// size ([`preview_over`]); else as the sender declared it (`info.size`);
     /// `None` when neither is known. The length of a thumbnail's body never
-    /// goes here.
+    /// goes here: that of the sender's is the thumbnail's own size.
     pub size: Option<u64>,
     /// Whether the user asked for this preview: the same value
     /// [`super::MediaItem`] carries.
@@ -324,10 +328,49 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
             }
         },
 {
-    // A stub (D71): the verus-prover writes the body. It always waits for a
-    // click, which PI-1 refuses for an image that is not encrypted.
-    let _ = image;
-    PreviewFetch::NeedsClick
+    if image.pending {
+        return PreviewFetch::Stored;
+    }
+    if !image.encrypted {
+        return PreviewFetch::Fetch(PreviewFile::ServerThumbnail);
+    }
+    let thumbnail_used = match image.thumbnail {
+        SenderThumbnail::Absent | SenderThumbnail::Plain => false,
+        SenderThumbnail::Encrypted { size: None } => true,
+        SenderThumbnail::Encrypted { size: Some(bytes) } => bytes <= PREVIEW_AUTO_BYTES,
+    };
+    if thumbnail_used {
+        return PreviewFetch::Fetch(PreviewFile::SenderThumbnail);
+    }
+    // A larger thumbnail comes before the image too, but on a click alone,
+    // and not before an image that needs none.
+
+    let thumbnail_on_a_click = match image.thumbnail {
+        SenderThumbnail::Encrypted { size: Some(bytes) } => bytes <= PREVIEW_CLICK_BYTES,
+        SenderThumbnail::Absent
+        | SenderThumbnail::Plain
+        | SenderThumbnail::Encrypted { size: None } => false,
+    };
+    let small_image = match image.size {
+        Some(bytes) => bytes <= PREVIEW_AUTO_BYTES,
+        None => false,
+    };
+    if thumbnail_on_a_click && !small_image {
+        if image.clicked {
+            return PreviewFetch::Fetch(PreviewFile::SenderThumbnail);
+        }
+        return PreviewFetch::NeedsClick;
+    }
+    match image.size {
+        Some(bytes) => if bytes > PREVIEW_CLICK_BYTES {
+            PreviewFetch::TooLarge
+        } else if bytes <= PREVIEW_AUTO_BYTES || image.clicked {
+            PreviewFetch::Fetch(PreviewFile::Image)
+        } else {
+            PreviewFetch::NeedsClick
+        },
+        None => PreviewFetch::Fetch(PreviewFile::Image),
+    }
 }
 
 /// Says how many bytes the shell accepts of the body that came of `fetch`,
@@ -354,11 +397,18 @@ pub fn preview_limit(fetch: PreviewFetch, clicked: bool) -> (limit: u64)
         fetch == PreviewFetch::Fetch(PreviewFile::ServerThumbnail) ==> limit == PREVIEW_AUTO_BYTES,
         fetch is NeedsClick || fetch is TooLarge ==> limit == 0,
 {
-    // A stub (D71): the verus-prover writes the body. It accepts nothing,
-    // which PI-6 refuses for every file.
-    let _ = fetch;
-    let _ = clicked;
-    0
+    match fetch {
+        PreviewFetch::Fetch(file) => match file {
+            PreviewFile::ServerThumbnail => PREVIEW_AUTO_BYTES,
+            PreviewFile::SenderThumbnail | PreviewFile::Image => if clicked {
+                PREVIEW_CLICK_BYTES
+            } else {
+                PREVIEW_AUTO_BYTES
+            },
+        },
+        PreviewFetch::Stored => PREVIEW_CLICK_BYTES,
+        PreviewFetch::NeedsClick | PreviewFetch::TooLarge => 0,
+    }
 }
 
 /// Says what a preview is whose body, of `body` bytes, was larger than
@@ -391,13 +441,14 @@ pub fn preview_over(fetch: PreviewFetch, clicked: bool, body: u64) -> (over: Pre
             ||| body > PREVIEW_CLICK_BYTES
         },
 {
-    // A stub (D71): the verus-prover writes the body. It is always too
-    // large, which PI-9 refuses for a file fetched without a click whose
-    // body a click would accept.
-    let _ = fetch;
-    let _ = clicked;
-    let _ = body;
-    PreviewOver::TooLarge
+    // Only the sender's thumbnail and the image itself have a higher limit on
+    // a click than without one.
+    let on_a_click = preview_limit(fetch, true);
+    if !clicked && on_a_click > preview_limit(fetch, false) && body <= on_a_click {
+        PreviewOver::NeedsClick
+    } else {
+        PreviewOver::TooLarge
+    }
 }
 
 /// PI-1. Nothing but its not being encrypted matters to an image that is not
