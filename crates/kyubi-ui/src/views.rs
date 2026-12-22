@@ -143,8 +143,8 @@ impl ViewKind {
     /// else to draw.
     pub fn empty_state(self) -> &'static [&'static str] {
         match self {
-            // It draws the keys that lead on under this, from the keymap in
-            // force (`Workspace::render_start`).
+            // It draws the next steps as buttons under this
+            // (`Workspace::render_start`).
             ViewKind::Start => &["No room open"],
             // The navigator and the account manager draw themselves with no
             // account too, each with its way to add one; a new-tab panel

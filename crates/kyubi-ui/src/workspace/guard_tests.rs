@@ -33,7 +33,7 @@ use crate::actions::{self, Towards};
 /// An actor that notes what it is sent, as `react row key` (with `pooled`
 /// when the user confirmed a pooled row), `text`, `read room` and
 /// `thread room`, and keeps the answer to a message until it is told.
-struct Hearing {
+pub(super) struct Hearing {
     acct: AcctId,
     heard: Mutex<Vec<String>>,
     asked: Mutex<Vec<Answer>>,
@@ -47,7 +47,7 @@ impl Hearing {
     }
 
     /// What was heard since the last call.
-    fn take(&self) -> Vec<String> {
+    pub(super) fn take(&self) -> Vec<String> {
         std::mem::take(&mut *self.heard.lock().expect("not poisoned"))
     }
 }
@@ -103,7 +103,9 @@ fn reacted(row: u64, key: &str) -> Vec<String> {
 /// A workspace with the `kyubi` preset and two accounts, each in rooms 1
 /// and 2 with messages 1 and 2, and focus on the navigator, which browses
 /// the first.
-fn two(cx: &mut TestAppContext) -> (Entity<Workspace>, [Arc<Hearing>; 2], &mut VisualTestContext) {
+pub(super) fn two(
+    cx: &mut TestAppContext,
+) -> (Entity<Workspace>, [Arc<Hearing>; 2], &mut VisualTestContext) {
     let actors = [(); 2].map(|()| {
         Arc::new(Hearing {
             acct: AcctId::new_random(),
@@ -293,6 +295,7 @@ fn a_reaction_to_a_pooled_message_asks_first(cx: &mut TestAppContext) {
             key: "x".to_owned(),
             count: 1,
             own: false,
+            others: Vec::new(),
         });
     });
     at_row(&workspace, &actors, 1, cx);

@@ -25,6 +25,7 @@ use kyubi_settings::write::{Edit, Target};
 
 use super::context_menu_tests::{click, drawn, pick, right_click};
 use super::drag_tests::{press, rooms, run, status};
+use super::open_by_mouse_tests::{BACK, side_button};
 use super::room_settings::actions::{OpenSettings, ResetSettings};
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
@@ -352,6 +353,8 @@ fn a_rooms_settings_are_changed_from_its_menu(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_room_is_reset_once_that_is_confirmed(cx: &mut TestAppContext) {
     let mut w = window(cx);
+    w.menu_entry(3, "open");
+    run(w.cx, crate::actions::OpenNavigator);
     w.menu_entry(2, "settings");
     w.serve();
     let (key, value) = (AUTOLOAD.to_owned(), "never".to_owned());
@@ -362,6 +365,8 @@ fn a_room_is_reset_once_that_is_confirmed(cx: &mut TestAppContext) {
 
     press(w.cx, "shift-x");
     assert!(w.shown().2, "it asks");
+    side_button(w.cx, BACK);
+    assert!(w.shown().2, "the mouse's back button leaves the question");
     press(w.cx, "escape");
     w.serve();
     assert!(!w.shown().2);
@@ -378,6 +383,8 @@ fn a_room_is_reset_once_that_is_confirmed(cx: &mut TestAppContext) {
     assert!(!w.shown().2);
     assert_eq!(w.row(AUTOLOAD).1, "default");
     assert!(w.said().starts_with("Reset"), "{}", w.said());
+    side_button(w.cx, BACK);
+    assert_eq!(w.kind(), PanelKind::Timeline(0, RoomKey(3)));
     let _clean = std::fs::remove_dir_all(&w.config);
 }
 

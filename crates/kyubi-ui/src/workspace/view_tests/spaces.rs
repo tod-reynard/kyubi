@@ -19,7 +19,7 @@ use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFact
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::rows::{Keys, RoomKey};
-use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit};
+use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit, SpaceEditError};
 use kyubi_matrix::account::spaces::{
     HierarchyUpdate, JoinRule, JoinedRoom, LeaveRoom, Membership, Paging, SpaceChild, SpaceRef,
     SpaceTarget,
@@ -40,15 +40,31 @@ const BROWSER: u64 = 900;
 #[derive(Default)]
 struct Heard {
     said: Vec<String>,
-    edits: Vec<(SpaceEdit, SpaceRef, u32)>,
+    /// Whether questions about a room that may be added wait in `asked`.
+    hold: bool,
+    asked: Vec<Box<dyn FnOnce(EditorLocal) + Send>>,
+    /// How the next edits are answered, last first; taken otherwise.
+    answers: Vec<SpaceEditError>,
+    edits: Vec<(Sent, SpaceRef, u32)>,
 }
 
-/// An actor that reports `editor` for any space and `rooms` as its joined
-/// rooms, records the hierarchy commands and space edits it is sent, and
+/// What a space edit's permit allows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sent {
+    /// The room is added, and the space made its home space or not.
+    Add {
+        home: bool,
+    },
+    Remove,
+}
+
+/// An actor that reports `editor` for any space, `in_child` for any room
+/// that may be added to one and `rooms` as its joined rooms, records the hierarchy commands and space edits it is sent, and
 /// takes every edit.
 struct Editing {
     acct: AcctId,
     editor: EditorLocal,
+    in_child: EditorLocal,
     rooms: Vec<JoinedRoom>,
     heard: Arc<Mutex<Heard>>,
 }
@@ -65,6 +81,15 @@ impl AccountHandle for Editing {
         match command {
             Command::SpaceEditor { done, .. } => {
                 let _answered = done.send(self.editor);
+            }
+            Command::SpaceParentEditor { done, .. } => {
+                if heard.hold {
+                    heard.asked.push(Box::new(move |report| {
+                        let _answered = done.send(report);
+                    }));
+                } else {
+                    let _answered = done.send(self.in_child);
+                }
             }
             Command::JoinedRooms { done } => {
                 let _answered = done.send(self.rooms.clone());
@@ -85,14 +110,17 @@ impl AccountHandle for Editing {
             }
             Command::CloseHierarchy { browser } => heard.said.push(format!("close {browser}")),
             Command::EditSpaceChild {
-                permit,
-                child,
-                edit,
-                done,
-                ..
+                child, edit, done, ..
             } => {
-                heard.edits.push((edit, child, permit.account().raw()));
-                let _answered = done.send(Ok(()));
+                let (sent, account) = match edit {
+                    SpaceEdit::Add(permit) => {
+                        let home = permit.parent();
+                        (Sent::Add { home }, permit.account())
+                    }
+                    SpaceEdit::Remove(permit) => (Sent::Remove, permit.account()),
+                };
+                heard.edits.push((sent, child, account.raw()));
+                let _answered = done.send(heard.answers.pop().map_or(Ok(()), Err));
             }
             _ => {}
         }
@@ -104,15 +132,32 @@ impl AccountHandle for Editing {
     }
 }
 
-/// A fake account that reports `editor` and has joined `rooms`.
+/// A fake account that reports `editor` and has joined `rooms`, whose home
+/// space it may not set.
 fn editing(
     editor: EditorLocal,
+    rooms: Vec<JoinedRoom>,
+) -> (Arc<dyn AccountHandle>, Arc<Mutex<Heard>>) {
+    let in_child = EditorLocal {
+        joined: true,
+        power: 0,
+        required: 50,
+        ..EditorLocal::default()
+    };
+    editing_in(editor, in_child, rooms)
+}
+
+/// As [`editing`], reporting `in_child` of the rooms.
+fn editing_in(
+    editor: EditorLocal,
+    in_child: EditorLocal,
     rooms: Vec<JoinedRoom>,
 ) -> (Arc<dyn AccountHandle>, Arc<Mutex<Heard>>) {
     let heard = Arc::new(Mutex::new(Heard::default()));
     let handle: Arc<dyn AccountHandle> = Arc::new(Editing {
         acct: AcctId::new_random(),
         editor,
+        in_child,
         rooms,
         heard: Arc::clone(&heard),
     });
@@ -493,7 +538,13 @@ fn the_offer_names_the_editor_and_the_picker_adds_through_it(cx: &mut TestAppCon
     let (first, first_heard) = editing(member, vec![joined(general, "general")]);
     let (second, second_heard) = editing(
         editor,
-        vec![joined(general, "general"), joined(office, "office")],
+        // The space is one of its rooms, and is not offered to itself (bug
+        // B326).
+        vec![
+            joined(team, "team"),
+            joined(general, "general"),
+            joined(office, "office"),
+        ],
     );
     let (workspace, cx) = workspace_of(cx, vec![first, second]);
     let mut page = eyeball_im::Vector::new();
@@ -563,8 +614,8 @@ fn the_offer_names_the_editor_and_the_picker_adds_through_it(cx: &mut TestAppCon
     );
     draw(cx);
     assert!(picker_open(&workspace, cx), "the room picker opened again");
-    // Account 2's rooms in their own order, the query being empty: the
-    // second is `office`.
+    // Account 2's rooms in their own order without the space, the query
+    // being empty: the second is `office`.
     cx.dispatch_action(palette::SelectNext);
     cx.dispatch_action(palette::Confirm);
     cx.run_until_parked();
@@ -603,10 +654,271 @@ fn the_offer_names_the_editor_and_the_picker_adds_through_it(cx: &mut TestAppCon
     assert_eq!(
         edits(&second_heard),
         [
-            (SpaceEdit::Add, handle_of(office), 2),
-            (SpaceEdit::Remove, handle_of(planning), 2),
+            (Sent::Add { home: false }, handle_of(office), 2),
+            (Sent::Remove, handle_of(planning), 2),
         ],
         "both edits through account 2, under its own permit"
     );
     assert!(edits(&first_heard).is_empty(), "account 1 is sent no edit");
+}
+
+/// Where the account may also set the chosen room's home space, the browser
+/// asks about it before the room is added, with the box unticked (D81,
+/// RL-21). `spaces::ToggleHomeSpace` ticks and unticks it; the permit names the parent only while it is ticked
+/// (RL-22). Cancelling sends nothing.
+#[gpui::test]
+fn a_rooms_home_space_is_a_box_to_tick(cx: &mut TestAppContext) {
+    let keys = Keys::default();
+    let room_of = |id: &str| keys.room(id.try_into().expect("a room ID"));
+    let team = room_of("!team:example.org");
+    let office = room_of("!office:example.org");
+    let handle_of = |room| SpaceRef::of(&keys, room).expect("an interned room");
+    let able = EditorLocal {
+        joined: true,
+        power: 50,
+        required: 50,
+        ..EditorLocal::default()
+    };
+    let (account, heard) = editing_in(
+        able,
+        able,
+        vec![JoinedRoom {
+            handle: handle_of(office),
+            room: office,
+            name: "office".to_owned(),
+            is_space: false,
+        }],
+    );
+    let (workspace, cx) = workspace_of(cx, vec![account]);
+    let panel = open_browser(
+        &workspace,
+        cx,
+        (team, handle_of(team)),
+        eyeball_im::Vector::new(),
+    );
+    let pick = |cx: &mut VisualTestContext| {
+        for request in [HostRequest::AddSpaceChild, HostRequest::ConfirmSpaceEdit] {
+            assert_eq!(ask(&workspace, cx, panel, request, None), Ok(()));
+        }
+        draw(cx);
+        cx.dispatch_action(palette::Confirm);
+        cx.run_until_parked();
+        draw(cx);
+    };
+    let home = |cx: &mut VisualTestContext| edit(&workspace, cx).and_then(|e| e.home);
+    let sent = || {
+        heard
+            .lock()
+            .map_or_else(|_| Vec::new(), |h| h.edits.clone())
+    };
+
+    pick(cx);
+    assert_eq!(home(cx), Some(false), "asked about, and not ticked");
+    assert_eq!(sent(), [], "nothing sent before the answer");
+    let toggle = HostRequest::ToggleHomeSpace;
+    assert_eq!(ask(&workspace, cx, panel, toggle, None), Ok(()));
+    assert_eq!(home(cx), Some(true));
+    assert_eq!(ask(&workspace, cx, panel, toggle, None), Ok(()));
+    assert_eq!(home(cx), Some(false));
+    let confirm = HostRequest::ConfirmSpaceEdit;
+    assert_eq!(ask(&workspace, cx, panel, confirm, None), Ok(()));
+    assert!(edit(&workspace, cx).is_none(), "the add was sent");
+
+    pick(cx);
+    assert_eq!(ask(&workspace, cx, panel, toggle, None), Ok(()));
+    assert_eq!(ask(&workspace, cx, panel, confirm, None), Ok(()));
+
+    pick(cx);
+    let cancel = HostRequest::CancelSpaceEdit;
+    assert_eq!(ask(&workspace, cx, panel, cancel, None), Ok(()));
+    assert_eq!(
+        sent(),
+        [
+            (Sent::Add { home: false }, handle_of(office), 1),
+            (Sent::Add { home: true }, handle_of(office), 1),
+        ]
+    );
+    // The box is shown only while a room is being added.
+    assert_eq!(
+        ask(&workspace, cx, panel, toggle, None),
+        Err(HostError::NotHere)
+    );
+}
+
+/// A removed account has joined nothing any more: the rows stop naming it,
+/// also when its answer is still on the way (bug B323).
+#[gpui::test]
+fn a_removed_account_is_named_joined_on_no_row(cx: &mut TestAppContext) {
+    let keys = Keys::default();
+    let room_of = |id: &str| keys.room(id.try_into().expect("a room ID"));
+    let team = room_of("!team:example.org");
+    let general = room_of("!general:example.org");
+    let handle_of = |room| SpaceRef::of(&keys, room).expect("an interned room");
+    let joined = || {
+        vec![JoinedRoom {
+            handle: handle_of(general),
+            room: general,
+            name: "general".to_owned(),
+            is_space: false,
+        }]
+    };
+    let (first, _) = editing(EditorLocal::default(), joined());
+    let (second, _) = editing(EditorLocal::default(), joined());
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    let mut page = eyeball_im::Vector::new();
+    page.push_back(child(&keys, general, "general", false, Membership::Joined));
+    let _panel = open_browser(&workspace, cx, (team, handle_of(team)), page);
+    let marks = |ws: &Workspace| match ws.browser_model(BROWSER) {
+        Some(ModelSnap::SpaceBrowser { entries, .. }) => {
+            entries.first().map_or(0, |e| e.joined_by.len())
+        }
+        _ => 0,
+    };
+    workspace.update(cx, Workspace::refresh_joined);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| marks(workspace.read(cx))), 2);
+    workspace.update(cx, |ws, cx| {
+        // Asked, and removed before the answer is taken.
+        ws.refresh_joined(cx);
+        ws.accounts[1].removed = true;
+        ws.account_removed(1, cx);
+        assert_eq!(marks(ws), 1, "the removed account is gone at once");
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| marks(workspace.read(cx))), 1);
+}
+
+/// Two accounts that may add `office` to `team` and set its home space, and
+/// the browser of `team` with an add picked as account 1, whose actor
+/// `first` says holds its answers or not.
+fn two_adders(
+    cx: &mut TestAppContext,
+    hold: bool,
+) -> (
+    Entity<Workspace>,
+    &mut VisualTestContext,
+    u64,
+    [Arc<Mutex<Heard>>; 2],
+) {
+    let keys = Keys::default();
+    let room_of = |id: &str| keys.room(id.try_into().expect("a room ID"));
+    let team = room_of("!team:example.org");
+    let office = room_of("!office:example.org");
+    let handle_of = |room| SpaceRef::of(&keys, room).expect("an interned room");
+    let able = EditorLocal {
+        joined: true,
+        power: 50,
+        required: 50,
+        ..EditorLocal::default()
+    };
+    let rooms = || {
+        vec![JoinedRoom {
+            handle: handle_of(office),
+            room: office,
+            name: "office".to_owned(),
+            is_space: false,
+        }]
+    };
+    let (first, first_heard) = editing_in(able, able, rooms());
+    let (second, second_heard) = editing_in(able, able, rooms());
+    if let Ok(mut heard) = first_heard.lock() {
+        heard.hold = hold;
+    }
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    let panel = open_browser(
+        &workspace,
+        cx,
+        (team, handle_of(team)),
+        eyeball_im::Vector::new(),
+    );
+    for request in [HostRequest::AddSpaceChild, HostRequest::ConfirmSpaceEdit] {
+        assert_eq!(ask(&workspace, cx, panel, request, None), Ok(()));
+    }
+    draw(cx);
+    cx.dispatch_action(palette::Confirm);
+    cx.run_until_parked();
+    draw(cx);
+    (workspace, cx, panel, [first_heard, second_heard])
+}
+
+/// The answer about a room counts for the pick that asked for it alone:
+/// while it is awaited nothing is sent and no room is chosen, and one that
+/// comes after the user went to another account, and back, adds nothing.
+#[gpui::test]
+fn a_late_answer_about_a_room_the_user_dropped_adds_nothing(cx: &mut TestAppContext) {
+    let (workspace, cx, panel, heard) = two_adders(cx, true);
+    let sent = || {
+        heard
+            .iter()
+            .map(|h| h.lock().map_or(0, |h| h.edits.len()))
+            .sum::<usize>()
+    };
+    let confirm = HostRequest::ConfirmSpaceEdit;
+    assert_eq!(
+        ask(&workspace, cx, panel, confirm, None),
+        Err(HostError::NotHere),
+        "the account is still being asked"
+    );
+    for _ in 0..2 {
+        let next = HostRequest::NextSpaceEditor;
+        assert_eq!(ask(&workspace, cx, panel, next, None), Ok(()));
+    }
+    // The level would not offer the box, so an answer that counted would
+    // send the add at once.
+    let asked = heard[0]
+        .lock()
+        .map_or_else(|_| Vec::new(), |mut h| std::mem::take(&mut h.asked));
+    assert_eq!(asked.len(), 1);
+    for answer in asked {
+        answer(EditorLocal::default());
+    }
+    cx.run_until_parked();
+    assert_eq!(sent(), 0);
+    let waits = edit(&workspace, cx).expect("the add still waits for a room");
+    assert_eq!((waits.account, waits.home), (Some(1), None));
+}
+
+/// What the browser says of an add that was refused or done by half: a
+/// room that was added without its home space is listed again and said to
+/// be added, and a level that dropped since the dialog opened is named.
+#[gpui::test]
+fn an_add_done_by_half_says_so(cx: &mut TestAppContext) {
+    let (workspace, cx, panel, heard) = two_adders(cx, false);
+    let failed = matrix_sdk::Error::InsufficientData;
+    for (error, said_of_it, listed_again) in [
+        (
+            SpaceEditError::Parent(Box::new(failed)),
+            "Added the room, but its home space could not be set",
+            true,
+        ),
+        (
+            SpaceEditError::ParentNotAllowed,
+            "Refused: that account may no longer set the room's home space",
+            false,
+        ),
+        (
+            SpaceEditError::NotAllowed,
+            "Refused: that account may no longer change this space's rooms",
+            false,
+        ),
+    ] {
+        if edit(&workspace, cx).is_none() {
+            for request in [HostRequest::AddSpaceChild, HostRequest::ConfirmSpaceEdit] {
+                assert_eq!(ask(&workspace, cx, panel, request, None), Ok(()));
+            }
+            draw(cx);
+            cx.dispatch_action(palette::Confirm);
+            cx.run_until_parked();
+        }
+        let before = said(&heard[0]).len();
+        if let Ok(mut heard) = heard[0].lock() {
+            heard.answers.push(error);
+        }
+        for request in [HostRequest::ToggleHomeSpace, HostRequest::ConfirmSpaceEdit] {
+            assert_eq!(ask(&workspace, cx, panel, request, None), Ok(()));
+        }
+        let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+        assert_eq!(status.as_deref(), Some(said_of_it));
+        assert_eq!(said(&heard[0]).len() > before, listed_again, "{said_of_it}");
+    }
 }
