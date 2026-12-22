@@ -24,7 +24,8 @@ use tokio::sync::oneshot;
 use super::super::Workspace;
 use super::super::media::actions::{Open, Save};
 use super::super::media_viewer::actions as viewer;
-use super::super::{PanelKind, media::SaveFolder};
+use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
+use super::super::{OpenKind, PanelKind, media::SaveFolder};
 use super::rich::{draw, html_row, rich, shown_with, status};
 use crate::actions::palette;
 use crate::snapshot::ViewerSnap;
@@ -571,6 +572,39 @@ fn nothing_under_the_viewer_takes_the_keys(cx: &mut TestAppContext) {
 
     shown.run(crate::accounts::FocusComposer);
     assert_eq!(shown.viewer(), None);
+}
+
+/// The mouse's side buttons lead nowhere under the viewer, which has the
+/// keys (D205).
+#[gpui::test]
+fn a_jump_by_mouse_waits_for_the_viewer(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.workspace.update_in(shown.cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(2), OpenKind::Target, window, cx);
+    });
+    shown.settle();
+    side_button(shown.cx, BACK);
+    let focused = |shown: &mut Shown<'_>| {
+        shown
+            .workspace
+            .read_with(shown.cx, |ws, _| ws.layout.focused_panel().raw())
+    };
+    assert_eq!(focused(&mut shown), shown.panel, "back in the room");
+    shown.run(Open {
+        panel: None,
+        row: Some(3),
+    });
+    side_button(shown.cx, FORWARD);
+    assert!(shown.viewer().is_some());
+    assert_eq!(focused(&mut shown), shown.panel);
+    shown.keys("escape");
+    assert_eq!(shown.viewer(), None);
+    side_button(shown.cx, FORWARD);
+    assert_ne!(
+        focused(&mut shown),
+        shown.panel,
+        "and jumps once it is gone"
+    );
 }
 
 /// A click on the preview that stands in for the image does nothing, and

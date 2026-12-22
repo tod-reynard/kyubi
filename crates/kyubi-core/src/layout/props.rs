@@ -1042,6 +1042,19 @@ pub proof fn lemma_lt34_reopen_lands_in_recorded_place(
     }
 }
 
+/// The first element of `s` that meets `pred` is the one at `k`, when none
+/// before it does.
+proof fn lemma_first_such_at<T>(s: Seq<T>, pred: spec_fn(T) -> bool, k: int)
+    requires
+        0 <= k < s.len(),
+        pred(s[k]),
+        forall|j: int| 0 <= j < k ==> !pred(#[trigger] s[j]),
+    ensures
+        first_such(s, pred) == Some(s[k]),
+{
+    lemma_first_such(s, pred);
+}
+
 /// LT-35: where `jump` leaves the position. It is always at an entry of the
 /// list; back moves it by at most one, forward by exactly one. Back finds
 /// nothing only with no entry before the current one, and forward only with
@@ -1082,6 +1095,13 @@ pub proof fn lemma_lt35_back_leads_to_the_room_last_looked_at(w: WorkspaceModel)
     ensures
         jump_to(w, true) == Some(w.jump_at),
 {
+    let m = w.now;
+    let key = w.jumps[w.jump_at - 1].context;
+    if in_front(m, key) {
+        let g = choose|g: NodeId| #[trigger]
+            m.is_group(g) && m.info[m.tabs(g)[m.nodes[g].kind->active as int]].facts.context == key;
+        m.lemma_node(g);
+    }
 }
 
 /// LT-35 (D205), said over panels: a room that is in front is not gone back
@@ -1099,6 +1119,7 @@ pub proof fn lemma_lt35_back_passes_the_room_in_front(w: WorkspaceModel, q: Pane
         w.jump_at == 1 ==> jump_to(w, true) is None,
         w.jump_at >= 2 ==> jump_to(w, true) == Some((w.jump_at - 1) as nat),
 {
+    w.now.lemma_panel(q);
 }
 
 /// LT-35 (D205): going back twice goes one entry further, so back never
@@ -1183,6 +1204,25 @@ pub proof fn lemma_lt35_a_closed_room_comes_back_as_the_preview(
         forall|d: NodeId| #[trigger]
             m.nodes.contains_key(d) && m.nodes[d].region !is Centre ==> m2.nodes[d] == m.nodes[d],
 {
+    m.lemma_node(g);
+    let pr = replaceable_preview(m);
+    lemma_first_such_at(m.tabs(g), pr, i);
+    let hp = holds_a_preview(m);
+    assert forall|j: int| 0 <= j < k implies !hp(#[trigger] m.mru[j]) by {
+        let h = m.mru[j];
+        if hp(h) {
+            lemma_first_such(m.tabs(h), pr);
+        }
+    }
+    lemma_first_such_at(m.mru, hp, k);
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && q != u && m.info[q].opened_by is Some
+            && m.info[q].opened_by.unwrap().0 != u implies m2.info[q].opened_by
+        == m.info[q].opened_by by {
+        assert(m.mark_ok(q)) by {
+            reveal(LayoutModel::marks_wf);
+        }
+    }
 }
 
 /// LT-35: without a preview in a centre group that has had focus, a closed
@@ -1221,6 +1261,20 @@ pub proof fn lemma_lt35_without_a_preview_a_closed_room_is_a_tab(
         forall|q: PanelId| #[trigger]
             m.info.contains_key(q) && m.info[q].facts.role !is Start ==> m2.info.contains_key(q),
 {
+    let pr = replaceable_preview(m);
+    let hp = holds_a_preview(m);
+    lemma_first_such(m.mru, hp);
+    if let Some(h) = first_such(m.mru, hp) {
+        lemma_first_such(m.tabs(h), pr);
+        let x = choose|x: int| 0 <= x < m.tabs(h).len() && pr(#[trigger] m.tabs(h)[x]);
+        m.lemma_tab(h, x);
+    }
+    m.lemma_node(g);
+    lemma_first_such_at(
+        m.mru,
+        super::pick::pick_pred(m.nodes, Some(Region::Centre), None, false),
+        k,
+    );
 }
 
 /// LT-35: a room that is open is only focused, wherever a preview is. The
@@ -1271,6 +1325,37 @@ pub proof fn lemma_lt35_a_jump_is_a_preview_open_and_a_focus(
         m1.info[p].group == m.info[u].group,
         jump_post(m, refocus(m1, m1.info[p].group), facts, p, next),
 {
+    let pr = replaceable_preview(m);
+    let hp = holds_a_preview(m);
+    lemma_first_such(m.mru, hp);
+    let g = first_such(m.mru, hp).unwrap();
+    lemma_first_such(m.tabs(g), pr);
+    let x = choose|x: int| 0 <= x < m.tabs(g).len() && #[trigger] m.tabs(g)[x] == u;
+    m.lemma_tab(g, x);
+    lemma_lt20_next_preview_replaces_preview(m, n, facts, u);
+    let m2 = refocus(m1, m1.info[p].group);
+    assert(marks_stay(m, m2)) by {
+        reveal(LayoutModel::marks_unique);
+    }
+    assert(m2.links =~= repaired_links(m2, m.links, None, None, false)) by {
+        assert forall|y: Link|
+            m2.links.contains(y) <==> repaired_links(m2, m.links, None, None, false).contains(
+                y,
+            ) by {
+            if m2.links.contains(y) {
+                let l = choose|l: Link|
+                    m.links.contains(l) && #[trigger] repaired_link(m1, l, None, None, false)
+                        == Some(y);
+                assert(repaired_link(m2, l, None, None, false) == Some(y));
+            }
+            if repaired_links(m2, m.links, None, None, false).contains(y) {
+                let l = choose|l: Link|
+                    m.links.contains(l) && #[trigger] repaired_link(m2, l, None, None, false)
+                        == Some(y);
+                assert(repaired_link(m1, l, None, None, false) == Some(y));
+            }
+        }
+    }
 }
 
 /// LT-35, D205's own example: back from the settings leads to the room they
@@ -1319,6 +1404,14 @@ pub proof fn lemma_lt35_back_from_the_settings(
         w2.undo.last() == w.now,
         jump_to(w2, true) == Some(1nat),
 {
+    let m = w.now;
+    assert forall|q: PanelId| #[trigger] m.info.contains_key(q) implies q == s || q == n by {
+        m.lemma_panel(q);
+    }
+    m.lemma_node(c);
+    m.lemma_node(d);
+    let e = close_entry(m, s).unwrap();
+    assert(seq![e].drop_last() =~= Seq::<ClosedPanel>::empty());
 }
 
 /// LT-31: `replace_context` gives the panel set `old - p + n` for the

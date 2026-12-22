@@ -445,10 +445,17 @@ impl Layout {
         }
         let ghost w0 = self@;
         let at = if back {
-            if self.jump_at < 2 {
+            if self.jump_at == 0 {
                 return Ok(None);
             }
-            self.jump_at - 1
+            let current = get(&self.jumps, self.jump_at - 1);
+            if !self.arena.in_front_op(current.context) {
+                self.jump_at
+            } else if self.jump_at >= 2 {
+                self.jump_at - 1
+            } else {
+                return Ok(None);
+            }
         } else {
             if self.jump_at >= self.jumps.len() {
                 return Ok(None);
@@ -458,7 +465,7 @@ impl Layout {
         let e = get(&self.jumps, at - 1);
         let mut a = self.arena.dup();
         let np = self.next_panel;
-        match a.summon_op(e, None, np) {
+        match a.jump_op(e, np) {
             Err(err) => Err(err),
             Ok(out) => {
                 let mut closed: Vec<ClosedPanel> = Vec::new();
@@ -466,7 +473,7 @@ impl Layout {
                     closed.push(c);
                 }
                 proof {
-                    let plan = summon_plan(w0.now, e, None);
+                    let plan = jump_plan(w0.now, e);
                     assert(closed@ =~= entry_seq(open_closes(w0.now, plan)));
                     let now = a@;
                     assert(!jump_records(w0.jumps, at as nat, now.info[now.focused_panel()].facts));

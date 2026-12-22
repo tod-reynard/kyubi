@@ -40,7 +40,7 @@ fn entries(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<&'s
 
 /// The middle of the control whose ID starts and ends as given, as the last
 /// frame drew it.
-fn drawn(cx: &mut VisualTestContext, start: &str, end: &str) -> Point<Pixels> {
+pub(super) fn drawn(cx: &mut VisualTestContext, start: &str, end: &str) -> Point<Pixels> {
     cx.update(|window, cx| {
         let all = Pressables::drawn(window, cx);
         let found = all
@@ -62,7 +62,7 @@ fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
         .unwrap_or_else(|| panic!("{selector} is drawn"))
 }
 
-fn right_click(cx: &mut VisualTestContext, at: Point<Pixels>) {
+pub(super) fn right_click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.simulate_event(MouseDownEvent {
         button: MouseButton::Right,
         position: at,
@@ -74,13 +74,13 @@ fn right_click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.run_until_parked();
 }
 
-fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
+pub(super) fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.simulate_click(at, Modifiers::default());
     cx.run_until_parked();
 }
 
 /// Presses the open menu's entry `id`.
-fn pick(cx: &mut VisualTestContext, id: &str) {
+pub(super) fn pick(cx: &mut VisualTestContext, id: &str) {
     let at = drawn(cx, "kyubi.menu.item.", &format!(".{id}"));
     click(cx, at);
 }

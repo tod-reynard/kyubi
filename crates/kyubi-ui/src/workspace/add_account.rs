@@ -288,8 +288,8 @@ impl Workspace {
     /// account to manage, its form. While the accounts of the registry are
     /// still being listed there may be some, so no form opens.
     pub(super) fn open_account_manager(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.open_view(ViewKind::AccountManager, window, cx);
-        if self.live_accounts().is_empty() && self.pending_logins == 0 {
+        self.open_in_preview(ViewKind::AccountManager.facts(), window, cx);
+        if self.no_account() {
             self.open_add_form(window, cx);
         }
     }
@@ -297,7 +297,7 @@ impl Workspace {
     /// `account_manager::Add`: the account manager with its form open and
     /// the first field focused.
     pub(super) fn add_account(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.open_view(ViewKind::AccountManager, window, cx);
+        self.open_in_preview(ViewKind::AccountManager.facts(), window, cx);
         self.open_add_form(window, cx);
     }
 

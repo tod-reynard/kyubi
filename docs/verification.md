@@ -129,7 +129,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-58 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18); going back leads to the room last looked at, and a closed room comes back in the preview's place (LT-35, amended for [D205](architecture.md#decision-records) and specified again on 2026-12-22, not proved yet); the contexts of the jump list are read oldest first, all of them (LT-58, [D370](architecture.md#decision-records), specified and proved on 2026-12-22) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-58 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18); going back leads to the room last looked at, and a closed room comes back in the preview's place (LT-35, amended for [D205](architecture.md#decision-records) and specified again and proved on 2026-12-22); the contexts of the jump list are read oldest first, all of them (LT-58, [D370](architecture.md#decision-records), specified and proved on 2026-12-22) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-24 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)); a security-ordered setting that could not be read in a layer, or in a lost base profile, never resolves to a less safe value than it would have, whatever was lost (SR-23, SR-24, [D147](architecture.md#decision-records), proved 2026-12-22) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -1825,26 +1825,25 @@ The properties:
   ends when `N` closes or loses its role (WF-12), and when a new preview
   of `N` could not take its place, since `N` has one preview at a time.
   Every other edit leaves every mark as it was; `undo` and `redo`
-  restore the marks of the arrangement they return to. Besides such an
-  open, only a jump takes a preview's place, and its panel is then `N`'s
-  preview (LT-35, D205). A `Preview` open whose new panel lands outside
-  `zoomed` clears the zoom, although focus stays on `N`. LT-29 covers a
-  `Preview` open of a context that is already open. `is_preview(p)` says
-  whether `p` is live and carries a `Preview` mark.
-  **Amended 2026-12-17 for D99**, and frozen again the same day after
-  its audit; the changed contracts were proved the same day. Until that
-  day every `open` but a thread's replaced the preview, so `v` beside
-  one did not split, and "`focus` entering `p`" ended the preview, in
-  every edit that sets focus, and a preview that landed in the focused
-  group got no mark. Both clauses are gone, because the owner wants a
-  preview to end by a deliberate act. The contracts now also say what
-  they left open, that no other panel's mark changes: for a focus move,
-  a collapse, `activate` and a jump `info` is equal, and for an edit
-  that removes a panel `marks_stay` gives every survivor the mark it had
-  unless its opener is gone (L1-10 of the
-  [audit](audits/2026-12-16-core-specs/L1.md)), `close_account` among
-  them. `move` and `activate` state when they change nothing and when
-  they are refused exactly (L1-2, and L1-6 for `activate`). Second
+  restore the marks of the arrangement they return to. A jump too takes
+  a preview's place, and its panel is then `N`'s preview (LT-35, D205).
+  A `Preview` open whose new panel lands outside `zoomed` clears the
+  zoom, although focus stays on `N`. LT-29 covers a `Preview` open of a
+  context that is already open. `is_preview(p)` says whether `p` is live
+  and carries a `Preview` mark. **Amended 2026-12-17 for D99**, and
+  frozen again the same day after its audit; the changed contracts were
+  proved the same day. Until that day every `open` but a thread's
+  replaced the preview, so `v` beside one did not split, and "`focus`
+  entering `p`" ended the preview, in every edit that sets focus, and a
+  preview that landed in the focused group got no mark. Both clauses are
+  gone, because the owner wants a preview to end by a deliberate act.
+  The contracts now also say what they left open, that no other panel's
+  mark changes: for a focus move, a collapse, `activate` and a jump
+  `info` is equal, and for an edit that removes a panel `marks_stay`
+  gives every survivor the mark it had unless its opener is gone (L1-10
+  of the [audit](audits/2026-12-16-core-specs/L1.md)), `close_account`
+  among them. `move` and `activate` state when they change nothing and
+  when they are refused exactly (L1-2, and L1-6 for `activate`). Second
   statements: `lemma_lt20_next_preview_replaces_preview`,
   `lemma_lt20_a_focused_preview_is_replaced_in_place`,
   `lemma_lt20_a_kept_open_leaves_the_preview`,
@@ -2098,9 +2097,9 @@ The properties:
   - **Amended 2026-12-22 for [D205](architecture.md#decision-records)**,
     whose two rules for back are proposed: until then back always moved
     `jump_at` by one, and a closed room came back as an unmarked tab
-    beside the preview. Specified and frozen, not proved yet (ledger
-    entry "Workspace and layout tree (where back leads, D205)"). Second
-    statements, in `layout::props`. For which entry:
+    beside the preview. Specified, frozen and proved the same day
+    (ledger entries "Workspace and layout tree (where back leads,
+    D205)"). Second statements, in `layout::props`. For which entry:
     `lemma_lt35_back_leads_to_the_room_last_looked_at` and
     `lemma_lt35_back_passes_the_room_in_front` (both over panels, not
     tab groups), `lemma_lt35_back_again_goes_one_further` (after a jump

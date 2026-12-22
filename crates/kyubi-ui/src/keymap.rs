@@ -481,6 +481,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("enter", navigator::Open, NAV),
         all("shift-enter", navigator::OpenTab, NAV),
         bare("o", navigator::Open, NAV),
+        bare("i", navigator::Write, NAV),
         bare("p", navigator::Preview, NAV),
         bare("l", navigator::Expand, NAV),
         all("right", navigator::Expand, NAV),

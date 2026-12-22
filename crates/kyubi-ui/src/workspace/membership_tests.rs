@@ -23,9 +23,12 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
+use super::context_menu_tests::click;
 use super::membership::actions as room;
+use super::open_by_mouse_tests::{BACK, side_button};
 use super::view_tests::workspace_in;
 use super::{InvitationSnap, LeavingSnap, PanelKind, Workspace, context_menu};
+use crate::a11y::Pressables;
 use crate::accounts::navigator;
 use crate::snapshot::ModelSnap;
 
@@ -632,4 +635,68 @@ fn a_question_goes_with_its_account(cx: &mut TestAppContext) {
     workspace.update(cx, |ws, cx| ws.account_removed(0, cx));
     cx.run_until_parked();
     assert!(focused(&workspace, cx).1.is_none());
+}
+
+/// Clicks `room` in the navigator.
+fn click_on(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, room: RoomKey) {
+    let key = workspace.update(cx, |ws, _| ws.timeline_context(0, room).raw());
+    let end = format!(".entry.{key}");
+    let at = cx.update(|window, cx| {
+        let drawn = Pressables::drawn(window, cx);
+        let row = drawn.iter().find(|d| d.id.ends_with(&end));
+        row.expect("the row is drawn").bounds.center()
+    });
+    click(cx, at);
+}
+
+/// A click on an invited room gives the keys to its page, where a click on
+/// a room gives them to the composer (D205): what is typed next answers the
+/// invitation or does nothing, and is no draft in any room.
+#[gpui::test]
+fn a_click_on_an_invitation_goes_to_its_page(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    click_on(&workspace, cx, HOME);
+    cx.simulate_input("x");
+    click_on(&workspace, cx, INVITED);
+    assert_eq!(timelines(&workspace, cx), [HOME, INVITED]);
+    let page = focused(&workspace, cx).0.expect("the invitation");
+    assert_eq!(page.kind, "invited");
+    let has_the_keys = workspace.update_in(cx, |ws, window, _| {
+        let panel = ws.layout.focused_panel().raw();
+        ws.focus_handles[&panel].is_focused(window)
+    });
+    assert!(has_the_keys, "the page, not the navigator");
+    drop(take(&inbox));
+    press(cx, "a");
+    let ask = change(&inbox);
+    assert_eq!((ask.room, ask.ask), (INVITED, MembershipAsk::Accept));
+    let drafts = workspace.update(cx, |ws, cx| {
+        let texts = ws
+            .composers
+            .values()
+            .map(|c| c.read(cx).value().to_string());
+        texts.filter(|text| !text.is_empty()).collect::<Vec<_>>()
+    });
+    assert_eq!(drafts, ["x"], "nothing typed on the page is a draft");
+}
+
+/// The mouse's back button moves nowhere under the question before a leave,
+/// which has the keys (D205).
+#[gpui::test]
+fn a_jump_by_mouse_waits_for_the_leave_question(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Kyubi);
+    open(&workspace, cx, OTHER);
+    open(&workspace, cx, HOME);
+    drop(take(&inbox));
+    cx.dispatch_action(room::Leave);
+    cx.run_until_parked();
+    let there = workspace.update(cx, |ws, _| ws.layout.focused_panel());
+    assert!(focused(&workspace, cx).1.is_some(), "the question");
+    side_button(cx, BACK);
+    let now = workspace.update(cx, |ws, _| ws.layout.focused_panel());
+    assert_eq!(now, there);
+    press(cx, "escape");
+    side_button(cx, BACK);
+    let now = workspace.update(cx, |ws, _| ws.layout.focused_panel());
+    assert_ne!(now, there, "and jumps once it is gone");
 }

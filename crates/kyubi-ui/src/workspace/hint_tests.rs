@@ -206,8 +206,8 @@ fn a_spaces_label_shows_the_space(cx: &mut TestAppContext) {
     );
 }
 
-/// A room's label in the navigator shows it as a preview with focus left
-/// in the navigator, as a click does; finished with `shift`, it opens the
+/// A room's label in the navigator shows it as a preview, ready to type in,
+/// as a click does (D200); finished with `shift`, it opens the
 /// room in a group right of the target, as `navigator::OpenRight` does.
 #[gpui::test]
 fn a_rooms_label_previews_it_and_shift_splits(cx: &mut TestAppContext) {
@@ -221,8 +221,9 @@ fn a_rooms_label_previews_it_and_shift_splits(cx: &mut TestAppContext) {
         cx,
     );
     assert_eq!(open(&workspace, cx), [(1, true)], "a preview");
-    assert_eq!(reading(&workspace, cx), None, "focus stays");
+    assert_eq!(reading(&workspace, cx), Some(1), "focused");
 
+    run(cx, actions::OpenNavigator);
     press(cx, "shift-enter");
     assert_eq!(open(&workspace, cx), [(1, false)], "kept");
     run(cx, actions::OpenNavigator);

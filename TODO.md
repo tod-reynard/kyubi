@@ -210,37 +210,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
-- [ ] One place that a click opens into
-      ([D200](docs/architecture.md#decision-records),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
-      *Problem:* after a click on a room in the navigator the letters
-      typed next are the navigator's commands, not a message, and
-      settings, the account manager and the other views open as kept
-      tabs (`OpenKind::Target` in `workspace.rs`), so a tab bar appears
-      (read in the code, 2026-12-22, not run). *Intended outcome:* a
-      click on a room focuses its composer, whether the click opened the
-      room or it was open already, and a double click ends there too;
-      `p`, `enter`, a click on a message and what keeps a preview stay
-      as D99 has them. Views opened by a click take the preview's place
-      (proposed in D200). *Done when* view tests, with the mouse and
-      typed text alone, click a room that is not open and one that is
-      and find the text in the right composer each time; click through
-      three rooms and then the settings without writing and find one
-      panel in the centre and no tab bar; and find `p` still leaving
-      focus in the navigator and sending no receipt.
-
 - [ ] What the mouse cannot do yet
       ([D200](docs/architecture.md#decision-records), the table in
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike);
       gaps read in the code on 2026-12-22). *Problem:* each of these is
-      expected of any chat app and missing. *Intended outcome:* the
-      mouse's back and forward buttons run `workspace::JumpBack` and
-      `JumpForward`; the start panel and the other empty states offer
-      their next steps as buttons with the keys beside them, where
-      `render_start` in `chrome.rs` draws text; and the description in
-      `crates/kyubi/Cargo.toml` no longer calls kyubi keyboard-driven.
-      *Done when* each has a view test that uses the mouse alone, and
-      the table says built.
+      expected of any chat app and missing. *Intended outcome:* a filter
+      that matches nothing offers a button that clears it (the start
+      panel's buttons are built, D205); verification, which the account
+      manager starts, opens in the one place and not in a split beside
+      it, without a click elsewhere ending it unseen; and the
+      description in `crates/kyubi/Cargo.toml` no longer calls kyubi
+      keyboard-driven. *Done when* each has a view test that uses the
+      mouse alone, and the table says built.
 
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
@@ -1889,10 +1870,30 @@ What M6 built is under Done. What is left of the rules in
       describes: hand-drawn workspaces with the arrangement, the preview
       marks, the closed list and the position in the jump list written
       out, and random runs against the test's own jump list. The spec
-      was frozen on 2026-12-22. Done when the tests exist, with expected
-      values written from D205 and ui-and-keyboard.md's row for the
-      edit, fail on the frozen spec's old body and pass on the proved
-      one.
+      was frozen on 2026-12-22 and proved the same day. Done when the
+      tests exist, with expected values written from D205 and
+      ui-and-keyboard.md's row for the edit, fail on the frozen spec's
+      old body and pass on the proved one.
+
+- [ ] Bring the settings back where they were left. *Problem:* the
+      settings are a preview
+      ([D205](docs/architecture.md#decision-records)), so opening a room
+      or the accounts takes their place, and their search, selected row
+      and place in the list are kept by panel and go with it. The
+      account manager's selection was lost the same way (B163) and is
+      now kept for the window. *Intended outcome:* settings opened again
+      for the same account or profile begin at the row last selected,
+      with an empty search. *Done when* a view test goes from a selected
+      setting to a room and back and finds it selected.
+
+- [ ] State what an edit that makes a panel leaves of the centre's tree
+      (audit of LT-35, 2026-12-22, finding 3). *Problem:* `made_post`,
+      `open_create_post` and `preview_taken_post` say which panels each
+      group holds and leave the splits' weights and order and the
+      collapsed flags of the landing region to well-formedness, so a
+      body that reset them would verify. *Intended outcome:* they fix
+      the nodes, as `replaced_post` and `open_in_place_post` do.
+      *Done when* the three contracts state it, audited and proved.
 
 - [ ] Specifications that say the wrong thing, from the one-time audit
   ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md), where
@@ -11012,6 +11013,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `view_tests::composer::markdown_is_coloured_as_it_is_typed`. Both
       composers grow with the draft up to ten lines
       (`a_composer_grows_with_its_draft`).
+
+- [x] One place that a click opens into
+      ([D200](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
+      *Problem:* after a click on a room in the navigator the letters
+      typed next are the navigator's commands, not a message, and
+      settings, the account manager and the other views open as kept
+      tabs (`OpenKind::Target` in `workspace.rs`), so a tab bar appears
+      (read in the code, 2026-12-22, not run). *Intended outcome:* a
+      click on a room focuses its composer, whether the click opened the
+      room or it was open already, and a double click ends there too;
+      `p`, `enter`, a click on a message and what keeps a preview stay
+      as D99 has them. Views opened by a click take the preview's place
+      (proposed in D200). *Done when* view tests, with the mouse and
+      typed text alone, click a room that is not open and one that is
+      and find the text in the right composer each time; click through
+      three rooms and then the settings without writing and find one
+      panel in the centre and no tab bar; and find `p` still leaving
+      focus in the navigator and sending no receipt. *Done 2026-12-22*
+      (D205, LT-35 as amended): each of these is a test in
+      `workspace/open_by_mouse_tests.rs`, by clicks and typed text, with
+      the mouse's side buttons and the start panel's buttons beside
+      them.
 
 - [x] Messages by mouse
       ([D206, D207](docs/architecture.md#decision-records); from "What

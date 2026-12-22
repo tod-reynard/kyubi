@@ -270,14 +270,14 @@ fn a_preset_entry_runs_its_action_with_its_arguments(cx: &mut TestAppContext) {
 }
 
 /// The start panel names the keys of the keymap in force, not the vim-like
-/// preset's, whose `ctrl-w` closes a panel in `kyubi` (D101): the panel
-/// modifier's moves and `secondary-k` for the rooms (D119).
+/// preset's: `secondary-k` finds a room in `kyubi` (D119).
 #[gpui::test]
 fn the_start_panel_names_the_presets_own_keys(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace_with(cx, KeymapPreset::Kyubi);
     workspace.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
-    let leads: Vec<(String, &str)> = cx.update(|_, cx| {
+    let find = super::start::StartStep::FindRoom;
+    let named = cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let start = ws
             .layout
@@ -285,27 +285,14 @@ fn the_start_panel_names_the_presets_own_keys(cx: &mut TestAppContext) {
             .into_iter()
             .find(|p| ws.panel_kind(*p) == PanelKind::View(ViewKind::Start))
             .expect("a start panel");
-        ws.frame_keys
-            .start_leads(start.raw())
-            .iter()
-            .map(|(keys, what)| (keys.to_string(), *what))
-            .collect()
+        ws.frame_keys.start_step(start.raw(), find.name())
     });
-    assert!(!leads.is_empty(), "it names some");
-    let p = crate::keymap::panel_modifier(crate::keymap::host_os());
-    let around = format!("{p}h j k l");
-    assert!(
-        leads.contains(&(around, "move between panels")),
-        "{leads:?}"
-    );
-    let rooms = ("secondary-k", "go to a room by name");
-    let rooms_keys = cx.update(|_, cx| {
-        gpui::Keystroke::parse_with_os(rooms.0, cx.platform_info().os)
+    let keys = cx.update(|_, cx| {
+        gpui::Keystroke::parse_with_os("secondary-k", cx.platform_info().os)
             .expect("a keystroke")
             .unparse(cx.platform_info().os)
     });
-    assert!(leads.contains(&(rooms_keys, rooms.1)), "{leads:?}");
-    assert!(leads.iter().all(|(keys, _)| !keys.contains("ctrl-w")));
+    assert_eq!(named.as_ref().map(AsRef::as_ref), Some(keys.as_str()));
 }
 
 /// What the `kyubi` preset leaves to the palette (D119): it binds none of

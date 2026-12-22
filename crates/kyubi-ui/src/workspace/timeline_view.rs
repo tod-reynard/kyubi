@@ -57,7 +57,7 @@ use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
 pub(super) const ROW_ABOUT: f32 = 44.;
 
 /// The height of a panel's header.
-const HEADER: f32 = 41.;
+pub(super) const HEADER: f32 = 41.;
 /// The least width a sender's display name gives way to, in design pixels
 /// (D125).
 const NAME_LEAST: f32 = 40.;

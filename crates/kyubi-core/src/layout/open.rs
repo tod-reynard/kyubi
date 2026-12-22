@@ -23,6 +23,10 @@ use super::ops::*;
 #[cfg(verus_only)]
 use super::pick::*;
 #[cfg(verus_only)]
+use super::props::{
+    lemma_lt20_next_preview_replaces_preview, lemma_lt35_a_jump_is_a_preview_open_and_a_focus,
+};
+#[cfg(verus_only)]
 use super::repair::*;
 #[cfg(verus_only)]
 use super::tree::*;
@@ -1860,6 +1864,236 @@ impl Arena {
         };
         match self.open_plain(facts, plan, next_panel) {
             Ok((p, entry)) => Ok(OpenOut { panel: p, created: true, entry }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether some tab group has context `key` in front (LT-35, D205).
+    pub(crate) fn in_front_op(&self, key: ContextKey) -> (r: bool)
+        requires
+            self.repr_ok(),
+            self@.core(),
+        ensures
+            r == in_front(self@, key),
+    {
+        let ghost m = self@;
+        let ids = self.node_ids();
+        let mut k: usize = 0;
+        while k < ids.len()
+            invariant
+                k <= ids@.len(),
+                self.repr_ok(),
+                self@ == m,
+                m.core(),
+                forall|n: NodeId| ids@.contains(n) <==> m.nodes.contains_key(n),
+                forall|i: int|
+                    0 <= i < k && m.is_group(#[trigger] ids@[i]) ==> m.info[m.tabs(
+                        ids@[i],
+                    )[m.nodes[ids@[i]].kind->active as int]].facts.context != key,
+            decreases ids@.len() - k,
+        {
+            let g = get(&ids, k);
+            if self.is_group(g) {
+                proof {
+                    m.lemma_node(g);
+                }
+                let p = get(&self.tabs(g), self.active(g));
+                if self.panel_facts(p).context.same(key) {
+                    return true;
+                }
+            }
+            k += 1;
+        }
+        proof {
+            assert forall|g: NodeId| #[trigger] m.is_group(g) implies m.info[m.tabs(
+                g,
+            )[m.nodes[g].kind->active as int]].facts.context != key by {
+                assert(ids@.contains(g));
+            }
+        }
+        false
+    }
+
+    /// The first tab of group `g` whose place a jump may take, and the panel
+    /// whose preview it is (LT-35, D205).
+    fn preview_tab(&self, g: NodeId) -> (r: Option<(PanelId, PanelId)>)
+        requires
+            self.repr_ok(),
+            self@.core(),
+            self@.is_group(g),
+        ensures
+            match r {
+                Some((u, opener)) => {
+                    &&& first_such(self@.tabs(g), replaceable_preview(self@)) == Some(u)
+                    &&& is_marked(self@, u, opener, OpenedAs::Preview)
+                    &&& opener != u
+                    &&& self@.info[u].group == g
+                },
+                None => first_such(self@.tabs(g), replaceable_preview(self@)) is None,
+            },
+    {
+        let ghost pred = replaceable_preview(self@);
+        let tabs = self.tabs(g);
+        let mut k: usize = 0;
+        proof {
+            assert(tabs@.skip(0) =~= tabs@);
+        }
+        while k < tabs.len()
+            invariant
+                k <= tabs@.len(),
+                self.repr_ok(),
+                self@.core(),
+                self@.is_group(g),
+                tabs@ == self@.tabs(g),
+                pred == replaceable_preview(self@),
+                first_such(tabs@, pred) == first_such(tabs@.skip(k as int), pred),
+            decreases tabs@.len() - k,
+        {
+            let u = get(&tabs, k);
+            proof {
+                self@.lemma_tab(g, k as int);
+            }
+            match self.panel_mark(u) {
+                Some((opener, OpenedAs::Preview)) if !opener.same(u) => {
+                    return Some((u, opener));
+                },
+                _ => {},
+            }
+            proof {
+                lemma_first_such_step(tabs@, pred, k as int);
+            }
+            k += 1;
+        }
+        None
+    }
+
+    /// The panel whose place a jump to context `key` takes, if it takes one,
+    /// and the panel whose preview it is (LT-35, D205).
+    fn jump_place_op(&self, key: ContextKey) -> (r: Option<(PanelId, PanelId)>)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+        ensures
+            match r {
+                Some((u, opener)) => {
+                    &&& jump_place(self@, key) == Some(u)
+                    &&& is_marked(self@, u, opener, OpenedAs::Preview)
+                    &&& opener != u
+                    &&& self@.panel_region(u) is Centre
+                    &&& forall|q: PanelId| #[trigger]
+                        self@.info.contains_key(q) ==> self@.info[q].facts.context != key
+                },
+                None => jump_place(self@, key) is None,
+            },
+    {
+        if self.find_op(key).is_some() {
+            return None;
+        }
+        let ghost m = self@;
+        let ghost pred = holds_a_preview(m);
+        let mru = self.mru();
+        let mut k: usize = 0;
+        proof {
+            assert(mru@.skip(0) =~= mru@);
+        }
+        while k < mru.len()
+            invariant
+                k <= mru@.len(),
+                mru@ == m.mru,
+                self@ == m,
+                self.repr_ok(),
+                m.wf(),
+                found(m, key) is None,
+                forall|q: PanelId| #[trigger]
+                    m.info.contains_key(q) ==> m.info[q].facts.context != key,
+                pred == holds_a_preview(m),
+                first_such(mru@, pred) == first_such(mru@.skip(k as int), pred),
+            decreases mru@.len() - k,
+        {
+            let g = get(&mru, k);
+            if matches!(self.region(g), Region::Centre) {
+                let hit = self.preview_tab(g);
+                if hit.is_some() {
+                    return hit;
+                }
+            }
+            proof {
+                lemma_first_such_step(mru@, pred, k as int);
+            }
+            k += 1;
+        }
+        None
+    }
+
+    /// Goes to the context of `facts` (LT-35, D205): makes it in the place
+    /// [`Self::jump_place_op`] names, as a preview open from the panel whose
+    /// preview stood there and then a focus on its group, and with no such
+    /// place brings it back as [`Self::summon_op`] does.
+    pub(crate) fn jump_op(&mut self, facts: PanelFacts, next_panel: u64) -> (r: Result<
+        OpenOut,
+        EditError,
+    >)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.panels_below(next_panel as nat),
+            facts.role !is Start,
+        ensures
+            final(self).aged(*old(self)),
+            match r {
+                Ok(out) => {
+                    let plan = jump_plan(old(self)@, facts);
+                    &&& final(self).repr_ok()
+                    &&& final(self)@.wf()
+                    &&& jump_post(old(self)@, final(self)@, facts, out.panel, next_panel as nat)
+                    &&& out.created == creates(plan)
+                    &&& out.entry == open_closes(old(self)@, plan)
+                    &&& (out.created ==> next_panel < u64::MAX)
+                    &&& final(self)@.panels_below(
+                        next_panel as nat + if out.created {
+                            1nat
+                        } else {
+                            0nat
+                        },
+                    )
+                },
+                Err(e) => e is Exhausted && next_panel == u64::MAX && found(
+                    old(self)@,
+                    facts.context,
+                ) is None,
+            },
+    {
+        let ghost m = self@;
+        let Some((u, opener)) = self.jump_place_op(facts.context) else {
+            return self.summon_op(facts, None, next_panel);
+        };
+        if next_panel == u64::MAX {
+            return Err(EditError::Exhausted);
+        }
+        proof {
+            assert(m.mark_ok(u)) by {
+                reveal(LayoutModel::marks_wf);
+            }
+            lemma_lt20_next_preview_replaces_preview(m, opener, facts, u);
+        }
+        match self.open_create(opener, facts, OpenKind::Preview, OpenPlan::Replace(u), next_panel) {
+            Ok((p, entry)) => {
+                let ghost m1 = self@;
+                let g = self.panel_group(p);
+                self.focus_set(g);
+                proof {
+                    lemma_lt35_a_jump_is_a_preview_open_and_a_focus(
+                        m,
+                        m1,
+                        facts,
+                        u,
+                        opener,
+                        p,
+                        next_panel as nat,
+                    );
+                }
+                Ok(OpenOut { panel: p, created: true, entry })
+            },
             Err(e) => Err(e),
         }
     }
