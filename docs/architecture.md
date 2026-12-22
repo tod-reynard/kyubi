@@ -5043,6 +5043,45 @@ beside the log already show, and made the log useless for telling which
 room or server a failure was about. Keeping the redacted form as the
 default one means a new reader of the ring cannot leak by omission.
 
+### D156. Automation copies nothing from real accounts (accepted)
+
+The owner decided on 2026-12-22 ([Q440](open-questions.md#for-the-user))
+that an agent driving a development build must not be able to copy the
+log or messages out of real accounts. The endpoint shows none of that
+text, but the clipboard is one an agent can read. This amends D155's
+"What an agent can still learn".
+
+It is a second lock. The start gate already keeps the endpoint off every
+root that holds an account outside the harness (AG-1, AG-2), and an
+account outside it cannot be added there. As with each reveal, the copy
+asks again, so a fault in the gate does not by itself give anything
+away.
+
+- **The rule.** Input sent through the endpoint (`do`, `keys`, `type`)
+  copies only where the core would let the endpoint show a snapshot's
+  text in clear (`may_reveal`, AG-5): in a fixture session. Elsewhere
+  each copy is refused with "automation may not copy from real
+  accounts", and `do` answers `Refused`.
+- **Which copies.** All of them: the log's, redacted or not, a message's
+  text and source, a permalink, a link, the recovery key, and a text
+  field's copy and cut, since a field can hold a message being edited.
+  One rule at the clipboard needs no list of actions to keep up to date.
+- **Whose input.** The refusal lasts for the request, a few
+  milliseconds. A key sequence still waiting for its next key when the
+  request ends is dropped, so that nothing of it runs later. The user's
+  own copies at any other time are made as before.
+- **Which accounts.** Those the window holds and those removed from it
+  since it opened, because the log still holds their records. The same
+  now goes for every other reveal of the endpoint. The question is asked
+  as for a snapshot's text; the conditions are the same for every kind
+  (AG-8).
+- **What it does not cover.** The operating system's accessibility tree
+  could press a copy button, but `kyubi-ctl a11y` reads and presses only
+  in a fixture session. An agent with a shell can use any other tool of
+  the user's to press keys in the window; this rule is about kyubi's own
+  endpoint. The snapshot's rows still stand in the order the table is
+  sorted by, which tells little.
+
 ### D160. A dock is not closed or split as the centre's groups are (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-21 that the navigator's sidebar and the

@@ -2810,6 +2810,53 @@ found is answered under I or V, which would have come before it.
   all at once.
 - **Regression test**: `create_join_tests::a_new_space_is_browsed` and
   `a_joined_space_is_browsed_once_it_is_known_as_one`.
+
+### B106. 2026-12-22, removing an account ends the automation endpoint's memory of it
+
+- **Found by**: the shell review (D90) of D156.
+- **Where**: `Workspace::account_homeservers` in `kyubi-ui`, unverified.
+- **What goes wrong**: the endpoint asks `may_reveal` with the
+  homeservers of the accounts not removed. Were an account outside the
+  harness ever in the window, removing it would make the session a
+  fixture one again, while the log still holds that account's records.
+  The start gate keeps such an account out, so no session has met this.
+- **Since**: the first endpoint that asked on each request (2026-12-05).
+- **Would have caught it first**: a property test of the endpoint over
+  random sequences of adding, removing and revealing, which holds that
+  once a foreign account was in the window nothing is shown in clear. It
+  does not exist.
+- **Regression test**: `a_removed_accounts_homeserver_still_counts` in
+  `view_tests/copies.rs`.
+- **Fixed by**: this entry's commit.
+
+### B107. 2026-12-22, one key of a sequence keeps the user's copies refused
+
+- **Found by**: the shell review (D90) of D156, before it landed.
+- **Where**: `handle` in `kyubi-automation`, unverified.
+- **What goes wrong**: copies stayed refused while a key sequence the
+  endpoint began waited for its next key. A prefix with no binding of
+  its own, such as `g`, waits without a limit, so the user's own copies
+  were refused until some key was pressed.
+- **Since**: the branch's first draft (2026-12-22).
+- **Would have caught it first**: a test that sends each prefix of the
+  shipped keymap through the endpoint and requires the user's next copy
+  to be made. The draft's test used only a prefix with a binding.
+- **Regression test**: `keys_left_waiting_are_dropped` in
+  `kyubi-automation`.
+- **Fixed by**: this entry's commit.
+
+### B108. 2026-12-22, a refused copy of the recovery key answers "failed"
+
+- **Found by**: the shell review (D90) of D156, before it landed.
+- **Where**: `copy_recovery_key` in `kyubi-ui`, unverified.
+- **What goes wrong**: `do verification::CopyRecoveryKey` answered
+  `Failed` where D156 says `Refused`.
+- **Since**: the branch's first draft (2026-12-22).
+- **Would have caught it first**: a test that runs every copy action
+  while copies are withheld and requires the same answer of each.
+- **Regression test**:
+  `a_withheld_recovery_key_is_refused_and_an_earlier_copy_cleared` in
+  `verification_tests.rs`.
 - **Fixed by**: this entry's commit.
 
 ### B120. 2026-12-21, the command field's key hangs out of it at a large zoom

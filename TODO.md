@@ -10871,6 +10871,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Copies refused to automation outside a fixture session
+      ([D156](docs/architecture.md#decision-records), Q440). Done
+      2026-12-22: `kyubi_ui::clipboard::withhold`, which the endpoint
+      sets around `do`, `keys` and `type`, and which the plain copy, the
+      secret clipboard and the text fields' copy and cut ask. Tested:
+      `copy_tests` in `kyubi-automation`, `view_tests/copies.rs`.
+
 - [x] A sender's avatar spans the two lines every message has (the
       owner's request, 2026-12-21): `timeline_view::SENDER_AVATAR` is
       the head's line, the gap and one body line (about 41 design
