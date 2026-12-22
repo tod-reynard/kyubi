@@ -2969,3 +2969,22 @@ Backfilled on 2026-12-19 (issue 2).
   `ITERATIONS` above 1 before landing.
 - **Model**: the commit's `Co-Authored-By` trailer names it, in Claude
   Code.
+
+### 2026-12-21, `device_px::model_check::a_thumbnail_fits_its_bound`, wrong check
+
+- **Check**: a new Kani harness, run on demand on CI (`kani.yml`, run
+  50876766011) on `4a6dc3ff`, the branch of D143.
+- **Change under test**: D143, raster images drawn one pixel to one
+  device pixel.
+- **What failed**: no verdict; the job reached its 150-minute limit
+  while CBMC was solving and was cancelled. The harness landed with D143
+  (`14f702e48`) before its result was read.
+- **Cause**: the harness compares a quotient of symbolic `f32`s with its
+  bounds, which is too hard for the solver. The nightly runs every
+  harness in one job, so this one would have used up its time.
+- **Bug**: none.
+- **Follow-up**: Kani checks `device_px` for panics alone, and unit
+  tests over every size and a grid of places state the properties. Read
+  a new harness's own run before landing it.
+- **Model**: `claude-opus-5-5`, in Claude Code; this entry and the
+  repair, `claude-opus-5-6`.

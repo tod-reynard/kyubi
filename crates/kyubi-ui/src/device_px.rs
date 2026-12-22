@@ -68,39 +68,24 @@ pub(crate) fn thumbnail_size(width: u32, height: u32, most: f32) -> (f32, f32) {
     }
 }
 
-/// Kani's bounded model checks (testing-and-automation.md §9).
+/// Kani's bounded model checks (testing-and-automation.md §9): no input
+/// panics. What the results are is checked by `tests` below over every size
+/// and a grid of places, since Kani did not finish a symbolic float division
+/// in 150 minutes.
 #[cfg(kani)]
 mod model_check {
     use super::{device_span, thumbnail_size};
 
-    /// A span never panics, for every start, length and scale; a span of
-    /// a finite length at a finite place on a finite scale, all within a
-    /// million, is within one pixel of its length times the scale on each
-    /// side.
+    /// A span never panics, for every start, length and scale.
     #[kani::proof]
-    fn every_span_is_within_a_pixel_of_its_length() {
-        let (start, length, scale): (f32, f32, f32) = (kani::any(), kani::any(), kani::any());
-        let span = device_span(start, length, scale);
-        let bounded = |v: f32| v.is_finite() && v.abs() <= 1_000.;
-        if bounded(start) && bounded(length) && scale.is_finite() && (0. ..=8.).contains(&scale) {
-            let exact = length * scale;
-            assert!((span as f32) <= exact.max(0.) + 2.);
-            assert!((span as f32) >= exact - 2.);
-        }
+    fn a_span_never_panics() {
+        let _ = device_span(kani::any(), kani::any(), kani::any());
     }
 
-    /// A thumbnail's size never panics, is never larger than its picture
-    /// nor than `most` on either side, and is never negative.
+    /// A thumbnail's size never panics, for every width, height and bound.
     #[kani::proof]
-    fn a_thumbnail_fits_its_bound() {
-        let (width, height, most): (u32, u32, f32) = (kani::any(), kani::any(), kani::any());
-        kani::assume(width <= 4096 && height <= 4096);
-        let (w, h) = thumbnail_size(width, height, most);
-        assert!(w >= 0. && h >= 0.);
-        assert!(w <= width.max(1) as f32 && h <= height.max(1) as f32);
-        if most.is_finite() && most > 0. {
-            assert!(w <= most && h <= most);
-        }
+    fn a_thumbnail_size_never_panics() {
+        let _ = thumbnail_size(kani::any(), kani::any(), kani::any());
     }
 }
 
@@ -135,5 +120,44 @@ mod tests {
         assert_eq!(thumbnail_size(400, 100, 240.), (240., 60.));
         let (width, height) = thumbnail_size(4096, 4095, 240.);
         assert!(width <= 240. && height <= 240.);
+    }
+
+    /// Every picture the decoder lets through, up to 4096 pixels a side: its
+    /// drawn size is positive and exceeds neither the picture nor the bound.
+    #[test]
+    fn every_thumbnail_fits_its_bound() {
+        for width in 1_u16..=4096 {
+            for height in 1_u16..=4096 {
+                let (w, h) = thumbnail_size(width.into(), height.into(), 240.);
+                assert!(
+                    w > 0. && w <= f32::from(width).min(240.),
+                    "{width}x{height} is {w} wide"
+                );
+                assert!(
+                    h > 0. && h <= f32::from(height).min(240.),
+                    "{width}x{height} is {h} high"
+                );
+            }
+        }
+    }
+
+    /// At every scale a display offers, from every eighth of a pixel, a span
+    /// is within a pixel of its length times the scale: each rounded edge
+    /// moves by half a pixel at most.
+    #[test]
+    fn every_span_is_within_a_pixel_of_its_length() {
+        for scale in [1., 1.25, 1.5, 1.75, 2., 2.25, 2.5, 3., 4.] {
+            for start in (-80_i16..4000).step_by(7) {
+                for length in 1_i16..=400 {
+                    let (start, length) = (f32::from(start) / 8., f32::from(length) / 4.);
+                    let span = f64::from(device_span(start, length, scale));
+                    let exact = f64::from(length) * f64::from(scale);
+                    assert!(
+                        (span - exact).abs() <= 1.001,
+                        "{length} from {start} at {scale} is {span} pixels, not {exact}"
+                    );
+                }
+            }
+        }
     }
 }
