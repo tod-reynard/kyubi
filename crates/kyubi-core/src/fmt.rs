@@ -4107,12 +4107,13 @@ impl fmt::Debug for crate::notify::Posted {
     }
 }
 
-// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-20):
+// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-23):
 // interned accounts, rooms and spaces, power levels and flags.
 impl fmt::Debug for crate::room_list::Tab {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Outside => f.write_str("Outside"),
+            Self::Direct => f.write_str("Direct"),
             Self::Space(space) => f.debug_tuple("Space").field(space).finish(),
         }
     }
@@ -4144,6 +4145,7 @@ impl fmt::Debug for crate::room_list::RoomFacts {
             .field("room", &self.room)
             .field("left", &self.left)
             .field("is_space", &self.is_space)
+            .field("direct", &self.direct)
             .finish()
     }
 }
@@ -4953,6 +4955,26 @@ debug_variants!(crate::room_tree::Presence {
     Background,
     Visible
 });
+
+// The navigator's orders (RO-1 to RO-8). A room's name is content: its length
+// is written, never its text.
+debug_variants!(crate::room_order::RoomOrder {
+    Recent,
+    Name,
+    Space
+});
+
+debug_variants!(crate::room_order::WriteScope { Account, Profile });
+
+impl fmt::Debug for crate::room_order::NamedRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NamedRoom")
+            .field("room", &self.room)
+            .field("space", &self.space)
+            .field("name", &self.name.len())
+            .finish()
+    }
+}
 
 impl fmt::Debug for crate::announce::Announcer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
