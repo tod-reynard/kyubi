@@ -2988,3 +2988,19 @@ Backfilled on 2026-12-19 (issue 2).
   a new harness's own run before landing it.
 - **Model**: `claude-opus-5-5`, in Claude Code; this entry and the
   repair, `claude-opus-5-6`.
+
+### 2026-12-22, `device_px::model_check::a_span_never_panics`, wrong check
+
+- **Check**: a new Kani harness, run on demand on CI (`kani.yml`, run
+  50944066801) on `61b9fc05`.
+- **Change under test**: the repair of D143's harnesses (the entry
+  above).
+- **What failed**: four "NaN on multiplication", "addition" and
+  "subtraction" checks in `device_span`.
+- **Cause**: the harness fed infinities and NaN. `device_span` answers
+  those with no pixels by design, and a unit test covers it, but Kani
+  reports every operation that yields a NaN.
+- **Bug**: none.
+- **Follow-up**: the harness assumes places within a million pixels and
+  a scale up to 100.
+- **Model**: `claude-opus-5-6`, in Claude Code.

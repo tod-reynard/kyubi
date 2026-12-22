@@ -76,10 +76,16 @@ pub(crate) fn thumbnail_size(width: u32, height: u32, most: f32) -> (f32, f32) {
 mod model_check {
     use super::{device_span, thumbnail_size};
 
-    /// A span never panics, for every start, length and scale.
+    /// A span never panics and computes no NaN, for every start and length
+    /// within a million logical pixels and every scale up to 100. Outside
+    /// them (an infinity times zero) a NaN may arise, which Kani reports and
+    /// `device_span` answers with no pixels.
     #[kani::proof]
     fn a_span_never_panics() {
-        let _ = device_span(kani::any(), kani::any(), kani::any());
+        let (start, length, scale): (f32, f32, f32) = (kani::any(), kani::any(), kani::any());
+        kani::assume(start.abs() <= 1_000_000. && length.abs() <= 1_000_000.);
+        kani::assume((0. ..=100.).contains(&scale));
+        let _ = device_span(start, length, scale);
     }
 
     /// A thumbnail's size never panics, for every width, height and bound.
