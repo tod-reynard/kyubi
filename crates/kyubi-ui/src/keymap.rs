@@ -238,6 +238,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
+    const SWITCHER: &str = "Palette && mode == switcher > Input";
     const NAV: &str = "Navigator && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
     // Not while it asks before a room's own settings go.
@@ -259,6 +260,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-shift-p", actions::palette::Open, "Workspace"),
         all("f1", actions::palette::Open, "Workspace"),
         bare(":", actions::palette::Open, WS),
+        all("secondary-k", actions::switcher::Open, "Workspace"),
+        vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
         // The interface zoom (D170), in text too. `+` is a key of its own on
         // some layouts and the shifted `=` on others, so both are bound, as
@@ -459,6 +462,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("ctrl-n", actions::palette::SelectNext, PAL),
         all("enter", actions::palette::Confirm, PAL),
         all("escape", actions::palette::Close, PAL),
+        all("shift-enter", actions::switcher::OpenTab, SWITCHER),
+        all("secondary-enter", actions::switcher::OpenRight, SWITCHER),
+        all(
+            "secondary-shift-enter",
+            actions::switcher::OpenBelow,
+            SWITCHER,
+        ),
     ]);
     // The navigator (ui-and-keyboard.md, Default keymap: Navigator), the
     // timeline and the composer.
@@ -1257,7 +1267,6 @@ fn app_rows() -> Vec<Row> {
     const WS: &str = "Workspace";
     vec![
         kyubi("secondary-p", actions::palette::Open, WS),
-        kyubi("secondary-k", navigator::FindRoom, WS),
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi(

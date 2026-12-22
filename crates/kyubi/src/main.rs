@@ -544,33 +544,47 @@ fn refuse(reason: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// The harness file's homeserver allowlist, when the root holds one.
-fn read_harness(root: &Path) -> Option<Vec<String>> {
-    let text = std::fs::read_to_string(root.join("harness.json")).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    Some(
-        value
-            .get("homeservers")?
-            .as_array()?
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect(),
-    )
+/// The harness file's homeserver allowlist; `None` when the root holds no
+/// such file. One that is there and does not read as a harness file is an
+/// error and never "none", which would open the root as one of the user's
+/// own, with the OS keyring.
+fn read_harness(root: &Path) -> Result<Option<Vec<String>>, String> {
+    let text = match std::fs::read_to_string(root.join("harness.json")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("the harness file could not be read: {e}")),
+    };
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("homeservers")?
+                .as_array()?
+                .iter()
+                .map(|v| v.as_str().map(str::to_owned))
+                .collect::<Option<Vec<String>>>()
+        })
+        .map(Some)
+        .ok_or_else(|| "the harness file is damaged: it lists no homeservers".to_owned())
 }
 
 /// The accounts' state at rest: the secret store the core chose (ST-1 to
 /// ST-3), the harness allowlist, in force exactly when that store is the
 /// fixture store, whose conditions are D26's, and the account book: the
 /// state key and the sealed registry, opened as the core's
-/// `state_key_action` says (ST-8).
+/// `state_key_action` says (ST-8, ST-18).
 struct Accounts {
     store: Arc<dyn SecretStore>,
     allowlist: Vec<UrlParts>,
     book: Arc<AccountBook>,
 }
 
-fn open_accounts(build: BuildKind, source: RootSource, dirs: &Dirs) -> Result<Accounts, String> {
-    let harness = dirs.root.as_deref().and_then(read_harness);
+fn open_accounts(
+    build: BuildKind,
+    source: RootSource,
+    dirs: &Dirs,
+    harness: Option<&[String]>,
+) -> Result<Accounts, String> {
     let keyring = kyubi_matrix::storage::OsKeyring::open(kyubi_matrix::storage::KEYRING_SERVICE);
     let choice = kyubi_core::storage::choose_secret_store(
         build,
@@ -592,10 +606,13 @@ fn open_accounts(build: BuildKind, source: RootSource, dirs: &Dirs) -> Result<Ac
             );
         }
     };
-    std::fs::create_dir_all(&dirs.data)
-        .map_err(|e| format!("could not create the data directory: {e}"))?;
+    // Before anything is created in the root: the core may refuse a harness
+    // root whose registry the harness did not write, which stays as it is
+    // (ST-18).
     let book = AccountBook::open(store.as_ref(), &dirs.data)
         .map_err(|e| format!("the account registry did not open: {e}"))?;
+    std::fs::create_dir_all(&dirs.data)
+        .map_err(|e| format!("could not create the data directory: {e}"))?;
     if book.set_aside().is_some() {
         // The state key was lost, so the registry it sealed was moved aside
         // untouched and a fresh one started (ST-8). The user is told on
@@ -647,23 +664,26 @@ fn account_manager(
 #[cfg(debug_assertions)]
 fn fixture_store(
     dirs: &Dirs,
-    harness: Option<Vec<String>>,
+    harness: Option<&[String]>,
 ) -> Result<(Arc<dyn SecretStore>, Vec<UrlParts>), String> {
-    let store = kyubi_matrix::storage::FileStore::new(&dirs.data.join("fixture-secrets"))
-        .map_err(|e| format!("the fixture credential store did not open: {e}"))?;
-    let list = harness
-        .unwrap_or_default()
+    let store = kyubi_matrix::storage::FileStore::at(&dirs.data.join("fixture-secrets"));
+    Ok((Arc::new(store), harness_parts(harness.unwrap_or_default())?))
+}
+
+/// The harness file's homeservers as the core compares them.
+#[cfg(debug_assertions)]
+fn harness_parts(harness: &[String]) -> Result<Vec<UrlParts>, String> {
+    harness
         .iter()
         .map(|url| kyubi_matrix::account::url_parts(url, "harness"))
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("the harness file names a bad URL: {e}"))?;
-    Ok((Arc::new(store), list))
+        .map_err(|e| format!("the harness file names a bad URL: {e}"))
 }
 
 #[cfg(not(debug_assertions))]
 fn fixture_store(
     _dirs: &Dirs,
-    _harness: Option<Vec<String>>,
+    _harness: Option<&[String]>,
 ) -> Result<(Arc<dyn SecretStore>, Vec<UrlParts>), String> {
     Err("a release build has no fixture credential store".to_owned())
 }
@@ -708,7 +728,26 @@ fn main() -> ExitCode {
         return refuse(&reason);
     }
 
-    let accounts = match open_accounts(build, source, &dirs) {
+    // Read once: the store's choice, the network policy and the automation
+    // gate go by one list.
+    let harness = match dirs.root.as_deref().map(read_harness).transpose() {
+        Ok(harness) => harness.flatten(),
+        Err(reason) => return refuse(&reason),
+    };
+    // The gate as for a root with no account, before the accounts are
+    // opened: a start it refuses whatever the root holds creates and moves
+    // nothing there. It is asked again with the accounts below.
+    if let Err(reason) = start_gate(
+        build,
+        args.automation,
+        source,
+        dirs.root.as_ref(),
+        harness.as_deref(),
+        &[],
+    ) {
+        return refuse(&reason);
+    }
+    let accounts = match open_accounts(build, source, &dirs, harness.as_deref()) {
         Ok(accounts) => accounts,
         Err(reason) => return refuse(&reason),
     };
@@ -737,7 +776,14 @@ fn main() -> ExitCode {
             .collect(),
         Err(e) => return refuse(&e.to_string()),
     };
-    let automation = match start_gate(build, args.automation, source, dirs.root.as_ref(), &stored) {
+    let automation = match start_gate(
+        build,
+        args.automation,
+        source,
+        dirs.root.as_ref(),
+        harness.as_deref(),
+        &stored,
+    ) {
         Ok(automation) => automation,
         Err(reason) => return refuse(&reason),
     };
@@ -945,14 +991,20 @@ fn start_gate(
     flag: bool,
     source: RootSource,
     root: Option<&PathBuf>,
+    harness: Option<&[String]>,
     stored: &[String],
 ) -> Result<Option<StartEndpoint>, String> {
     if !flag {
         return Ok(None);
     }
-    let harness: Option<Vec<String>> = root.and_then(|root| read_harness(root));
+    let harness = harness.map(harness_parts).transpose()?;
+    // A stored homeserver that is no URL with a host is on no allowlist.
+    let stored: Vec<Option<UrlParts>> = stored
+        .iter()
+        .map(|url| kyubi_matrix::account::url_parts(url, "homeserver").ok())
+        .collect();
     let permit =
-        kyubi_core::dirs::automation_may_start(build, flag, source, harness.as_deref(), stored)
+        kyubi_core::dirs::automation_may_start(build, flag, source, harness.as_deref(), &stored)
             .map_err(|refusal| format!("the automation endpoint may not start: {refusal:?}"))?;
     let root = root
         .cloned()
@@ -972,6 +1024,7 @@ fn start_gate(
     flag: bool,
     _source: RootSource,
     _root: Option<&PathBuf>,
+    _harness: Option<&[String]>,
     _stored: &[String],
 ) -> Result<Option<StartEndpoint>, String> {
     if flag {
@@ -1060,6 +1113,176 @@ mod tests {
         );
         assert!(wrong.is_err_and(|e| !e.contains("secret-ish")));
         let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The names of all files and directories under `root`, with each
+    /// file's bytes.
+    #[cfg(debug_assertions)]
+    fn tree(root: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+        let mut found = Vec::new();
+        let mut left = vec![root.to_owned()];
+        while let Some(dir) = left.pop() {
+            for entry in std::fs::read_dir(&dir).expect("a directory") {
+                let path = entry.expect("an entry").path();
+                if path.is_dir() {
+                    left.push(path.clone());
+                    found.push((path, None));
+                } else {
+                    let bytes = std::fs::read(&path).expect("a file");
+                    found.push((path, Some(bytes)));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// Directories under a scratch root of the test `name`, emptied.
+    #[cfg(debug_assertions)]
+    fn scratch_root(name: &str) -> (PathBuf, Dirs) {
+        let root = std::env::temp_dir().join(format!("kyubi-{name}-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("a temp dir");
+        let dirs = Dirs {
+            root: Some(root.clone()),
+            config: root.join("config"),
+            data: root.join("data"),
+            cache: root.join("cache"),
+        };
+        (root, dirs)
+    }
+
+    /// Bug B65: a harness file placed in a root that held accounts before
+    /// refuses the start, and the root stays as it was, byte for byte. A
+    /// root of the harness's own opens, and opens again with its accounts.
+    #[test]
+    #[cfg(debug_assertions)]
+    fn a_harness_file_beside_another_registry_changes_nothing() {
+        let harness = r#"{ "homeservers": ["http://127.0.0.1:20123"] }"#;
+        let (root, dirs) = scratch_root("planted-harness");
+        std::fs::create_dir_all(&dirs.data).expect("the data directory");
+        std::fs::write(dirs.data.join("accounts.enc"), b"sealed elsewhere").expect("a registry");
+        std::fs::write(root.join("harness.json"), harness).expect("a harness file");
+        let list = read_harness(&root).expect("it reads");
+        let before = tree(&root);
+        let refused = open_accounts(
+            BuildKind::Development,
+            RootSource::Flag,
+            &dirs,
+            list.as_deref(),
+        );
+        assert!(refused.is_err_and(|e| e.contains("nothing in it was changed")));
+        assert_eq!(tree(&root), before);
+        let _removed = std::fs::remove_dir_all(&root);
+
+        let (root, dirs) = scratch_root("own-harness");
+        std::fs::write(root.join("harness.json"), harness).expect("a harness file");
+        for held in [0, 1] {
+            let accounts = open_accounts(
+                BuildKind::Development,
+                RootSource::Flag,
+                &dirs,
+                list.as_deref(),
+            )
+            .expect("the harness's own root opens");
+            let registry = accounts.book.registry().expect("the registry");
+            assert_eq!(registry.accounts.len(), held);
+            let _added = accounts
+                .book
+                .add(
+                    kyubi_matrix::storage::AcctId::new_random(),
+                    "http://127.0.0.1:20123",
+                    kyubi_matrix::storage::NetworkPolicy::Direct,
+                    kyubi_core::settings::DEFAULT_PROFILE,
+                )
+                .expect("an account is recorded");
+        }
+        let _removed = std::fs::remove_dir_all(&root);
+    }
+
+    /// A harness file that is there is never taken for none, which would
+    /// open the root as the user's own; only a missing one is.
+    #[test]
+    #[cfg(debug_assertions)]
+    fn a_damaged_harness_file_is_an_error() {
+        let (root, _dirs) = scratch_root("damaged-harness");
+        assert_eq!(read_harness(&root), Ok(None));
+        let file = root.join("harness.json");
+        for damaged in [
+            "",
+            "{ \"homeservers\": [\"http://127",
+            "\u{feff}{ \"homeservers\": [] }",
+            "{}",
+            "{ \"homeservers\": \"http://127.0.0.1:1\" }",
+            "{ \"homeservers\": [\"http://127.0.0.1:1\", 1] }",
+        ] {
+            std::fs::write(&file, damaged).expect("a harness file");
+            assert!(read_harness(&root).is_err(), "{damaged}");
+        }
+        std::fs::write(&file, r#"{ "homeservers": [] }"#).expect("a harness file");
+        assert_eq!(read_harness(&root), Ok(Some(Vec::new())));
+        let _removed = std::fs::remove_dir_all(&root);
+    }
+
+    /// What the start asks before it opens the accounts: the gate refuses a
+    /// root with no harness file or an empty list whatever accounts it holds.
+    #[test]
+    #[cfg(feature = "automation")]
+    fn the_gate_refuses_a_root_that_is_no_harness_before_its_accounts_are_known() {
+        let root = PathBuf::from("unused");
+        let gate = |flag, harness: Option<&[String]>| {
+            start_gate(
+                BuildKind::Development,
+                flag,
+                RootSource::Flag,
+                Some(&root),
+                harness,
+                &[],
+            )
+            .is_ok()
+        };
+        let list = ["http://127.0.0.1:20123".to_owned()];
+        assert!(!gate(true, None));
+        assert!(!gate(true, Some(&[])));
+        assert!(gate(true, Some(&list)));
+        assert!(gate(false, None), "a start without the endpoint");
+    }
+
+    /// Bug B64: the gate reads the allowlist as the network policy does, by
+    /// scheme, host and port, so an account that could be added there does
+    /// not lock the root at the next start.
+    #[test]
+    #[cfg(feature = "automation")]
+    fn the_gate_admits_a_homeserver_however_it_was_typed() {
+        let root = PathBuf::from("unused");
+        let list = ["http://127.0.0.1:20123".to_owned()];
+        let gate = |stored: &str| {
+            start_gate(
+                BuildKind::Development,
+                true,
+                RootSource::Flag,
+                Some(&root),
+                Some(&list),
+                &[stored.to_owned()],
+            )
+            .is_ok()
+        };
+        for same in [
+            "http://127.0.0.1:20123",
+            "http://127.0.0.1:20123/",
+            "HTTP://127.0.0.1:20123",
+        ] {
+            assert!(gate(same), "{same}");
+        }
+        for other in [
+            "http://127.0.0.1:20124",
+            "https://127.0.0.1:20123",
+            "https://example.org",
+            "no URL",
+            "",
+        ] {
+            assert!(!gate(other), "{other}");
+        }
     }
 
     /// The default of `log.filter` is in the subset of `EnvFilter` syntax

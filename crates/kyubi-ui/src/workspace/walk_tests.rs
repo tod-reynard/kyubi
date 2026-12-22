@@ -1275,6 +1275,15 @@ fn a_panel_opened_names_its_keys_in_the_frame_that_shows_it() {
     end(running);
 }
 
+/// B313: the keys under the switcher's list are read from the frame before,
+/// which had no field, so its first frame named none of them.
+#[test]
+fn the_switcher_names_its_keys_in_the_frame_that_shows_it() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::switcher::Open));
+    end(running);
+}
+
 /// B67, as the walk found it: a press on a new-tab panel away from its
 /// filter left the keys with the panel's own element, which takes no
 /// typing, where they belong to the filter (D112).

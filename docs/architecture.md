@@ -2701,7 +2701,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 for 2026-12-22 to 2026-12-24)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -5872,6 +5872,100 @@ Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
 
+### D220. Features that wait land in one CI run (accepted)
+
+On 2026-12-22 about ten finished branches waited, landings went one at a
+time, and one took 25 to 43 minutes. The owner asked for as much work as
+possible in the days that followed, so the queue would only have grown.
+It amends D93, under which a landing checked one feature, and the owner
+accepted that on 2026-12-22 for the days until 25 December alone.
+
+- **It ends by itself.** From 2026-12-25, 00:00 UTC, `scripts/land.py`
+  lands one feature a run, as before. A run that is going by then ends
+  as it began. `scripts/land_together.py` holds what only shared runs
+  need, and goes after that day ([TODO.md](../TODO.md)).
+- **A landing is a request.** `just land` pushes `land/<branch>`, a
+  commit on the branch's head with the landing's message and no files,
+  so that no workflow runs for it. Whoever finds `ci/landing` free puts
+  the waiting requests there as one commit each, up to six, and CI
+  checks the last. Nobody coordinates: every script watches the run its
+  feature is in, and the first to see it pass pushes master, so a
+  feature lands although the machine that asked is gone.
+- **What is checked stays the same.** Every job runs, on the exact
+  commit master moves to. What changes is what is known of the commits
+  below it: they passed the full run together with what landed on top of
+  them, not alone. A bisection can meet such a commit that fails by
+  itself; the features of one run are then told apart by hand.
+- **A batch that fails is halved.** The next run takes at most half of
+  its features, then half of those, until the culprit is alone. Its
+  landing fails as before and the others land. A batch of six with one
+  culprit costs two or three failed runs, and a failed run ends at its
+  first failure. If a feature of the batch is withdrawn, it takes the
+  blame, and the others may share a run again.
+- **Six at most**, since a larger batch fails more often and takes more
+  runs to take apart. Six is a guess, to be changed by what the queue
+  shows.
+
+Rejected: checking several landings at once, each on top of the one
+before, as GitHub's merge queue does. GitHub runs at most 20 jobs at
+once for this account and a full run is 14, so two runs side by side
+take about as long as two in a row. The merge queue itself needs pull
+requests, which D93 decided against, and GitHub's documentation offers
+it to repositories owned by an organization, which this one is not
+([Managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue),
+read 2026-12-22).
+
+### D221. Additions to the records merge by themselves (accepted)
+
+Nearly every feature adds a D-record at the end of this document, a bug
+to the ledger and its family table, or a done item to `TODO.md`, and git
+calls two additions at one place a conflict. On 2026-12-22 that stopped
+most landings that waited for another.
+
+`scripts/merge_records.py` settles two kinds of conflict, in `TODO.md`,
+this document, the ledgers, `open-questions.md` and `verification.md`:
+
+- both sides added whole entries where the base has nothing: both stay,
+  numbered ones in the order of their numbers, and each side's in the
+  order that side has them;
+- both sides added bugs to a row of the bug ledger's family table: the
+  row gets both, counted anew.
+
+A number both sides took, an entry either side changed, text that is no
+whole entry and every other file stay conflicts. `just land` uses it for
+the commits it makes, and `just merge-records` for a merge in a
+worktree. Tried on every pair of the twelve branches on origin that day,
+it settled the records in most of the pairs that conflicted.
+
+Rejected: git's `union` merge driver, which keeps the lines of both
+sides and mixes two entries wherever they share a line, such as a blank
+one; and a file for each record, which would end the conflicts but break
+every link to a record.
+
+### D222. GPUI and its components are compiled with optimizations in dev builds (accepted)
+
+`[profile.dev.package]` in the root `Cargo.toml` sets `opt-level = 1`
+for `gpui`, `gpui-base` and `gpui-component`. Kyubi's own crates stay
+unoptimized, and debug assertions and overflow checks stay on in all of
+them, so the tests check what they did.
+
+The 50-seed run of the view tests (`test-ui`) is the longest job of a
+landing: 18 minutes on Linux and 27 on Windows in one run of 2026-12-22,
+34 and 39 in another on slower runners. Most of that time passes inside
+GPUI. Measured that day on a Linux machine with four cores, `kyubi-ui`'s
+643 tests at five seeds took 409 s of processor time before and 202 s
+after, and all passed. Compiling the GPUI crates and everything above
+them without a cache took 3 minutes instead of 1 min 45 s. Nothing was
+measured on Windows.
+
+`ci-plan.sh` now saves master's caches anew when a workspace's
+`Cargo.toml` changed too, since the profiles are part of what a cached
+build depends on.
+
+Rejected: optimizing every dependency. The slowest test ran 3.7 times
+faster instead of 2.6, but a build without a cache took 19 minutes
+instead of 7 on the same machine, with other tests running beside it.
+
 ### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
 
 Until 2026-12-22 the window listed an invitation as a room like any
@@ -5948,3 +6042,77 @@ asked about, or never end (B220).
 
 Reason: a request that ends a membership may name only the room the user
 saw in the question. Reported upstream: not yet; `TODO.md` has the item.
+
+### D370. The quick switcher: `secondary-k` goes to any room, space, panel or view by name (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the parts of the design that are not
+built, the quick switcher among them (D119 gave it `secondary-k`, D112
+its place as an overlay). The choices below are the building agent's,
+made so that they can be changed after the owner has used it.
+
+- **What it lists** (**proposed**). Every room and top-level space of
+  every account the window shows, a room of two accounts once under each
+  (D38), then the open panels that are not a room's timeline (a thread,
+  a member list, a settings editor), then the views no panel shows. The
+  rooms and the views are the new-tab panel's (D112), from one source
+  and in one order: it takes the whole order and leaves out the spaces
+  and the open panels, which can be gone to and not opened in a tab's
+  place. A room or a space an account is invited to is listed as a room,
+  marked "Invited" and ordered with what is unread; going there shows
+  the invitation (D280).
+- **Its order is the core's** (**proposed**; component 104 in
+  [verification.md](verification.md)). With nothing typed: the five
+  places focused last in this window besides the one the focus is in,
+  the latest first, so that `secondary-k` `enter` goes back and forth
+  between two rooms; then rooms with a mention; then rooms with
+  something unread; then the rest as given; and last the room the focus
+  is in, which from the navigator is the room in view. The places
+  focused last are read from the layout's jump list, which is kept for
+  the session only, so nothing new is stored. After a jump back that
+  list still ends with the room jumped back from, so the order is the
+  list's and not always the order of leaving; a room opened then drops
+  the ones ahead of it. With something typed, the places whose *name*
+  has the query stand before those found by other words (the account's
+  label and the room's alias), each part by the core's `rank` score
+  (KT-11), and equal scores in the order above.
+- **`#` and `@` narrow it** (**proposed**). A query that starts with `#`
+  lists only rooms that are not direct messages, and one that starts
+  with `@` only direct messages, as Discord has it; what follows is the
+  query. A room's whole alias, without its `#`, is among its words, so
+  an alias typed as it is written finds its room.
+- **`enter` goes there, as a click in the navigator does** (D99, D200).
+  An open room is focused where it is. Any other opens as the
+  navigator's preview, in the most recently focused group of the centre,
+  so that going from room to room by name leaves no row of tabs behind;
+  the keyboard is then in the room's composer. This replaces the older
+  proposal by which each open made a tab. `shift-enter` opens a tab that
+  is kept, as it does in the navigator, `secondary-enter` a new group to
+  the right, as in VS Code's quick open, and `secondary-shift-enter` one
+  below. A click takes the same modifiers. A space is shown in the
+  navigator, which takes the focus; a panel is focused; a view opens.
+- **It opens from the navigator, not from the focused panel.** The core
+  has no kind of open for "the focused group if it is in the centre"
+  ([Q333](open-questions.md#for-the-user) (b)), and needs none: opened
+  as the navigator's, a room lands where a room clicked there would, the
+  navigator's target link included.
+- **In every preset,** in text too: `secondary-k`, and `space space` in
+  the vim-like one. Pressed again it closes. From the command palette it
+  changes to the switcher, and `palette::Open` changes back.
+  `navigator::FindRoom` loses its chord and stays in the palette. For
+  the mouse the field in the window bar has two halves: "Go to a room"
+  opens the switcher and "Run a command" the palette.
+- **The list is a picture of the moment it opened** (**proposed**). A
+  room, a space or an account that is gone by the time it is chosen is
+  refused, and no account is asked for it. The new-tab panel ranks anew
+  with each frame, so a mention that arrives moves its rows.
+- **Closing it gives the keys back** to the composer or field it was
+  opened from, as closing the palette does (B310). `enter` held down
+  goes there once and does nothing in the room it reaches.
+- **One account acts.** Listing and typing read what the accounts
+  already hold and ask no server anything; opening a room asks that
+  room's account alone (D11). Entries name rooms by position and by
+  name, never by a Matrix identifier.
+
+Reason: finding a room by name is the fastest way to it for both of
+D200's readers, whichever account it is on. The navigator's filter only
+finds rooms of one tab of one account.

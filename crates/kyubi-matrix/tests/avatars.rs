@@ -27,6 +27,7 @@ use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::api::MatrixVersion;
 use matrix_sdk::ruma::events::room::{EncryptedFile, MediaSource};
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{MxcUri, OwnedMxcUri, RoomId, mxc_uri, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
@@ -232,6 +233,52 @@ async fn the_homeservers_own_media_setting_holds_avatars_back() {
         None
     );
     assert_eq!(asked(&server).await, Vec::<String>::new());
+}
+
+/// Bug B61 through the client's store: the room's event is read before the
+/// account's, each under both names, and a value that is no text holds the
+/// media back. That value is `null` here: an event with any other, such as
+/// `false`, matrix-sdk 0.20.1 drops before its store (bug B270). The avatar
+/// of a member in a joined room goes by `media_previews`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_media_setting_is_read_from_the_room_then_the_account() {
+    const STABLE: &str = "m.media_preview_config";
+    const UNSTABLE: &str = "io.element.msc4278.media_preview_config";
+    let server = MatrixMockServer::new().await;
+    media(&server).await;
+    let room = room_id!("!joined:example.org");
+    let event =
+        |kind: &str, value: &Value| json!({ "type": kind, "content": { "media_previews": value } });
+    let (on, off, no) = (json!("on"), json!("off"), Value::Null);
+    for (in_room, in_account, loads) in [
+        (vec![(STABLE, &no)], vec![(STABLE, &on)], false),
+        (vec![(STABLE, &off)], vec![(STABLE, &on)], false),
+        (vec![(STABLE, &on)], vec![(STABLE, &off)], true),
+        (vec![(UNSTABLE, &off)], vec![(STABLE, &on)], false),
+        (vec![(STABLE, &on), (UNSTABLE, &off)], vec![], true),
+        (vec![], vec![(STABLE, &no)], false),
+        (vec![], vec![(STABLE, &on), (UNSTABLE, &off)], true),
+        (vec![], vec![(UNSTABLE, &no)], false),
+    ] {
+        let client = client(&server, vec![MatrixVersion::V1_11]).await;
+        let mut joined = JoinedRoomBuilder::new(room);
+        for (kind, value) in &in_room {
+            let raw = Raw::new(&event(kind, value)).expect("JSON");
+            joined = joined.add_account_data(raw.cast_unchecked());
+        }
+        server
+            .mock_sync()
+            .ok_and_run(&client, |builder| {
+                builder.add_joined_room(joined);
+                for (kind, value) in &in_account {
+                    builder.add_custom_global_account_data(event(kind, value));
+                }
+            })
+            .await;
+        let uri = mxc_uri!("mxc://other.example.net/face");
+        let loaded = load(&client, room, uri, settings("joined", true)).await;
+        assert_eq!(loaded.is_some(), loads, "{in_room:?} {in_account:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
