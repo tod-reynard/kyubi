@@ -74,6 +74,8 @@ names for components 8 to 18 are **proposed**. A new decision gets its
 own module, or a fold into an existing one as verification.md proposes,
 never a helper in the shell crate that needed it.
 
+Kept sends (component 99) are `send_queue`'s.
+
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
 crates that touch library types. The principle is **decided**; the
@@ -224,6 +226,7 @@ From
   helper lemma is private and named for what it states. Property tests
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
+- **`SQ-`** is the prefix of kept sends (component 99).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before

@@ -430,8 +430,9 @@ fn doubled(failures: u32, bounds: RestartBounds) -> (d: u32)
 }
 
 /// SY-2, SY-10. The delay before the restart a failure arms
-/// (`spec_failure_delay`).
-fn failure_delay(failures: u32, seed: Option<u64>, bounds: RestartBounds) -> (ms: u32)
+/// (`spec_failure_delay`). A failed send asks it too, for the delay before
+/// the account's send queue is switched on again (SQ-2, D320).
+pub(crate) fn failure_delay(failures: u32, seed: Option<u64>, bounds: RestartBounds) -> (ms: u32)
     ensures
         ms == spec_failure_delay(failures as nat, seed, bounds),
 {
@@ -581,6 +582,22 @@ pub proof fn lemma_sy2_every_delay_of_the_window_is_some_seeds(
         spec_top(failures, bounds),
         delay,
     );
+}
+
+/// SY-2. A seed's place in the window, for a module that cannot unfold the
+/// rule (`send_queue`, SQ-2): the bottom plus the seed modulo the window's
+/// width, so the delay lies within the window.
+pub proof fn lemma_sy2_a_seeds_place_in_the_window(failures: nat, seed: u64, bounds: RestartBounds)
+    ensures
+        spec_bottom(failures, bounds) <= spec_failure_delay(failures, Some(seed), bounds)
+            <= spec_top(failures, bounds),
+        spec_failure_delay(failures, Some(seed), bounds) - spec_bottom(failures, bounds)
+            == seed as int % (spec_top(failures, bounds) - spec_bottom(failures, bounds) + 1),
+{
+    let lo = spec_bottom(failures, bounds);
+    let hi = spec_top(failures, bounds);
+    crate::timing::lemma_tm1_delay_is_within_its_bounds(seed, lo, hi);
+    crate::timing::lemma_tm9_delay_is_the_seed_modulo_the_span(seed, lo, hi);
 }
 
 /// SY-2, SY-4. Without a seed a restart is never sooner than with one.

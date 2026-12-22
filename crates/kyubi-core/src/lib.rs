@@ -50,13 +50,14 @@
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
-//! their order and how many are avatars ([`readers`]). For received files:
-//! what opening a message does, whether the media viewer fetches an image
-//! whole, which body is accepted, and its zoom ([`received`]).
-//! For a room an account is invited to, has joined or has asked to join: what it may do about it,
-//! which way it is left, and what leaving it warns of ([`membership`]).
-//! For the quick switcher and the new-tab panel: which places a query lists,
-//! and in which order ([`switcher`]).
+//! their order and how many are avatars ([`readers`]). For what an account's
+//! send queue kept: when it is tried again ([`send_queue`]). For received
+//! files: what opening a message does, whether the media viewer fetches an
+//! image whole, which body is accepted, and its zoom ([`received`]). For a room
+//! an account is invited to, has joined or has asked to join: what it may do
+//! about it, which way it is left, and what leaving it warns of
+//! ([`membership`]). For the quick switcher and the new-tab panel: which places
+//! a query lists, and in which order ([`switcher`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -171,6 +172,8 @@ pub mod room_order;
 pub mod room_tree;
 
 pub mod send;
+
+pub mod send_queue;
 
 pub mod settings_search;
 
