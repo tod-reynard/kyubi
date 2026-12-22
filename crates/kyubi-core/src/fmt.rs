@@ -1343,6 +1343,51 @@ impl fmt::Debug for crate::egress::MediaItem {
     }
 }
 
+// An image's preview (PI-1 to PI-9): kinds and declared sizes, which name
+// nothing.
+debug_variants!(crate::egress::PreviewFile {
+    ServerThumbnail,
+    SenderThumbnail,
+    Image
+});
+debug_variants!(crate::egress::PreviewOver {
+    NeedsClick,
+    TooLarge
+});
+
+impl fmt::Debug for crate::egress::SenderThumbnail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Absent => f.write_str("Absent"),
+            Self::Plain => f.write_str("Plain"),
+            Self::Encrypted { size } => f.debug_struct("Encrypted").field("size", size).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::egress::PreviewImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PreviewImage")
+            .field("pending", &self.pending)
+            .field("encrypted", &self.encrypted)
+            .field("thumbnail", &self.thumbnail)
+            .field("size", &self.size)
+            .field("clicked", &self.clicked)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::egress::PreviewFetch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fetch(file) => f.debug_tuple("Fetch").field(file).finish(),
+            Self::Stored => f.write_str("Stored"),
+            Self::NeedsClick => f.write_str("NeedsClick"),
+            Self::TooLarge => f.write_str("TooLarge"),
+        }
+    }
+}
+
 // A URL's scheme and host are a homeserver's or a proxy's, so neither is
 // written: these two impls name the type and nothing else (D30).
 impl fmt::Debug for crate::network::UrlParts {
@@ -5513,6 +5558,26 @@ impl fmt::Debug for crate::log_order::LogRow<'_> {
             .field("event", &self.event.len())
             .field("source", &self.source.len())
             .field("details", &self.details.len())
+            .finish()
+    }
+}
+
+// A read receipt (RD-4 to RD-6). Its time says when somebody read a message:
+// whether there is one is printed, never the time.
+impl fmt::Debug for crate::readers::Receipt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Receipt")
+            .field("user", &self.user)
+            .field("timed", &self.at.is_some())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::readers::Readers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Readers")
+            .field("order", &self.order)
+            .field("faces", &self.faces)
             .finish()
     }
 }

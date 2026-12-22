@@ -367,15 +367,20 @@ impl FocusedUi {
 
     /// Row `place`'s element of event panel `focus`'s list, with the canvas
     /// that records where the list draws it.
-    /// A body parsed in the background is in the cache: each event panel
-    /// of (`account`, `room`) that holds row `key` measures it again, whose
-    /// height its rich text changes.
-    pub(super) fn remeasure_row(&self, account: usize, room: RoomKey, key: RowKey) {
+    /// Measures the rows `which` picks again in each event panel of
+    /// (`account`, `room`): their rich text, parsed in the background, or
+    /// their image's preview changes their height.
+    pub(super) fn remeasure_rows(
+        &self,
+        account: usize,
+        room: RoomKey,
+        which: &dyn Fn(&TimelineRow) -> bool,
+    ) {
         for panel in self.contexts.values() {
             if (panel.account, panel.room) != (account, room) {
                 continue;
             }
-            if let Some(place) = panel.rows.iter().position(|r| r.key == key) {
+            for (place, _) in panel.rows.iter().enumerate().filter(|(_, r)| which(r)) {
                 panel.list.remeasure_items(place..place + 1);
             }
         }
@@ -784,6 +789,8 @@ impl Workspace {
             selected,
             shown: self.selection_shown(p),
             label,
+            // It follows nothing live (D185).
+            readers: None,
             select: Box::new(actions::SelectRow { row: key }),
         };
         // A message's formatted body is drawn as the timeline draws it, read
@@ -828,6 +835,7 @@ impl Workspace {
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
                 rich: None,
+                readers: 0,
                 time: r.time,
             })
             .collect();

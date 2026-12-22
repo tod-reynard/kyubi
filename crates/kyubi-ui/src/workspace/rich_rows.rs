@@ -39,8 +39,9 @@
 //! `link_action_for` with the panel's network policy (LA-1 to LA-11). On
 //! `OpenInApp` the panel's account finds what the Matrix link names
 //! (`kyubi_matrix::account::links`); every other answer is the link
-//! opener's (`link_opener.rs`). An image shows its `alt` text only: nothing
-//! is fetched.
+//! opener's (`link_opener.rs`). An `<img>` in the HTML shows its `alt` text
+//! only: nothing is fetched. The image of an image message is drawn above
+//! its text (`previews.rs`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -1327,7 +1328,8 @@ impl Workspace {
         text: String,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        self.render_rich(p, place, row, text, true, cx)
+        let text = self.render_rich(p, place, row, text, true, cx);
+        self.with_preview(p, place, row, true, text)
     }
 
     /// What a row of panel `p` that is no timeline panel (a thread panel,
@@ -1345,7 +1347,8 @@ impl Workspace {
         text: String,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        self.render_rich(p, place, row, text, false, cx)
+        let text = self.render_rich(p, place, row, text, false, cx);
+        self.with_preview(p, place, row, false, text)
     }
 
     /// [`Self::render_body`] and [`Self::render_read_only_body`]: with
@@ -1695,6 +1698,7 @@ impl Workspace {
                     .collect()
             }),
             shortened: rich.as_ref().is_some_and(|r| r.shortened),
+            image: self.preview_state((account, room), row),
             spoilers: rich
                 .as_ref()
                 .or(fallback.as_ref())
@@ -1703,30 +1707,45 @@ impl Workspace {
         }
     }
 
-    /// A body parsed in the background is in the cache: each timeline
-    /// panel that shows (`account`, `room`), and each thread panel and
-    /// event panel of the room that holds a row `key`, measures that row
-    /// again, whose
-    /// height its rich text changes. A parse is asked for once whichever
+    /// A body parsed in the background is in the cache, and its rich text
+    /// changes the height of row `key`. A parse is asked for once whichever
     /// panel asks first, so every panel that may draw the row is told.
     fn rich_text_ready(&mut self, account: usize, room: RoomKey, key: RowKey) {
-        let place = self
+        self.remeasure_rows(account, room, &|row| row.key == key);
+        self.data_revision += 1;
+    }
+
+    /// Measures the rows `which` picks again in each timeline panel that
+    /// shows (`account`, `room`), and in each thread panel and event panel
+    /// of the room.
+    pub(super) fn remeasure_rows(
+        &self,
+        account: usize,
+        room: RoomKey,
+        which: &dyn Fn(&TimelineRow) -> bool,
+    ) {
+        let rows = self
             .accounts
             .get(account)
-            .and_then(|m| m.timelines.get(&room))
-            .and_then(|rows| rows.iter().position(|r| r.key == key));
-        if let Some(place) = place {
-            for panel in self.layout.panels() {
-                if self.panel_kind(panel) == PanelKind::Timeline(account, room)
-                    && let Some(list) = self.lists.list(panel.raw())
-                {
-                    list.remeasure_items(place..place + 1);
+            .and_then(|m| m.timelines.get(&room));
+        let places: Vec<usize> = rows
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter(|(_, row)| which(row))
+            .map(|(place, _)| place)
+            .collect();
+        for panel in self.layout.panels() {
+            if self.panel_kind(panel) == PanelKind::Timeline(account, room)
+                && let Some(list) = self.lists.list(panel.raw())
+            {
+                for place in &places {
+                    list.remeasure_items(*place..*place + 1);
                 }
             }
         }
-        self.threads.remeasure_row(account, room, key);
-        self.focused.remeasure_row(account, room, key);
-        self.data_revision += 1;
+        self.threads.remeasure_rows(account, room, which);
+        self.focused.remeasure_rows(account, room, which);
     }
 
     /// `timeline::ToggleSpoilers`: reveals the spoilers of a message of a
@@ -1850,7 +1869,10 @@ impl Workspace {
 
     /// The timeline panel `raw` names, or the focused panel, with its
     /// account and room.
-    fn find_panel(&self, raw: Option<u64>) -> Result<(u64, usize, RoomKey), &'static str> {
+    pub(super) fn find_panel(
+        &self,
+        raw: Option<u64>,
+    ) -> Result<(u64, usize, RoomKey), &'static str> {
         let panel = match raw {
             Some(raw) => self
                 .layout
@@ -1867,7 +1889,7 @@ impl Workspace {
     }
 
     /// The row `row` names in timeline panel `panel`, or its selected row.
-    fn find_row(&self, panel: u64, row: Option<u64>) -> Result<RowKey, &'static str> {
+    pub(super) fn find_row(&self, panel: u64, row: Option<u64>) -> Result<RowKey, &'static str> {
         match row {
             Some(row) => Some(RowKey(row)),
             None => self.timeline_ui.get(&panel).and_then(|ui| ui.selected),
@@ -2399,6 +2421,7 @@ mod tests {
                 shield: Shield::None,
                 html: html.map(Arc::from),
                 caption_html: None,
+                image: None,
                 utd: None,
             })),
             fallback: None,
@@ -2411,6 +2434,7 @@ mod tests {
             edited: false,
             reply: None,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let body = "the end: he was dead";
         for html in [
@@ -2477,6 +2501,7 @@ mod tests {
             shield: Shield::None,
             html: None,
             caption_html: Some(Arc::from(caption_html)),
+            image: None,
             utd: None,
         };
         let row = |source: RowSource| TimelineRow {
@@ -2501,6 +2526,7 @@ mod tests {
             edited: false,
             reply: None,
             reactions: Vec::new(),
+            readers: Vec::new(),
         };
         let spoiler = source("the end: <span data-mx-spoiler>he was dead</span>");
         let rich = Arc::new(

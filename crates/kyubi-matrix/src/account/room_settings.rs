@@ -22,7 +22,7 @@
 //! ([D146](../../../docs/architecture.md#decision-records)), whose key only
 //! the actor holds. It gives the store the text when it starts, before any
 //! lookup, and changes it by asking the store for the new text, sealing that
-//! and giving it back ([`SealedRooms`]).
+//! and giving it back (`SealedRooms`).
 //!
 //! [`AccountEvent::RoomSettings`]: super::actor::AccountEvent::RoomSettings
 
@@ -220,7 +220,7 @@ pub enum RoomSettingsError {
     NotSaved,
 }
 
-/// What [`SealedRooms::discard`] did.
+/// What `SealedRooms::discard` did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Discarded {
     /// The file was set aside; no room has settings of its own.

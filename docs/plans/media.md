@@ -1,8 +1,12 @@
 # Plan: media in the timeline
 
-Status: **proposed** (researched 2026-12-18). No code depends on this
-plan yet, and it changes no accepted decision record. It is the first
-step of the TODO item "Write the media design" under
+Status: **proposed** (researched 2026-12-18), except the image previews
+of §1, which are built in a first form since 2026-12-22
+([D190](../architecture.md#decision-records),
+[ui-and-keyboard.md](../ui-and-keyboard.md#image-previews)): no
+animation, no viewer, and the server's thumbnail always at 800×600. No
+other code depends on this plan. It is the first step of the TODO item
+"Write the media design" under
 [Planned features and exploratory plans](../../TODO.md#planned-features-and-exploratory-plans):
 once the owner answers its questions, the design moves into a design
 document linked from
@@ -129,7 +133,11 @@ draws a neutral tile with the file's type and size, and asks
    (320×240, 640×480, 800×600), so the server's cache is shared and the
    request says little about the window;
 2. for an encrypted image, the sender's `thumbnail_file` when there is
-   one, else the file itself up to a size limit (Q355), else a click;
+   one, else the file itself, each without a click up to 8 MiB and on
+   one up to 64 MiB (proposed, Q355). The thumbnail comes first, on a
+   click too, except that an image known to be within 8 MiB is fetched
+   in place of a thumbnail that is not
+   ([verification.md §82](../verification.md#82-image-previews));
 3. the full file only for the media viewer.
 
 The actor decodes in `kyubi-media` on tokio's blocking pool (as

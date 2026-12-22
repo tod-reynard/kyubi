@@ -36,8 +36,7 @@ use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::ruma::api::client::room::get_room_event;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{
-    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContent,
-    RoomMessageEventContentWithoutRelation,
+    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::space::child::SyncSpaceChildEvent;
 use matrix_sdk::ruma::presence::PresenceState;
@@ -74,6 +73,8 @@ use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
 use super::own_users::ProfileUsers;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
+use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
+use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
@@ -81,7 +82,7 @@ use super::room_settings::{
     Discarded, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError, RoomSettingsLookups,
     SealedRooms, read_inputs,
 };
-use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
+use super::rows::{self, Keys, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
 use super::space_children::space_children;
@@ -91,6 +92,7 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::threads::{self, Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
+use super::typing::Typists;
 use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -159,7 +161,7 @@ pub enum Command {
         /// Answered with the event, or why there is none.
         done: oneshot::Sender<SentEvent>,
     },
-    /// Send a plain-text message through the room's timeline and send
+    /// Send a text message through the room's timeline and send
     /// queue, under the send-as check (`super::send_as`). The reply comes
     /// once the message is queued, with its local echo in the timeline.
     SendText {
@@ -215,6 +217,13 @@ pub enum Command {
     LoadAvatars {
         /// The avatars, and the room each is shown for.
         wants: Vec<AvatarWant>,
+    },
+    /// Load the previews of images the UI draws. Each is loaded only as
+    /// `kyubi_core::egress::preview_fetch` and `media_loads` allow, and is
+    /// answered with [`AccountEvent::Preview`], also when it does not load.
+    LoadPreviews {
+        /// The previews, and the room each is shown in.
+        wants: Vec<PreviewWant>,
     },
     /// Show this tab's rooms in [`AccountEvent::TabRooms`]: the rooms
     /// outside any space, or one joined space's rooms (the navigator, D38).
@@ -374,7 +383,7 @@ pub enum Command {
         /// Answered when recovered.
         done: oneshot::Sender<CryptoOutcome>,
     },
-    /// Reply to a row with a plain-text message, through the room's
+    /// Reply to a row with a text message, through the room's
     /// timeline (`Timeline::send_reply`), under the send-as check. A row
     /// shown from the key pool is refused unless `confirmed`: the core's
     /// `needs_confirmation` (KS-24).
@@ -771,6 +780,14 @@ pub enum AccountEvent {
         /// (`Keys::carry`), so the UI moves what it held by the old keys.
         carried: Vec<(RowKey, RowKey)>,
     },
+    /// The other people typing in a room whose timeline is open changed
+    /// (D186): everyone who is now, in the server's order.
+    Typing {
+        /// The room.
+        room: RoomKey,
+        /// Who.
+        people: Vec<Person>,
+    },
     /// The joined spaces and the rooms the account knows that each lists as
     /// a direct child, when first read and when the space graph changes:
     /// what the navigator's room tree nests by. Each space's children are
@@ -784,6 +801,16 @@ pub enum AccountEvent {
         avatar: AvatarKey,
         /// The image.
         image: AvatarImage,
+    },
+    /// What came of a preview the UI asked for with
+    /// [`Command::LoadPreviews`].
+    Preview {
+        /// Which.
+        preview: PreviewKey,
+        /// The room it was asked for in.
+        room: RoomKey,
+        /// The image, or why there is none.
+        answer: PreviewAnswer,
     },
     /// A verification flow moved on.
     Verification {
@@ -906,6 +933,13 @@ pub enum SendError {
     /// was sent.
     #[error("composer.confirm_send could not be read")]
     SettingUnread,
+    /// `composer.markdown` could not be read for the room; nothing was sent.
+    #[error("composer.markdown could not be read")]
+    MarkdownUnread,
+    /// The message hides text and is too long to go out formatted; nothing
+    /// was sent.
+    #[error(transparent)]
+    SpoilerTooLong(#[from] crate::markdown::SpoilerTooLong),
     /// No prepared attachment of that handle waits for this room.
     #[error("the attachment is no longer prepared")]
     NoSuchAttachment,
@@ -1540,6 +1574,13 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
     );
+    let previews = Previews::new(
+        client.clone(),
+        acct,
+        keys.clone(),
+        events.clone(),
+        options.room_settings.clone(),
+    );
     tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
     tokio::spawn(
         serve(Actor {
@@ -1582,6 +1623,7 @@ pub async fn start_prepared(
             receipts,
             send_checks,
             avatars,
+            previews,
             items: Items::default(),
             own_users: options.own_users.clone(),
             finds: super::saved::Finds::default(),
@@ -1604,6 +1646,8 @@ struct OpenTimeline {
     generation: u64,
     /// The forwarding task, stopped when the timeline is built again.
     forward: tokio::task::AbortHandle,
+    /// What that task says of the people typing, which ends with it.
+    typists: Arc<Typists>,
 }
 
 struct Actor {
@@ -1666,6 +1710,8 @@ struct Actor {
     send_checks: SendChecks,
     /// The avatars the UI asks for.
     avatars: Avatars,
+    /// The image previews the UI asks for.
+    previews: Previews,
     /// The prepared attachments, by handle.
     items: Items,
     /// The user IDs of the profile's accounts, read at each verification
@@ -1908,6 +1954,7 @@ async fn serve(mut actor: Actor) {
                 let _sent = actor.tabs.send(tab);
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
+            Command::LoadPreviews { wants } => actor.previews.load(wants),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
@@ -2281,8 +2328,16 @@ async fn serve(mut actor: Actor) {
             }
             Command::Threads(command) => {
                 let _busy = actor.busy.raise();
-                match actor.module_send_permit(command.send_check()).await {
-                    Ok(permit) => {
+                let checked = match actor.module_send_permit(command.send_check()).await {
+                    Ok(None) => Ok(None),
+                    Ok(Some(permit)) => actor
+                        .outgoing(RoomKey(permit.room()), command.text().unwrap_or_default())
+                        .await
+                        .map(|message| Some((permit, message))),
+                    Err(refusal) => Err(refusal),
+                };
+                match checked {
+                    Ok(send) => {
                         let timelines = &actor.timelines;
                         actor
                             .threads
@@ -2293,7 +2348,7 @@ async fn serve(mut actor: Actor) {
                                         .get(&room)
                                         .map(|open| (Arc::clone(&open.timeline), open.generation))
                                 },
-                                permit,
+                                send,
                             )
                             .await;
                     }
@@ -2425,6 +2480,7 @@ async fn serve(mut actor: Actor) {
     actor.members.stop();
     actor.focused.stop();
     actor.avatars.stop().await;
+    actor.previews.stop().await;
     actor.gate.stop_all();
     stop_sync(&actor.sync).await;
     // The session task is stopped, and waited for, before the pool hears of
@@ -2523,6 +2579,8 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::Refused(SendRefusal::NotJoined) => "not_joined",
             SendError::Refused(SendRefusal::CrossContext) => "cross_context",
             SendError::SettingUnread => "setting_unread",
+            SendError::MarkdownUnread => "markdown_unread",
+            SendError::SpoilerTooLong(_) => "spoiler_too_long",
             SendError::NoSuchAttachment => "no_such_attachment",
             SendError::NotSent(NotSent::ParseFailed) => "attachment_parse_failed",
             SendError::NotSent(NotSent::Refused) => "attachment_refused",
@@ -3048,6 +3106,8 @@ impl Actor {
             generation = open.generation + 1;
             rebuilt = true;
             open.forward.abort();
+            // Who types is not known again until the next change.
+            open.typists.end();
             self.timelines.remove(&room);
             // Kept until the new timeline is in, so a build that fails
             // leaves the next opening this generation.
@@ -3062,13 +3122,14 @@ impl Actor {
         };
         // Every option explicit (skill gotcha 10): live focus, hiding thread
         // replies where the threads module is active for the account (its
-        // hook says so); no receipt tracking, so opening a room sends
-        // nothing.
+        // hook says so); other people's receipts at the message-like events
+        // (D185), which sends nothing: the timeline sends a receipt only
+        // when `receipts` asks it to.
         let Ok(timeline) = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Live {
                 hide_threaded_events: self.threads.hide_threaded(),
             })
-            .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .event_filter(filter::compose(claims.clone()))
             .build()
             .await
@@ -3079,6 +3140,7 @@ impl Actor {
         let (items, stream) = timeline.subscribe().await;
         tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
         let (resend, resends) = mpsc::unbounded_channel();
+        let typists = Arc::new(Typists::new(room, self.events.clone()));
         let forward = Forward {
             room,
             room_id,
@@ -3088,6 +3150,8 @@ impl Actor {
             seat: self.seat.clone(),
             polls: self.polls.watch(),
             roots: self.threads.roots(),
+            read_by: ReadBy::new(self.keys.clone()),
+            typists: Arc::clone(&typists),
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
             sdk_room: sdk_room.clone(),
             timeline: Arc::downgrade(&timeline),
@@ -3123,6 +3187,7 @@ impl Actor {
                 claims,
                 generation,
                 forward,
+                typists,
             },
         );
         // A rebuilt timeline's room is subscribed already.
@@ -3140,6 +3205,7 @@ impl Actor {
             return;
         };
         open.forward.abort();
+        open.typists.end();
         let generation = open.generation + 1;
         self.closed.insert(room, generation);
         tracing::info!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);
@@ -3231,14 +3297,28 @@ impl Actor {
         ));
     }
 
+    /// The message `text` goes to `room` as ([`SendChecks::outgoing`]).
+    async fn outgoing(
+        &self,
+        room: RoomKey,
+        text: &str,
+    ) -> Result<RoomMessageEventContentWithoutRelation, SendError> {
+        let message = self
+            .send_checks
+            .outgoing(&self.client, &self.keys, room, text)
+            .await?;
+        Ok(message.into())
+    }
+
     /// Sends a message under `permit`, which names the room: one of the
     /// send functions that are the only callers of the timeline's sends,
     /// and take the send-as check's permit by value (SA-7).
     async fn send_text(&self, permit: SendPermit, body: String) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        let message = self.outgoing(room, &body).await?;
         open.timeline
-            .send(RoomMessageEventContent::text_plain(body).into())
+            .send(message.with_relation(None).into())
             .await
             .map(|_handle| ())
             .map_err(|e| SendError::Queue(Box::new(e)))
@@ -3360,11 +3440,9 @@ impl Actor {
         match action {
             RowAction::Reply(body) => {
                 let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
+                let message = self.outgoing(room, &body).await?;
                 open.timeline
-                    .send_reply(
-                        RoomMessageEventContentWithoutRelation::text_plain(body),
-                        event,
-                    )
+                    .send_reply(message, event)
                     .await
                     .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))
@@ -3395,6 +3473,10 @@ struct Forward {
     polls: PollWatch,
     /// Each row's place in a thread, and the thread roots' facts.
     roots: Roots,
+    /// The rows' readers (D185).
+    read_by: ReadBy,
+    /// Says who types in the room (D186).
+    typists: Arc<Typists>,
     /// The room's pinned events, which mark their rows; kept up to date
     /// from the room's info.
     pinned: std::sync::Mutex<Vec<OwnedEventId>>,
@@ -3470,6 +3552,7 @@ impl Forward {
         let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
         self.polls.attach(&self.room_id, item, &mut row);
         self.roots.attach(&self.room_id, item, &mut row);
+        self.read_by.attach(item, &mut row);
         if let Some(id) = item.as_event().and_then(|e| e.event_id()) {
             if let Some(earlier) = self.keys.carry(self.room, id, row.key) {
                 self.carried
@@ -3499,6 +3582,32 @@ impl Forward {
             return true;
         }
         self.send(self.reconvert(mirror, shown))
+    }
+
+    /// Reads the profiles of the rows' readers that are not known yet, and
+    /// sends the rows they stand at.
+    async fn name_readers(
+        &self,
+        mirror: &eyeball_im::Vector<Arc<TimelineItem>>,
+        shown: &mut eyeball_im::Vector<TimelineRow>,
+    ) -> bool {
+        if !self.read_by.learn(&self.sdk_room, mirror).await {
+            return true;
+        }
+        self.send(self.reconvert(mirror, shown))
+    }
+
+    /// Sends who types in the room, each as the account's store has them:
+    /// nobody in a room the account left, which says no more who stops.
+    async fn send_typing(&self, mut users: Vec<OwnedUserId>) -> bool {
+        if self.sdk_room.state() != RoomState::Joined {
+            users.clear();
+        }
+        let mut people = Vec::with_capacity(users.len());
+        for user in &users {
+            people.push(person_in(&self.sdk_room, &self.keys, user).await);
+        }
+        self.typists.say(people)
     }
 
     /// Tells the pool's asker how an event stands in the account's own
@@ -3557,6 +3666,13 @@ impl Forward {
         // sent after a row is converted would leave it stale.
         let mut changes = self.seat.as_ref().map(Seat::changes);
         let mut reports = self.seat.as_ref().map(Seat::reports);
+        // So is a change to the members, before any reader's profile is
+        // read.
+        let mut members = Some(MemberChanges::of(&self.sdk_room));
+        // Who types, which the server says anew at each change; the handler
+        // goes with the guard when this task ends.
+        let (_typing_guard, typing) = self.sdk_room.subscribe_to_typing_notifications();
+        let mut typing = Some(typing);
         let mut mirror = items;
         let mut shown: eyeball_im::Vector<TimelineRow> =
             mirror.iter().map(|i| self.convert(i)).collect();
@@ -3568,7 +3684,9 @@ impl Forward {
         }]) {
             return;
         }
-        if !self.refresh_roots(&mirror, &mut shown, false).await {
+        if !self.refresh_roots(&mirror, &mut shown, false).await
+            || !self.name_readers(&mirror, &mut shown).await
+        {
             return;
         }
         let mut poll_changes = self.polls.changes();
@@ -3587,6 +3705,8 @@ impl Forward {
             .roots
             .reads_facts()
             .then(|| self.sdk_room.subscribe_info());
+        // Whether the account is still in the room.
+        let mut membership = Some(self.sdk_room.subscribe_info().map(|info| info.state()));
         let mut stream = std::pin::pin!(stream);
         loop {
             tokio::select! {
@@ -3609,8 +3729,33 @@ impl Forward {
                     if reset {
                         self.refill(mirror.len());
                     }
-                    if !self.refresh_roots(&mirror, &mut shown, false).await {
+                    if !self.refresh_roots(&mirror, &mut shown, false).await
+                        || !self.name_readers(&mirror, &mut shown).await
+                    {
                         break;
+                    }
+                }
+                changed = next_members(&mut members) => {
+                    let Some(changed) = changed else {
+                        members = None;
+                        continue;
+                    };
+                    if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
+                        && !self.send(self.reconvert(&mirror, &mut shown))
+                    {
+                        break;
+                    }
+                }
+                users = next_typing(&mut typing) => {
+                    match users {
+                        Ok(users) => {
+                            if !self.send_typing(users).await {
+                                break;
+                            }
+                        }
+                        // The lists lost are older than the next one kept.
+                        Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => typing = None,
                     }
                 }
                 update = next_generic(&mut generic) => {
@@ -3629,6 +3774,17 @@ impl Forward {
                         info = None;
                     } else if !self.refresh_roots(&mirror, &mut shown, true).await {
                         break;
+                    }
+                }
+                state = next_info(&mut membership) => {
+                    match state {
+                        Some(RoomState::Joined) => {}
+                        Some(_) => {
+                            if !self.send_typing(Vec::new()).await {
+                                break;
+                            }
+                        }
+                        None => membership = None,
                     }
                 }
                 change = next_change(&mut changes) => {
@@ -3717,6 +3873,16 @@ pub(super) fn diff_values(diff: &VectorDiff<Arc<TimelineItem>>) -> Vec<&Arc<Time
 async fn next_info<S: futures_util::Stream + Unpin>(info: &mut Option<S>) -> Option<S::Item> {
     match info {
         Some(stream) => stream.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The next list of the people typing; without a receiver, never.
+async fn next_typing(
+    typing: &mut Option<broadcast::Receiver<Vec<OwnedUserId>>>,
+) -> Result<Vec<OwnedUserId>, broadcast::error::RecvError> {
+    match typing {
+        Some(rx) => rx.recv().await,
         None => std::future::pending().await,
     }
 }

@@ -44,7 +44,8 @@ async fn send(
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_send_goes_only_as_its_own_account_and_after_the_confirmation() {
     let fixture = fixture();
-    // `composer.confirm_send = always` in every room.
+    // `composer.confirm_send = always` and `composer.markdown = true` in
+    // every room.
     let (lookups, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
         while let Some(request) = asked.recv().await {
@@ -54,7 +55,11 @@ async fn a_send_goes_only_as_its_own_account_and_after_the_confirmation() {
             let answer = lookup
                 .keys
                 .iter()
-                .map(|k| (k == "composer.confirm_send").then(|| json!("always")))
+                .map(|k| match k.as_str() {
+                    "composer.confirm_send" => Some(json!("always")),
+                    "composer.markdown" => Some(json!(true)),
+                    _ => None,
+                })
                 .collect();
             let _answered = lookup.reply.send(answer);
         }
@@ -86,12 +91,14 @@ async fn a_send_goes_only_as_its_own_account_and_after_the_confirmation() {
         send(&kyubi, SendAs::new(own), room, &unconfirmed).await,
         Err(SendError::ConfirmSend)
     ));
-    let body = format!("confirmed {stamp}");
+    // The message hides a word, which its `body` leaves out (D180).
+    let typed = format!("confirmed {stamp} ||https://example.org/||");
+    let body = format!("confirmed {stamp} [Spoiler]");
     let confirmed = SendAs {
         acct: own,
         confirmed_for: Some(own),
     };
-    send(&kyubi, confirmed, room, &body)
+    send(&kyubi, confirmed, room, &typed)
         .await
         .expect("the confirmed message is queued");
 

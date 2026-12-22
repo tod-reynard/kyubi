@@ -1519,6 +1519,18 @@ endpoint for URLs posted in encrypted rooms".
   `privacy.media.autoload_other_servers` (room scope, default `true`)
   turned off holds back what other servers than the account's own host
   until it is clicked ([D78](architecture.md#decision-records)).
+- Images in messages load as previews since 2026-12-22 (egress review
+  under D16: [D190](architecture.md#decision-records); inventory row 3).
+  Each asks `media_loads` for the file it would fetch, which for an
+  encrypted image may be the sender's thumbnail, on another server than
+  the image. For an unencrypted image the homeserver is asked for its
+  800 by 600 thumbnail, whatever the window's size, so the request says
+  nothing of the display. An encrypted image or thumbnail is fetched
+  whole; a sender who declares a false size, or none, can make kyubi
+  download a large one where autoload allows it, since the SDK reads the
+  body before kyubi can measure it
+  ([Q355](open-questions.md#for-the-user)). A click satisfies the media
+  settings, and never lifts the limit of 64 MiB.
 - When a room's timeline is first opened, kyubi asks the homeserver once
   for the room's members (`/members`, the SDK's `fetch_members`, since
   2026-12-16), so that a sender shows under their name and not their
@@ -1529,11 +1541,15 @@ endpoint for URLs posted in encrypted rooms".
 servers "MUST NOT send" them to others) are the default.
 `privacy.receipts.public` (room scope, default `false`) opts in to
 public receipts. Receipts are sent only from the focused panel's account
-(D11).
+(D11). Other people's public receipts arrive with the sync and are drawn
+as their avatars ([D185](architecture.md#decision-records)), fetched
+like every avatar under `privacy.media.autoload`: so an open room also
+fetches the avatars of people who read and never write.
 
 **Typing.** `privacy.typing.send` (room scope, default `false`). When it
 is on, typing notices still go only from the focused panel's account
-(D11).
+(D11). Showing who else is typing sends nothing
+([D186](architecture.md#decision-records)).
 
 **Presence.** matrix-sdk's sync presence defaults to online. kyubi calls
 `Client::set_presence(PresenceState::Offline, None, false)` before the
@@ -1811,7 +1827,7 @@ is open.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery, and the server facts read again on each account's own timer (`/capabilities` only for a key a module's gate names, none in this release; [Q235](open-questions.md#for-the-user)) | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: matrix-rust-sdk` (D23) in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
 | 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`). After a password login the onboarding client also gives the account a cross-signing identity if it has none, before the account's client starts (since 2026-12-02): device and one-time keys, a key query for the user, the cross-signing keys with the server's password challenge answered, and their signatures. The first key backup version is created by the account's client (row 1, since 2026-12-17) ([Cross-signing bootstrap](accounts-and-crypto.md#cross-signing-bootstrap)). A login that gave another user than the one typed is logged out again, before any of that is sent (since 2026-12-17, D96) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
-| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred) | account slot | account slot | proxy | direct | `privacy.media.autoload = joined` | D6 |
+| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn | account slot | account slot | proxy | direct | `privacy.media.autoload = joined` | D6 |
 | 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
 | 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)) | never opened: copy, QR code, paste back | never opened: copy, QR code, paste back | opened in the browser after a warning that it bypasses the proxy | opened in the browser | at login | P |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |

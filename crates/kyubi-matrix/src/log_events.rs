@@ -202,6 +202,10 @@ pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
 /// image kyubi decodes).
 pub const ACCOUNT_AVATAR: &str = "account.avatar";
+/// The preview of an image the UI asked for was loaded, held back or not
+/// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
+/// `failed` or `refused` (bytes that are no image kyubi decodes).
+pub const ACCOUNT_PREVIEW: &str = "account.preview";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -645,6 +649,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_AVATAR,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
     },

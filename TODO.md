@@ -1324,6 +1324,20 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The row readers' independent test (RD-2 to RD-6, component 78;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::readers`' specification functions (D77), in
+      `kyubi-ui`, written from
+      [D185](docs/architecture.md#decision-records): `readers_end` over
+      every pattern of up to eight drawn and undrawn rows against a walk
+      back from each row to the nearest drawn one, and `row_readers`
+      over random receipts, with few distinct times and some without
+      one, against the standard library's stable sort, with the number
+      of avatars for none to five readers. Done when it passes on the
+      proved bodies, fails on the frozen spec's stubs (`57675bb`), and
+      the row "Row readers" of that table says so.
+
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
       [D123, D124, D130](docs/architecture.md#decision-records)): the
@@ -1414,6 +1428,71 @@ What M6 built is under Done. What is left of the rules in
       ([D84](docs/architecture.md#decision-records)) over the
       misreadings and slips the ledger entry plans. Done when the
       mutation pass has run with each survivor fixed or explained.
+
+- [ ] Image previews, component 82 (PI-1 to PI-9;
+      [verification.md §82](docs/verification.md#82-image-previews)).
+      `kyubi-core::egress`'s `preview_fetch`, `preview_limit` and
+      `preview_over` were specified on 2026-12-21, audited twice by the
+      verus-auditor ([D89](docs/architecture.md#decision-records)), and
+      proved on 2026-12-22 (ledger entry "Image previews, verified").
+      The rule for a sender's thumbnail over 8 MiB was changed and
+      frozen again, audited and proved the same day (ledger entry "Image
+      previews, a large thumbnail comes first on a click, verified").
+      The actor asks the three functions beside `media_loads` since
+      2026-12-22 (`kyubi-matrix`'s `account/previews.rs`,
+      [D190](docs/architecture.md#decision-records)). Left: the
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The limits wait
+      for [Q355](docs/open-questions.md#for-the-user). Done when the
+      mutation pass has run with each survivor fixed or explained.
+
+- [ ] Declare the size and dimensions of the images kyubi sends.
+      `kyubi-matrix`'s `account/attachments.rs` passes no
+      `AttachmentConfig::info`, so matrix-sdk 0.20.1 writes an
+      `ImageInfo` with the MIME type alone (read 2026-12-21): the
+      receiver reserves no box for the image, and cannot tell a small
+      image from one too large to load unasked
+      ([verification.md §82](docs/verification.md#82-image-previews),
+      PI-3). Set `info.size`, `info.w` and `info.h` from the bytes that
+      are sent, after stripping and re-encoding; all three are ordinary
+      fields of the specification, so none names kyubi
+      ([D23](docs/architecture.md#decision-records)). Done when a test
+      reads the three from a sent image's event and they are those of
+      the uploaded file.
+
+- [ ] What the review of the image previews left (`shell-reviewer`,
+      2026-12-22; [D190](docs/architecture.md#decision-records)). The
+      tile of an image that was fetched and found too large still says
+      the size its sender declared, not the measured one: hand the
+      measured one to the window with the answer. And `kyubi-ui`'s
+      `workspace/previews.rs` decides over plain data which answer
+      replaces which, what a new sync asks again and what a click may
+      ask for (`answered`, `ask_again`, `insist`), as `avatars.rs` does:
+      D15 puts such rules in `kyubi-core`. Done when the tile says the
+      measured size, and both windows' rules are a verified step or an
+      exception class covers them.
+
+- [ ] The image preview's property test (PI-1 to PI-6, PI-8 and PI-9;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-matrix`, written from
+      plans/media.md and section 82's properties in prose without
+      reading `egress::preview`'s specification functions: every
+      combination of a pending upload or not, an encrypted image or not,
+      each kind of thumbnail, a click or not, and each size (undeclared,
+      0, 1, each limit and one byte either side of it, the largest
+      `u64`) for the image and for the thumbnail, the inputs built
+      through a `match` with no wildcard; and for each answer, the limit
+      of its body and what a body of each of those lengths over it
+      leaves, with a clicked preview never waiting for a click, and no
+      preview waiting for a click that would refuse the same body.
+      `tests/preview_rules.rs` holds such a test since 2026-12-22, which
+      fails on the frozen spec's stubs and passes on the proved bodies,
+      but the verus-prover wrote it, having read the specification
+      functions. Its expected values are of the rule before the second
+      freeze of 2026-12-22. Left: a second check by neither Verus role,
+      of the rule as it is now: that test rewritten, or checked against
+      the plan and section 82's prose. Done when that is recorded in the
+      test's header, its row in verification.md and the ledger.
 
 - [ ] The emoji presentation's property test (EP-1 to EP-6 and EP-8;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -4784,6 +4863,37 @@ What M6 built is under Done. What is left of the rules in
       `Accept` once the composer has a completion menu, and the twelve
       menus above once [Q271](docs/open-questions.md#for-the-user) is
       answered.
+
+- [ ] The composer's send decisions in the verified core. Three
+      decisions of [D180](docs/architecture.md#decision-records) are
+      made in `kyubi-matrix`'s shell over plain data, which D15 puts in
+      `kyubi-core`: `markdown::compose`, whether a draft goes out as
+      typed, formatted or not at all; `markdown::plain_text`, the `body`
+      with `[Spoiler]` for each hidden stretch, whose property is that
+      no text run under a spoiler node is named in it; and
+      `SendChecks::outgoing`'s reading of `composer.markdown`, as SA-11
+      reads `composer.confirm_send`. Found by the `shell-reviewer`
+      (2026-12-21). For the verus-specifier, then the auditor and the
+      prover. Done when the three are proved, the shell calls them, and
+      the ledger has their entry.
+
+- [ ] Markdown in a caption. An attachment's caption goes out as typed
+      (`kyubi_matrix::account::attachments`), while a message is read as
+      Markdown ([D180](docs/architecture.md#decision-records)), so
+      `||text||` in a caption is not hidden. AT-4 says the caption is
+      the event's `body`, which a caption with a spoiler could not keep.
+      Done when AT-4 says what a formatted caption's `body` and
+      `formatted_body` are, `composer.markdown` governs captions, and
+      the review dialog's field is coloured as the composer is.
+
+- [ ] Spoilers that span paragraphs, and a spoiler's reason. A
+      `||spoiler||` with an empty line inside is sent as typed, bars and
+      hidden text included; only the missing colour in the composer
+      warns of it ([D180](docs/architecture.md#decision-records)). There
+      is no way to type a reason, which Matrix's `data-mx-spoiler` can
+      carry. Done when a spoiler over several paragraphs is hidden in
+      each, or its message is refused, and the owner has said whether a
+      reason is wanted and how it is typed.
 
 - [ ] The composer's send key setting. `composer.send_key` (room scope,
       `enter` or `ctrl-enter`,
@@ -10532,14 +10642,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       lock teardown, and opaque SQLite files on disk.
 
 - [ ] Images in the timeline, at least as previews (the owner,
-      2026-12-18). No media but avatars is fetched yet; the item
-      "Previews and media ask the core first" gates every fetch on
-      `media_loads`. Intended outcome: an image message shows a
-      thumbnail (decoded off the UI thread, passed to `img()` as bytes,
-      never a URL), held back as `privacy.media.autoload` and Q160 say,
-      opening in the media viewer (`timeline::OpenPrimary`). Done when a
-      view test shows a test image's thumbnail, and its placeholder when
-      loads are off.
+      2026-12-18). *Previews built 2026-12-22*
+      ([D190](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#image-previews)): an
+      image message shows its thumbnail, or a tile that says why not,
+      with `privacy.media.autoload` and Q160 asked through
+      `media_loads`; tested by `kyubi-ui`'s `view_tests/previews.rs` and
+      `kyubi-matrix`'s `tests/previews.rs`. Left: opening an image in
+      the media viewer (`timeline::OpenPrimary`), images in rows only
+      the key pool could decrypt (their rows carry no source), a click
+      on the tile in thread and event panels, and animation. Done when
+      the viewer opens a test image and each of the others is built or
+      ruled out.
 
 - [ ] Write the media design (the owner, 2026-12-18) as a design
       document, raising Q-numbers for what it cannot settle (first step
@@ -10717,6 +10831,27 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Markdown in the composer
+      ([D180](docs/architecture.md#decision-records)). Done 2026-12-21:
+      messages, replies and thread replies are read as Markdown
+      (`kyubi_matrix::markdown`, `comrak`) and sent with a
+      `formatted_body` written from what the verified sanitizer keeps;
+      `||spoiler||`, `-#` and `__underline__` are read; a hidden text
+      never stands in `body`; both composers colour the draft as it is
+      typed (`workspace/composer_marks.rs`); `composer.markdown` (room
+      scope, on) turns it off. Tested: `markdown::tests` (examples, and
+      properties over generated drafts: no hidden text in `body`, no
+      word lost, marks on character boundaries), the fuzz target
+      `composer_markdown`, the actor's reading of the setting
+      (`it::send_as`), the requests a started account makes for a
+      message, a reply and a thread reply (`it::actor_timelines`), a
+      message between two accounts (`kyubi-e2e`'s `send_as`), a round
+      trip through the timeline's parser and sanitizer
+      (`rich_text_tests`), and
+      `view_tests::composer::markdown_is_coloured_as_it_is_typed`. Both
+      composers grow with the draft up to ten lines
+      (`a_composer_grows_with_its_draft`).
+
 - [x] The log viewer as a table of unredacted records
       ([D155](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#logviewer)). Done
@@ -10780,6 +10915,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       bound later), `tests/core/interface_zoom.rs` (the property test
       ZM-1 to ZM-5 asked for, which fails on the spec's stub), and
       `keymap::tests`.
+
+- [x] Read receipts as avatars and who is typing
+      ([D185, D186](docs/architecture.md#decision-records)). Done
+      2026-12-21: rooms and threads draw the avatars of those who have
+      read up to a row under its time, in a column every row keeps free,
+      and a timeline names the people typing above its composer.
+      `kyubi-core::readers` (component 78, RD-2 to RD-7) says who stands
+      where and is proved; automation protocol 38 has both numbers.
+      Tested: `kyubi-matrix`'s `tests/readers.rs` (one place a person, a
+      changed name, the sorting by thread, typing until the timeline
+      closes) and `kyubi-ui`'s `view_tests::readers`, `row_readers` and
+      `typing` (the column under the time at two widths, no row or
+      composer moved, no user ID said). The independent test of the core
+      is open under *Verified core*, and the "New messages" line is
+      [Q470](docs/open-questions.md#for-the-user).
 
 - [x] A message's `details` collapsed until opened
       ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:

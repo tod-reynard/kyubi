@@ -41,8 +41,14 @@ impl AccountHandle for Quiet {
     }
 }
 
+fn quiet() -> Arc<dyn AccountHandle> {
+    Arc::new(Quiet {
+        acct: AcctId::new_random(),
+    })
+}
+
 /// A message with `html` as its body and `body` as its plain text.
-fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
+pub(super) fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
     TimelineRow {
         time: None,
         key: RowKey(key),
@@ -62,6 +68,7 @@ fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
             shield: Shield::None,
             html: Some(Arc::from(html)),
             caption_html: None,
+            image: None,
             utd: None,
         })),
         fallback: None,
@@ -73,16 +80,21 @@ fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 
 /// Draws the window once, as a frame would.
-fn draw(cx: &mut VisualTestContext) {
+pub(super) fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
 }
 
 /// What the focused timeline's snapshot says of row `key`'s rich text.
-fn rich(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, key: u64) -> Option<RichSnap> {
+pub(super) fn rich(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    key: u64,
+) -> Option<RichSnap> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         match ws.panel_model(ws.layout.focused_panel(), cx) {
@@ -94,7 +106,7 @@ fn rich(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, key: u64) -> 
     })
 }
 
-fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string))
 }
 
@@ -108,6 +120,7 @@ fn shown(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext,
     let long = "a".repeat(70_000);
     shown_with(
         cx,
+        quiet(),
         vec![
             html_row(6, &long, &format!("<p>{long}</p>")),
             html_row(
@@ -120,17 +133,16 @@ fn shown(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext,
     )
 }
 
-/// Room 1 open in a timeline panel with `rows`, row `selected` selected.
-fn shown_with(
+/// Room 1 of `handle`'s account open in a timeline panel with `rows`, row
+/// `selected` selected.
+pub(super) fn shown_with(
     cx: &mut TestAppContext,
+    handle: Arc<dyn AccountHandle>,
     rows: Vec<TimelineRow>,
     selected: u64,
 ) -> (Entity<Workspace>, &mut VisualTestContext, u64) {
     // A run before this one, on the same thread, left its parses behind.
     super::super::rich_rows::forget_prepared();
-    let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
-        acct: AcctId::new_random(),
-    });
     let (workspace, cx) = workspace(cx, handle);
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
@@ -173,6 +185,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         rich(&workspace, cx, 5),
         Some(RichSnap {
             shortened: false,
+            image: None,
             spoilers: Some("masked"),
             details: Vec::new(),
         })
@@ -181,6 +194,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         rich(&workspace, cx, 6),
         Some(RichSnap {
             shortened: true,
+            image: None,
             spoilers: None,
             details: Vec::new(),
         })
@@ -309,6 +323,7 @@ fn details(
 fn details_open_and_close(cx: &mut TestAppContext) {
     let (workspace, cx, panel) = shown_with(
         cx,
+        quiet(),
         vec![
             html_row(8, "plain", "<p>plain</p>"),
             html_row(

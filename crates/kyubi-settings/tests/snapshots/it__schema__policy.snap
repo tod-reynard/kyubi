@@ -478,6 +478,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "composer.markdown": {
+      "type": "boolean",
+      "title": "Markdown",
+      "description": "Read what you write as Markdown: bold, ||spoiler||, -# small\nand the rest is coloured as you type and sent as formatting. When off,\nmessages go out exactly as typed.",
+      "markdownDescription": "Read what you write as Markdown: `**bold**`, `||spoiler||`, `-# small`\nand the rest is coloured as you type and sent as formatting. When off,\nmessages go out exactly as typed.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "composer.send_key": {
       "description": "The key that sends the message you are writing.",
       "type": "string",
@@ -2154,6 +2164,16 @@ expression: s
           "title": "Confirm before sending",
           "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "default": "never",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "markdown": {
+          "type": "boolean",
+          "title": "Markdown",
+          "description": "Read what you write as Markdown: bold, ||spoiler||, -# small\nand the rest is coloured as you type and sent as formatting. When off,\nmessages go out exactly as typed.",
+          "markdownDescription": "Read what you write as Markdown: `**bold**`, `||spoiler||`, `-# small`\nand the rest is coloured as you type and sent as formatting. When off,\nmessages go out exactly as typed.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

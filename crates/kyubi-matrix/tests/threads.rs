@@ -24,6 +24,7 @@ use kyubi_matrix::account::threads::{
 };
 use kyubi_matrix::storage::{AcctId, FileStore, StoreKey};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::events::{AnySyncTimelineEvent, AnyTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, event_id, owned_event_id, room_id, user_id};
@@ -409,7 +410,11 @@ async fn an_unknown_thread_is_refused() {
         .check(&a.client, &a.keys, send_as, checked, target)
         .await
         .expect("the account's own send in its joined room");
-    a.threads.command(command, |_| None, Some(permit)).await;
+    let send = Some((
+        permit,
+        RoomMessageEventContentWithoutRelation::text_plain("hello"),
+    ));
+    a.threads.command(command, |_| None, send).await;
     assert!(matches!(answer.await, Ok(Err(ThreadError::NotOpen))));
     a.threads.stop();
 }

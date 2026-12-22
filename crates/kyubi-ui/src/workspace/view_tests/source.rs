@@ -52,6 +52,7 @@ pub(super) fn message(key: u64) -> TimelineRow {
             shield: Shield::Grey("UnverifiedIdentity"),
             html: None,
             caption_html: None,
+            image: None,
             utd: None,
         })),
         fallback: None,
@@ -63,6 +64,7 @@ pub(super) fn message(key: u64) -> TimelineRow {
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 
@@ -80,6 +82,7 @@ pub(super) fn unknown(key: u64) -> TimelineRow {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            image: None,
             utd: None,
         })),
         ..message(key)
@@ -341,6 +344,7 @@ fn a_plain_row_s_source_asks_nothing(cx: &mut TestAppContext) {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            image: None,
             utd: None,
         })),
         ..message(6)
