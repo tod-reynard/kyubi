@@ -707,8 +707,9 @@ fn is_same_server(a: &UrlParts, b: &UrlParts) -> (r: bool)
     }
 }
 
-/// Whether the homeserver is one of the harness homeservers.
-fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: bool)
+/// Whether the homeserver is one of the harness homeservers. The automation
+/// gate asks it too (AG-1), so that it and NP-1 read one allowlist one way.
+pub(crate) fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: bool)
     ensures
         r == on_harness(homeserver@, harness_model(harness@)),
 {

@@ -43099,6 +43099,95 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   answer has one arm. `kyubi-ui`'s `listed_facts` still passes `Joined`
   for every row (verification.md §14).
 
+### 2026-12-22, Five specifications that hid live bugs, not verified
+
+- **Component and properties**: amendments to four components, after
+  Fable's second look
+  ([2026-12-19](audits/2026-12-19-fable-second-look.md)):
+  [2. Settings resolver](verification.md#2-settings-resolver), SR-19
+  (`homeserver_previews`, `homeserver_invite_avatars`; HS2-1, bug B61);
+  [10. Notification decision](verification.md#10-notification-decision),
+  NT-4, NT-15 and the new NT-25 (`decide_notification`, `posted_text`;
+  HS10-1, HS10-2 and HS10-3, bug B63);
+  [19. Data root and the automation gate](verification.md#19-data-root-and-the-automation-gate),
+  AG-1 and AG-8 (`automation_may_start`, `may_reveal`, `reveals`; HS19-1
+  and HS19-3, bugs B58 and B64); and
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-8
+  and the new ST-18 (`state_key_action`; HS20-1, bug B65). Bodies that
+  the change makes wrong are stubs, and new lemmas have empty bodies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, by the
+  session that also changes the shell (Claude Code harness), at a
+  reasoning-effort setting of 8. No switch of model.
+
+- **Size**: the diff of the specification is the measure; the proof's
+  entry gives the final one.
+
+- **Effort**: one session. A focused run of the six modules touched
+  (`dirs`, `storage`, `notify`, `notify::report`, `settings::media`,
+  `network`) gave 229 verified and 13 errors, each a postcondition of a
+  stub, of the permit's `reveals` or of a new lemma with an empty body.
+  No statement was seen to be false; what the 13 hide the proof will
+  tell.
+
+- **Exec bugs a failed proof exposed**: none; the five were found by
+  reading, on 2026-12-19.
+
+- **Second statements**: SR-19, literal clauses for each of the four
+  places and fourteen cases in values. NT-4, clauses over the two
+  numbers and a lemma in values. NT-15, a lemma that each account's own
+  flag decides. NT-25, two clauses of `posted_text`, a relation between
+  two windows and ten titles in values. AG-1, a clause over
+  `same_server`, a lemma that ties the gate to NP-1, and eleven
+  spellings in values. ST-18, a literal clause and a lemma that composes
+  it with ST-3.
+
+- **Mutants**: planned, not run: `NotText` or `Unread` passing to the
+  next event; `Unread` as `on`; the global event asked before the
+  room's; `same` comparing the ID alone, or the room alone, in the body
+  and in the specification together; the shared title taking the drawn
+  name; the title of one account on the desktop taking the label; every
+  name hidden when one account hides its own; the gate comparing host
+  alone, or skipping a homeserver that is `None`; `reveals` answering
+  for `StatusText` under a permit for `Text`; `Refuse` answered in a
+  keyring run, or `SetAsideRegistry` in a fixture run.
+
+- **Second check**: none yet. The tests by their callers come with the
+  shell's change; what stays owed is in `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `84d05496` was audited by the verus-auditor (Fable
+  5.2) before the proof (D89), by reasoning on values. No clause or
+  lemma was false and no contract let its bug through. Five findings,
+  all answered in the commit after it. NT-25 gave one account whose user
+  ID is not known an empty title where D96 has its label stand in: the
+  specification is corrected, with a tenth title in values. §10's
+  *Not proved* did not say that two events need two tags, and §2's not
+  what the shell passes for each kind of read: both are added, and a
+  content that is no object counts as `Unread`. Step 3 of "When the
+  endpoint asks" still sent the text without a permit: corrected. Q630
+  now quotes the specification's sentence on room account data that is
+  not available.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's conversions, in the *Not proved*
+  paragraphs of the four sections.
+
+- **Notes**: public signatures change, so the workspace does not build
+  until the shell's callers change with the proof. One reading is for
+  the owner, [Q630](open-questions.md#for-the-user).
+
 ### 2026-12-22, Settings resolver (what could not be read), not verified
 
 - **Component and properties**:

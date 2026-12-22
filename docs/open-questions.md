@@ -4495,6 +4495,24 @@ document in brackets at the end of an entry is the one that raised it.
   not again until the user has looked, and only where the account's
   notifications are on. Not built until answered.
 
+- **Q630. A media preview setting that could not be read.** (Raised
+  2026-12-22 by the repair of SR-19.) The specification says that a
+  value a client does not recognise counts as `off`, and that an absent
+  one passes to the global event and then to `on`. It does not speak of
+  an event the client asked its store for and got an error, or whose
+  content is no JSON object. The nearest it says is "Where room account
+  data is not available to the client, such as for rooms the user has
+  been invited to but has not joined, clients MUST use the global
+  account data event alone"
+  ([spec main](https://github.com/matrix-org/matrix-spec/blob/main/content/client-server-api/modules/media_preview_config.md),
+  read 2026-12-22), which can be read as (b) for the room's event alone.
+  Choose: (a) such an event counts as `off` for the setting, so nothing
+  loads by itself until it can be read, which is what SR-19 gives
+  ([verification.md §2](verification.md#2-settings-resolver)); or (b) it
+  counts as absent. The recommendation is (a): the user may have turned
+  previews off in the event that failed, and a click still loads the
+  image. [configuration.md, m.media_preview_config]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
