@@ -48,7 +48,9 @@
 //! settings editor: which settings it lists under a query, and which scope a
 //! setting is set in ([`settings_search`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
-//! their order and how many are avatars ([`readers`]).
+//! their order and how many are avatars ([`readers`]). For the messages of a
+//! timeline: which are drawn without their sender's name and avatar, under
+//! the message of the same person above them ([`message_heads`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -127,6 +129,8 @@ pub mod log_order;
 pub mod logs;
 
 pub mod members;
+
+pub mod message_heads;
 
 pub mod navigator;
 

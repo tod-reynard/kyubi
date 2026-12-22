@@ -5581,3 +5581,25 @@ impl fmt::Debug for crate::readers::Readers {
             .finish()
     }
 }
+
+// A message, as its head reads it (MH-2). Its time says when somebody wrote:
+// whether there is one is printed, never the time.
+impl fmt::Debug for crate::message_heads::Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Message")
+            .field("sender", &self.sender)
+            .field("look", &self.look)
+            .field("timed", &self.sent_at.is_some())
+            .field("replies", &self.replies)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::message_heads::Row {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Row")
+            .field("drawn", &self.drawn)
+            .field("message", &self.message)
+            .finish()
+    }
+}
