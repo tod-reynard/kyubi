@@ -8,15 +8,19 @@
 //! entry. The order for a query is the one `kyubi_core::keys::rank` gives
 //! (KT-9 to KT-11); the shell only case-folds the strings (EX-3) and
 //! dispatches the chosen action.
+//!
+//! The same list, field and keys are the quick switcher's (D370), over the
+//! places `workspace/switcher.rs` gathers and in the order
+//! `kyubi_core::switcher` gives.
 
 pub(crate) mod catalogue;
 
 use std::ops::Range;
 
 use gpui::{
-    Action, AnyElement, App, Context, Entity, FocusHandle, Focusable, IntoElement,
+    Action, AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Focusable, IntoElement,
     KeyBindingContextPredicate, KeyContext, ParentElement, Render, Role, ScrollStrategy,
-    SharedString, Styled, Subscription, UniformListScrollHandle, WeakEntity, Window, div,
+    SharedString, Stateful, Styled, Subscription, UniformListScrollHandle, WeakEntity, Window, div,
     prelude::*, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
@@ -24,10 +28,12 @@ use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use crate::a11y::Pressable as _;
 use crate::accounts::{self, Text};
 use crate::actions::{self, RegionArg, Side};
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::features::{self, PaletteOffer};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::workspace::Workspace;
+use crate::workspace::key_tip::key_cap;
+use crate::workspace::switcher::{Destination, How, Places};
 use catalogue::Row;
 use kyubi_core::appearance::ThemeMode;
 
@@ -39,6 +45,14 @@ const IN_VIEW: f32 = 12.;
 
 /// What the palette says when nothing it lists has the query in it.
 const NOTHING: &str = "Nothing here matches";
+
+/// What the switcher does with the chosen place, by its key, in the words
+/// under its list.
+const WAYS: [(How, &str); 3] = [
+    (How::Here, "go there"),
+    (How::Tab, "keep in a tab"),
+    (How::Right, "open beside"),
+];
 
 /// One action the palette offers.
 struct Entry {
@@ -101,6 +115,8 @@ pub enum Listing {
     /// The common reactions, each the `timeline::React` that sends it
     /// (`timeline::PickReaction`).
     Reactions,
+    /// The places to go to (`switcher::Open`).
+    Places,
 }
 
 impl Listing {
@@ -109,6 +125,7 @@ impl Listing {
         match self {
             Self::Actions => "What do you want to do?",
             Self::Reactions => "Pick a reaction",
+            Self::Places => "Go to a room, a space or a view",
         }
     }
 
@@ -117,6 +134,31 @@ impl Listing {
         match self {
             Self::Actions => "Filter actions",
             Self::Reactions => "Filter reactions",
+            Self::Places => "Filter places",
+        }
+    }
+
+    /// The dialog's accessible label.
+    fn title(self) -> &'static str {
+        match self {
+            Self::Actions | Self::Reactions => "Command palette",
+            Self::Places => "Quick switcher",
+        }
+    }
+
+    /// Its list's accessible label.
+    fn list(self) -> &'static str {
+        match self {
+            Self::Actions | Self::Reactions => "Actions",
+            Self::Places => "Places",
+        }
+    }
+
+    /// The key context, by which the switcher has keys of its own.
+    fn key_context(self) -> &'static str {
+        match self {
+            Self::Actions | Self::Reactions => "Palette mode=commands",
+            Self::Places => "Palette mode=switcher",
         }
     }
 }
@@ -196,6 +238,8 @@ pub struct Offer {
     pub query: Option<String>,
     /// What it lists.
     pub listing: Listing,
+    /// The places, for [`Listing::Places`]; empty for the others.
+    pub(crate) places: Places,
     /// The accounts of the navigator's rail.
     pub accounts: Vec<(usize, Text)>,
     /// The one of them the navigator browses.
@@ -306,9 +350,12 @@ fn commands(offer: &Offer, window: &Window, cx: &App) -> Vec<Entry> {
 /// The open palette.
 pub struct Palette {
     workspace: WeakEntity<Workspace>,
+    listing: Listing,
     input: Entity<InputState>,
     entries: Vec<Entry>,
-    /// Indices into `entries`, in the core's order.
+    places: Places,
+    /// Indices into `entries`, or into `places` for [`Listing::Places`], in
+    /// the core's order.
     order: Vec<usize>,
     /// The place in `order` of the entry `enter` runs.
     selected: usize,
@@ -329,17 +376,24 @@ pub(crate) fn fold(text: &str) -> Vec<u32> {
         .collect()
 }
 
+/// The accessibility ID of a place's entry (ui-and-keyboard.md,
+/// Accessibility).
+fn place_id(to: Destination) -> String {
+    format!("kyubi.switcher.item.{}", to.name())
+}
+
 impl Palette {
     /// Opens the palette over `workspace`, with what the workspace offers
     /// (`offer`). The offer is passed in because the workspace opens the
     /// palette from its own action handler, while GPUI holds it for update.
     pub fn new(
         workspace: WeakEntity<Workspace>,
-        offer: &Offer,
+        mut offer: Offer,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let listing = offer.listing;
+        let places = std::mem::take(&mut offer.places);
         let input = cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder(listing.placeholder());
             state.set_accessibility(
@@ -354,8 +408,9 @@ impl Palette {
             state
         });
         let entries = match listing {
-            Listing::Actions => commands(offer, window, cx),
+            Listing::Actions => commands(&offer, window, cx),
             Listing::Reactions => reactions(),
+            Listing::Places => Vec::new(),
         };
         let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
@@ -366,8 +421,10 @@ impl Palette {
         let back = window.focused(cx);
         let mut this = Self {
             workspace,
+            listing,
             input,
             entries,
+            places,
             order: Vec::new(),
             selected: 0,
             scroll: UniformListScrollHandle::new(),
@@ -377,6 +434,11 @@ impl Palette {
         };
         this.refilter(cx);
         this
+    }
+
+    /// What it lists.
+    pub(crate) fn listing(&self) -> Listing {
+        self.listing
     }
 
     /// The names of the actions the palette lists, once for each entry.
@@ -412,8 +474,10 @@ impl Palette {
     pub(crate) fn shown_ids(&self) -> Vec<String> {
         self.order
             .iter()
-            .filter_map(|i| self.entries.get(*i))
-            .map(Entry::accessibility_id)
+            .filter_map(|i| match self.listing {
+                Listing::Places => self.places.get(*i).map(place_id),
+                _ => self.entries.get(*i).map(Entry::accessibility_id),
+            })
             .collect()
     }
 
@@ -422,8 +486,23 @@ impl Palette {
     pub(crate) fn shown_titles(&self) -> Vec<String> {
         self.order
             .iter()
-            .filter_map(|i| self.entries.get(*i))
-            .map(|e| e.title.label.clone())
+            .filter_map(|i| match self.listing {
+                Listing::Places => self.places.title(*i),
+                _ => self.entries.get(*i).map(|e| &e.title),
+            })
+            .map(|title| title.label.clone())
+            .collect()
+    }
+
+    /// What a screen reader says of each place listed.
+    #[cfg(test)]
+    pub(crate) fn place_labels(&self, workspace: &Workspace) -> Vec<String> {
+        self.order
+            .iter()
+            .filter_map(|i| {
+                let (to, title) = (self.places.get(*i)?, self.places.title(*i)?);
+                Some(workspace.place_label(to, title))
+            })
             .collect()
     }
 
@@ -441,9 +520,13 @@ impl Palette {
     }
 
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
-        let query = fold(&self.input.read(cx).value());
-        let folded: Vec<Vec<u32>> = self.entries.iter().map(|e| e.folded.clone()).collect();
-        self.order = kyubi_core::keys::rank(&query, &folded);
+        let query = self.input.read(cx).value();
+        self.order = if self.listing == Listing::Places {
+            self.places.order(&query)
+        } else {
+            let folded: Vec<Vec<u32>> = self.entries.iter().map(|e| e.folded.clone()).collect();
+            kyubi_core::keys::rank(&fold(&query), &folded)
+        };
         self.select(0, cx);
     }
 
@@ -461,7 +544,26 @@ impl Palette {
         }
     }
 
+    /// Goes to the selected place as `how` says, once the switcher is
+    /// closed. With nothing listed it stays open, so that a query that
+    /// finds nothing can be mended.
+    fn go(&mut self, how: How, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let chosen = self
+            .order
+            .get(self.selected)
+            .and_then(|i| self.places.get(*i));
+        if let (Some(to), Some(workspace)) = (chosen, self.workspace.upgrade()) {
+            workspace.update(cx, |w, cx| {
+                w.close_palette(window, cx);
+                w.go_to(to, how, window, cx);
+            });
+        }
+    }
+
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.listing == Listing::Places {
+            return self.go(How::Here, window, cx);
+        }
         let chosen = self
             .order
             .get(self.selected)
@@ -489,39 +591,39 @@ impl Palette {
         self.select(at, cx);
     }
 
-    /// The entry at place `row` of the listed ones, as it is drawn.
-    fn render_entry(
+    /// A row of the list at place `row`: `id`, `label` and `description` for
+    /// the accessibility tree, and what a press on it does.
+    fn row(
         &self,
         row: usize,
-        window: &Window,
+        id: String,
+        label: String,
+        description: Option<&'static str>,
         cx: &Context<'_, Self>,
-    ) -> Option<AnyElement> {
+    ) -> Stateful<Div> {
         let t = &self.tokens;
-        let entry = self.order.get(row).and_then(|i| self.entries.get(*i))?;
         let selected = row == self.selected;
         let palette = cx.entity().downgrade();
-        // The binding in force where the action will run, so a screen
-        // reader can say it; none for an unbound action.
-        let keys = self
-            .back
-            .as_ref()
-            .and_then(|back| crate::a11y::shortcut(entry.action.as_ref(), back, window, cx));
-        let drawn = div()
+        div()
             .id(SharedString::from(format!("palette-entry-{row}")))
             .role(Role::ListBoxOption)
-            .aria_label(entry.title.label.clone())
-            .aria_description(entry.action.name())
+            .aria_label(label)
+            .when_some(description, StatefulInteractiveElement::aria_description)
             .aria_selected(selected)
             .aria_position_in_set(row + 1)
             .aria_size_of_set(self.order.len())
-            .when_some(keys.clone(), StatefulInteractiveElement::aria_keyshortcuts)
             // A click runs the entry as enter does: the palette closes and
-            // the action is dispatched.
+            // the action is dispatched, or the place is gone to with the
+            // modifiers `enter` takes.
             .pressable(
-                entry.accessibility_id(),
-                cx.listener(move |this, _, window, cx| {
+                id,
+                cx.listener(move |this, event: &ClickEvent, window, cx| {
                     this.selected = row;
-                    this.confirm(window, cx);
+                    if this.listing == Listing::Places {
+                        this.go(How::of_click(event, cx), window, cx);
+                    } else {
+                        this.confirm(window, cx);
+                    }
                 }),
             )
             // So does the accessibility Click (UIA SelectionItem Select on
@@ -546,6 +648,125 @@ impl Palette {
             .cursor_pointer()
             .when(selected, |d| d.bg(t.selection))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+    }
+
+    /// The place at place `row` of the listed ones, as it is drawn.
+    fn render_place(&self, row: usize, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let index = *self.order.get(row)?;
+        let (to, title) = (self.places.get(index)?, self.places.title(index)?);
+        let workspace = self.workspace.upgrade()?;
+        let ws = workspace.read(cx);
+        let id = place_id(to);
+        let drawn = self
+            .row(row, id, ws.place_label(to, title), None, cx)
+            .child(ws.render_place(&self.places, to, title));
+        Some(drawn.into_any_element())
+    }
+
+    /// The keys of the ways to open a place, as the keymap in force has them
+    /// where the field was drawn last.
+    fn ways(&self, window: &Window, cx: &App) -> Vec<(SharedString, &'static str)> {
+        let field = self.input.read(cx).focus_handle(cx);
+        WAYS.iter()
+            .filter_map(|(how, what)| {
+                let keys = crate::a11y::shortcut(how.action().as_ref(), &field, window, cx)?;
+                Some((keys, *what))
+            })
+            .collect()
+    }
+
+    /// The keys under the switcher's list. The first frame that shows it was
+    /// drawn after one that had no field to find them from, so they are read
+    /// once more when it is drawn, and the next frame shows them (B313).
+    fn render_ways(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Div {
+        let ways = self.ways(window, cx);
+        let drawn = ways.clone();
+        cx.defer_in(window, move |this, window, cx| {
+            if this.ways(window, cx) != drawn {
+                cx.notify();
+            }
+        });
+        let t = &self.tokens;
+        let narrow = [("#", "rooms"), ("@", "direct messages")];
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .flex_wrap()
+            .gap_x(scaled(14.))
+            .gap_y(scaled(4.))
+            .px(scaled(9.))
+            .pt(scaled(6.))
+            .pb(scaled(2.))
+            .border_t_1()
+            .border_color(t.divider)
+            .text_size(scaled(11.))
+            .text_color(t.text_muted)
+            .children(
+                ways.into_iter()
+                    .chain(narrow.map(|(key, what)| (key.into(), what)))
+                    .map(|(keys, what)| {
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(scaled(6.))
+                            .child(key_cap(t, &keys))
+                            .child(what)
+                    }),
+            )
+    }
+
+    /// The binding in force where the action listed at `row` will run, so a
+    /// screen reader can say it; none for an unbound action.
+    fn entry_keys(&self, row: usize, window: &Window, cx: &App) -> Option<SharedString> {
+        let entry = self.order.get(row).and_then(|i| self.entries.get(*i))?;
+        crate::a11y::shortcut(entry.action.as_ref(), self.back.as_ref()?, window, cx)
+    }
+
+    /// Draws the entries at `rows`, and reads their keys again once the frame
+    /// is drawn: what had the focus before the palette may have closed behind
+    /// it, and the frame these keys are found in then still had it (B315).
+    fn render_entries(
+        &self,
+        rows: Range<usize>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<AnyElement> {
+        let keys = |this: &Self, rows: Range<usize>, window: &Window, cx: &App| {
+            rows.map(|row| this.entry_keys(row, window, cx))
+                .collect::<Vec<_>>()
+        };
+        if self.listing == Listing::Actions {
+            let (drawn, again) = (keys(self, rows.clone(), window, cx), rows.clone());
+            cx.defer_in(window, move |this, window, cx| {
+                if keys(this, again, window, cx) != drawn {
+                    cx.notify();
+                }
+            });
+        }
+        rows.filter_map(|row| self.render_entry(row, window, cx))
+            .collect()
+    }
+
+    /// The entry at place `row` of the listed ones, as it is drawn.
+    fn render_entry(
+        &self,
+        row: usize,
+        window: &Window,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        if self.listing == Listing::Places {
+            return self.render_place(row, cx);
+        }
+        let t = &self.tokens;
+        let entry = self.order.get(row).and_then(|i| self.entries.get(*i))?;
+        let keys = self.entry_keys(row, window, cx);
+        let label = entry.title.label.clone();
+        let name = entry.action.name();
+        let drawn = self
+            .row(row, entry.accessibility_id(), label, Some(name), cx)
+            .when_some(keys.clone(), StatefulInteractiveElement::aria_keyshortcuts)
             .child(
                 div()
                     .flex_1()
@@ -561,19 +782,7 @@ impl Palette {
                     .text_color(t.text_muted)
                     .child(entry.group),
             )
-            .children(keys.map(|keys| {
-                div()
-                    .flex_none()
-                    .px(scaled(5.))
-                    .rounded(scaled(3.))
-                    .border_1()
-                    .border_color(t.divider)
-                    .bg(t.surface_raised)
-                    .font_family(MONO)
-                    .text_size(scaled(10.5))
-                    .text_color(t.text_muted)
-                    .child(keys)
-            }));
+            .children(keys.map(|keys| key_cap(t, &keys)));
         Some(drawn.into_any_element())
     }
 }
@@ -593,9 +802,7 @@ impl Render for Palette {
             "palette-rows",
             listed,
             cx.processor(|this: &mut Self, range: Range<usize>, window, cx| {
-                range
-                    .filter_map(|row| this.render_entry(row, window, cx))
-                    .collect::<Vec<_>>()
+                this.render_entries(range, window, cx)
             }),
         )
         .track_scroll(&self.scroll)
@@ -623,9 +830,9 @@ impl Render for Palette {
         div()
             .id("palette")
             .role(Role::Dialog)
-            .aria_label("Command palette")
+            .aria_label(self.listing.title())
             .accessibility_id("kyubi.palette")
-            .key_context("Palette mode=commands")
+            .key_context(self.listing.key_context())
             .absolute()
             .child(crate::paint::overlay_mark())
             .debug_selector(|| "palette".to_owned())
@@ -660,6 +867,21 @@ impl Render for Palette {
                 cx.listener(|this, _: &actions::palette::Confirm, w, cx| this.confirm(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::palette::Close, w, cx| this.close(w, cx)))
+            .when(self.listing == Listing::Places, |d| {
+                d.on_action(cx.listener(|this, _: &actions::switcher::OpenTab, w, cx| {
+                    this.go(How::Tab, w, cx);
+                }))
+                .on_action(
+                    cx.listener(|this, _: &actions::switcher::OpenRight, w, cx| {
+                        this.go(How::Right, w, cx);
+                    }),
+                )
+                .on_action(cx.listener(
+                    |this, _: &actions::switcher::OpenBelow, w, cx| {
+                        this.go(How::Below, w, cx);
+                    },
+                ))
+            })
             .child(
                 div()
                     .h(scaled(34.))
@@ -679,11 +901,14 @@ impl Render for Palette {
                     .id("palette-entries")
                     .min_h_0()
                     .role(Role::ListBox)
-                    .aria_label("Actions")
+                    .aria_label(self.listing.list())
                     .flex()
                     .flex_col()
                     .child(rows),
             )
             .children(nothing)
+            .when(self.listing == Listing::Places, |d| {
+                d.child(self.render_ways(window, cx))
+            })
     }
 }

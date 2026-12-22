@@ -91,6 +91,10 @@ impl MemoryStore {
 }
 
 impl SecretStore for MemoryStore {
+    fn kind(&self) -> kyubi_core::storage::SecretStore {
+        kyubi_core::storage::SecretStore::OsKeyring
+    }
+
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
         *self
             .reads
@@ -1285,6 +1289,10 @@ struct Gated {
 }
 
 impl SecretStore for Gated {
+    fn kind(&self) -> kyubi_core::storage::SecretStore {
+        kyubi_core::storage::SecretStore::OsKeyring
+    }
+
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
         let keys = matches!(name, SecretName::StoreKey(_) | SecretName::Session(_));
         if keys && !self.let_go.swap(true, std::sync::atomic::Ordering::SeqCst) {

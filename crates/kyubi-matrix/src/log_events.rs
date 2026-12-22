@@ -57,6 +57,11 @@ pub const ACCOUNT_TIMELINE_CLOSED: &str = "account.timeline_closed";
 /// A watched room's room-scope settings were resolved (D54); `keys` is how
 /// many.
 pub const ACCOUNT_ROOM_SETTINGS: &str = "account.room_settings";
+/// The account's sealed room settings were read (D146); `outcome` is
+/// `missing`, `read` or `unread`.
+pub const ACCOUNT_ROOMS_READ: &str = "account.rooms_read";
+/// The account's sealed room settings were written, or could not be.
+pub const ACCOUNT_ROOMS_WRITTEN: &str = "account.rooms_written";
 /// A message could not be queued.
 pub const ACCOUNT_SEND_FAILED: &str = "account.send_failed";
 /// A verification flow moved on; `step` is its step's name.
@@ -208,6 +213,16 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// A message's file was fetched to be saved, or not; `outcome` is
+/// `fetched`, `held` (by the room's media settings) or `failed`.
+pub const ACCOUNT_FILE: &str = "account.file";
+/// A fetched file was written where the user chose, or not; `outcome` is
+/// `saved`, `unmarked` (saved, without the system's mark of a file from the
+/// internet), `exists`, `no_folder`, `not_allowed`, `full` or `failed`.
+pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
+/// An image was fetched for the media viewer, or not; `outcome` is as
+/// `account.preview`'s.
+pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -234,6 +249,10 @@ pub const ACCOUNT_LINK_CHAT_STARTED: &str = "account.link_chat_started";
 /// The user created a room or a space from the navigator (D177); `space`
 /// says which, `outcome` is `created` or why it is not.
 pub const ACCOUNT_ROOM_CREATED: &str = "account.room_created";
+/// The user answered an invitation, asked to leave a room or withdrew a
+/// request to join (D280); `ask` says which, `outcome` is `joined`, `left`,
+/// `asks` (the leave question) or why nothing changed.
+pub const ACCOUNT_MEMBERSHIP_CHANGED: &str = "account.membership_changed";
 /// A row's permalink was written for the UI to copy.
 pub const ACCOUNT_PERMALINK_WRITTEN: &str = "account.permalink_written";
 /// A row has no permalink; `reason` a written-out word.
@@ -383,6 +402,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_SETTINGS,
         level: "info",
         fields: &[("keys", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOMS_READ,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOMS_WRITTEN,
+        level: "info",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_SEND_FAILED,
@@ -663,6 +692,21 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("outcome", "string")],
     },
     EventDecl {
+        name: ACCOUNT_FILE,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_SAVED,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_VIEWED,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_RECEIPT_FAILED,
         level: "warn",
         fields: &[("kind", "string"), ("reason", "string")],
@@ -706,6 +750,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_CREATED,
         level: "info",
         fields: &[("outcome", "string"), ("space", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_MEMBERSHIP_CHANGED,
+        level: "info",
+        fields: &[("ask", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_PERMALINK_WRITTEN,

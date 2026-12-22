@@ -1,0 +1,676 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of saving a message's file (`media.rs`, D300) and of the media
+//! viewer (`media_viewer.rs`, D301): what the account's actor is asked for,
+//! what comes of its answers, and what the keys and the mouse do.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use gpui::{
+    Entity, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+    point, px,
+};
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
+use kyubi_matrix::account::links::LinkCommand;
+use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
+use kyubi_matrix::account::rows::{FileKind, RoomKey, RowFile, RowImage, TimelineRow};
+use kyubi_matrix::storage::AcctId;
+use tokio::sync::oneshot;
+
+use super::super::Workspace;
+use super::super::media::actions::{Open, Save};
+use super::super::media_viewer::actions as viewer;
+use super::super::{PanelKind, media::SaveFolder};
+use super::rich::{draw, html_row, rich, shown_with, status};
+use crate::actions::palette;
+use crate::snapshot::ViewerSnap;
+
+/// What the actor was asked for and has not answered.
+#[derive(Default)]
+struct Asked {
+    files: Vec<(FileKey, oneshot::Sender<Result<ReceivedFile, NotFetched>>)>,
+    images: Vec<(FileKey, oneshot::Sender<PreviewAnswer>)>,
+    links: Vec<LinkCommand>,
+}
+
+/// An actor that keeps what it is asked for, to be answered by the test.
+struct Holding {
+    acct: AcctId,
+    asked: Arc<Mutex<Asked>>,
+}
+
+impl AccountHandle for Holding {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        match command {
+            Command::FetchFile { file, done, .. } => asked.files.push((file, done)),
+            Command::Links(command) => asked.links.push(command),
+            Command::ViewImage { file, done, .. } => asked.images.push((file, done)),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A message with a file of `kind`, whose key is its row's.
+fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
+    let mut row = html_row(key, name, "");
+    if let Some(source) = row.source.as_mut().and_then(Arc::get_mut) {
+        source.html = None;
+        source.file = Some(RowFile {
+            file: FileKey(key),
+            kind,
+            name: Arc::from(name),
+            bytes: Some(2_000_000),
+            captioned: false,
+        });
+        source.image = (kind == FileKind::Image).then_some(RowImage {
+            preview: PreviewKey(key),
+            size: Some((400, 200)),
+            bytes: Some(2_000_000),
+            captioned: false,
+        });
+    }
+    row
+}
+
+/// Nothing is asked for that somebody waits for.
+const NONE: [u64; 0] = [];
+
+struct Shown<'a> {
+    workspace: Entity<Workspace>,
+    cx: &'a mut VisualTestContext,
+    panel: u64,
+    asked: Arc<Mutex<Asked>>,
+}
+
+/// Room 1 open with two images (rows 3 and 7), a file (row 4), a text (row
+/// 5) and a text with a link (row 6), and row `selected` selected.
+fn shown(cx: &mut TestAppContext, selected: u64) -> Shown<'_> {
+    let asked = Arc::<Mutex<Asked>>::default();
+    let handle = Arc::new(Holding {
+        acct: AcctId::new_random(),
+        asked: Arc::clone(&asked),
+    });
+    let rows = vec![
+        file_row(3, "fox.png", FileKind::Image),
+        file_row(4, "notes.txt", FileKind::File),
+        html_row(5, "hello", "<p>hello</p>"),
+        html_row(
+            6,
+            "a room",
+            "<p><a href=\"https://matrix.to/#/#lake:example.org\">a room</a></p>",
+        ),
+        file_row(7, "lake.png", FileKind::Image),
+    ];
+    cx.update(|cx| cx.set_global(SaveFolder(PathBuf::from("downloads"))));
+    let (workspace, cx, panel) = shown_with(cx, handle, rows, selected);
+    let mut shown = Shown {
+        workspace,
+        cx,
+        panel,
+        asked,
+    };
+    shown.settle();
+    shown.cx.update(|window, cx| {
+        shown
+            .workspace
+            .update(cx, |ws, cx| ws.sync_focus(window, cx));
+    });
+    shown.settle();
+    shown
+}
+
+impl Shown<'_> {
+    fn settle(&mut self) {
+        draw(self.cx);
+        self.cx.run_until_parked();
+        draw(self.cx);
+    }
+
+    fn run(&mut self, action: impl gpui::Action) {
+        self.cx.dispatch_action(action);
+        self.settle();
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    fn status(&mut self) -> Option<String> {
+        status(&self.workspace, self.cx)
+    }
+
+    /// The files asked for that somebody still waits for.
+    fn files(&self) -> Vec<u64> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let waited = asked.files.iter().filter(|(_, done)| !done.is_closed());
+        waited.map(|(file, _)| file.0).collect()
+    }
+
+    fn images(&self) -> Vec<u64> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let waited = asked.images.iter().filter(|(_, done)| !done.is_closed());
+        waited.map(|(file, _)| file.0).collect()
+    }
+
+    /// Answers the last file asked for.
+    fn file(&mut self, answer: Result<ReceivedFile, NotFetched>) {
+        let last = {
+            let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+            asked.files.pop()
+        };
+        let (_, done) = last.expect("a file was asked for");
+        done.send(answer).expect("the save waits");
+        self.settle();
+    }
+
+    /// Answers the last image asked for.
+    fn image(&mut self, answer: PreviewAnswer) {
+        let last = {
+            let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+            asked.images.pop()
+        };
+        let (_, done) = last.expect("an image was asked for");
+        done.send(answer).expect("the viewer waits");
+        self.settle();
+    }
+
+    /// Where the save of row `key`'s file is.
+    fn saving(&mut self, key: u64) -> Option<&'static str> {
+        rich(&self.workspace, self.cx, key).and_then(|rich| rich.file)
+    }
+
+    fn viewer(&mut self) -> Option<ViewerSnap> {
+        let workspace = self.workspace.clone();
+        self.cx
+            .update(|_, cx| workspace.read(cx).snapshot(cx).viewer)
+    }
+}
+
+fn pixels(width: u32, height: u32) -> PreviewAnswer {
+    let bytes = usize::try_from(width * height * 4).expect("a small image");
+    PreviewAnswer::Loaded(PreviewPixels {
+        width,
+        height,
+        rgba: vec![200; bytes],
+    })
+}
+
+/// A folder of this test's own, which does not exist yet.
+fn folder() -> PathBuf {
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    let nth = MADE.fetch_add(1, Ordering::SeqCst);
+    std::env::temp_dir().join(format!("kyubi-media-{}-{nth}", std::process::id()))
+}
+
+/// `media::Save` fetches the file, and only then asks where it goes, in the
+/// downloads folder first and in the folder saved to last after that. What
+/// the user chooses holds the file.
+#[gpui::test]
+fn a_file_is_fetched_and_then_asked_about(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 4);
+    let folder = folder();
+    std::fs::create_dir(&folder).expect("a new folder");
+    assert_eq!(shown.saving(4), Some("here"));
+    assert_eq!(shown.saving(5), None, "a text has no file");
+
+    for first in [true, false] {
+        shown.keys("s");
+        assert_eq!(shown.files(), [4]);
+        assert_eq!(shown.saving(4), Some("fetching"));
+        assert!(!shown.cx.did_prompt_for_new_path());
+
+        let bytes = if first { "one" } else { "two" };
+        shown.file(Ok(ReceivedFile::new(bytes.into(), "notes.txt")));
+        assert_eq!(shown.saving(4), Some("asking"));
+        // A second press neither fetches nor asks again.
+        shown.keys("s");
+        assert_eq!(shown.files(), NONE);
+        assert_eq!(
+            shown.status().as_deref(),
+            Some("Refused: the file is being saved already")
+        );
+        let from = if first {
+            PathBuf::from("downloads")
+        } else {
+            folder.clone()
+        };
+        let target = folder.join("kept.txt");
+        shown.cx.simulate_new_path_selection(|asked| {
+            assert_eq!(asked, from);
+            Some(target.clone())
+        });
+        shown.settle();
+        assert_eq!(shown.status().as_deref(), Some("File saved"));
+        assert_eq!(shown.saving(4), Some("here"));
+        // The dialog asked before it gave a name that was taken.
+        assert_eq!(std::fs::read(&target).expect("the file"), bytes.as_bytes());
+    }
+    std::fs::remove_dir_all(&folder).expect("the folder goes");
+}
+
+/// The dialog closed without a name saves nothing and says nothing.
+#[gpui::test]
+fn a_closed_dialog_saves_nothing(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 4);
+    shown.run(Save::default());
+    shown.file(Ok(ReceivedFile::new(b"one".to_vec(), "notes.txt")));
+    shown.cx.simulate_new_path_selection(|_| None);
+    shown.settle();
+    assert_eq!((shown.status(), shown.saving(4)), (None, Some("here")));
+}
+
+/// `media::Save` while the file is being fetched gives it up: nobody waits
+/// for the actor's answer any more, which ends the fetch.
+#[gpui::test]
+fn a_second_press_gives_the_file_up(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 4);
+    shown.keys("s");
+    assert_eq!(shown.files(), [4]);
+    shown.keys("s");
+    assert_eq!(shown.files(), NONE);
+    assert_eq!(shown.saving(4), Some("here"));
+    assert!(!shown.cx.did_prompt_for_new_path());
+}
+
+/// A file that is not fetched, and one that cannot be written, say why. A
+/// path given with the action is not asked about, and never replaces a file.
+#[gpui::test]
+fn a_file_that_is_not_saved_says_why(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 5);
+    shown.run(Save::default());
+    assert_eq!(
+        shown.status().as_deref(),
+        Some("Refused: the message has no file")
+    );
+    let folder = folder();
+    let save = |name: &str| Save {
+        panel: None,
+        row: Some(4),
+        path: Some(folder.join(name).to_string_lossy().into_owned()),
+    };
+    let file = || Ok(ReceivedFile::new(b"one".to_vec(), "notes.txt"));
+
+    shown.run(save("a.txt"));
+    shown.file(Err(NotFetched::Failed));
+    assert_eq!(
+        shown.status().as_deref(),
+        Some("The file was not saved: the file could not be fetched")
+    );
+    shown.run(save("a.txt"));
+    shown.file(file());
+    assert_eq!(
+        shown.status().as_deref(),
+        Some("The file was not saved: the folder does not exist")
+    );
+    std::fs::create_dir(&folder).expect("a new folder");
+    for said in [
+        "File saved",
+        "The file was not saved: a file of that name exists",
+    ] {
+        shown.run(save("a.txt"));
+        shown.file(file());
+        assert_eq!(shown.status().as_deref(), Some(said));
+    }
+    assert!(!shown.cx.did_prompt_for_new_path());
+    std::fs::remove_dir_all(&folder).expect("the folder goes");
+}
+
+/// `media::Open` saves a file, opens a link and shows an image, by the key
+/// and by its name, and says so where a message holds none of them.
+#[gpui::test]
+fn opening_a_message_does_what_it_holds(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 4);
+    shown.keys("o");
+    assert_eq!(shown.files(), [4]);
+    shown.run(Open {
+        panel: None,
+        row: Some(5),
+    });
+    assert_eq!(
+        shown.status().as_deref(),
+        Some("Refused: the message has nothing to open")
+    );
+    shown.run(Open {
+        panel: Some(shown.panel),
+        row: Some(6),
+    });
+    let links = shown.asked.lock().map_or(0, |asked| asked.links.len());
+    assert_eq!((shown.status(), links), (None, 1), "the account is asked");
+    assert_eq!(shown.viewer(), None);
+    shown.run(Open {
+        panel: None,
+        row: Some(3),
+    });
+    assert_eq!(shown.images(), [3]);
+    assert!(shown.viewer().is_some());
+}
+
+/// The viewer asks for the image it shows and for no other, steps through
+/// the panel's images and stays at either end, and gives the image up when
+/// it goes on. It closes by its keys, and the timeline has them again.
+#[gpui::test]
+fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.keys("o");
+    let first = ViewerSnap {
+        panel: shown.panel,
+        row: 3,
+        image: "loading",
+        scale: None,
+        nth: Some(1),
+        count: 2,
+    };
+    assert_eq!(shown.viewer(), Some(first.clone()));
+    assert_eq!(shown.images(), [3], "the neighbour is not asked for");
+    shown.image(pixels(400, 200));
+    assert_eq!(
+        shown.viewer(),
+        Some(ViewerSnap {
+            image: "shown",
+            ..first
+        })
+    );
+    shown.keys("h");
+    assert_eq!(shown.images(), NONE, "it stays at the first");
+
+    shown.keys("right");
+    let at = |shown: &mut Shown<'_>| shown.viewer().map(|v| (v.row, v.image, v.nth));
+    assert_eq!(at(&mut shown), Some((7, "loading", Some(2))));
+    assert_eq!(shown.images(), [7]);
+    shown.keys("l");
+    assert_eq!(at(&mut shown), Some((7, "loading", Some(2))));
+    shown.keys("left");
+    assert_eq!(at(&mut shown), Some((3, "loading", Some(1))));
+    assert_eq!(shown.images(), [3], "nobody waits for the other any more");
+
+    shown.image(PreviewAnswer::Failed);
+    assert_eq!(at(&mut shown), Some((3, "failed", Some(1))));
+    shown.keys("r");
+    assert_eq!(at(&mut shown), Some((3, "loading", Some(1))));
+    shown.image(PreviewAnswer::TooLarge);
+    assert_eq!(at(&mut shown), Some((3, "too_large", Some(1))));
+
+    shown.keys("escape");
+    assert_eq!(shown.viewer(), None);
+    // The timeline's own keys work again: `j` selects the next message.
+    shown.keys("j");
+    let selected = shown.workspace.read_with(shown.cx, |ws, _| {
+        ws.timeline_ui.get(&shown.panel).and_then(|ui| ui.selected)
+    });
+    assert_eq!(selected.map(|key| key.0), Some(4));
+}
+
+/// Keys and the wheel step the zoom, `0` fits the image again and `1` shows
+/// its own pixels, and a click on it goes between the two. A click beside it
+/// closes the viewer, and a drag does not.
+#[gpui::test]
+fn the_viewer_zooms_and_moves(cx: &mut TestAppContext) {
+    // What the open viewer was zoomed to; none while it fits the image.
+    let scale = |shown: &mut Shown<'_>| shown.viewer().expect("the viewer is open").scale;
+    let mut shown = shown(cx, 3);
+    shown.keys("o +");
+    assert_eq!(scale(&mut shown), None, "nothing to zoom yet");
+    shown.image(pixels(16, 4096));
+    assert_eq!(scale(&mut shown), None);
+    let fitted_step = {
+        shown.keys("+");
+        scale(&mut shown).expect("a scale")
+    };
+    assert!((50..1000).contains(&fitted_step), "{fitted_step}");
+    shown.keys("1");
+    assert_eq!(scale(&mut shown), Some(1000));
+    shown.keys("up");
+    assert_eq!(scale(&mut shown), Some(1500));
+    shown.keys("- -");
+    assert_eq!(scale(&mut shown), Some(670));
+    shown.keys("0");
+    assert_eq!(scale(&mut shown), None);
+
+    let stage = shown
+        .cx
+        .debug_bounds("media-viewer-stage")
+        .expect("the stage is drawn");
+    let middle = stage.center();
+    let none = Modifiers::default();
+    shown.cx.simulate_event(ScrollEvent {
+        position: middle,
+        delta: ScrollDelta::Lines(point(0., 1.)),
+        ..ScrollEvent::default()
+    });
+    assert_eq!(scale(&mut shown), Some(fitted_step));
+    shown.cx.simulate_click(middle, none);
+    assert_eq!(scale(&mut shown), None, "from any scale to the fit");
+    shown.cx.simulate_click(middle, none);
+    assert_eq!(scale(&mut shown), Some(1000));
+
+    let to = middle + point(px(60.), px(0.));
+    shown
+        .cx
+        .simulate_mouse_down(middle, MouseButton::Left, none);
+    shown.cx.simulate_mouse_move(to, MouseButton::Left, none);
+    shown.cx.simulate_mouse_up(to, MouseButton::Left, none);
+    assert_eq!(scale(&mut shown), Some(1000), "a drag is no click");
+
+    shown.keys("0");
+    let corner = stage.origin + point(px(3.), px(3.));
+    shown.cx.simulate_click(corner, none);
+    shown.settle();
+    // A tall image leaves room at the sides.
+    assert_eq!(shown.viewer(), None);
+}
+
+/// A click on a row's image opens the viewer, `s` in it saves the image
+/// shown and not the selected message's file, and the palette takes its
+/// place.
+#[gpui::test]
+fn a_click_on_an_image_opens_it(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 4);
+    let event = kyubi_matrix::account::actor::AccountEvent::Preview {
+        preview: PreviewKey(3),
+        room: RoomKey(1),
+        answer: pixels(400, 200),
+    };
+    shown.workspace.update(shown.cx, |ws, cx| {
+        ws.account_event(0, event, cx);
+        cx.notify();
+    });
+    shown.settle();
+    let selector: &'static str = Box::leak(format!("preview-{}-3", shown.panel).into_boxed_str());
+    let image = shown
+        .cx
+        .debug_bounds(selector)
+        .expect("the preview is drawn");
+    shown
+        .cx
+        .simulate_click(image.center(), Modifiers::default());
+    shown.settle();
+    assert_eq!(shown.viewer().map(|v| v.row), Some(3));
+    shown.keys("s");
+    assert_eq!(shown.files(), [3]);
+    shown.run(viewer::Save);
+    assert_eq!(shown.files(), NONE, "given up");
+    shown.run(palette::Open);
+    assert_eq!(shown.viewer(), None);
+}
+
+/// The viewer closes with the message's image: when it is deleted, and when
+/// the focus goes to another panel.
+#[gpui::test]
+fn the_viewer_closes_with_its_image(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.keys("o");
+    assert!(shown.viewer().is_some());
+    shown.workspace.update(shown.cx, |ws, cx| {
+        let rows = ws
+            .accounts
+            .get_mut(0)
+            .and_then(|m| m.timelines.get_mut(&RoomKey(1)))
+            .expect("the rows");
+        rows.set(0, html_row(3, "", ""));
+        cx.notify();
+    });
+    shown.settle();
+    assert_eq!(shown.viewer(), None);
+
+    shown.run(Open {
+        panel: None,
+        row: Some(7),
+    });
+    assert!(shown.viewer().is_some());
+    shown.run(crate::actions::SplitRight);
+    assert_eq!(shown.viewer(), None);
+    let kind = shown
+        .workspace
+        .read_with(shown.cx, |ws, _| ws.panel_kind(ws.layout.focused_panel()));
+    assert!(!matches!(kind, PanelKind::Timeline(..)), "a new tab");
+}
+
+/// A menu's key and hint mode do nothing under the viewer, and once
+/// something the viewer covers has the focus it closes: no key goes to what
+/// is not seen.
+#[gpui::test]
+fn nothing_under_the_viewer_takes_the_keys(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 4);
+    let open = Open {
+        panel: None,
+        row: Some(3),
+    };
+    shown.run(open.clone());
+    for keys in ["shift-f10", "secondary-j"] {
+        shown.keys(keys);
+        assert_eq!(
+            shown.status().as_deref(),
+            Some("Refused: the media viewer is open"),
+            "{keys}"
+        );
+        assert!(shown.viewer().is_some());
+        assert!(
+            shown
+                .workspace
+                .read_with(shown.cx, |ws, _| ws.menu.is_none())
+        );
+    }
+    // Its own keys still work.
+    shown.keys("l");
+    assert_eq!(shown.viewer().map(|v| v.row), Some(7));
+
+    shown.run(crate::accounts::FocusComposer);
+    assert_eq!(shown.viewer(), None);
+}
+
+/// A click on the preview that stands in for the image does nothing, and
+/// neither does the second of the double click that opened the viewer.
+#[gpui::test]
+fn a_click_while_it_loads_keeps_the_viewer(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.workspace.update(shown.cx, |ws, cx| {
+        let pixels = PreviewPixels {
+            width: 40,
+            height: 20,
+            rgba: vec![200; 3200],
+        };
+        ws.previews.answered(
+            (0, RoomKey(1), PreviewKey(3)),
+            PreviewAnswer::Loaded(pixels),
+            0,
+        );
+        cx.notify();
+    });
+    shown.keys("o");
+    let stage = shown
+        .cx
+        .debug_bounds("media-viewer-stage")
+        .expect("the stage is drawn");
+    let corner = stage.origin + point(px(60.), px(20.));
+    // The second click of a double click, whose first the viewer never saw.
+    for event in [
+        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            position: corner,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        }),
+        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            position: corner,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        }),
+    ] {
+        shown
+            .cx
+            .update(|window, cx| window.dispatch_event(event, cx));
+    }
+    shown.settle();
+    assert!(shown.viewer().is_some(), "the rest of a double click");
+    shown
+        .cx
+        .simulate_click(stage.center(), Modifiers::default());
+    shown.settle();
+    assert!(shown.viewer().is_some(), "a click on what stands in");
+    shown.cx.simulate_click(corner, Modifiers::default());
+    shown.settle();
+    assert_eq!(shown.viewer(), None, "a click beside it");
+}
+
+/// A file that comes to the chosen name after the dialog's answer is not
+/// replaced, and neither is one another save is writing. `o` again does not
+/// give a fetch up, and a window saves so many files at once.
+#[gpui::test]
+fn a_save_replaces_only_what_was_asked_about(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 4);
+    let folder = folder();
+    std::fs::create_dir(&folder).expect("a new folder");
+    let target = folder.join("same.txt");
+    shown.keys("o");
+    shown.keys("o");
+    assert_eq!(shown.files(), [4]);
+    assert_eq!(
+        shown.status().as_deref(),
+        Some("The file is being fetched already")
+    );
+    shown.file(Ok(ReceivedFile::new(b"four".to_vec(), "same.txt")));
+    // Another save writes there while the dialog is open.
+    shown.workspace.update(shown.cx, |ws, _| {
+        ws.media
+            .writing_for_test((0, RoomKey(1), FileKey(9)), &target);
+    });
+    shown
+        .cx
+        .simulate_new_path_selection(|_| Some(target.clone()));
+    shown.settle();
+    assert_eq!(
+        shown.status().as_deref(),
+        Some("The file was not saved: a file of that name exists")
+    );
+    assert!(!target.exists());
+
+    shown.workspace.update(shown.cx, |ws, _| {
+        for file in 10..17 {
+            ws.media
+                .writing_for_test((0, RoomKey(1), FileKey(file)), &target);
+        }
+    });
+    shown.keys("s");
+    assert_eq!(shown.files(), NONE);
+    assert_eq!(
+        shown.status().as_deref(),
+        Some("Refused: 8 files are being saved already")
+    );
+    std::fs::remove_dir_all(&folder).expect("the folder goes");
+}

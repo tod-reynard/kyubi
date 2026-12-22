@@ -64,11 +64,13 @@ use super::crypto::{
     VerificationStep,
 };
 use super::device::{self, RenameCommand};
+use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::links::{self, LinkCommand};
 use super::members::{Members, MembersCommand, MembersEvent};
+use super::membership::{self as room_membership, ChangeMembership, Invitation};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
 use super::own_users::ProfileUsers;
@@ -79,7 +81,10 @@ use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
-use super::room_settings::{LookupFor, RoomSettingValues, RoomSettingsLookups};
+use super::room_settings::{
+    Discarded, LookupFor, RoomChange, RoomSettingValues, RoomSettingsError, RoomSettingsLookups,
+    SealedRooms,
+};
 use super::rows::{self, Keys, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
@@ -452,6 +457,22 @@ pub enum Command {
         /// Empty, or an account started without a lookup route, sends none.
         settings: Vec<String>,
     },
+    /// Change a room's or a space's own settings (D146), and resolve every
+    /// watched room's settings again.
+    ChangeRoomSettings {
+        /// The room or space.
+        room: RoomKey,
+        /// The changes, applied together.
+        changes: Vec<RoomChange>,
+        /// Told once the change is on disk and in force.
+        done: oneshot::Sender<Result<(), RoomSettingsError>>,
+    },
+    /// Set the account's room settings aside and start again without any:
+    /// what the user does about ones that cannot be read.
+    DiscardRoomSettings {
+        /// Told once none is in force, or the file could be read after all.
+        done: oneshot::Sender<Result<Discarded, RoomSettingsError>>,
+    },
     /// Resolve every watched room's settings again: the settings changed.
     RefreshRoomSettings,
     /// Stop watching a room's facts.
@@ -504,6 +525,26 @@ pub enum Command {
         room: RoomKey,
         /// Answered when joined, or with why not.
         done: oneshot::Sender<Result<(), HierarchyError>>,
+    },
+    /// Fetch a message's file whole, because the user wants to save it
+    /// (D300). Dropping the receiver of `done` gives it up.
+    FetchFile {
+        /// The file.
+        file: FileKey,
+        /// The room it is shown in.
+        room: RoomKey,
+        /// Answered with the file, or with why not.
+        done: oneshot::Sender<Result<ReceivedFile, NotFetched>>,
+    },
+    /// Fetch a message's image whole, to look at it in the media viewer
+    /// (D301). Dropping the receiver of `done` gives it up.
+    ViewImage {
+        /// The image.
+        file: FileKey,
+        /// The room it is shown in.
+        room: RoomKey,
+        /// Answered with its pixels, or with why there are none.
+        done: oneshot::Sender<PreviewAnswer>,
     },
     /// A summary of a child a browser lists, through this account
     /// (`spaces::Preview`).
@@ -597,6 +638,18 @@ pub enum Command {
     Links(LinkCommand),
     /// Create a room or a space the user named (`super::new_room`, D177).
     CreateRoom(CreateRoom),
+    /// Accept or decline an invitation, leave a room or withdraw a request
+    /// to join (`super::membership`, D280).
+    ChangeMembership(ChangeMembership),
+    /// Read a room's invitation from the account's store
+    /// (`super::membership::Invitation`).
+    ReadInvitation {
+        /// The room.
+        room: RoomKey,
+        /// Answered with the invitation, or with none where the account is
+        /// not invited.
+        done: oneshot::Sender<Option<Invitation>>,
+    },
     /// Name rooms and threads for a saved layout, or find a saved layout's
     /// again, from local state alone (`super::saved`, D110).
     Saved(super::saved::SavedCommand),
@@ -1250,6 +1303,14 @@ pub async fn start_prepared(
         log_events::ACCOUNT_SPAN,
         acct = %acct
     );
+    // Before any task below asks for a room's settings.
+    let rooms = SealedRooms::new(
+        options.room_settings.clone(),
+        sessions.data.clone(),
+        acct,
+        Arc::clone(&sessions.key),
+    );
+    rooms.load().instrument(span.clone()).await;
     let presence_offline = client
         .set_presence(PresenceState::Offline, None, false)
         .await
@@ -1590,6 +1651,13 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
     );
+    let downloads = Downloads::new(
+        client.clone(),
+        acct,
+        keys.clone(),
+        busy.clone(),
+        options.room_settings.clone(),
+    );
     tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
     tokio::spawn(
         serve(Actor {
@@ -1616,6 +1684,7 @@ pub async fn start_prepared(
             invites: PendingInvites::empty(),
             next_key: 0,
             seat,
+            rooms,
             gate: GateInputs::new(
                 recovered_rx,
                 acct,
@@ -1634,6 +1703,7 @@ pub async fn start_prepared(
             send_checks,
             avatars,
             previews,
+            downloads,
             items: Items::default(),
             own_users: options.own_users.clone(),
             finds: super::saved::Finds::default(),
@@ -1697,6 +1767,8 @@ struct Actor {
     seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
     commands: mpsc::UnboundedReceiver<Command>,
+    /// The rooms' and spaces' own settings, sealed in the account's file.
+    rooms: SealedRooms,
     /// What the feature-module gate reads, and the modules' services.
     gate: GateInputs,
     /// The open space browsers' hierarchies.
@@ -1724,6 +1796,8 @@ struct Actor {
     avatars: Avatars,
     /// The image previews the UI asks for.
     previews: Previews,
+    /// The files the user saves or views.
+    downloads: Downloads,
     /// The prepared attachments, by handle.
     items: Items,
     /// The user IDs of the profile's accounts, read at each verification
@@ -1995,6 +2069,8 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
+            Command::FetchFile { file, room, done } => actor.downloads.fetch(file, room, done),
+            Command::ViewImage { file, room, done } => actor.downloads.view(file, room, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
@@ -2181,6 +2257,21 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 send,
                 settings,
             } => actor.watch_room_facts(room, send, settings),
+            Command::ChangeRoomSettings {
+                room,
+                changes,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result = actor.change_room_settings(room, changes).await;
+                let _answered = done.send(result);
+            }
+            Command::DiscardRoomSettings { done } => {
+                let _busy = actor.busy.raise();
+                let result = actor.rooms.discard().await;
+                actor.gate.refresh_room_settings();
+                let _answered = done.send(result);
+            }
             Command::RefreshRoomSettings => actor.gate.refresh_room_settings(),
             Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
             Command::StartServices { module, services } => {
@@ -2253,7 +2344,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = actor.hierarchies.leave(&actor.keys, browser, &rooms).await;
+                let result = actor
+                    .hierarchies
+                    .leave(&actor.client, &actor.keys, browser, &rooms)
+                    .await;
                 hierarchy_logged("leave_space", &result);
                 let _answered = done.send(result);
             }
@@ -2474,6 +2568,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _busy = actor.busy.raise();
                 new_room::create(&actor.client, &actor.keys, command).await;
             }
+            Command::ChangeMembership(command) => actor.change_membership(command),
+            Command::ReadInvitation { room, done } => {
+                let _busy = actor.busy.raise();
+                let read = room_membership::invitation(&actor.client, &actor.keys, room).await;
+                let _answered = done.send(read);
+            }
             Command::ReadKeyLoss { done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(actor.read_key_loss().await);
@@ -2520,6 +2620,7 @@ async fn serve(mut actor: Actor) {
     actor.focused.stop();
     actor.avatars.stop().await;
     actor.previews.stop().await;
+    actor.downloads.stop().await;
     actor.gate.stop_all();
     stop_sync(&actor.sync).await;
     // The session task is stopped, and waited for, before the pool hears of
@@ -2716,6 +2817,24 @@ fn hierarchy_logged<T>(command: &'static str, result: &Result<T, HierarchyError>
 }
 
 impl Actor {
+    /// [`Command::ChangeRoomSettings`].
+    async fn change_room_settings(
+        &self,
+        room: RoomKey,
+        changes: Vec<RoomChange>,
+    ) -> Result<(), RoomSettingsError> {
+        let room = self
+            .keys
+            .room_id(room)
+            .and_then(|id| self.client.get_room(&id))
+            .ok_or(RoomSettingsError::UnknownRoom)?;
+        self.rooms
+            .change(room.room_id().to_owned(), room.is_space(), changes)
+            .await?;
+        self.gate.refresh_room_settings();
+        Ok(())
+    }
+
     fn fresh(&mut self) -> u64 {
         self.next_key += 1;
         self.next_key
@@ -2894,11 +3013,28 @@ impl Actor {
 
     async fn join(&self, room: RoomKey) -> CryptoOutcome {
         let room_id = self.keys.room_id(room).ok_or(CryptoError::UnknownRoom)?;
-        self.client
-            .join_room_by_id(&room_id)
+        room_membership::join(&self.client, &room_id)
             .await
             .map(|_room| ())
             .map_err(CryptoError::at("join"))
+    }
+
+    /// [`Command::ChangeMembership`], on a task of its own that the actor
+    /// keeps, so a `Stop` ends it: joining a large room can take a
+    /// homeserver half a minute, and the account's other commands do not
+    /// wait for it.
+    fn change_membership(&mut self, command: ChangeMembership) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                room_membership::run(&client, &keys, command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
     }
 
     /// The flow `key` names, if the core permits `action` at the step it
@@ -3136,6 +3272,13 @@ impl Actor {
         let Some(sdk_room) = self.client.get_room(&room_id) else {
             return;
         };
+        // An invitation has no timeline to open (D280). A window whose list
+        // is not here yet may ask for one, and asks again once the account
+        // has joined.
+        let offered = kyubi_core::membership::offers(Some(membership(sdk_room.state())));
+        if offered.accept || offered.withdraw {
+            return;
+        }
         // Every option explicit (skill gotcha 10): live focus, hiding thread
         // replies where the threads module is active for the account (its
         // hook says so); other people's receipts at the message-like events

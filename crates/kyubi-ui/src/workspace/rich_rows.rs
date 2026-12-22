@@ -1357,7 +1357,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let text = self.render_rich((p, ix), place, row, text, true, cx);
-        self.with_preview(p, place, row, true, text)
+        self.with_media(p, place, row, true, text)
     }
 
     /// What a row of panel `p` that is no timeline panel (a thread panel,
@@ -1376,7 +1376,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let text = self.render_rich((p, ix), place, row, text, false, cx);
-        self.with_preview(p, place, row, false, text)
+        self.with_media(p, place, row, false, text)
     }
 
     /// [`Self::render_body`] and [`Self::render_read_only_body`]: with
@@ -1772,6 +1772,7 @@ impl Workspace {
             }),
             shortened: rich.as_ref().is_some_and(|r| r.shortened),
             image: self.preview_state((account, room), row),
+            file: self.file_state((account, room), row),
             spoilers: rich
                 .as_ref()
                 .or(fallback.as_ref())
@@ -2498,6 +2499,7 @@ mod tests {
                 html: html.map(Arc::from),
                 caption_html: None,
                 image: None,
+                file: None,
                 utd: None,
             })),
             fallback: None,
@@ -2578,6 +2580,7 @@ mod tests {
             html: None,
             caption_html: Some(Arc::from(caption_html)),
             image: None,
+            file: None,
             utd: None,
         };
         let row = |source: RowSource| TimelineRow {

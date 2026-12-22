@@ -624,7 +624,7 @@ impl Workspace {
         {
             watch.borrow_mut().replaced();
         }
-        self.carry_keys(account, room, &batch.carried);
+        self.carry_keys(account, room, &batch.carried, cx);
         let before: Vec<u64> = batch
             .before
             .iter()
@@ -648,7 +648,13 @@ impl Workspace {
     /// key to the key `carried` names for it (by the old key, the new), and
     /// the source panels' rows with them. A key `carried` does not name is
     /// kept, as a removed row's key is after any batch.
-    fn carry_keys(&mut self, account: usize, room: RoomKey, carried: &HashMap<u64, u64>) {
+    fn carry_keys(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        carried: &HashMap<u64, u64>,
+        cx: &mut Context<'_, Self>,
+    ) {
         if carried.is_empty() {
             return;
         }
@@ -691,6 +697,7 @@ impl Workspace {
                 .map(|(key, d)| (carried.get(&key.0).map_or(key, |to| RowKey(*to)), d))
                 .collect();
         }
+        self.carry_viewer((account, room), &moved, cx);
         self.source.carry(account, room, carried);
         self.reports.carry(account, room, carried);
     }

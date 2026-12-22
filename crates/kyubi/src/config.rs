@@ -210,6 +210,7 @@ fn paths(settings: &Settings) -> String {
             FileId::Application => "application".to_owned(),
             FileId::Profile(name) => format!("profile {name}"),
             FileId::Account(acct) => format!("account {acct}"),
+            FileId::Rooms(acct) => format!("rooms of account {acct}"),
             FileId::UserPolicy => "policy".to_owned(),
             FileId::MachinePolicy => "machine policy".to_owned(),
         };

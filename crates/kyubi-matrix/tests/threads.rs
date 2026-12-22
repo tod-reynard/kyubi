@@ -1049,7 +1049,10 @@ async fn thread_receipt(
     }
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
-        while let Some(lookup) = asked.recv().await {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
             let value = public(lookup.room_id.as_deref(), lookup.facts.thread);
             let answer = lookup
                 .keys
@@ -1111,4 +1114,83 @@ async fn marking_a_thread_read_follows_the_rooms_own_setting() {
 async fn marking_a_thread_read_follows_a_thread_block() {
     let (kind, _) = thread_receipt(|_, thread| !thread).await;
     assert_eq!(kind, "m.read.private");
+}
+
+/// B98: a receipt for a thread is public or private as the room's own
+/// `privacy.receipts.public` says, and private when it cannot be read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_threads_receipt_follows_the_rooms_setting() {
+    for (value, path) in [
+        (Some(json!(true)), "/receipt/m.read/"),
+        (Some(json!(false)), "/receipt/m.read.private/"),
+        (None, "/receipt/m.read.private/"),
+    ] {
+        let mut account = account(
+            ThreadingSupport::Enabled {
+                with_subscriptions: false,
+            },
+            &[],
+            vec![root("$root:hs.test", "@other:hs.test", "their question", 1)],
+        )
+        .await;
+        let mut seen = Seen::default();
+        account.open_list(&mut seen, 1).await;
+        let thread = seen.entries[0].thread;
+        let mut reply_event = reply(
+            "$reply:hs.test",
+            "$root:hs.test",
+            "@other:hs.test",
+            "a reply",
+        );
+        reply_event["room_id"] = json!("!room:hs.test");
+        let reply_raw =
+            serde_json::from_value::<Raw<AnyTimelineEvent>>(reply_event).expect("a raw reply");
+        account
+            .server
+            .mock_room_relations()
+            .match_target_event(owned_event_id!("$root:hs.test"))
+            .ok(RoomRelationsResponseTemplate::default().events(vec![reply_raw]))
+            .mount()
+            .await;
+        account
+            .server
+            .mock_room_event()
+            .match_event_id()
+            .ok(EventFactory::new()
+                .room(room_id!("!room:hs.test"))
+                .sender(user_id!("@other:hs.test"))
+                .text_msg("their question")
+                .event_id(event_id!("$root:hs.test"))
+                .into())
+            .mount()
+            .await;
+        for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
+            account.server.mock_send_receipt(kind).ok().mount().await;
+        }
+        let (route, mut asked) = RoomSettingsLookups::channel();
+        let answer = value.clone();
+        tokio::spawn(async move {
+            while let Some(request) = asked.recv().await {
+                if let Some(lookup) = request.into_lookup() {
+                    assert_eq!(lookup.keys, ["privacy.receipts.public"]);
+                    assert!(lookup.room_id.is_some(), "asked for the room");
+                    let _gone = lookup.reply.send(vec![answer.clone()]);
+                }
+            }
+        });
+        account.threads = account
+            .threads
+            .with_settings(AcctId::new_random(), Some(route));
+        let room = account.room;
+        account.command(ThreadCommand::Open { room, thread }).await;
+        info_root(&mut account.events, thread).await.expect("open");
+        let (done, answer) = oneshot::channel();
+        account
+            .command(ThreadCommand::MarkRead { room, thread, done })
+            .await;
+        answer.await.expect("answered").expect("marked");
+        assert_eq!(account.requests("POST", "/receipt/").await, 1);
+        assert_eq!(account.requests("POST", path).await, 1, "{value:?}");
+        account.threads.stop();
+    }
 }

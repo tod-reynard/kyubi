@@ -20,7 +20,7 @@ use crate::assets::MONO;
 use crate::theme::{Tokens, scaled};
 
 /// A key, or keys pressed in turn, as a small cap.
-pub(super) fn key_cap(tokens: &Tokens, keys: &str) -> Div {
+pub(crate) fn key_cap(tokens: &Tokens, keys: &str) -> Div {
     div()
         .flex_none()
         .px(scaled(5.))

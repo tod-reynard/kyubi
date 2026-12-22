@@ -909,12 +909,12 @@ impl Threads {
 
     /// Sends a reply in `thread` of the room `permit` names, under the
     /// send-as check's permit, taken by value (SA-7): the only caller of
-    /// a thread timeline's send. Whether replying to the thread's root needs the user's
-    /// confirmation is the core's `needs_confirmation` (KS-24), with the
-    /// root's provenance from the account's seat in the key pool (KS-33);
-    /// an unconfirmed reply that needs it is refused. `main` is the room's
-    /// open live timeline, where the root is looked for when the thread's
-    /// own timeline does not hold it yet.
+    /// a thread timeline's send. Whether replying to the thread's root
+    /// needs the user's confirmation is the core's `needs_confirmation`
+    /// (KS-24), with the root's provenance from the account's seat in the
+    /// key pool (KS-33); an unconfirmed reply that needs it is refused.
+    /// `main` is the room's open live timeline, where the root is looked
+    /// for when the thread's own timeline does not hold it yet.
     async fn send(
         &self,
         permit: SendPermit,

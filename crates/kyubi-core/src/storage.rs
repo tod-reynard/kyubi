@@ -5,9 +5,9 @@
 //! of a new account, what to do about the state key at startup, where a
 //! session is written, and how an account is removed (D14, D26, D32).
 //!
-//! Properties ST-1 to ST-12 here, and ST-13 to ST-17, the removal of an
-//! account, in the submodule `removal` ([`Removals`]). For the first
-//! twelve the shell reads the facts, which is I/O: the
+//! Properties ST-1 to ST-12 and ST-18 here, and ST-13 to ST-17, the removal
+//! of an account, in the submodule `removal` ([`Removals`]). For the first
+//! thirteen the shell reads the facts, which is I/O: the
 //! DACL through `kyubi-platform`, a directory's mode bits on Unix
 //! ([`mode_acceptable`], ST-11 and ST-12), whether a harness file exists, the
 //! `privacy.at_rest.key_storage` setting, whether a keyring store opens, the
@@ -20,6 +20,8 @@
 //! harness allowlist and nowhere else, and an open automation gate implies it
 //! (ST-5).
 use crate::dirs::{BuildKind, RootSource};
+#[cfg(verus_only)]
+use crate::network::UrlModel;
 use vstd::prelude::*;
 
 mod removal;
@@ -122,19 +124,24 @@ pub closed spec fn order_for(orders: Seq<u32>, next: Option<u32>) -> bool {
     }
 }
 
-/// ST-8. What to do about the state key at startup: use the key that is
-/// there; without one, create a key, first setting the registry aside when
-/// there is one.
+/// ST-8, ST-18. What to do about the state key at startup: use the key that
+/// is there; without one, create a key when there is no registry either; and
+/// with a registry but no key, set the registry aside first, except in a
+/// harness root, whose registry was sealed under another store's key: there
+/// the start is refused.
 pub closed spec fn spec_state_key_action(
+    store: SecretStore,
     key_present: bool,
     registry_exists: bool,
 ) -> StateKeyAction {
     if key_present {
         StateKeyAction::UseExisting
-    } else if registry_exists {
-        StateKeyAction::SetAsideRegistry
-    } else {
+    } else if !registry_exists {
         StateKeyAction::CreateFresh
+    } else if store is FixtureFile {
+        StateKeyAction::Refuse
+    } else {
+        StateKeyAction::SetAsideRegistry
     }
 }
 
@@ -248,6 +255,11 @@ pub enum StateKeyAction {
     /// opened: set the registry aside untouched, create a key, start a fresh
     /// registry, and tell the user.
     SetAsideRegistry,
+    /// The fixture store of a harness root has no key, but the root holds a
+    /// registry: accounts were stored there before the harness file was, or
+    /// the harness's key was deleted. Stop the start with an error, and create,
+    /// move and change nothing in the root (ST-18).
+    Refuse,
 }
 
 /// Where a session is written.
@@ -465,29 +477,40 @@ pub fn next_order(orders: &[u32]) -> (r: Option<u32>)
     }
 }
 
-/// Decides what startup does about the installation's state key.
-/// `key_present` says whether the store holds the state key, and
-/// `registry_exists` whether the account registry file is there.
+/// Decides what startup does about the installation's state key. `store` is
+/// the store [`choose_secret_store`] chose, `key_present` says whether that
+/// store holds the state key, and `registry_exists` whether the account
+/// registry file is there. The shell asks before it creates anything in the
+/// root.
 ///
 /// ST-8: with a key the answer is `UseExisting`, so a key that is there is
 /// never replaced. Without one it is `CreateFresh` when there is no registry
-/// and `SetAsideRegistry` when there is one, so a fresh key is never created
-/// while an existing registry is dropped silently: that registry is set aside
-/// untouched and the user is told. ST-10: the function has no precondition
-/// and never panics.
-pub fn state_key_action(key_present: bool, registry_exists: bool) -> (r: StateKeyAction)
+/// and, outside a harness root, `SetAsideRegistry` when there is one, so a
+/// fresh key is never created while an existing registry is dropped silently:
+/// that registry is set aside untouched and the user is told. ST-18: in a
+/// harness root it is `Refuse`: a missing key there does not say that the key
+/// was lost, since the registry may be sealed under the OS keyring's, so
+/// nothing is created or moved. ST-10: the function has no precondition and
+/// never panics.
+pub fn state_key_action(store: SecretStore, key_present: bool, registry_exists: bool) -> (r:
+    StateKeyAction)
     ensures
-        r == spec_state_key_action(key_present, registry_exists),
+        r == spec_state_key_action(store, key_present, registry_exists),
         r is UseExisting <==> key_present,
         r is CreateFresh <==> !key_present && !registry_exists,
-        r is SetAsideRegistry <==> !key_present && registry_exists,
+        r is SetAsideRegistry <==> !key_present && registry_exists && (store is OsKeyring
+            || store is Passphrase),
+        // ST-18.
+        r is Refuse <==> !key_present && registry_exists && store is FixtureFile,
 {
     if key_present {
         StateKeyAction::UseExisting
-    } else if registry_exists {
-        StateKeyAction::SetAsideRegistry
-    } else {
+    } else if !registry_exists {
         StateKeyAction::CreateFresh
+    } else if matches!(store, SecretStore::FixtureFile) {
+        StateKeyAction::Refuse
+    } else {
+        StateKeyAction::SetAsideRegistry
     }
 }
 
@@ -676,8 +699,8 @@ pub proof fn lemma_st5_open_automation_gate_means_fixture_store(
     build: BuildKind,
     flag: bool,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    stored: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    stored: Seq<Option<UrlModel>>,
     setting: KeyStorage,
     keyring_opens: bool,
 )
@@ -785,19 +808,23 @@ pub proof fn lemma_st7_order_is_determined(orders: Seq<u32>, a: Option<u32>, b: 
 }
 
 /// ST-8. The state key: a key that is there is used and never replaced; a
-/// fresh key is created exactly when there is none; and whenever a fresh key
+/// fresh key is created only when there is none; and whenever a fresh key
 /// is created beside an existing registry, that registry is set aside and the
 /// user is told. Nothing is set aside in any other case.
-pub proof fn lemma_st8_no_fresh_key_drops_a_registry(key_present: bool, registry_exists: bool)
+pub proof fn lemma_st8_no_fresh_key_drops_a_registry(
+    store: SecretStore,
+    key_present: bool,
+    registry_exists: bool,
+)
     ensures
         ({
-            let action = spec_state_key_action(key_present, registry_exists);
-            &&& creates_key(action) <==> !key_present
+            let action = spec_state_key_action(store, key_present, registry_exists);
+            &&& creates_key(action) ==> !key_present
+            &&& !key_present && !(action is Refuse) ==> creates_key(action)
             &&& creates_key(action) && registry_exists ==> sets_registry_aside(action)
-            &&& sets_registry_aside(action) <==> !key_present && registry_exists
+            &&& sets_registry_aside(action) ==> !key_present && registry_exists
             &&& action is UseExisting <==> key_present
             &&& action is CreateFresh <==> !key_present && !registry_exists
-            &&& action is SetAsideRegistry <==> !key_present && registry_exists
         }),
         forall|action: StateKeyAction|
             #![trigger creates_key(action)]
@@ -805,6 +832,43 @@ pub proof fn lemma_st8_no_fresh_key_drops_a_registry(key_present: bool, registry
         forall|action: StateKeyAction|
             #![trigger sets_registry_aside(action)]
             sets_registry_aside(action) <==> action is SetAsideRegistry,
+{
+}
+
+/// ST-18. A harness file moves no registry (D26). Whatever the setting and
+/// the keyring say, a start in a harness root never sets a registry aside: it
+/// creates a key only in a root without a registry, uses the fixture store's
+/// key where there is one, and is refused where there is a registry and no
+/// key. The same root without the harness file, under the keyring's key,
+/// opens its registry as before.
+pub proof fn lemma_st18_a_harness_file_moves_no_registry(
+    root: RootSource,
+    setting: KeyStorage,
+    keyring_opens: bool,
+    key_present: bool,
+    registry_exists: bool,
+)
+    requires
+        !(root is PlatformDefaults),
+    ensures
+        ({
+            let store = spec_choose_secret_store(
+                BuildKind::Development,
+                root,
+                true,
+                setting,
+                keyring_opens,
+            ).store;
+            let action = spec_state_key_action(store, key_present, registry_exists);
+            &&& !sets_registry_aside(action)
+            &&& creates_key(action) ==> !registry_exists
+            &&& action is Refuse <==> registry_exists && !key_present
+        }),
+        spec_state_key_action(SecretStore::FixtureFile, false, true) is Refuse,
+        spec_state_key_action(SecretStore::FixtureFile, false, false) is CreateFresh,
+        spec_state_key_action(SecretStore::FixtureFile, true, true) is UseExisting,
+        spec_state_key_action(SecretStore::OsKeyring, true, true) is UseExisting,
+        spec_state_key_action(SecretStore::OsKeyring, false, true) is SetAsideRegistry,
 {
 }
 

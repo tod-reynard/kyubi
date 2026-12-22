@@ -49,6 +49,7 @@ fn message(key: u64) -> TimelineRow {
             html: None,
             caption_html: None,
             image: None,
+            file: None,
             utd: None,
         })),
         fallback: None,

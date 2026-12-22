@@ -78,7 +78,10 @@ fn settings(
 ) -> RoomSettingsLookups {
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
-        while let Some(lookup) = asked.recv().await {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
             let answer: Vec<Option<Value>> = lookup
                 .keys
                 .iter()

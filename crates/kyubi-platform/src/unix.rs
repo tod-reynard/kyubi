@@ -79,3 +79,27 @@ pub(crate) fn user_name() -> io::Result<String> {
         return Ok(text.to_string_lossy().into_owned());
     }
 }
+
+/// Sets an open file's extended attribute `name` to `value`.
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "macOS extended attribute call (D35)")]
+pub(crate) fn set_attribute(file: &std::fs::File, name: &CStr, value: &[u8]) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    // SAFETY: `file` is open for the call, `name` is NUL-terminated, and
+    // `value` holds `value.len()` readable bytes; the call keeps none of
+    // them. Position and options are 0, as for any plain attribute.
+    let status = unsafe {
+        libc::fsetxattr(
+            file.as_raw_fd(),
+            name.as_ptr(),
+            value.as_ptr().cast(),
+            value.len(),
+            0,
+            0,
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}

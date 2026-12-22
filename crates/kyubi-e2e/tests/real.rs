@@ -23,6 +23,7 @@ use kyubi_e2e_peer::{Fixture, Peer};
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, SessionWriter,
 };
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, SendState, TimelineRow};
 use kyubi_matrix::account::spaces::HierarchyUpdate;
 use kyubi_matrix::account::{AccountDirs, ClientSpec, login_password, url_parts};
@@ -30,6 +31,28 @@ use kyubi_matrix::storage::{
     AcctId, FileStore, NetworkPolicy, SecretStore, SessionPlace, StoreKey,
 };
 use tokio::sync::{mpsc, oneshot};
+
+/// A settings route that answers each of `values` the same for every room,
+/// and nothing for any other setting.
+pub(crate) fn settings_route(
+    values: Vec<(&'static str, serde_json::Value)>,
+) -> RoomSettingsLookups {
+    let (lookups, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let value = |key: &String| {
+                let found = values.iter().find(|(k, _)| k == key);
+                found.map(|(_, value)| value.clone())
+            };
+            let answer = lookup.keys.iter().map(value).collect();
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    lookups
+}
 
 pub(crate) fn fixture() -> Fixture {
     let path = std::env::var_os("KYUBI_E2E_FIXTURE")
@@ -201,7 +224,7 @@ impl Kyubi {
         role: &str,
         name: &str,
         threading: kyubi_matrix::account::Threading,
-        room_settings: Option<kyubi_matrix::account::room_settings::RoomSettingsLookups>,
+        room_settings: Option<RoomSettingsLookups>,
     ) -> Self {
         let user = fixture
             .user(role)
@@ -226,7 +249,7 @@ impl Kyubi {
         password: &str,
         name: &str,
         threading: kyubi_matrix::account::Threading,
-        room_settings: Option<kyubi_matrix::account::room_settings::RoomSettingsLookups>,
+        room_settings: Option<RoomSettingsLookups>,
     ) -> Self {
         let root =
             TempRoot(std::env::temp_dir().join(format!("kyubi-t1a-{name}-{}", fixture.run_id)));
@@ -495,28 +518,4 @@ async fn a_peer_message_reaches_kyubis_timeline_rows() {
         .expect("the row");
     assert!(!row.own, "the row is not kyubi's own");
     assert_eq!(row.send_state, SendState::Remote);
-}
-
-/// A room-scope settings route that answers each key of `values` with its
-/// value in every room and thread, and any other key with nothing.
-pub(crate) fn settings_route(
-    values: Vec<(&'static str, serde_json::Value)>,
-) -> kyubi_matrix::account::room_settings::RoomSettingsLookups {
-    let (route, mut asked) = kyubi_matrix::account::room_settings::RoomSettingsLookups::channel();
-    tokio::spawn(async move {
-        while let Some(lookup) = asked.recv().await {
-            let answer = lookup
-                .keys
-                .iter()
-                .map(|k| {
-                    values
-                        .iter()
-                        .find(|(key, _)| key == k)
-                        .map(|(_, v)| v.clone())
-                })
-                .collect();
-            let _answered = lookup.reply.send(answer);
-        }
-    });
-    route
 }

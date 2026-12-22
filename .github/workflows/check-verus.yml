@@ -11,8 +11,9 @@ name: check-verus
 
 on:
   push:
-    # Every branch but the ones ci.yml checks whole.
-    branches-ignore: [main, master, "ci/**"]
+    # Every branch but the ones ci.yml checks whole, and the requests of
+    # `just land`, whose branch was checked when it was pushed (D220).
+    branches-ignore: [main, master, "ci/**", "land/**"]
     paths-ignore: ["docs/**", "*.md", ".agents/**", ".claude/**"]
 
 permissions:
