@@ -128,6 +128,8 @@ pub mod logs;
 
 pub mod members;
 
+pub mod message_search;
+
 pub mod navigator;
 
 pub mod network;
