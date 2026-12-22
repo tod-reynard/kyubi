@@ -5590,7 +5590,8 @@ impl fmt::Debug for crate::message_heads::Message {
             .field("sender", &self.sender)
             .field("look", &self.look)
             .field("timed", &self.sent_at.is_some())
-            .field("replies", &self.replies)
+            .field("opens", &self.opens)
+            .field("closes", &self.closes)
             .finish()
     }
 }

@@ -14,8 +14,9 @@
 //!
 //! What must never happen is that a message reads as somebody else's. So a
 //! message without a head always stands under a head that names its own
-//! sender as they are drawn there (MH-3), and whatever is not known of a row
-//! gives it a head.
+//! sender as they are drawn there (MH-3), and what is not known of a row gives
+//! it a head. The one exception is a message that could not be decrypted: what
+//! it answers is not known, and it counts as answering nothing (D264).
 //!
 //! A sender is the shell's interned key of a user ID, never the ID.
 use vstd::prelude::*;
@@ -52,14 +53,16 @@ pub closed spec fn spec_near(one: Option<u64>, other: Option<u64>) -> bool {
 }
 
 /// MH-2. Whether row `at` continues the row above it, and so has no head: it
-/// is a drawn message that answers nothing, the nearest drawn row above it is
-/// a message, and the two have one sender, drawn alike, and are near in time.
+/// is a drawn message that does not open, the nearest drawn row above it is a
+/// message that does not close, and the two have one sender, drawn alike, and
+/// are near in time.
 pub closed spec fn spec_continues(rows: Seq<Row>, at: int) -> bool {
     if 0 <= at < rows.len() && rows[at].drawn {
         match (rows[at].message, spec_drawn_above(rows, at)) {
             (Some(message), Some(above)) => match rows[above].message {
                 Some(before) => {
-                    &&& !message.replies
+                    &&& !message.opens
+                    &&& !before.closes
                     &&& before.sender == message.sender
                     &&& before.look == message.look
                     &&& spec_near(before.sent_at, message.sent_at)
@@ -112,9 +115,13 @@ pub struct Message {
     /// When it was sent, in milliseconds since the epoch, if that is known.
     /// The sender's server says so.
     pub sent_at: Option<u64>,
-    /// Whether the row shows that the message answers something: it quotes
-    /// another message, or is a reply of a thread shown among the room's.
-    pub replies: bool,
+    /// Whether it has a head whatever stands above it: the row shows a quote
+    /// of another message, or is a thread's reply shown among the room's
+    /// messages.
+    pub opens: bool,
+    /// Whether nothing continues it: the row is a thread's reply shown among
+    /// the room's messages, or a thread's root with its line about the thread.
+    pub closes: bool,
 }
 
 /// A row of a timeline's list, as far as its head is concerned.
@@ -132,11 +139,11 @@ pub struct Row {
 /// avatar, name and user ID, because it continues the drawn row above it.
 ///
 /// - MH-1: the answer has one entry for each row, in the order of the rows.
-/// - MH-2: a drawn message has no head exactly when it answers nothing, the
-///   nearest drawn row above it is a message with the same sender and the
-///   same look, both times are known, and they are at most five minutes
-///   apart, in either order. Every other row has one, also a row that is not
-///   drawn or is no message.
+/// - MH-2: a drawn message has no head exactly when it does not open, the
+///   nearest drawn row above it is a message that does not close, with the
+///   same sender and the same look, both times are known, and they are at
+///   most five minutes apart, in either order. Every other row has one, also
+///   a row that is not drawn or is no message.
 /// - MH-3: a message without a head stands under a head that names its own
 ///   sender, with nothing drawn between the two but messages of that sender.
 /// - MH-4: the first drawn row has a head.
@@ -152,7 +159,7 @@ pub fn row_heads(rows: &[Row]) -> (heads: Vec<bool>)
             0 <= at < rows@.len() && !(#[trigger] heads@[at]) ==> {
                 &&& rows@[at].drawn
                 &&& rows@[at].message is Some
-                &&& !rows@[at].message->0.replies
+                &&& !rows@[at].message->0.opens
                 &&& rows@[at].message->0.sent_at is Some
             },
         // MH-2. Two drawn rows with nothing drawn between them: the lower
@@ -165,7 +172,8 @@ pub fn row_heads(rows: &[Row]) -> (heads: Vec<bool>)
                 above < k < at ==> !(#[trigger] rows@[k]).drawn) ==> (!heads@[at] <==> {
                 &&& rows@[above].message is Some
                 &&& rows@[at].message is Some
-                &&& !rows@[at].message->0.replies
+                &&& !rows@[at].message->0.opens
+                &&& !rows@[above].message->0.closes
                 &&& rows@[above].message->0.sender == rows@[at].message->0.sender
                 &&& rows@[above].message->0.look == rows@[at].message->0.look
                 &&& rows@[above].message->0.sent_at is Some
@@ -228,46 +236,67 @@ pub proof fn lemma_mh2_the_gap_in_values()
 }
 
 /// A drawn message, for the values below.
-pub closed spec fn spec_said(sender: u64, look: u64, sent_at: Option<u64>, replies: bool) -> Row {
-    Row { drawn: true, message: Some(Message { sender, look, sent_at, replies }) }
+pub closed spec fn spec_said(
+    sender: u64,
+    look: u64,
+    sent_at: Option<u64>,
+    opens: bool,
+    closes: bool,
+) -> Row {
+    Row { drawn: true, message: Some(Message { sender, look, sent_at, opens, closes }) }
 }
 
 /// MH-2, in values: a timeline of two people, 1 and 2, in which person 1
 /// changes how they look from 1 to 3.
 ///
 /// - 0: not drawn; 1: the first drawn row, a message of person 1.
-/// - 2: they go on. 3: a message of person 2 that is not drawn. 4: person 1
-///   goes on, exactly five minutes after row 2 and longer than that after the
-///   head at row 1.
+/// - 2: they go on. 3: a thread's reply of person 2 that is not drawn. 4:
+///   person 1 goes on, exactly five minutes after row 2 and longer than that
+///   after the head at row 1.
 /// - 5: person 2, even where the shell gave them person 1's look; 6: person 1
 ///   again.
 /// - 7: person 1 with another name or avatar; 8: they go on, by a clock that
 ///   ran backwards.
-/// - 9: a reply; 10: they go on under it.
+/// - 9: a reply with its quote; 10: they go on under it.
 /// - 11: a day divider; 12: the same person below it.
 /// - 13: a time that is not known; 14: the message below it.
 /// - 15: five minutes and a millisecond later; 16: they go on.
+/// - 17: they go on with a message that is a thread's root, whose row ends
+///   with the line about the thread; 18: their next message, under that line;
+///   19: they go on.
+/// - 20 and 21: two replies of theirs in a thread, shown among the room's
+///   messages; 22: their next message to the room; 23: they go on.
 pub proof fn lemma_mh2_a_timeline_in_values()
     ensures
         ({
             let rows = seq![
                 Row { drawn: false, message: None },
-                spec_said(1, 1, Some(100_000), false),
-                spec_said(1, 1, Some(300_000), false),
-                Row { drawn: false, message: spec_said(2, 2, Some(300_001), false).message },
-                spec_said(1, 1, Some(600_000), false),
-                spec_said(2, 1, Some(600_000), false),
-                spec_said(1, 1, Some(600_001), false),
-                spec_said(1, 3, Some(600_002), false),
-                spec_said(1, 3, Some(600_000), false),
-                spec_said(1, 3, Some(600_003), true),
-                spec_said(1, 3, Some(600_004), false),
+                spec_said(1, 1, Some(100_000), false, false),
+                spec_said(1, 1, Some(300_000), false, false),
+                Row {
+                    drawn: false,
+                    message: spec_said(2, 2, Some(300_001), true, true).message,
+                },
+                spec_said(1, 1, Some(600_000), false, false),
+                spec_said(2, 1, Some(600_000), false, false),
+                spec_said(1, 1, Some(600_001), false, false),
+                spec_said(1, 3, Some(600_002), false, false),
+                spec_said(1, 3, Some(600_000), false, false),
+                spec_said(1, 3, Some(600_003), true, false),
+                spec_said(1, 3, Some(600_004), false, false),
                 Row { drawn: true, message: None },
-                spec_said(1, 3, Some(600_005), false),
-                spec_said(1, 3, None, false),
-                spec_said(1, 3, Some(600_006), false),
-                spec_said(1, 3, Some(900_007), false),
-                spec_said(1, 3, Some(900_008), false),
+                spec_said(1, 3, Some(600_005), false, false),
+                spec_said(1, 3, None, false, false),
+                spec_said(1, 3, Some(600_006), false, false),
+                spec_said(1, 3, Some(900_007), false, false),
+                spec_said(1, 3, Some(900_008), false, false),
+                spec_said(1, 3, Some(900_009), false, true),
+                spec_said(1, 3, Some(900_010), false, false),
+                spec_said(1, 3, Some(900_011), false, false),
+                spec_said(1, 3, Some(900_012), true, true),
+                spec_said(1, 3, Some(900_013), true, true),
+                spec_said(1, 3, Some(900_014), false, false),
+                spec_said(1, 3, Some(900_015), false, false),
             ];
             &&& !spec_continues(rows, 0)
             &&& !spec_continues(rows, 1)
@@ -286,6 +315,13 @@ pub proof fn lemma_mh2_a_timeline_in_values()
             &&& !spec_continues(rows, 14)
             &&& !spec_continues(rows, 15)
             &&& spec_continues(rows, 16)
+            &&& spec_continues(rows, 17)
+            &&& !spec_continues(rows, 18)
+            &&& spec_continues(rows, 19)
+            &&& !spec_continues(rows, 20)
+            &&& !spec_continues(rows, 21)
+            &&& !spec_continues(rows, 22)
+            &&& spec_continues(rows, 23)
         }),
 {
 }
