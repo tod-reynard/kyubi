@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use kyubi_matrix::account::actor::{self, AccountEvent, AccountHandle, Command, Options};
 use kyubi_matrix::account::room_settings::{
-    Discarded, RoomChange, RoomRequest, RoomSettingsError, RoomSettingsLookups,
+    Discarded, RoomChange, RoomEditKind, RoomRequest, RoomSettingsError, RoomSettingsLookups,
 };
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::rooms::{self, RoomsRead};
@@ -59,11 +59,21 @@ fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookup
                 RoomRequest::Edit(edit) => {
                     assert_eq!(edit.room_id.as_str(), ROOM);
                     assert!(!edit.space);
-                    let answer = match edit.changes[0].key.as_str() {
+                    let text = match &edit.kind {
+                        RoomEditKind::Change(changes) => changes[0].key.as_str(),
+                        RoomEditKind::Clear => "cleared",
+                    };
+                    let answer = match text {
                         "refused" => Err("a reason".to_owned()),
                         text => Ok(Zeroizing::new(text.to_owned())),
                     };
                     let _gone = edit.reply.send(answer);
+                }
+                RoomRequest::Report(request) => {
+                    assert_eq!(request.account, acct.to_string());
+                    assert_eq!(request.room_id.as_str(), ROOM);
+                    assert!(!request.space);
+                    let _gone = request.reported.send(());
                 }
             }
         }
@@ -76,17 +86,25 @@ async fn change(
     room: RoomKey,
     key: &str,
 ) -> Result<(), RoomSettingsError> {
+    let changes = vec![RoomChange {
+        key: key.to_owned(),
+        value: Some(json!(true)),
+    }];
+    told(handle, |done| Command::ChangeRoomSettings {
+        room,
+        changes,
+        done,
+    })
+    .await
+}
+
+/// What the actor answers to the command `with` makes.
+async fn told(
+    handle: &dyn AccountHandle,
+    with: impl FnOnce(oneshot::Sender<Result<(), RoomSettingsError>>) -> Command,
+) -> Result<(), RoomSettingsError> {
     let (done, answer) = oneshot::channel();
-    handle
-        .command(Command::ChangeRoomSettings {
-            room,
-            changes: vec![RoomChange {
-                key: key.to_owned(),
-                value: Some(json!(true)),
-            }],
-            done,
-        })
-        .expect("the actor runs");
+    handle.command(with(done)).expect("the actor runs");
     tokio::time::timeout(STEP, answer)
         .await
         .expect("an answer in time")
@@ -245,6 +263,21 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
     assert_eq!(given(), Some(text("first")));
     std::fs::remove_dir_all(&file).expect("removed");
     std::fs::write(&file, good).expect("put back");
+
+    let report = |room| {
+        told(&handle, move |done| Command::ReportRoomSettings {
+            room,
+            done,
+        })
+    };
+    report(room).await.expect("reported");
+    let unknown = report(RoomKey(u64::MAX)).await;
+    assert!(matches!(unknown, Err(RoomSettingsError::UnknownRoom)));
+    told(&handle, |done| Command::ResetRoomSettings { room, done })
+        .await
+        .expect("reset");
+    assert_eq!(rooms::read(&data, acct, &key), text("cleared"));
+    assert_eq!(given(), Some(text("cleared")));
 
     assert_eq!(discard(&handle).await, Discarded::SetAside);
     assert_eq!(rooms::read(&data, acct, &key), RoomsRead::Missing);

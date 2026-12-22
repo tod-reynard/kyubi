@@ -17,6 +17,11 @@
 //! plain data, for the panel (`render`) and its semantic snapshot alike. A
 //! row's widget is its [`Shape`], read from the value type's schema.
 //!
+//! The editor of one room or space lists the settings that it can hold. Its
+//! rows come from the store's [`RoomReport`], since only the account's actor
+//! knows which room it is, and a change is handed to the workspace for the
+//! actor to make ([`RoomWrite`], D146).
+//!
 //! The feature modules add three notes, from their declarations and the
 //! account's resolutions ([`ModuleNotes`]): an `Experimental` module's
 //! settings are listed last, under "Experimental"; a setting read when an
@@ -43,12 +48,15 @@ use kyubi_core::members::selection_after;
 use kyubi_core::navigator::Step;
 use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
 use kyubi_feature_api::registry::Modules;
+use kyubi_matrix::account::room_settings::RoomChange;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::read::Section as FileSection;
+use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
 use kyubi_settings::shape::{Shape, one_line};
 use kyubi_settings::store::{
-    Context, FileId, Origin, Place, Role as LayerRole, Settings, SettingsError,
+    Context, FileId, Inspection, LayerReport, Origin, Place, Role as LayerRole, Settings,
+    SettingsError,
 };
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use kyubi_settings::{Scope, SettingGroup, SettingMeta};
@@ -153,8 +161,8 @@ pub struct SetTarget {
     pub scope: TargetArg,
 }
 
-/// What a settings editor panel is for, kept for the panel's life.
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// What a settings editor panel is for.
+#[derive(Clone, PartialEq, Debug)]
 pub enum Subject {
     /// A window of a profile: the values no account changes.
     Window {
@@ -168,12 +176,26 @@ pub enum Subject {
         /// The profile it belongs to.
         profile: String,
     },
+    /// One room or space of an account: the settings it can hold, by the
+    /// store's last report of them, which names no room (D146).
+    Room(Rc<RoomReport>),
+}
+
+/// The scope a change in a room's or a space's editor is for. The account's
+/// actor knows the room, so its ID is left empty.
+fn room_target(report: &RoomReport) -> Target {
+    let (account, id) = (String::new(), String::new());
+    if report.space {
+        Target::Space { account, space: id }
+    } else {
+        Target::Room { account, room: id }
+    }
 }
 
 impl Subject {
     /// The scope files the editor can write for this context, broadest
-    /// first. Space and room tables, condition blocks and the user's lock
-    /// file wait (TODO.md).
+    /// first; for a room or a space, itself alone. Condition blocks and the
+    /// user's lock file wait (TODO.md).
     pub fn targets(&self) -> Vec<Target> {
         match self {
             Self::Window { profile } => vec![Target::Application, Target::Profile(profile.clone())],
@@ -182,17 +204,20 @@ impl Subject {
                 Target::Profile(profile.clone()),
                 Target::Account(acct.clone()),
             ],
+            Self::Room(report) => vec![room_target(report)],
         }
     }
 
-    /// The store's lookup context.
-    pub fn context(&self) -> Context<'_> {
+    /// The store's lookup context; none for a room, whose report the store
+    /// made already.
+    pub fn context(&self) -> Option<Context<'_>> {
         match self {
-            Self::Window { profile } => Context::Window { profile },
-            Self::Account { acct, .. } => Context::Account {
+            Self::Window { profile } => Some(Context::Window { profile }),
+            Self::Account { acct, .. } => Some(Context::Account {
                 account: acct,
                 place: Place::Account,
-            },
+            }),
+            Self::Room(_) => None,
         }
     }
 }
@@ -237,10 +262,14 @@ fn target_origin(target: &Target) -> Option<Origin> {
 const UNREAD: &str = "unread:";
 
 /// A layer's name in a row, with its condition block's names if it is one.
-fn layer_name(layer: &kyubi_settings::store::LayerReport) -> String {
-    let origin = layer.origin.name();
+fn layer_name(layer: &LayerReport) -> String {
+    named_layer(layer, &layer.origin.name())
+}
+
+/// As [`layer_name`], for a layer whose origin is called `origin`.
+fn named_layer(layer: &LayerReport, origin: &str) -> String {
     let place = if layer.conditions.is_empty() {
-        origin
+        origin.to_owned()
     } else {
         format!("[{}] in {origin}", layer.conditions.join("]["))
     };
@@ -291,6 +320,8 @@ fn layer_label(name: &str) -> String {
         "machine-policy" => "this computer's policy".to_owned(),
         "command-line" => "the command line".to_owned(),
         "base-profile" => "a base profile".to_owned(),
+        "space" => "a space".to_owned(),
+        "room" => "a room".to_owned(),
         _ => match name.split_once(':') {
             Some(("profile", profile)) => format!("the profile {profile}"),
             _ => name.replace('-', " "),
@@ -751,18 +782,33 @@ pub fn view(
 ) -> Result<EditorView, SettingsError> {
     let targets = subject.targets();
     let edited = target.min(targets.len().saturating_sub(1));
-    let stack = settings.stack(&subject.context())?;
+    let stack = match subject.context() {
+        Some(context) => Some(settings.stack(&context)?),
+        None => None,
+    };
     let format = targets
         .get(edited)
         .and_then(|t| settings.file(&target_file(t)))
         .and_then(|f| f.format)
         .unwrap_or_else(|| settings.new_file_format());
-    let metas = ordered(settings, notes);
-    let all = metas
-        .iter()
-        .zip(0..)
-        .map(|(meta, number)| row(settings, &stack, meta, number, &targets, edited, notes))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut metas = ordered(settings, notes);
+    if let Subject::Room(report) = subject {
+        metas.retain(|meta| report.settings.contains_key(meta.key));
+    }
+    let mut all = Vec::with_capacity(metas.len());
+    for (meta, number) in metas.iter().zip(0..) {
+        let found = match (subject, &stack) {
+            (Subject::Room(report), _) => {
+                let Some(setting) = report.settings.get(meta.key) else {
+                    continue;
+                };
+                Found::in_room(setting, report.space)
+            }
+            (_, Some(stack)) => Found::in_files(settings, stack, meta, &targets, edited)?,
+            (_, None) => continue,
+        };
+        all.push(row(settings, meta, number, found, notes));
+    }
     let query = searched(query);
     let entries: Vec<SettingEntry> = all
         .iter()
@@ -805,74 +851,149 @@ pub fn view(
     })
 }
 
+/// What the store says of one setting in the editor's context, and which of
+/// the editor's scopes holds it and takes a change.
+struct Found {
+    inspection: Inspection,
+    /// The name of each of the inspection's layers.
+    names: Vec<String>,
+    /// The place among the layers of the one that holds `here`.
+    own: Option<usize>,
+    /// The value a reset removes.
+    here: Option<Value>,
+    set_in: Option<usize>,
+    reset_in: Option<usize>,
+    applies_to: Option<String>,
+    refusal: Option<&'static str>,
+    also_set_in: Vec<String>,
+}
+
+impl Found {
+    fn in_files(
+        settings: &Settings,
+        stack: &kyubi_settings::store::ContextStack<'_>,
+        meta: &'static SettingMeta,
+        targets: &[Target],
+        edited: usize,
+    ) -> Result<Self, SettingsError> {
+        let inspection = stack.inspect(meta.key)?;
+        let occurrences = settings.occurrences(meta.key);
+        let holds = |target: &Target| {
+            let place = (target_file(target), FileSection::top());
+            occurrences.contains(&place)
+        };
+        let permitted: Vec<bool> = targets
+            .iter()
+            .map(|t| refused(meta, target_scope(t)).is_none())
+            .collect();
+        let set_in = nearest_scope(&permitted, edited);
+        // The edited file where it sets the key, even one that may not, so
+        // that a stray value can be cleared; else the file a change goes to
+        // (D150).
+        let reset_in = [Some(edited), set_in]
+            .into_iter()
+            .flatten()
+            .find(|i| targets.get(*i).is_some_and(holds));
+        let own = reset_in
+            .and_then(|i| targets.get(i))
+            .and_then(target_origin)
+            .and_then(|origin| {
+                inspection
+                    .layers
+                    .iter()
+                    .position(|l| l.origin == origin && l.conditions.is_empty() && !l.unread)
+            });
+        let shown_section = reset_in
+            .and_then(|i| targets.get(i))
+            .map(|t| (target_file(t), FileSection::top()));
+        Ok(Self {
+            names: inspection.layers.iter().map(layer_name).collect(),
+            own,
+            here: own
+                .and_then(|i| inspection.layers.get(i))
+                .and_then(|l| l.value.clone()),
+            set_in,
+            reset_in,
+            applies_to: set_in
+                .filter(|i| *i != edited)
+                .and_then(|i| targets.get(i))
+                .map(whom),
+            refusal: match set_in {
+                Some(_) => None,
+                None => targets
+                    .get(edited)
+                    .and_then(|t| refused(meta, target_scope(t))),
+            },
+            also_set_in: occurrences
+                .iter()
+                .filter(|place| shown_section.as_ref() != Some(*place))
+                .map(|(id, section)| section_name(id, section))
+                .collect(),
+            inspection,
+        })
+    }
+
+    /// In a room, or in a `space`, whose only scope is itself: what else
+    /// sets the setting is what the report's layers name.
+    fn in_room(setting: &RoomSetting, space: bool) -> Self {
+        let inspection = setting.inspection.clone();
+        let itself = if space { "this-space" } else { "this-room" };
+        let named = |(i, layer): (usize, &LayerReport)| match &layer.origin {
+            Origin::Room(_) => named_layer(layer, itself),
+            Origin::Space(_) if setting.layer == Some(i) => named_layer(layer, itself),
+            _ => layer_name(layer),
+        };
+        let names: Vec<String> = inspection.layers.iter().enumerate().map(named).collect();
+        let also_set_in = inspection
+            .layers
+            .iter()
+            .zip(&names)
+            .enumerate()
+            .filter(|(i, (layer, _))| Some(*i) != setting.layer && layer.value.is_some())
+            .map(|(_, (_, name))| name.clone())
+            .collect();
+        let held = setting.own.is_some();
+        Self {
+            inspection,
+            names,
+            own: setting.layer.filter(|_| held),
+            here: setting.own.clone(),
+            set_in: Some(0),
+            reset_in: held.then_some(0),
+            applies_to: None,
+            refusal: None,
+            also_set_in,
+        }
+    }
+}
+
 fn row(
     settings: &Settings,
-    stack: &kyubi_settings::store::ContextStack<'_>,
     meta: &'static SettingMeta,
     number: u64,
-    targets: &[Target],
-    edited: usize,
+    found: Found,
     notes: &ModuleNotes,
-) -> Result<RowView, SettingsError> {
-    let inspection = stack.inspect(meta.key)?;
+) -> RowView {
+    let inspection = &found.inspection;
+    let layers = || inspection.layers.iter().zip(&found.names);
+    let winner = layers()
+        .find(|(l, _)| l.role == LayerRole::Winner)
+        .map(|(_, name)| name.clone());
+    let overridden_by = found.own.map_or_else(Vec::new, |own| {
+        layers()
+            .skip(own + 1)
+            .filter(|(l, _)| l.role == LayerRole::Winner)
+            .map(|(_, name)| name.clone())
+            .collect()
+    });
+    let limited_by = layers()
+        .filter(|(l, _)| l.role.name() == "limited")
+        .map(|(_, name)| name.clone())
+        .collect();
     let group = group_of(settings, meta.key);
-    let occurrences = settings.occurrences(meta.key);
-    let holds = |target: &Target| {
-        let place = (target_file(target), FileSection::top());
-        occurrences.contains(&place)
-    };
-    let permitted: Vec<bool> = targets
-        .iter()
-        .map(|t| refused(meta, target_scope(t)).is_none())
-        .collect();
-    let set_in = nearest_scope(&permitted, edited);
-    // The edited file where it sets the key, even one that may not, so that
-    // a stray value can be cleared; else the file a change goes to (D150).
-    let reset_in = [Some(edited), set_in]
-        .into_iter()
-        .flatten()
-        .find(|i| targets.get(*i).is_some_and(holds));
-    let own = reset_in
-        .and_then(|i| targets.get(i))
-        .and_then(target_origin)
-        .and_then(|origin| {
-            inspection
-                .layers
-                .iter()
-                .position(|l| l.origin == origin && l.conditions.is_empty() && !l.unread)
-        });
-    let here = own
-        .and_then(|i| inspection.layers.get(i))
-        .and_then(|l| l.value.clone());
-    let winner = inspection
-        .layers
-        .iter()
-        .find(|l| l.role == LayerRole::Winner);
-    let names = |range: &[kyubi_settings::store::LayerReport], keep: &dyn Fn(LayerRole) -> bool| {
-        range
-            .iter()
-            .filter(|l| keep(l.role))
-            .map(layer_name)
-            .collect::<Vec<_>>()
-    };
-    let overridden_by = match own {
-        Some(i) => names(inspection.layers.get(i + 1..).unwrap_or_default(), &|r| {
-            r == LayerRole::Winner
-        }),
-        None => Vec::new(),
-    };
-    let limited_by = names(&inspection.layers, &|r| r.name() == "limited");
-    let shown_section = reset_in
-        .and_then(|i| targets.get(i))
-        .map(|t| (target_file(t), FileSection::top()));
-    let also_set_in = occurrences
-        .iter()
-        .filter(|place| shown_section.as_ref() != Some(*place))
-        .map(|(id, section)| section_name(id, section))
-        .collect();
     let experimental = group.is_some_and(|g| notes.is_experimental(g));
     let (section, section_title) = section_of(group, experimental);
-    Ok(RowView {
+    RowView {
         number,
         key: meta.key,
         title: meta.title,
@@ -881,27 +1002,19 @@ fn row(
         facts: Facts::of(meta, group),
         value: shown(&inspection.value),
         default: shown(&inspection.default),
-        origin: winner.map_or_else(|| "default".to_owned(), layer_name),
-        set_in,
-        reset_in,
-        here: here.as_ref().map(shown),
-        current: here.unwrap_or_else(|| inspection.value.clone()),
-        applies_to: set_in
-            .filter(|i| *i != edited)
-            .and_then(|i| targets.get(i))
-            .map(whom),
-        refusal: match set_in {
-            Some(_) => None,
-            None => targets
-                .get(edited)
-                .and_then(|t| refused(meta, target_scope(t))),
-        },
-        overridden_by,
-        limited_by,
         managed_by: inspection
             .locked
-            .then(|| winner.map_or_else(|| "policy".to_owned(), layer_name)),
-        also_set_in,
+            .then(|| winner.clone().unwrap_or_else(|| "policy".to_owned())),
+        origin: winner.unwrap_or_else(|| "default".to_owned()),
+        set_in: found.set_in,
+        reset_in: found.reset_in,
+        here: found.here.as_ref().map(shown),
+        current: found.here.unwrap_or_else(|| inspection.value.clone()),
+        applies_to: found.applies_to,
+        refusal: found.refusal,
+        overridden_by,
+        limited_by,
+        also_set_in: found.also_set_in,
         module: group.and_then(|g| g.feature.map(|_| g.title)),
         module_id: group.and_then(|g| g.feature),
         inactive_here: group
@@ -910,7 +1023,7 @@ fn row(
         experimental,
         next_start: notes.next_start.contains(&meta.key),
         next_launch: AT_LAUNCH.contains(&meta.key),
-    })
+    }
 }
 
 /// What the editor last said: a write's outcome or why an action was
@@ -962,6 +1075,12 @@ pub struct EditorState {
     reveal: Cell<Reveal>,
     /// The scroll of the list of sections.
     sections: ScrollHandle,
+    /// Whether a change waits for the account, which refuses another one
+    /// until the row shows what the first did.
+    saving: bool,
+    /// Whether it asks before a room loses its own settings
+    /// (`room::ResetSettings`).
+    pub resetting: bool,
     _searching: Subscription,
 }
 
@@ -982,18 +1101,21 @@ enum Reveal {
 const OVERDRAW: f32 = 400.;
 
 impl EditorState {
-    /// A fresh editor of `subject`, editing for its profile: `input` is its
-    /// value field and `search` its search field, whose edits `searching`
-    /// reports to [`EditorState::searched`].
+    /// A fresh editor of `subject`, editing for its profile, or for the room
+    /// when there is none yet: `input` is its value field and `search` its
+    /// search field, whose edits `searching` reports to
+    /// [`EditorState::searched`].
     pub fn new(
-        subject: &Subject,
+        subject: Option<&Subject>,
         input: Entity<InputState>,
         search: Entity<InputState>,
         searching: Subscription,
     ) -> Self {
         Self {
             selected: None,
-            target: target_index(&subject.targets(), TargetArg::Profile).unwrap_or(0),
+            target: subject
+                .and_then(|s| target_index(&s.targets(), TargetArg::Profile))
+                .unwrap_or(0),
             mode: Mode::Rows,
             message: None,
             input,
@@ -1002,7 +1124,25 @@ impl EditorState {
             items: RefCell::default(),
             reveal: Cell::default(),
             sections: ScrollHandle::new(),
+            saving: false,
+            resetting: false,
             _searching: searching,
+        }
+    }
+
+    /// A change goes to the account: false while another one is still out.
+    pub fn save(&mut self) -> bool {
+        self.mode = Mode::Rows;
+        !std::mem::replace(&mut self.saving, true)
+    }
+
+    /// The account answered a change: it was made, and the editor says
+    /// `saved`, or it was not, for the reason given.
+    pub fn answered(&mut self, saved: Message, answer: Result<(), String>) {
+        self.saving = false;
+        match answer {
+            Ok(()) => self.message = Some(saved),
+            Err(why) => self.fail(saved.key, why),
         }
     }
 
@@ -1048,7 +1188,8 @@ impl EditorState {
         self.reveal.set(Reveal::Row);
     }
 
-    fn fail(&mut self, key: Option<&'static str>, text: impl Into<String>) {
+    /// Says why something was not done, on `key`'s row if it is about one.
+    pub fn fail(&mut self, key: Option<&'static str>, text: impl Into<String>) {
         self.message = Some(Message {
             error: true,
             text: text.into(),
@@ -1056,6 +1197,9 @@ impl EditorState {
         });
     }
 }
+
+/// Said about a second change to a room's settings while the first is out.
+pub const STILL_SAVING: &str = "The last change is still being saved";
 
 /// The heading of the `Experimental` modules' settings.
 pub const EXPERIMENTAL: &str = "Experimental";
@@ -1109,11 +1253,23 @@ pub enum EditorAction {
     ClearSearch,
 }
 
+/// A change to a room's or a space's own settings, for its account to make
+/// ([`EditorState::answered`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoomWrite {
+    /// The change.
+    pub change: RoomChange,
+    /// What the editor says once it is made.
+    pub saved: Message,
+}
+
 /// What [`act`] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Outcome {
     /// Whether a file was written.
     pub wrote: bool,
+    /// The change the account is to make, in a room's or a space's editor.
+    pub ask: Option<RoomWrite>,
     /// Whether a field took the keys: they go to the rows otherwise.
     pub in_field: bool,
 }
@@ -1171,8 +1327,8 @@ pub fn act(
     let row = place.and_then(|i| view.rows.get(i));
     let key_at = |i: Option<usize>| i.and_then(|i| view.rows.get(i)).map(|r| r.key);
     let in_field = Outcome {
-        wrote: false,
         in_field: true,
+        ..Outcome::default()
     };
     match action {
         EditorAction::Step(step) => match (state.mode, row.map(|r| &r.facts.shape)) {
@@ -1366,6 +1522,31 @@ fn write(
         EditOp::Remove => "Reset",
         EditOp::Set(_) => "Saved",
     };
+    let saved = Message {
+        error: false,
+        text: format!("{did} {} for {}", row.title, whom(target)),
+        key: Some(row.key),
+    };
+    if matches!(target, Target::Room { .. } | Target::Space { .. }) {
+        if !state.save() {
+            state.fail(Some(row.key), STILL_SAVING);
+            return Outcome::default();
+        }
+        let value = match op {
+            EditOp::Set(value) => Some(value),
+            EditOp::Remove => None,
+        };
+        return Outcome {
+            ask: Some(RoomWrite {
+                change: RoomChange {
+                    key: row.key.to_owned(),
+                    value,
+                },
+                saved,
+            }),
+            ..Outcome::default()
+        };
+    }
     let edit = SettingsEdit {
         target: target.clone(),
         condition: None,
@@ -1375,14 +1556,10 @@ fn write(
     match cx.update_global::<SettingsGlobal, _>(|g, _| g.0.write(&edit)) {
         Ok(()) => {
             state.mode = Mode::Rows;
-            state.message = Some(Message {
-                error: false,
-                text: format!("{did} {} for {}", row.title, whom(target)),
-                key: Some(row.key),
-            });
+            state.message = Some(saved);
             Outcome {
                 wrote: true,
-                in_field: false,
+                ..Outcome::default()
             }
         }
         Err(e) => {

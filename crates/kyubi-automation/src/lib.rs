@@ -1257,6 +1257,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
         },
         ModelSnap::Settings {
             account,
+            room,
+            resetting,
             targets,
             format,
             notice,
@@ -1269,6 +1271,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rows,
         } => PanelModel::Settings {
             account: account.map(|a| format!("acct:{a}")),
+            room: room.map(|k| format!("room:{k}")),
+            resetting: *resetting,
             targets: targets
                 .iter()
                 .map(|(name, selected)| SettingsTargetSnapshot {

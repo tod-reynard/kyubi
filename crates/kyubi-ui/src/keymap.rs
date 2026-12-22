@@ -39,6 +39,7 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, panel};
 use crate::settings_editor;
 use crate::workspace::event_panel_actions as event;
+use crate::workspace::room_settings_actions as room_settings;
 use crate::workspace::source_actions as source;
 
 /// One binding of the default keymap, as the table writes it.
@@ -238,9 +239,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const PAL: &str = "Palette > Input";
     const NAV: &str = "Navigator && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
-    const SET: &str = "SettingsEditor && !Input";
-    // Not while the list of a setting's values is open over the rows.
-    const SET_ROWS: &str = "SettingsEditor && !Input && !choosing";
+    // Not while it asks before a room's own settings go.
+    const SET: &str = "SettingsEditor && !Input && !resetting";
+    const SET_ASKS: &str = "SettingsEditor && resetting && !Input";
+    // Nor while the list of a setting's values is open over the rows.
+    const SET_ROWS: &str = "SettingsEditor && !Input && !choosing && !resetting";
     const SET_CHOICES: &str = "SettingsEditor && choosing && !Input";
     const SET_VALUE: &str = "SettingsValue > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
@@ -941,6 +944,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The other presets open settings with `secondary-,` instead.
     rows.extend([
         vim("ctrl-,", actions::OpenSettings, "Workspace"),
+        all(
+            "secondary-shift-,",
+            room_settings::OpenSettings::default(),
+            "Workspace",
+        ),
+        bare("shift-x", room_settings::ResetSettings::default(), SET_ROWS),
+        all(
+            "shift-delete",
+            room_settings::ResetSettings::default(),
+            SET_ROWS,
+        ),
+        all("enter", room_settings::ConfirmReset, SET_ASKS),
+        bare("y", room_settings::ConfirmReset, SET_ASKS),
+        all("escape", room_settings::CancelReset, SET_ASKS),
+        bare("n", room_settings::CancelReset, SET_ASKS),
         bare("j", settings_editor::SelectNext, SET),
         all("down", settings_editor::SelectNext, SET),
         bare("k", settings_editor::SelectPrev, SET),

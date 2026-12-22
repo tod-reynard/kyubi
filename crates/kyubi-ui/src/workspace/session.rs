@@ -61,11 +61,12 @@ use super::session_file::{
     unavailable_facts,
 };
 use super::session_plan::{
-    self, AccountIs, Held, PanelIn, Plan, Revive, RoomView, SPACE_BROWSER_VIEW, Saving,
-    SavingAction, SavingEvent, TIMELINE_VIEW,
+    self, AccountIs, Held, PanelIn, Plan, ROOM_SETTINGS_VIEW, Revive, RoomView, SPACE_BROWSER_VIEW,
+    Saving, SavingAction, SavingEvent, TIMELINE_VIEW,
 };
 use super::{
-    PanelKind, Workspace, focused, members, nav_tab, source, threads, verification, window_geometry,
+    PanelKind, SettingsOf, Workspace, focused, members, nav_tab, source, threads, verification,
+    window_geometry,
 };
 use crate::accounts::AccountsGlobal;
 use crate::views::ViewKind;
@@ -350,8 +351,11 @@ impl Naming<'_> {
                     })
             }
             PanelKind::View(kind) => view(kind.name()),
-            PanelKind::Settings(None) => view(ViewKind::Settings.name()),
-            PanelKind::Settings(Some(a)) => PanelFile {
+            PanelKind::Settings(SettingsOf::Window) => view(ViewKind::Settings.name()),
+            PanelKind::Settings(SettingsOf::Room(a, room)) => {
+                self.with_room(ROOM_SETTINGS_VIEW, a, room)
+            }
+            PanelKind::Settings(SettingsOf::Account(a)) => PanelFile {
                 account: self.account(a),
                 ..view(ViewKind::Settings.name())
             },
@@ -566,7 +570,7 @@ impl Workspace {
             // `workspace::NewTab` makes one (D112).
             Plan::View(ViewKind::NewTab) => Loaded::Shown(self.new_tab_facts()),
             Plan::View(kind) => Loaded::Shown(kind.facts()),
-            Plan::Settings(a) => match self.settings_facts(a) {
+            Plan::Settings(a) => match self.settings_facts(SettingsOf::Account(a)) {
                 Some(facts) => Loaded::Shown(facts),
                 None => not_rebuilt(self, Some(a)),
             },
@@ -707,6 +711,7 @@ impl Workspace {
                 PanelKind::Timeline(a, room)
                 | PanelKind::Members(a, room)
                 | PanelKind::ThreadList(a, room)
+                | PanelKind::Settings(SettingsOf::Room(a, room))
                     if !self.session.rooms.contains_key(&(a, room)) =>
                 {
                     let rooms = &mut name_ask(&mut asks, a).rooms;
@@ -1719,6 +1724,11 @@ impl Workspace {
             }
             (RoomView::Members, ..) => {
                 self.adopt_members_context(context, a, room);
+                self.session.rooms.insert((a, room), room_id);
+            }
+            (RoomView::Settings, ..) => {
+                self.settings_contexts
+                    .insert(context, SettingsOf::Room(a, room));
                 self.session.rooms.insert((a, room), room_id);
             }
             (RoomView::ThreadList, ..) => {

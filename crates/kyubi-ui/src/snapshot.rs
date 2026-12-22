@@ -222,6 +222,11 @@ pub enum ModelSnap {
     Settings {
         /// The account's position, from 1; none for a window's editor.
         account: Option<usize>,
+        /// The interned key of the room or space it is for, if it is for one
+        /// and a list or a panel has named it.
+        room: Option<u64>,
+        /// Whether it asks before it resets the room's own settings.
+        resetting: bool,
         /// Each scope it can edit, by name, and whether it is the edited one.
         targets: Vec<(String, bool)>,
         /// The edited file's format: `jsonc`, `toml` or `yaml`.

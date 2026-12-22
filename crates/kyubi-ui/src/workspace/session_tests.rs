@@ -62,7 +62,7 @@ use super::session_plan::{Held, Saving};
 use super::view_tests::workspace_of;
 use super::window_geometry;
 use super::window_place::Rect;
-use super::{PanelKind, Workspace};
+use super::{PanelKind, SettingsOf, Workspace};
 use crate::accounts::AccountsGlobal;
 use crate::views::ViewKind;
 
@@ -820,7 +820,7 @@ fn saved_window(
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
         ws.preview_room(1, RoomKey(1), false, window, cx);
         let from = ws.layout.focused_panel();
-        let settings = ws.settings_facts(0).expect("facts");
+        let settings = ws.settings_facts(SettingsOf::Account(0)).expect("facts");
         ws.edit(window, cx, |l| l.open(from, settings, OpenKind::Target));
         let from = ws.layout.focused_panel();
         let verification = ws.verification_facts(1).expect("facts");
@@ -936,7 +936,7 @@ fn a_restored_window_shows_what_was_on_screen(cx: &mut TestAppContext) {
     assert_eq!(after, (focus, panels, revision), "nothing moved");
     let now = kinds(&workspace, cx);
     assert!(now.contains(&PanelKind::Timeline(1, RoomKey(7))));
-    assert!(now.contains(&PanelKind::Settings(Some(1))));
+    assert!(now.contains(&PanelKind::Settings(SettingsOf::Account(1))));
     assert!(now.contains(&PanelKind::Verification(0)));
     // The other account has not answered: its preview still waits.
     assert_eq!(placeholders(&now), 1);
@@ -2223,8 +2223,8 @@ fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
     let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
     let read = |cx: &mut VisualTestContext| {
-        workspace.update(cx, |ws, _| {
-            let Some(Subject::Window { profile }) = ws.subject(None) else {
+        workspace.update(cx, |ws, cx| {
+            let Ok(Subject::Window { profile }) = ws.subject(SettingsOf::Window, cx) else {
                 panic!("the window's editor is for the window");
             };
             let colours = &ws.identity_colours;

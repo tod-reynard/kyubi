@@ -46,7 +46,7 @@ use crate::features::FeatureState;
 use crate::module_rows;
 use crate::palette::{Listing, Palette};
 use crate::settings::SettingsGlobal;
-use crate::settings_editor::{self, EditorAction, EditorState, Subject};
+use crate::settings_editor::{self, EditorAction, EditorState};
 use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
@@ -128,6 +128,8 @@ mod reporting;
 mod rich_rows;
 mod room_picker;
 mod room_settings;
+#[cfg(test)]
+mod room_settings_tests;
 pub(crate) mod row_actions;
 mod row_notes;
 mod select;
@@ -185,6 +187,7 @@ pub use poll_dialog::actions as poll_dialog_actions;
 pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
+pub use room_settings::actions as room_settings_actions;
 use row_actions::{Act, TimelineUi};
 pub use source::actions as source_actions;
 use space_browser::BrowserUi;
@@ -232,9 +235,8 @@ enum PanelKind {
     /// The timeline of (account, room): the account's index in
     /// `Workspace::accounts` and the room's key.
     Timeline(usize, RoomKey),
-    /// A settings editor: for an account, by its index in
-    /// `Workspace::accounts`, or for the window when `None`.
-    Settings(Option<usize>),
+    /// A settings editor.
+    Settings(SettingsOf),
     /// A space browser, by its context key in `Workspace::browsers`.
     SpaceBrowser(u64),
     /// A thread panel of (account, room, thread), hosted for the threads
@@ -257,6 +259,27 @@ enum PanelKind {
     /// A panel of a saved layout kept as it was written, by its context
     /// key (`session.rs`, D110).
     Kept(u64),
+}
+
+/// What a settings editor is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SettingsOf {
+    /// The window, with its profile.
+    Window,
+    /// An account, by its index in `Workspace::accounts`.
+    Account(usize),
+    /// A room or a space of an account.
+    Room(usize, RoomKey),
+}
+
+impl SettingsOf {
+    /// The account it belongs to, if it is not the window's.
+    fn account(self) -> Option<usize> {
+        match self {
+            Self::Window => None,
+            Self::Account(account) | Self::Room(account, _) => Some(account),
+        }
+    }
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -315,7 +338,7 @@ pub struct Workspace {
     /// The interned timeline contexts: context key to (account, room).
     timeline_contexts: HashMap<u64, (usize, RoomKey)>,
     /// The interned account settings contexts: context key to account.
-    settings_contexts: HashMap<u64, usize>,
+    settings_contexts: HashMap<u64, SettingsOf>,
     /// The next context key to intern; timelines and settings editors share
     /// the key space.
     next_context: u64,
@@ -471,7 +494,10 @@ impl Workspace {
         let moved = cx.observe_window_bounds(window, |this: &mut Self, _, cx| {
             this.window_bounds_changed(cx);
         });
-        let settings = cx.observe_global::<SettingsGlobal>(Self::say_lost_rooms);
+        let settings = cx.observe_global::<SettingsGlobal>(|this: &mut Self, cx| {
+            this.say_lost_rooms(cx);
+            this.report_rooms(cx);
+        });
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -1454,8 +1480,8 @@ impl Workspace {
         if let Some((account, room)) = self.timeline_contexts.get(&raw) {
             return PanelKind::Timeline(*account, *room);
         }
-        if let Some(account) = self.settings_contexts.get(&raw) {
-            return PanelKind::Settings(Some(*account));
+        if let Some(of) = self.settings_contexts.get(&raw) {
+            return PanelKind::Settings(*of);
         }
         if self.session.kept.contains_key(&raw) {
             return PanelKind::Kept(raw);
@@ -1482,7 +1508,7 @@ impl Workspace {
             return PanelKind::View(ViewKind::NewTab);
         }
         if context == ViewKind::Settings.key() {
-            return PanelKind::Settings(None);
+            return PanelKind::Settings(SettingsOf::Window);
         }
         PanelKind::View(ViewKind::from_key(context).unwrap_or(ViewKind::Start))
     }
@@ -1528,10 +1554,16 @@ impl Workspace {
             PanelKind::Source(account, room, _) => self.source_title(reader, account, room),
             PanelKind::Kept(context) => self.kept_lines(context)[0].to_owned(),
             // An account's editor names its account (D11).
-            PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
-                Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.name(reader)),
-                None => ViewKind::Settings.title().to_owned(),
-            },
+            PanelKind::Settings(of) => {
+                let title = ViewKind::Settings.title();
+                match (of, of.account().and_then(|a| self.accounts.get(a))) {
+                    (SettingsOf::Room(_, room), Some(a)) => {
+                        format!("{title} - {} - {}", a.room_name(room), a.name(reader))
+                    }
+                    (_, Some(a)) => format!("{title} - {}", a.name(reader)),
+                    (_, None) => title.to_owned(),
+                }
+            }
         }
     }
 
@@ -1560,7 +1592,11 @@ impl Workspace {
             .collect();
         self.features
             .keep_rooms(&shown, &|index| handles.get(index).cloned(), cx);
+        let editors = self.editors.len();
         self.editors.retain(|raw, _| live.contains(raw));
+        if self.editors.len() < editors {
+            self.drop_reports(cx);
+        }
         self.keep_pinned(&live);
         self.keep_reports(&live);
         self.keep_invites(&live);
@@ -1576,8 +1612,8 @@ impl Workspace {
                     let state = cx.new(|cx| TextareaState::new(window, cx));
                     self.composers.insert(panel.raw(), state);
                 }
-                PanelKind::Settings(account) if !self.editors.contains_key(&panel.raw()) => {
-                    self.make_editor(panel.raw(), account, window, cx);
+                PanelKind::Settings(of) if !self.editors.contains_key(&panel.raw()) => {
+                    self.make_editor(panel.raw(), of, window, cx);
                 }
                 _ => {}
             }
@@ -1600,70 +1636,6 @@ impl Workspace {
                 });
             }
         }
-    }
-
-    /// What a settings editor of `account`, or of the window, is for.
-    fn subject(&self, account: Option<usize>) -> Option<Subject> {
-        match account {
-            None => Some(Subject::Window {
-                profile: self.window_profile().to_owned(),
-            }),
-            Some(a) => self.accounts.get(a).map(|model| Subject::Account {
-                acct: model.acct.to_string(),
-                profile: model.profile.clone(),
-            }),
-        }
-    }
-
-    /// What the settings editor of account `a` is to the core, its context
-    /// interned on first use.
-    fn settings_facts(&mut self, a: usize) -> Option<PanelFacts> {
-        let raw = u32::try_from(a + 1).ok()?;
-        let existing = self
-            .settings_contexts
-            .iter()
-            .find(|(_, v)| **v == a)
-            .map(|(k, _)| *k);
-        let key = existing.unwrap_or_else(|| {
-            let key = self.next_context;
-            self.next_context += 1;
-            self.settings_contexts.insert(key, a);
-            key
-        });
-        Some(PanelFacts {
-            context: ContextKey::new(key),
-            role: PanelRole::Other,
-            accounts: PanelAccounts::One(AcctRef::new(raw)),
-            per_room: false,
-        })
-    }
-
-    /// Opens the settings editor for the focused panel's context (D11): its
-    /// account for a timeline or an account's editor, the browsed account
-    /// for the navigator, and the window otherwise. An editor already open
-    /// for that context is focused (LT-16).
-    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let from = self.layout.focused_panel();
-        let account = match self.panel_kind(from) {
-            PanelKind::Timeline(a, _) | PanelKind::Settings(Some(a)) => Some(a),
-            PanelKind::View(ViewKind::Navigator) if self.nav.account < self.accounts.len() => {
-                Some(self.nav.account)
-            }
-            _ => None,
-        };
-        let facts = match account {
-            None => ViewKind::Settings.facts(),
-            Some(a) => {
-                let Some(facts) = self.settings_facts(a) else {
-                    return;
-                };
-                facts
-            }
-        };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
-        // The editor's state exists from its opening, not from its first
-        // frame: a minimized window may not draw before the next action.
-        self.reconcile_composers(window, cx);
     }
 
     fn handle_for(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
@@ -2274,7 +2246,7 @@ impl Workspace {
                     members: self.sidebar_model(panel, cx).map(Box::new),
                 })
             }
-            PanelKind::Settings(account) => self.settings_model(panel.raw(), account, cx),
+            PanelKind::Settings(of) => self.settings_model(panel.raw(), of, cx),
             PanelKind::SpaceBrowser(context) => self.browser_model(context),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(focus),
@@ -2512,6 +2484,9 @@ impl Workspace {
                 PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
                 PanelKind::Timeline(..) => "Timeline",
+                PanelKind::Settings(_) if self.asks_room_reset(panel.raw()) => {
+                    "SettingsEditor resetting"
+                }
                 PanelKind::Settings(_) if self.choosing_setting(panel.raw()) => {
                     "SettingsEditor choosing"
                 }
@@ -2619,9 +2594,7 @@ impl Workspace {
                 PanelKind::Timeline(account, room) => {
                     body.child(self.render_timeline(panel, account, room, cx))
                 }
-                PanelKind::Settings(account) => {
-                    body.child(self.render_settings(panel, account, cx))
-                }
+                PanelKind::Settings(of) => body.child(self.render_settings(panel, of, cx)),
                 PanelKind::SpaceBrowser(context) => {
                     body.child(self.render_space_browser(panel, context))
                 }
@@ -3356,6 +3329,26 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &settings_editor::PrevSection, w, cx| {
                     this.editor_action(EditorAction::Section(Step::Prev), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &room_settings::actions::OpenSettings, w, cx| {
+                    let _opened = this.open_room_settings(a.space, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &room_settings::actions::ResetSettings, w, cx| {
+                    this.ask_room_reset(a.space, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &room_settings::actions::ConfirmReset, _, cx| {
+                    this.answer_room_reset(true, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &room_settings::actions::CancelReset, _, cx| {
+                    this.answer_room_reset(false, cx);
                 }),
             )
             .on_action(cx.listener(|this, a: &settings_editor::Select, w, cx| {

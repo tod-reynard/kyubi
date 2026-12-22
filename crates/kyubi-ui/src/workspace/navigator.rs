@@ -34,7 +34,7 @@ use kyubi_core::room_tree;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
-use super::{PanelKind, Workspace, labels, move_in, nav_style};
+use super::{PanelKind, SettingsOf, Workspace, labels, move_in, nav_style};
 use crate::palette::fold;
 use crate::views::ViewKind;
 
@@ -267,7 +267,7 @@ impl Workspace {
     }
 
     /// The selected row.
-    fn nav_selected(&self) -> Option<NavRow> {
+    pub(super) fn nav_selected(&self) -> Option<NavRow> {
         self.nav_rows().into_iter().nth(self.nav.selection)
     }
 
@@ -645,9 +645,10 @@ impl Workspace {
             | PanelKind::ThreadList(account, room)
             | PanelKind::Event(account, room, _)
             | PanelKind::Members(account, room)
+            | PanelKind::Settings(SettingsOf::Room(account, room))
             | PanelKind::Source(account, room, _) => Some((account, room)),
             PanelKind::View(_)
-            | PanelKind::Settings(_)
+            | PanelKind::Settings(SettingsOf::Window | SettingsOf::Account(_))
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_)
             | PanelKind::Kept(_) => None,

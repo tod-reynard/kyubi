@@ -481,6 +481,7 @@ impl Workspace {
                 // The pinned tabs are no space, and a space's is its key.
                 if tab.parse::<u64>().is_ok() {
                     items.module("browse", "Browse space", BROWSE_SPACE, window, cx);
+                    Self::settings_items(&mut items, true);
                 }
                 "Space"
             }
@@ -569,13 +570,29 @@ impl Workspace {
         if row.space {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
+            Self::settings_items(items, false);
             return true;
         }
         items.on_chosen("open", "Open", navigator::Open);
         items.on_chosen("open_tab", "Open in new tab", navigator::OpenTab);
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
+        Self::settings_items(items, false);
         false
+    }
+
+    /// The entries for the own settings of the chosen room or subspace, or
+    /// of the space whose `tab` was chosen (D146).
+    fn settings_items(items: &mut Items, tab: bool) {
+        use super::room_settings::actions as room;
+        let (open, reset) = if tab {
+            ("Space settings", "Reset space settings")
+        } else {
+            ("Settings", "Reset settings")
+        };
+        items.line();
+        items.on_chosen("settings", open, room::OpenSettings { space: tab });
+        items.on_chosen("reset_settings", reset, room::ResetSettings { space: tab });
     }
 
     /// The entries of the account at `account` on the rail, from 1.

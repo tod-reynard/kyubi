@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 36;
+pub const PROTOCOL_VERSION: u32 = 39;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -499,8 +499,16 @@ pub enum PanelModel {
     Settings {
         /// `acct:<n>` for an account's editor; none for the window's.
         account: Option<String>,
-        /// The scopes it can edit: `application`, `profile:<name>`,
-        /// `account`.
+        /// `room:<k>` for the editor of a room or a space, where a list or a
+        /// panel names it too (protocol 39).
+        #[serde(default)]
+        room: Option<String>,
+        /// Whether it asks before it resets everything the room sets of its
+        /// own (protocol 39).
+        #[serde(default)]
+        resetting: bool,
+        /// The scopes it can edit: `application`, `profile:<name>` and
+        /// `account`, or `room` or `space` alone (protocol 39).
         targets: Vec<SettingsTargetSnapshot>,
         /// The edited file's format: `jsonc`, `toml` or `yaml`.
         format: String,

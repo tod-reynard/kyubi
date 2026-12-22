@@ -11,10 +11,16 @@
 //! edit gives the actor the new text to seal; the store takes it once the
 //! actor says that it is on disk.
 
-use crate::read::{ReadFile, Unread};
-use crate::schema::FileFormat;
-use crate::store::{FileId, ScopeFile, Settings, SettingsError};
-use crate::write::{Edit, WriteError};
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+
+use crate::read::{ReadFile, Section, Unread};
+use crate::schema::{FileFormat, Slot, SlotPermit};
+use crate::store::{
+    Context, FileId, Inspection, Origin, Place, ScopeFile, Settings, SettingsError,
+};
+use crate::write::{Edit, Target, WriteError};
 
 /// What the actor found in an account's sealed file. It has no `Debug`,
 /// since the text names rooms.
@@ -26,6 +32,31 @@ pub enum RoomsText {
     Text(String),
     /// There is a file, and it could not be read or opened.
     Unread,
+}
+
+/// Where one setting's value in a room or a space comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoomSetting {
+    /// Every layer that defines it and what each did. No origin in it holds
+    /// a room's or a space's ID.
+    pub inspection: Inspection,
+    /// The place in the inspection's layers of the room's or space's own
+    /// plain values, if they define it.
+    pub layer: Option<usize>,
+    /// The value the sealed file holds for it there, which an edit changes
+    /// and a reset removes.
+    pub own: Option<Value>,
+}
+
+/// The settings a room or a space can hold, as they are in force there, for
+/// an interface that names rooms by its own keys. It names neither the room
+/// nor any space.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoomReport {
+    /// Whether it is of a space.
+    pub space: bool,
+    /// Each setting by its key.
+    pub settings: BTreeMap<&'static str, RoomSetting>,
 }
 
 /// The text of a sealed file that holds nothing.
@@ -81,22 +112,114 @@ impl Settings {
     /// room or a space of `account`; or what the account holds could not be
     /// read, or was not given yet.
     pub fn edit_rooms(&self, account: &str, edits: &[Edit]) -> Result<String, WriteError> {
-        let file = self.rooms.get(account).ok_or(WriteError::RoomsUnread)?;
-        if file.read.unread.file {
-            return Err(WriteError::RoomsUnread);
-        }
-        let mut text = if file.format.is_some() {
-            file.text.clone()
-        } else {
-            EMPTY.to_owned()
-        };
+        let mut text = self.rooms_text(account)?;
         for edit in edits {
             let checked = self.checked(edit)?;
-            if checked.file != file.id {
+            if checked.file != FileId::Rooms(account.to_owned()) {
                 return Err(WriteError::InvalidTarget);
             }
             text = self.edited(&checked, &text, FileFormat::Jsonc)?;
         }
         Ok(text)
+    }
+
+    /// The text of an account's room settings without anything that one room
+    /// or space, `target`, sets, condition blocks and a pinned space
+    /// included, for the account's actor to seal as
+    /// [`Settings::edit_rooms`]'s is.
+    ///
+    /// # Errors
+    ///
+    /// `target` is not a room or a space of `account`, or what the account
+    /// holds could not be read, or was not given yet.
+    pub fn clear_room(&self, account: &str, target: &Target) -> Result<String, WriteError> {
+        if target.file() != FileId::Rooms(account.to_owned()) {
+            return Err(WriteError::InvalidTarget);
+        }
+        self.cleared(target, &self.rooms_text(account)?)
+    }
+
+    fn rooms_text(&self, account: &str) -> Result<String, WriteError> {
+        let file = self.rooms.get(account).ok_or(WriteError::RoomsUnread)?;
+        if file.read.unread.file {
+            return Err(WriteError::RoomsUnread);
+        }
+        Ok(if file.format.is_some() {
+            file.text.clone()
+        } else {
+            EMPTY.to_owned()
+        })
+    }
+
+    /// The settings that `place`, a room or a space of `account`, can hold,
+    /// as they are in force there.
+    ///
+    /// # Errors
+    ///
+    /// The store cannot build the place's layers, or a setting does not
+    /// resolve.
+    pub fn report_room(
+        &self,
+        account: &str,
+        place: Place<'_>,
+    ) -> Result<RoomReport, SettingsError> {
+        let owned = |id: &str| (account.to_owned(), id.to_owned());
+        let (target, own_origin) = match place {
+            Place::Account => return Err(SettingsError::UnknownAccount),
+            Place::Room { id, .. } => {
+                let (account, room) = owned(id);
+                (Target::Room { account, room }, Origin::Room(id.to_owned()))
+            }
+            Place::Space { id, .. } => {
+                let (account, space) = owned(id);
+                let origin = Origin::Space(id.to_owned());
+                (Target::Space { account, space }, origin)
+            }
+        };
+        let slot = Slot {
+            scope: target.scope(),
+            condition_block: false,
+        };
+        let section = Section {
+            table: target.table(),
+            condition: None,
+        };
+        let own = self
+            .rooms(account)
+            .and_then(|file| file.read.sections.get(&section));
+        let stack = self.stack(&Context::Account { account, place })?;
+        let mut settings = BTreeMap::new();
+        for meta in self.registry().settings() {
+            if matches!(
+                crate::convert::file_permits(meta, slot),
+                SlotPermit::Never(_)
+            ) {
+                continue;
+            }
+            let mut inspection = stack.inspect(meta.key)?;
+            let layer = inspection
+                .layers
+                .iter()
+                .position(|l| l.origin == own_origin && l.conditions.is_empty());
+            for layer in &mut inspection.layers {
+                if let Origin::Room(id) | Origin::Space(id) | Origin::Account(id) =
+                    &mut layer.origin
+                {
+                    id.clear();
+                }
+            }
+            settings.insert(
+                meta.key,
+                RoomSetting {
+                    inspection,
+                    layer,
+                    own: own.and_then(|values| values.get(meta.key).cloned()),
+                },
+            );
+        }
+        Ok(RoomReport {
+            space: matches!(target, Target::Space { .. }),
+            settings,
+        })
     }
 }

@@ -21,13 +21,15 @@
 //! settings are never read through a toggle whose minutes are over.
 
 use gpui::{App, AsyncApp, BorrowAppContext as _};
-use kyubi_matrix::account::room_settings::{RoomEdit, RoomLookup, RoomRequest, RoomsGiven};
+use kyubi_matrix::account::room_settings::{
+    RoomEdit, RoomEditKind, RoomLookup, RoomReportRequest, RoomRequest, RoomsGiven,
+};
 use kyubi_matrix::storage::rooms::RoomsRead;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::rooms::RoomsText;
-use kyubi_settings::store::Settings;
+use kyubi_settings::store::{Place, Settings};
 use kyubi_settings::write::{Edit, Target};
-use kyubi_ui::settings::SettingsGlobal;
+use kyubi_ui::settings::{RoomReports, SettingsGlobal};
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
@@ -59,6 +61,9 @@ pub(crate) fn serve(mut requests: mpsc::UnboundedReceiver<RoomRequest>, cx: &mut
                         let _gone = edit.reply.send(text);
                     }
                 }
+                RoomRequest::Report(request) => report(&request, cx).map_or((), |()| {
+                    let _gone = request.reported.send(());
+                }),
                 RoomRequest::Given(_) => {}
             });
         }
@@ -104,23 +109,43 @@ fn edited(settings: &Settings, edit: &RoomEdit) -> Result<Zeroizing<String>, Str
     } else {
         Target::Room { account, room: id }
     };
-    let edits: Vec<Edit> = edit
-        .changes
-        .iter()
-        .map(|change| Edit {
-            target: target.clone(),
-            condition: None,
-            key: change.key.clone(),
-            op: match &change.value {
-                Some(value) => EditOp::Set(value.clone()),
-                None => EditOp::Remove,
-            },
-        })
-        .collect();
-    settings
-        .edit_rooms(&edit.account, &edits)
-        .map(Zeroizing::new)
+    let text = match &edit.kind {
+        RoomEditKind::Clear => settings.clear_room(&edit.account, &target),
+        RoomEditKind::Change(changes) => {
+            let edits: Vec<Edit> = changes
+                .iter()
+                .map(|change| Edit {
+                    target: target.clone(),
+                    condition: None,
+                    key: change.key.clone(),
+                    op: match &change.value {
+                        Some(value) => EditOp::Set(value.clone()),
+                        None => EditOp::Remove,
+                    },
+                })
+                .collect();
+            settings.edit_rooms(&edit.account, &edits)
+        }
+    };
+    text.map(Zeroizing::new)
         .map_err(|refused| refused.to_string())
+}
+
+/// Gives the settings editor the report of a room's settings, which names no
+/// room. Without a store, or when the store cannot build it, there is none
+/// and the actor hears so by the dropped answer.
+fn report(request: &RoomReportRequest, cx: &mut App) -> Option<()> {
+    let settings = &cx.try_global::<SettingsGlobal>()?.0;
+    let (id, facts, graph) = (request.room_id.as_str(), request.facts, &request.graph);
+    let place = if request.space {
+        Place::Space { id, facts, graph }
+    } else {
+        Place::Room { id, facts, graph }
+    };
+    let report = settings.report_room(&request.account, place).ok()?;
+    cx.default_global::<RoomReports>()
+        .put(&request.account, request.room, report);
+    Some(())
 }
 
 #[cfg(test)]
@@ -159,10 +184,10 @@ mod tests {
             account: ACCT.to_owned(),
             room_id: "!one:example.org".try_into().expect("a room ID"),
             space: false,
-            changes: vec![RoomChange {
+            kind: RoomEditKind::Change(vec![RoomChange {
                 key: KEY.to_owned(),
                 value,
-            }],
+            }]),
             reply,
         }
     }
