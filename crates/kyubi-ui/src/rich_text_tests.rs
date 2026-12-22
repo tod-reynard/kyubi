@@ -733,3 +733,31 @@ fn formatted_body_samples_render_as_pinned() {
     }
     insta::assert_snapshot!(out);
 }
+
+/// What `kyubi_matrix::markdown` sends for a draft comes back through this
+/// parser and sanitizer whole (D180): each draft's `formatted_body`, and
+/// what a timeline keeps of it.
+#[test]
+fn sent_markdown_renders_as_pinned() {
+    let drafts = [
+        ("inline", "**b** *i* __u__ ~~s~~ `c` ||secret||"),
+        ("small", "-# small *print*"),
+        ("blocks", "# title\n> quoted\nanswer\n\n---"),
+        ("lists", "3. three\n4. four\n   - nested"),
+        ("code", "```rust\nfn main() {}\n```"),
+        ("table", "| a | b |\n|---|---|\n| 1 | 2 |"),
+        ("link", "[text](https://example.org/a?b=1&c=2)"),
+        ("literal", "**a** <script>1 < 2</script> &amp;"),
+    ];
+    let mut out = String::new();
+    for (name, draft) in drafts {
+        let html = kyubi_matrix::markdown::render(draft)
+            .expect("a short draft")
+            .html
+            .expect("a formatted draft");
+        let input = crate::html::tokens(&html);
+        let rich = sanitize(&input, Limits::standard(), light());
+        writeln!(out, "{name}: {html}\n  {}", show(&input, &rich)).expect("a String takes it");
+    }
+    insta::assert_snapshot!(out);
+}

@@ -11,6 +11,8 @@
 //!   only through `AccountHandle`.
 //! - [`key_pool`]: the local key pool between the accounts of a profile
 //!   (D46), under the verified key-pool policy;
+//! - [`markdown`]: what a draft is sent as, and where its markup stands
+//!   (D180);
 //! - [`room`]: the invite without MSC4268's history share (Q70).
 //!
 //! The `use ... as _` lines link the planned dependencies not used yet, so
@@ -22,6 +24,7 @@
 pub mod account;
 pub mod key_pool;
 pub mod log_events;
+pub mod markdown;
 pub mod room;
 pub mod storage;
 
