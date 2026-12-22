@@ -22,8 +22,9 @@
 
 use jiff::civil::Weekday;
 use jiff::{Timestamp, tz::TimeZone};
+use kyubi_core::membership::offers;
 use kyubi_core::thread_rules::{RoomBadge, UnreadCounts, room_badge};
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
+use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey};
 
 use super::Workspace;
 use super::navigator::NavRow;
@@ -117,12 +118,49 @@ pub(super) fn entry_badge(entry: &RoomEntry) -> RoomBadge {
     )
 }
 
-/// A room entry's label: "name, unread, as account".
-pub(super) fn entry_label(name: &str, badge: RoomBadge, account: &str) -> String {
-    format!(
-        "{name}, {}, as {account}",
-        super::threads::room_badge_text(badge)
-    )
+/// An account's membership of a room, as a snapshot names it.
+const fn membership_name(membership: Membership) -> &'static str {
+    match membership {
+        Membership::Joined => "joined",
+        Membership::Invited => "invited",
+        Membership::Knocked => "asked",
+        Membership::Left => "left",
+        Membership::Banned => "banned",
+    }
+}
+
+/// What an entry says of a room the account is not in: that it is invited,
+/// or that it has asked to join.
+pub(super) fn membership_mark(entry: &RoomEntry) -> Option<&'static str> {
+    let offered = offers(Some(entry.membership));
+    if offered.accept {
+        Some("Invited")
+    } else {
+        offered.withdraw.then_some("Asked to join")
+    }
+}
+
+/// Whether an entry calls for attention: something unread, or an invitation
+/// that waits for an answer.
+pub(super) fn entry_calls(entry: &RoomEntry) -> bool {
+    entry_badge(entry).unread || offers(Some(entry.membership)).accept
+}
+
+/// [`entry_calls`], and whether the room mentions the account.
+pub(super) fn entry_marks(entry: &RoomEntry) -> (bool, bool) {
+    (entry_calls(entry), entry_badge(entry).mentions > 0)
+}
+
+/// A room entry's label: "name, unread, as account", or "name, Invited, as
+/// account" with the [`membership_mark`] of a room it is not in.
+pub(super) fn entry_label(
+    name: &str,
+    badge: RoomBadge,
+    mark: Option<&str>,
+    account: &str,
+) -> String {
+    let says = mark.map_or_else(|| super::threads::room_badge_text(badge), str::to_owned);
+    format!("{name}, {says}, as {account}")
 }
 
 impl Workspace {
@@ -154,6 +192,9 @@ impl Workspace {
             count: badge.count,
             mentions: badge.mentions,
             muted: self.room_is_muted(self.nav.account, row.room),
+            membership: self
+                .nav_entry(row.room)
+                .map_or("joined", |e| membership_name(e.membership)),
             latest: self.nav_latest(row.room),
         }
     }
@@ -219,6 +260,7 @@ mod tests {
 
     fn entry(messages: u64, notifications: u64, highlights: u64) -> RoomEntry {
         RoomEntry {
+            membership: kyubi_matrix::account::rows::Membership::Joined,
             room: RoomKey(1),
             name: "general".to_owned(),
             direct: false,
@@ -241,7 +283,7 @@ mod tests {
         assert!(!quiet.unread);
         assert_eq!((quiet.count, quiet.mentions), (0, 0));
         assert_eq!(
-            entry_label("general", quiet, "work"),
+            entry_label("general", quiet, None, "work"),
             "general, nothing unread, as work"
         );
         let busy = entry_badge(&entry(7, 3, 1));
@@ -249,7 +291,7 @@ mod tests {
         assert!(busy.unread);
         assert_eq!((busy.count, busy.mentions), (3, 1));
         assert_eq!(
-            entry_label("general", busy, "work"),
+            entry_label("general", busy, None, "work"),
             "general, 3 unread, 1 mentions, as work"
         );
         // TH-7: an unread message that does not notify still marks the

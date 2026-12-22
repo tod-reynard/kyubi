@@ -4153,7 +4153,7 @@ impl fmt::Debug for crate::notify::Posted {
     }
 }
 
-// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-23):
+// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-24):
 // interned accounts, rooms and spaces, power levels and flags.
 impl fmt::Debug for crate::room_list::Tab {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -5798,5 +5798,91 @@ impl fmt::Debug for crate::quiet::Outlook {
             Self::Off(push) => f.debug_tuple("Off").field(push).finish(),
             Self::Unknown => f.write_str("Unknown"),
         }
+    }
+}
+
+// Joining and leaving a room (JL-1 to JL-7): names of asks and answers, an
+// interned room, a join rule, and counts of members.
+debug_variants!(crate::membership::Ask {
+    Accept,
+    Decline,
+    Leave,
+    Withdraw
+});
+debug_variants!(crate::membership::LeaveWay {
+    WithTheSdk,
+    ThisRoomOnly
+});
+debug_variants!(crate::membership::Refusal {
+    UnknownRoom,
+    NotInvited,
+    NotJoined,
+    NotKnocked
+});
+
+impl fmt::Debug for crate::membership::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
+            Self::Confirm => f.write_str("Confirm"),
+            Self::Join => f.write_str("Join"),
+            Self::Leave(permit) => f.debug_tuple("Leave").field(permit).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::membership::LeavePermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LeavePermit")
+            .field("room", &self.room())
+            .field("way", &self.way())
+            .finish()
+    }
+}
+
+debug_variants!(crate::membership::JoinRule {
+    Public,
+    Knock,
+    Restricted,
+    KnockRestricted,
+    Invite,
+    Private,
+    Other
+});
+debug_variants!(crate::membership::Return {
+    Freely,
+    FromAnotherRoom,
+    ByAsking,
+    ByInvitation
+});
+
+impl fmt::Debug for crate::membership::Others {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Others")
+            .field("joined", &self.joined)
+            .field("managers", &self.managers)
+            .field("own_manages", &self.own_manages)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::membership::LeaveNotice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LeaveNotice")
+            .field("again", &self.again)
+            .field("empties", &self.empties)
+            .field("last_manager", &self.last_manager)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::membership::Offers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Offers")
+            .field("accept", &self.accept)
+            .field("decline", &self.decline)
+            .field("leave", &self.leave)
+            .field("withdraw", &self.withdraw)
+            .finish()
     }
 }

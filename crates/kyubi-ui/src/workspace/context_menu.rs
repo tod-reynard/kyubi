@@ -27,9 +27,10 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::{NodeView, Region, Visibility};
-use kyubi_matrix::account::rows::{RowContent, RowKey};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey};
 
 use self::actions::{At, Subject};
+use super::membership::actions as membership;
 use super::navigator::tab_key;
 use super::quiet::actions as quiet_actions;
 use super::{PanelKind, Workspace, region_name};
@@ -490,6 +491,8 @@ impl Workspace {
                 // The pinned tabs are no space, and a space's is its key.
                 if tab.parse::<u64>().is_ok() {
                     items.module("browse", "Browse space", BROWSE_SPACE, window, cx);
+                    items.line();
+                    items.on_chosen("leave", "Leave space", membership::LeaveSpace);
                 }
                 "Space"
             }
@@ -514,6 +517,18 @@ impl Workspace {
             }
         };
         (label, items.all)
+    }
+
+    /// The IDs of the entries `subject`'s menu would have.
+    #[cfg(test)]
+    pub(super) fn menu_entries(
+        &self,
+        subject: &Subject,
+        window: &Window,
+        cx: &App,
+    ) -> Vec<&'static str> {
+        let (_, items) = self.menu_items(subject, window, cx);
+        items.into_iter().map(|item| item.id).collect()
     }
 
     /// The entries of a message: those of its row buttons, and the rest of
@@ -586,6 +601,8 @@ impl Workspace {
         if row.space {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
+            items.line();
+            items.on_chosen("leave", "Leave space", membership::Leave);
             return true;
         }
         items.on_chosen("open", "Open", navigator::Open);
@@ -593,21 +610,53 @@ impl Workspace {
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
         items.line();
-        if self.room_is_muted(account, row.room) {
+        // A room the account is not in yet sends it no messages.
+        let offered = self.offers_for(account, row.room);
+        if !offered.accept && !offered.withdraw {
+            if self.room_is_muted(account, row.room) {
+                items.on_chosen(
+                    "unmute",
+                    "Take the mute off",
+                    quiet_actions::Unmute::default(),
+                );
+            } else {
+                items.on_chosen("mute", "Mute…", quiet_actions::Mute::default());
+            }
             items.on_chosen(
-                "unmute",
-                "Take the mute off",
-                quiet_actions::Unmute::default(),
+                "why",
+                "Does this room notify?",
+                quiet_actions::Why { room: true },
             );
-        } else {
-            items.on_chosen("mute", "Mute…", quiet_actions::Mute::default());
+            items.line();
         }
-        items.on_chosen(
-            "why",
-            "Does this room notify?",
-            quiet_actions::Why { room: true },
-        );
+        self.membership_items(items, account, row.room);
         false
+    }
+
+    /// What the account can do about its membership of `room`, as the core
+    /// offers it (D280).
+    fn membership_items(&self, items: &mut Items, account: usize, room: RoomKey) {
+        let offered = self.offers_for(account, room);
+        if offered.accept {
+            items.on_chosen("accept", "Accept invitation", membership::AcceptInvitation);
+        }
+        if offered.decline {
+            items.on_chosen(
+                "decline",
+                "Decline invitation",
+                membership::DeclineInvitation,
+            );
+        }
+        if offered.withdraw {
+            items.on_chosen(
+                "withdraw",
+                "Withdraw request to join",
+                membership::WithdrawRequest,
+            );
+        }
+        if offered.leave {
+            items.on_chosen("leave", "Leave room", membership::Leave);
+        }
     }
 
     /// The entries of the account at `account` on the rail, from 1.
@@ -716,6 +765,10 @@ impl Workspace {
         if let Some(side) = dock {
             items.line();
             self.dock_items(items, side);
+        }
+        if let PanelKind::Timeline(account, room) = kind {
+            items.line();
+            self.membership_items(items, account, room);
         }
     }
 

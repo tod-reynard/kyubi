@@ -77,7 +77,7 @@ impl Workspace {
         };
         let _sent = model.handle.command(Command::BrowseTab { tab });
         self.nav.tab = tab;
-        self.nav.selection = 0;
+        self.set_nav_selection(0);
     }
 }
 

@@ -61,12 +61,12 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 35: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B280 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 37: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B221, B223, B280 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 28: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 4: B2, B4, B39, B222 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 4: B7, B51, B130, B141 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed) | 3: B6, B80, B127 | no |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 4: B6, B80, B127, B220 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 7: B17, B21, B22, B23, B59, B74, B140 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
@@ -3258,6 +3258,86 @@ found is answered under I or V, which would have come before it.
   list. It does not exist.
 - **Regression test**: `emoji::tests::the_newest_emoji_are_emoji`.
 - **Fixed by**: this entry's commit (D212).
+
+### B220. 2026-12-22, leaving a space can leave rooms the user was not shown
+
+- **Found by**: reading matrix-sdk 0.20.1's `Room::leave` for the design
+  of [D281](architecture.md#decision-records).
+- **Where**: `kyubi-matrix::account::spaces`, which left a space with
+  the SDK's `LeaveSpaceHandle::leave`; the cause is matrix-sdk
+  (upstream).
+- **What goes wrong**: `Room::leave` also leaves every room it reaches
+  by `predecessor` in `m.room.create`, a field the room's creator writes
+  and nothing checks. So leaving a space could end memberships of rooms
+  that its question did not list.
+- **Since**: M6's space browser, 2026-12-04.
+- **Would have caught it first**: random calls through the real library
+  ([R](#checks-the-entries-call-for)) over rooms with random create
+  events, judged by "a call about one room changes no other room". It
+  does not exist.
+- **Regression test**: `kyubi-matrix`'s
+  `leaving_a_space_follows_no_predecessor`,
+  `leaving_follows_no_predecessor` and
+  `declining_follows_no_predecessor`, which fail when every room is left
+  with the SDK, and `kyubi-e2e`'s `a_named_predecessor_is_never_left`.
+- **Fixed by**: this entry's commit (D281).
+
+### B221. 2026-12-22, the navigator's selection moves to another room by itself
+
+- **Found by**: the `shell-reviewer`, on D280's change.
+- **Where**: `kyubi-ui::workspace::navigator`, unverified shell.
+- **What goes wrong**: the selection is a place in the list. A room that
+  comes in above it, or a new message that reorders the list, puts
+  another room under it, and `enter`, a report or an answer to an
+  invitation is then about that room. An answer would have joined or
+  declined the wrong invitation.
+- **Since**: M3's navigator, 2026-12-01.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a list reorder between a
+  selection and a key, judged by "the room acted on is the room last
+  chosen".
+- **Regression test**:
+  `an_answer_never_goes_to_an_invitation_that_moved_in`, for the answers
+  alone.
+- **Fixed by**: this entry's commit, for accepting, declining and
+  withdrawing, which are refused then. That the selection follows its
+  room is open ([TODO.md](../TODO.md)).
+
+### B222. 2026-12-22, an accepted invitation is told as refused
+
+- **Found by**: the `shell-reviewer`, on D280's change, before it
+  landed.
+- **Where**: `kyubi-matrix::account::membership`, unverified shell.
+- **What goes wrong**: the SDK's join goes on after the homeserver let
+  the account in, and answers with the error of marking a direct chat or
+  taking the shared history. The window then said that the invitation
+  was not accepted. A fault of the server's own (5xx) was told as a
+  refusal too.
+- **Since**: never landed.
+- **Would have caught it first**: random faults on the requests of one
+  ask ([N](#checks-the-entries-call-for)), judged by "what the window
+  says agrees with the server's membership".
+- **Regression test**: `a_join_that_succeeded_is_never_told_as_refused`
+  and `a_server_fault_is_not_a_refusal`.
+- **Fixed by**: this entry's commit.
+
+### B223. 2026-12-22, an invitation that is taken back becomes a composer
+
+- **Found by**: the `shell-reviewer`, on D280's change, before it
+  landed.
+- **Where**: `kyubi-ui::workspace::membership`, unverified shell.
+- **What goes wrong**: a panel took a room its account's list does not
+  hold as joined, so the page of an invitation that was taken back
+  turned into an empty timeline with a composer, and `a`, which accepted
+  a moment before, went to that composer. The page also kept the first
+  inviter when another member invited again.
+- **Since**: never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with rooms that leave the list,
+  judged by "a panel has a composer only for a room the account has
+  joined".
+- **Regression test**: `an_invitation_that_changes_is_followed`.
+- **Fixed by**: this entry's commit.
 
 ### B280. 2026-12-22, after the mute dialog is opened over a menu, no panel has the keys
 

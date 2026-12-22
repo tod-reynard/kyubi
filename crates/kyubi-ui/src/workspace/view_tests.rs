@@ -163,6 +163,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {
+        membership: kyubi_matrix::account::rows::Membership::Joined,
         messages: 0,
         notifications: 0,
         room: RoomKey(1),
@@ -821,6 +822,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
         if let Some(model) = ws.accounts.get_mut(0) {
             for (key, name) in [(1, "general"), (2, "random")] {
                 model.tab_rooms.push_back(RoomEntry {
+                    membership: kyubi_matrix::account::rows::Membership::Joined,
                     messages: 0,
                     notifications: 0,
                     room: RoomKey(key),

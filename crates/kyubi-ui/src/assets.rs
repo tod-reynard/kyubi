@@ -13,8 +13,9 @@
 //! `scripts/build-noto-font.sh`, and OpenMoji's (CC-BY-SA-4.0) and
 //! Blobmoji2's (OFL-1.1) own COLRv0 fonts, all fitted by
 //! `scripts/fit-emoji-font.py` (D211).
-//! The icons are the Suzuri proposal's, drawn as masks in the colour the
-//! view gives them.
+//! The icons are Lucide's (D210; ISC, some MIT; docs/dependencies.md,
+//! Bundled icons), beside kyubi's own mark. They are drawn as masks in the
+//! colour the view gives them.
 
 use std::borrow::Cow;
 
@@ -76,7 +77,9 @@ pub const FONTS: [&[u8]; 11] = [
     EMOJI_FACES[3],
 ];
 
-/// Declares the icons: a variant, and the file it is drawn from.
+/// Declares the icons: a variant, and the file it is drawn from, in
+/// `assets/icons`. A file in `lucide/` is Lucide's own, unmodified and under
+/// Lucide's name for it.
 macro_rules! icons {
     ($($(#[$doc:meta])* $name:ident => $file:literal,)*) => {
         /// An icon kyubi draws.
@@ -113,100 +116,119 @@ icons! {
     /// (`docs/design/brand/kyubi-icon-mono.svg`).
     Kamon => "kamon",
     /// A magnifier.
-    Search => "search",
+    Search => "lucide/search",
     /// A closed padlock: encrypted.
-    Lock => "lock",
+    Lock => "lucide/lock",
     /// A bell struck through: muted.
-    BellOff => "bell-off",
+    BellOff => "lucide/bell-off",
     /// An open padlock: not encrypted.
-    Unlock => "unlock",
+    Unlock => "lucide/lock-open",
     /// A plain shield.
-    Shield => "shield",
+    Shield => "lucide/shield",
     /// A shield with a check mark.
-    ShieldCheck => "shield-check",
+    ShieldCheck => "lucide/shield-check",
     /// A shield with an exclamation mark.
-    ShieldWarning => "shield-warning",
-    /// Two people: the member sidebar.
-    Members => "members",
+    ShieldWarning => "lucide/shield-alert",
+    /// Several people: the member sidebar.
+    Members => "lucide/users",
     /// A frame divided left and right.
-    SplitRight => "split-right",
+    SplitRight => "lucide/columns-2",
     /// A frame divided top and bottom.
-    SplitDown => "split-down",
+    SplitDown => "lucide/rows-2",
     /// The left dock.
-    Sidebar => "sidebar",
+    Sidebar => "lucide/panel-left",
     /// The bottom dock.
-    BottomPanel => "bottom-panel",
-    /// A speech bubble with a line: a thread.
-    Thread => "thread",
+    BottomPanel => "lucide/panel-bottom",
+    /// Two speech bubbles: a thread.
+    Thread => "lucide/messages-square",
     /// An arrow back to the left: reply.
-    Reply => "reply",
-    /// A smiling face: react.
-    React => "react",
-    /// Two angle brackets: the source.
-    Source => "source",
+    Reply => "lucide/reply",
+    /// A smiling face with a plus sign: react.
+    React => "lucide/face-slightly-smiling-plus",
+    /// Two angle brackets and a slash: the source.
+    Source => "lucide/code-xml",
     /// A pin.
-    Pin => "pin",
+    Pin => "lucide/pin",
     /// A key: a row decrypted with another account's keys (D46, D138).
-    Key => "key",
+    Key => "lucide/key-round",
     /// A pencil: an edited message (D138).
-    Pencil => "pencil",
+    Pencil => "lucide/pencil",
     /// A clock face: a message being sent (D138).
-    Clock => "clock",
+    Clock => "lucide/clock",
     /// A gear: the settings.
-    Settings => "settings",
+    Settings => "lucide/settings",
     /// A check mark: a ticked box.
-    Check => "check",
+    Check => "lucide/check",
     /// An arrow that turns back: put a setting back.
-    Reset => "reset",
+    Reset => "lucide/undo-2",
     /// A crosshair: reveal the focused room.
-    Crosshair => "crosshair",
+    Crosshair => "lucide/locate-fixed",
     /// A plus sign.
-    Plus => "plus",
-    /// Lines that get shorter beside an arrow down: the order of a list.
-    Sort => "sort",
+    Plus => "lucide/plus",
+    /// An arrow down beside lines that get shorter: the order of a list.
+    Sort => "lucide/arrow-down-wide-narrow",
     /// Lines close together: one line for each room.
-    RowsCompact => "rows-compact",
+    RowsCompact => "lucide/list",
     /// Two pictures, each beside two lines: a room's latest message under
     /// its name.
-    RowsPreview => "rows-preview",
+    RowsPreview => "lucide/layout-list",
     /// Unfolded.
-    ChevronDown => "chevron-down",
+    ChevronDown => "lucide/chevron-down",
     /// Folded.
-    ChevronRight => "chevron-right",
+    ChevronRight => "lucide/chevron-right",
     /// A paper clip.
-    Attach => "attach",
-    /// An arrow up: send.
-    Send => "send",
+    Attach => "lucide/paperclip",
+    /// A paper plane: send.
+    Send => "lucide/send-horizontal",
     /// A house: the rooms outside any space.
-    Home => "home",
+    Home => "lucide/house",
     /// A speech bubble: a direct chat.
-    Chat => "chat",
-    /// An arrow out of a rail: show names.
-    Expand => "expand",
-    /// An arrow into a rail: show icons only.
-    Collapse => "collapse",
+    Chat => "lucide/message-circle",
+    /// A panel with an arrow out of it: show names.
+    Expand => "lucide/panel-left-open",
+    /// A panel with an arrow into it: show icons only.
+    Collapse => "lucide/panel-left-close",
     /// A globe: a room that is not encrypted.
-    Globe => "globe",
+    Globe => "lucide/globe",
     /// A warning triangle.
-    Warning => "warning",
+    Warning => "lucide/triangle-alert",
     /// A cross.
-    Close => "close",
+    Close => "lucide/x",
     /// Minimize the window.
-    Minimize => "minimize",
+    Minimize => "lucide/minus",
     /// Maximize the window.
-    Maximize => "maximize",
+    Maximize => "lucide/square",
     /// Restore the window's size.
-    Restore => "restore",
+    Restore => "lucide/copy",
 }
 
 /// The icons gpui-component's title bar asks for by its own paths
-/// (gpui-component 0.11.0, `title_bar.rs`), answered with kyubi's.
+/// (gpui-component 1.0.0, `title_bar.rs`), answered with kyubi's.
 const COMPONENT_ICONS: [(&str, Icon); 4] = [
     ("icons/window-minimize.svg", Icon::Minimize),
     ("icons/window-maximize.svg", Icon::Maximize),
     ("icons/window-restore.svg", Icon::Restore),
     ("icons/window-close.svg", Icon::Close),
 ];
+
+/// The stroke Lucide's files are drawn with, on their grid of 24 units.
+const LUCIDE_STROKE: &str = "stroke-width=\"2\"";
+
+/// The stroke kyubi draws them with (D210): 1.6 pixels on an icon of 16.
+/// Lucide's own is 1.3 there, which is faint at the 11 to 15 pixels most of
+/// kyubi's icons have.
+const STROKE: &str = "stroke-width=\"2.4\"";
+
+/// The file of the icon at `path` as GPUI is given it: a Lucide file with
+/// kyubi's stroke, any other as it is.
+fn drawn(path: &str, file: &'static [u8]) -> Cow<'static, [u8]> {
+    match str::from_utf8(file) {
+        Ok(svg) if path.starts_with("kyubi/lucide/") => {
+            Cow::Owned(svg.replacen(LUCIDE_STROKE, STROKE, 1).into_bytes())
+        }
+        _ => Cow::Borrowed(file),
+    }
+}
 
 /// `icon`, `size` pixels wide and high at the default text size, in the
 /// text colour given to it with `text_color`.
@@ -230,7 +252,7 @@ impl AssetSource for Assets {
         Ok(ICONS
             .iter()
             .find(|(name, _)| *name == path)
-            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+            .map(|(name, file)| drawn(name, file)))
     }
 
     fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
@@ -258,7 +280,10 @@ pub(crate) fn add_fonts(cx: &App) {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Assets, COMPONENT_ICONS, EMOJI_FACES, EMOJI_FAMILIES, Icon, MONO_FACES};
+    use super::{
+        Assets, COMPONENT_ICONS, EMOJI_FACES, EMOJI_FAMILIES, ICONS, Icon, LUCIDE_STROKE,
+        MONO_FACES, STROKE, drawn,
+    };
     use gpui::AssetSource as _;
     use skrifa::Tag;
     use skrifa::outline::{DrawSettings, OutlinePen};
@@ -380,6 +405,27 @@ mod tests {
                     u32::from(c)
                 );
             }
+        }
+    }
+
+    /// D210: every icon but the mark is a Lucide file, whose one stroke
+    /// width is the one kyubi replaces, and is given to GPUI with kyubi's.
+    #[test]
+    fn the_lucide_icons_have_one_stroke() {
+        for (path, file) in ICONS {
+            if *path == Icon::Kamon.path() {
+                continue;
+            }
+            assert!(path.starts_with("kyubi/lucide/"), "{path}");
+            let count = |svg: &[u8], stroke: &str| {
+                let svg = str::from_utf8(svg).expect("UTF-8");
+                (
+                    svg.matches("stroke-width").count(),
+                    svg.matches(stroke).count(),
+                )
+            };
+            assert_eq!(count(file, LUCIDE_STROKE), (1, 1), "{path}");
+            assert_eq!(count(&drawn(path, file), STROKE), (1, 1), "{path}");
         }
     }
 

@@ -193,6 +193,8 @@ pub enum ModelSnap {
         /// The dialog that creates or joins, while it is open in place of
         /// the rows (D177).
         create: Option<crate::workspace::CreateJoinSnap>,
+        /// The question before a room is left, while it waits (D280).
+        leaving: Option<crate::workspace::LeavingSnap>,
         /// The rows shown: the chosen tab's rooms and subspaces as a tree,
         /// or what the filter lists.
         entries: Vec<EntrySnap>,
@@ -242,6 +244,11 @@ pub enum ModelSnap {
         /// The room's failed invites through the panel's account, oldest
         /// first, each waiting for the user's choice (Q70).
         failed_invites: Vec<crate::workspace::FailedInviteSnap>,
+        /// The invitation the panel shows in the place of its rows, or the
+        /// account's request to join (D280).
+        invitation: Option<Box<crate::workspace::InvitationSnap>>,
+        /// The question before the room is left, while it waits.
+        leaving: Option<Box<crate::workspace::LeavingSnap>>,
         /// The member sidebar, while it is shown: the `Members` model of
         /// the panel's room, without the report dialog, which is the
         /// panel's.
@@ -800,6 +807,9 @@ pub struct EntrySnap {
     pub mentions: u64,
     /// Whether the room is muted for a while (D340).
     pub muted: bool,
+    /// The account's membership of it: `joined`, `invited` or `asked`, for
+    /// a request to join.
+    pub membership: &'static str,
     /// The line under the name, where the rows show the latest message
     /// (D175).
     pub latest: Option<String>,

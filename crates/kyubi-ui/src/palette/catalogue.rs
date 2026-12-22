@@ -72,6 +72,8 @@ pub(super) const LAYOUT: &str = "Layout";
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
 const IN_MEMBERS: &str = "Members";
+/// Where a room the account is not in is shown or selected.
+const NOT_JOINED: &str = "Invitation || Navigator";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_LOG: &str = "LogViewer";
@@ -307,6 +309,33 @@ pub(crate) const ROWS: &[Row] = &[
         "invite::Open",
         "Invite someone to this room",
     ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::AcceptInvitation",
+        "Accept the invitation",
+        "join room",
+    ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::DeclineInvitation",
+        "Decline the invitation",
+        "reject refuse room",
+    ),
+    one(
+        ROOM,
+        NOT_JOINED,
+        "room::WithdrawRequest",
+        "Withdraw the request to join",
+    ),
+    found_by(
+        ROOM,
+        "Timeline || Navigator",
+        "room::Leave",
+        "Leave the room",
+        "part exit quit space",
+    ),
     each(ROOM, IN_TIMELINE, "invite::RetryWithHistory", retry_invite),
     each(
         ROOM,
@@ -408,6 +437,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NAVIGATOR,
         "navigator::ToggleFold",
         "Fold or unfold the selected space",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "room::LeaveSpace",
+        "Leave the space the navigator shows",
     ),
     one(
         NAVIGATOR,

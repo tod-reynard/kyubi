@@ -71,6 +71,11 @@ one of the four bundled ones, as `appearance.emoji` says
 ([D133](architecture.md#decision-records)). Panels are square with 1 px
 dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 
+Icons are Lucide's outlines, drawn a little heavier than Lucide draws
+them and in the colour of the text they stand with
+([D210](architecture.md#decision-records)); only the nine-tails mark is
+kyubi's own ([how to add one](dependencies.md#bundled-icons)).
+
 Every size above and below is at a zoom of 100 %: all but the one-pixel
 lines grow and shrink with the interface zoom
 ([D170](architecture.md#decision-records)). A button's tooltip ends with

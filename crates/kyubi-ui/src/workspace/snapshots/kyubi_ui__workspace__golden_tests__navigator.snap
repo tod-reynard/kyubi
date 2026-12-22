@@ -38,6 +38,7 @@ PanelSnap {
             sort: "recent",
             rows: "compact",
             create: None,
+            leaving: None,
             entries: [
                 EntrySnap {
                     account: 1,
@@ -51,6 +52,7 @@ PanelSnap {
                     count: 0,
                     mentions: 0,
                     muted: false,
+                    membership: "joined",
                     latest: None,
                 },
                 EntrySnap {
@@ -65,6 +67,7 @@ PanelSnap {
                     count: 1,
                     mentions: 1,
                     muted: false,
+                    membership: "joined",
                     latest: None,
                 },
             ],

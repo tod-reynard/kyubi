@@ -66,6 +66,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("create_join::ToggleEncryption", &[]),
     ("create_join::Submit", &[]),
     ("create_join::Cancel", &[]),
+    ("leave_room::Confirm", &[]),
+    ("leave_room::Cancel", &[]),
     ("navigator::OpenNthRoom", &["navigator::FindRoom"]),
     ("navigator::FocusFilter", &["navigator::FindRoom"]),
     ("timeline::React", &["timeline::PickReaction"]),
