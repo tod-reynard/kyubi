@@ -31,7 +31,7 @@ use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelat
 use matrix_sdk::{Client, RoomState};
 
 use super::actor::SendError;
-use super::room_settings::{self, RoomSettingsLookups};
+use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::markdown::{self, Outgoing};
 use crate::storage::AcctId;
@@ -123,7 +123,8 @@ impl SendChecks {
         }
     }
 
-    /// Asks the core whether `as_` may send to `room`, with `relation`'s
+    /// Asks the core whether `as_` may send to `room`, or to a thread of it
+    /// when `target` says so, with `relation`'s
     /// target context for a reply or reaction, and answers with the
     /// permit.
     ///
@@ -138,6 +139,7 @@ impl SendChecks {
         keys: &Keys,
         as_: SendAs,
         room: RoomKey,
+        target: LookupFor,
         relation: Option<Target>,
     ) -> Result<SendPermit, SendError> {
         let sdk_room = keys.room_id(room).and_then(|id| client.get_room(&id));
@@ -145,7 +147,7 @@ impl SendChecks {
             .as_ref()
             .is_some_and(|r| r.state() == RoomState::Joined);
         let read = match &sdk_room {
-            Some(sdk_room) => self.confirm_send(client, sdk_room).await,
+            Some(sdk_room) => self.confirm_send(client, sdk_room, target).await,
             // Nothing is read for a room the account does not know. It is
             // not joined, which the check refuses first (SA-11).
             None => ConfirmRead::Failed,
@@ -197,7 +199,8 @@ impl SendChecks {
         permit.account().raw() == core_acct(self.acct).raw()
     }
 
-    /// What the message `text` is sent to `room` as: read as Markdown when
+    /// What the message `text` is sent to `room`, or to a thread of it, as:
+    /// read as Markdown when
     /// the room's `composer.markdown` is on, and as typed when it is off
     /// (D180). An actor started without a settings route takes the
     /// registered default, on.
@@ -212,6 +215,7 @@ impl SendChecks {
         client: &Client,
         keys: &Keys,
         room: RoomKey,
+        target: LookupFor,
         text: &str,
     ) -> Result<Outgoing, SendError> {
         let on = match &self.lookups {
@@ -221,7 +225,7 @@ impl SendChecks {
                     .room_id(room)
                     .and_then(|id| client.get_room(&id))
                     .ok_or(SendError::MarkdownUnread)?;
-                let inputs = room_settings::read_inputs(client, &sdk_room).await;
+                let inputs = room_settings::read_inputs(client, &sdk_room, target).await;
                 lookups
                     .ask(&self.acct.to_string(), &inputs, &[MARKDOWN.to_owned()])
                     .await
@@ -239,11 +243,16 @@ impl SendChecks {
 
     /// What reading `composer.confirm_send` for `room` gave: its value,
     /// a read that failed, or no settings to read.
-    async fn confirm_send(&self, client: &Client, room: &matrix_sdk::Room) -> ConfirmRead {
+    async fn confirm_send(
+        &self,
+        client: &Client,
+        room: &matrix_sdk::Room,
+        target: LookupFor,
+    ) -> ConfirmRead {
         let Some(lookups) = &self.lookups else {
             return ConfirmRead::Absent;
         };
-        let inputs = room_settings::read_inputs(client, room).await;
+        let inputs = room_settings::read_inputs(client, room, target).await;
         let value = lookups
             .ask(&self.acct.to_string(), &inputs, &[CONFIRM_SEND.to_owned()])
             .await

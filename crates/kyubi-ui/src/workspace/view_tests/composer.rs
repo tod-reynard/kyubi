@@ -660,6 +660,7 @@ fn markdown_is_coloured_as_it_is_typed(cx: &mut TestAppContext) {
             let event = AccountEvent::RoomSettings {
                 room: RoomKey(1),
                 values: RoomSettingValues(vec![("composer.markdown".to_owned(), Some(on.into()))]),
+                in_thread: RoomSettingValues(Vec::new()),
             };
             let syncing = AccountState::Syncing;
             ws.features

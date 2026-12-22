@@ -1221,6 +1221,41 @@ fn room_values_take_the_rooms_own_table() {
     );
 }
 
+/// A `[thread]` block decides for a lookup that is for a thread and for no
+/// other, in the account's file and in a room's own table
+/// (configuration.md, The initial set; audit finding S-2, bug B261).
+#[test]
+fn a_thread_block_decides_for_threads_alone() {
+    let dir = config("thread-block");
+    write(
+        &dir,
+        "accounts/acct-a/settings.yaml",
+        &format!(
+            "privacy.receipts.public: true\n\
+             \"[thread]\":\n  privacy.receipts.public: false\n\
+             rooms:\n  \"{Y}\":\n    \"[thread]\":\n      composer.markdown: false\n"
+        ),
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
+    let g = graph();
+    let keys = [
+        "privacy.receipts.public".to_owned(),
+        "composer.markdown".to_owned(),
+    ];
+    let at = |room, thread| {
+        let facts = Facts {
+            thread,
+            ..facts(false, JoinRule::Invite)
+        };
+        settings.room_values("acct-a", room, facts, &g, &keys)
+    };
+    assert_eq!(at(X, false), [Some(json!(true)), Some(json!(true))]);
+    assert_eq!(at(X, true), [Some(json!(false)), Some(json!(true))]);
+    assert_eq!(at(Y, false), [Some(json!(true)), Some(json!(true))]);
+    assert_eq!(at(Y, true), [Some(json!(false)), Some(json!(false))]);
+}
+
 /// `forget_account`, the inverse of `set_account` (accounts-and-crypto.md,
 /// Removing an account): a removed account's context resolves nothing and
 /// the store holds no file of its own, while another account's context and

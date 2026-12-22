@@ -23,7 +23,7 @@ use kyubi_matrix::account::avatars::AuthenticatedMedia;
 use kyubi_matrix::account::previews::{
     PreviewAnswer, PreviewFiles, PreviewKey, PreviewWant, Previews,
 };
-use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingsLookups};
 use kyubi_matrix::account::rows::{Keys, RowImage, row};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks};
 use kyubi_matrix::storage::AcctId;
@@ -555,6 +555,7 @@ async fn send_pixel(account: &Account, timeline: &Timeline) {
             &account.keys,
             SendAs::new(acct),
             room,
+            LookupFor::Room,
             None,
         )
         .await

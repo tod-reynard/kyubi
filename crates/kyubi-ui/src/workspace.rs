@@ -33,6 +33,7 @@ use kyubi_core::timeline_list::Move;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::{AddFailure, PasswordLogin};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState};
 
 use crate::a11y::Pressable as _;
@@ -2169,9 +2170,13 @@ impl Workspace {
                 // A module's or the fallback's row says what the panel
                 // draws of it, as the core chooses for the room.
                 let modules = row_actions::modules_or_none(cx);
-                let setting =
-                    self.features
-                        .unsupported_events(account, room, &model.acct.to_string(), cx);
+                let setting = self.features.unsupported_events(
+                    account,
+                    room,
+                    LookupFor::Room,
+                    &model.acct.to_string(),
+                    cx,
+                );
                 let resolutions = self.features.resolutions(account, Some(room));
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
                     let (places, _) = self.drawn_positions(account, room, &modules, setting);

@@ -374,6 +374,7 @@ fn room_settings(room: RoomKey, flag: bool) -> AccountEvent {
             "features.kyubi_test".to_owned(),
             Some(serde_json::Value::Bool(flag)),
         )]),
+        in_thread: RoomSettingValues(Vec::new()),
     }
 }
 
@@ -2135,7 +2136,7 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
         install(Modules::collect(), cx);
         state.account_added(0, &handle, NetworkPolicy::Direct, cx);
         assert!(matches!(
-            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            state.unsupported_events(0, RoomKey(8), LookupFor::Room, ACCT, cx),
             UnsupportedEvents::Stub
         ));
         let hide = AccountEvent::RoomSettings {
@@ -2144,17 +2145,26 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
                 "timeline.unsupported_events".to_owned(),
                 Some(serde_json::json!("hide")),
             )]),
+            in_thread: RoomSettingValues(vec![(
+                "timeline.unsupported_events".to_owned(),
+                Some(serde_json::json!("show")),
+            )]),
         };
         state.before_event(0, ACCT, &handle, AccountState::Syncing, &hide, cx);
         assert!(matches!(
-            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            state.unsupported_events(0, RoomKey(8), LookupFor::Room, ACCT, cx),
             UnsupportedEvents::Stub
         ));
         state.open_timeline(0, &handle, RoomKey(8), cx);
         state.before_event(0, ACCT, &handle, AccountState::Syncing, &hide, cx);
         assert!(matches!(
-            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            state.unsupported_events(0, RoomKey(8), LookupFor::Room, ACCT, cx),
             UnsupportedEvents::Hide
+        ));
+        // Its threads follow their own value, as a `[thread]` block gives.
+        assert!(matches!(
+            state.unsupported_events(0, RoomKey(8), LookupFor::Thread, ACCT, cx),
+            UnsupportedEvents::Show
         ));
         // A room whose lookup resolved nothing for the setting falls back
         // to the account's value; a text that is no value of the setting
@@ -2162,10 +2172,11 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
         let unresolved = AccountEvent::RoomSettings {
             room: RoomKey(8),
             values: RoomSettingValues(vec![("timeline.unsupported_events".to_owned(), None)]),
+            in_thread: RoomSettingValues(Vec::new()),
         };
         state.before_event(0, ACCT, &handle, AccountState::Syncing, &unresolved, cx);
         assert!(matches!(
-            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            state.unsupported_events(0, RoomKey(8), LookupFor::Room, ACCT, cx),
             UnsupportedEvents::Stub
         ));
         let unknown = AccountEvent::RoomSettings {
@@ -2174,10 +2185,11 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
                 "timeline.unsupported_events".to_owned(),
                 Some(serde_json::json!("sideways")),
             )]),
+            in_thread: RoomSettingValues(Vec::new()),
         };
         state.before_event(0, ACCT, &handle, AccountState::Syncing, &unknown, cx);
         assert!(matches!(
-            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            state.unsupported_events(0, RoomKey(8), LookupFor::Room, ACCT, cx),
             UnsupportedEvents::Show
         ));
     });

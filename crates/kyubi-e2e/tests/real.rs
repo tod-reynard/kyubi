@@ -343,7 +343,7 @@ impl Kyubi {
                 | AccountEvent::Preview { .. }
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
-                AccountEvent::RoomSettings { room, values } => {
+                AccountEvent::RoomSettings { room, values, .. } => {
                     self.room_settings.push((room, values));
                 }
                 AccountEvent::Hierarchy { browser, update } => {
@@ -495,4 +495,28 @@ async fn a_peer_message_reaches_kyubis_timeline_rows() {
         .expect("the row");
     assert!(!row.own, "the row is not kyubi's own");
     assert_eq!(row.send_state, SendState::Remote);
+}
+
+/// A room-scope settings route that answers each key of `values` with its
+/// value in every room and thread, and any other key with nothing.
+pub(crate) fn settings_route(
+    values: Vec<(&'static str, serde_json::Value)>,
+) -> kyubi_matrix::account::room_settings::RoomSettingsLookups {
+    let (route, mut asked) = kyubi_matrix::account::room_settings::RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(lookup) = asked.recv().await {
+            let answer = lookup
+                .keys
+                .iter()
+                .map(|k| {
+                    values
+                        .iter()
+                        .find(|(key, _)| key == k)
+                        .map(|(_, v)| v.clone())
+                })
+                .collect();
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    route
 }

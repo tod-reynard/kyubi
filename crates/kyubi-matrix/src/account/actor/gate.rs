@@ -23,7 +23,9 @@ use tracing::Instrument as _;
 
 use super::{AccountEvent, Actor};
 use crate::account::facts::{self, SendType, ServerFactsData};
-use crate::account::room_settings::{self, RoomInputs, RoomSettingValues, RoomSettingsLookups};
+use crate::account::room_settings::{
+    self, LookupFor, RoomInputs, RoomSettingValues, RoomSettingsLookups,
+};
 use crate::account::rows::RoomKey;
 use crate::account::services::{ServiceCtx, ServiceStart};
 use crate::log_events;
@@ -277,9 +279,14 @@ impl Actor {
                     }
                     if let Some(watch) = &mut settings {
                         let generation = *refresh.borrow_and_update();
-                        if let Some(values) = watch.resolve(&sdk_room, generation).await
+                        if let Some((values, in_thread)) =
+                            watch.resolve(&sdk_room, generation).await
                             && events
-                                .send(AccountEvent::RoomSettings { room, values })
+                                .send(AccountEvent::RoomSettings {
+                                    room,
+                                    values,
+                                    in_thread,
+                                })
                                 .is_err()
                         {
                             break;
@@ -345,7 +352,7 @@ struct SettingsWatch {
 }
 
 impl SettingsWatch {
-    /// Resolves the settings when the core's memo says a lookup is due
+    /// Resolves the settings, for the room and for its threads, when the core's memo says a lookup is due
     /// (GT-10): the room's inputs or the settings generation changed since
     /// the last lookup that answered, or none has. `None` when nothing is
     /// due or nothing answered; a lookup that did not answer is made again
@@ -354,23 +361,26 @@ impl SettingsWatch {
         &mut self,
         room: &matrix_sdk::Room,
         generation: u64,
-    ) -> Option<RoomSettingValues> {
-        let inputs = room_settings::read_inputs(&self.client, room).await;
+    ) -> Option<(RoomSettingValues, RoomSettingValues)> {
+        let inputs = room_settings::read_inputs(&self.client, room, LookupFor::Room).await;
         let same_inputs = self.last.as_ref() == Some(&inputs);
         if !self.memo.lookup_due(same_inputs, generation) {
             return None;
         }
         let (account, lookups) = &self.lookups;
-        let answer = lookups.ask(account, &inputs, &self.keys).await;
+        let room = lookups.ask(account, &inputs, &self.keys).await;
+        let thread = lookups.ask(account, &inputs.in_thread(), &self.keys).await;
+        let answer = room.zip(thread);
         self.memo.after_lookup(answer.is_some(), generation);
-        let values = answer?;
+        let (values, in_thread) = answer?;
         self.last = Some(inputs);
         tracing::info!(
             name: log_events::ACCOUNT_ROOM_SETTINGS,
             keys = self.keys.len()
         );
-        Some(RoomSettingValues(
-            self.keys.iter().cloned().zip(values).collect(),
-        ))
+        let named = |values: Vec<Option<serde_json::Value>>| {
+            RoomSettingValues(self.keys.iter().cloned().zip(values).collect())
+        };
+        Some((named(values), named(in_thread)))
     }
 }

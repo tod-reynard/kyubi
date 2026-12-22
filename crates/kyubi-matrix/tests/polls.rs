@@ -29,6 +29,7 @@ use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{
     NewPollKind, PollCommand, PollError, PollNames, PollRelations, Polls, Waits,
 };
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{self, ContentKind, Keys, RoomKey, RowContent, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use kyubi_matrix::storage::AcctId;
@@ -359,7 +360,14 @@ impl Account {
         let permit = match command.send_check() {
             Some((send_as, room, target)) => {
                 match SendChecks::new(self.acct, None)
-                    .check(&self.client, &self.keys, send_as, room, target)
+                    .check(
+                        &self.client,
+                        &self.keys,
+                        send_as,
+                        room,
+                        LookupFor::Room,
+                        target,
+                    )
                     .await
                 {
                     Ok(permit) => Some(permit),

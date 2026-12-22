@@ -57,7 +57,7 @@ use matrix_sdk::ruma::events::room::message::TextMessageEventContent;
 use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, Timeline};
 
 use super::actor::SendError;
-use super::room_settings::{self, RoomSettingsLookups};
+use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::storage::AcctId;
 
@@ -381,7 +381,7 @@ pub(super) async fn room_attachments(
     let Some(lookups) = lookups else {
         return Some(RoomAttachments::DEFAULTS);
     };
-    let inputs = room_settings::read_inputs(client, &sdk_room).await;
+    let inputs = room_settings::read_inputs(client, &sdk_room, LookupFor::Room).await;
     let asked: Vec<String> = KEYS.iter().map(|key| (*key).to_owned()).collect();
     let values = lookups.ask(&acct.to_string(), &inputs, &asked).await?;
     RoomAttachments::from_values(&values)

@@ -47,7 +47,8 @@ use matrix_sdk_ui::room_list_service::{RoomListItem, RoomListLoadingState};
 use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
 use matrix_sdk_ui::sync_service::SyncService;
 use matrix_sdk_ui::timeline::{
-    Timeline, TimelineBuilder, TimelineFocus, TimelineItem, TimelineReadReceiptTracking,
+    EventTimelineItem, Timeline, TimelineBuilder, TimelineFocus, TimelineItem,
+    TimelineReadReceiptTracking,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -78,7 +79,7 @@ use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
-use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
+use super::room_settings::{LookupFor, RoomSettingValues, RoomSettingsLookups};
 use super::rows::{self, Keys, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
@@ -88,7 +89,7 @@ use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
     SpaceRef, SpaceTarget,
 };
-use super::threads::{self, Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
+use super::threads::{self, Roots, ThreadCommand, ThreadError, ThreadEvent, Threads, next_generic};
 use super::typing::Typists;
 use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
@@ -820,8 +821,11 @@ pub enum AccountEvent {
     RoomSettings {
         /// The room.
         room: RoomKey,
-        /// The values of the keys the watch named.
+        /// The values of the keys the watch named, for the room.
         values: RoomSettingValues,
+        /// Their values for the room's threads, where `[thread]` blocks
+        /// hold.
+        in_thread: RoomSettingValues,
     },
     /// An open space browser's hierarchy changed.
     Hierarchy {
@@ -1515,7 +1519,8 @@ pub async fn start_prepared(
     )
     .with_active(threads_active)
     .with_polls(polls.watch())
-    .with_seat(seat.clone());
+    .with_seat(seat.clone())
+    .with_settings(acct, options.room_settings.clone());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let focused =
@@ -1866,7 +1871,14 @@ async fn serve(mut actor: Actor) {
                 let _busy = actor.busy.raise();
                 let result = match actor
                     .send_checks
-                    .check(&actor.client, &actor.keys, send_as, room, None)
+                    .check(
+                        &actor.client,
+                        &actor.keys,
+                        send_as,
+                        room,
+                        LookupFor::Room,
+                        None,
+                    )
                     .await
                 {
                     Ok(permit) => actor.send_text(permit, body).await,
@@ -1893,7 +1905,14 @@ async fn serve(mut actor: Actor) {
                 let _busy = actor.busy.raise();
                 let result = match actor
                     .send_checks
-                    .check(&actor.client, &actor.keys, send_as, room, None)
+                    .check(
+                        &actor.client,
+                        &actor.keys,
+                        send_as,
+                        room,
+                        LookupFor::Room,
+                        None,
+                    )
                     .await
                 {
                     Ok(permit) => actor.send_attachment(permit, &send).await,
@@ -2059,18 +2078,10 @@ async fn serve(mut actor: Actor) {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = match actor
-                    .send_checks
-                    .check(&actor.client, &actor.keys, send_as, room, Some(target))
-                    .await
-                {
-                    Ok(permit) => {
-                        actor
-                            .act_on_row(permit, row, RowAction::Reply(body), confirmed)
-                            .await
-                    }
-                    Err(e) => Err(e),
-                };
+                let action = RowAction::Reply(body);
+                let result = actor
+                    .check_and_act(send_as, room, row, target, action, confirmed)
+                    .await;
                 let _answered = done.send(sent_logged(result));
             }
             Command::React {
@@ -2083,18 +2094,10 @@ async fn serve(mut actor: Actor) {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = match actor
-                    .send_checks
-                    .check(&actor.client, &actor.keys, send_as, room, Some(target))
-                    .await
-                {
-                    Ok(permit) => {
-                        actor
-                            .act_on_row(permit, row, RowAction::React(key), confirmed)
-                            .await
-                    }
-                    Err(e) => Err(e),
-                };
+                let action = RowAction::React(key);
+                let result = actor
+                    .check_and_act(send_as, room, row, target, action, confirmed)
+                    .await;
                 let _answered = done.send(sent_logged(result));
             }
             Command::RefreshServerFacts {
@@ -2233,7 +2236,13 @@ async fn serve(mut actor: Actor) {
             }
             Command::Polls(command) => {
                 let _busy = actor.busy.raise();
-                match actor.module_send_permit(command.send_check()).await {
+                match actor
+                    .module_send_permit(
+                        command.send_check(),
+                        LookupFor::of(command.thread().as_ref()),
+                    )
+                    .await
+                {
                     Ok(permit) => {
                         // A row of a thread panel is looked for in the
                         // thread's open timeline, in its own key space.
@@ -2255,10 +2264,24 @@ async fn serve(mut actor: Actor) {
             }
             Command::Threads(command) => {
                 let _busy = actor.busy.raise();
-                let checked = match actor.module_send_permit(command.send_check()).await {
+                // The key pool's question comes before the send-as check.
+                let timelines = &actor.timelines;
+                let main = |room| timelines.get(&room).map(|open| Arc::clone(&open.timeline));
+                if actor.threads.asks_first(&command, main).await {
+                    command.refuse_with(ThreadError::NeedsConfirmation);
+                    continue;
+                }
+                let checked = match actor
+                    .module_send_permit(command.send_check(), LookupFor::Thread)
+                    .await
+                {
                     Ok(None) => Ok(None),
                     Ok(Some(permit)) => actor
-                        .outgoing(RoomKey(permit.room()), command.text().unwrap_or_default())
+                        .outgoing(
+                            RoomKey(permit.room()),
+                            LookupFor::Thread,
+                            command.text().unwrap_or_default(),
+                        )
                         .await
                         .map(|message| Some((permit, message))),
                     Err(refusal) => Err(refusal),
@@ -2914,13 +2937,14 @@ impl Actor {
     async fn module_send_permit(
         &mut self,
         check: Option<(SendAs, RoomKey, Option<Target>)>,
+        target: LookupFor,
     ) -> Result<Option<SendPermit>, SendError> {
-        let Some((send_as, room, target)) = check else {
+        let Some((send_as, room, relation)) = check else {
             return Ok(None);
         };
         let permit = self
             .send_checks
-            .check(&self.client, &self.keys, send_as, room, target)
+            .check(&self.client, &self.keys, send_as, room, target, relation)
             .await?;
         let _room = self.permitted_room(&permit)?;
         Ok(Some(permit))
@@ -3195,15 +3219,16 @@ impl Actor {
         ));
     }
 
-    /// The message `text` goes to `room` as ([`SendChecks::outgoing`]).
+    /// The message `text` goes to `room`, or to a thread of it, as ([`SendChecks::outgoing`]).
     async fn outgoing(
         &self,
         room: RoomKey,
+        target: LookupFor,
         text: &str,
     ) -> Result<RoomMessageEventContentWithoutRelation, SendError> {
         let message = self
             .send_checks
-            .outgoing(&self.client, &self.keys, room, text)
+            .outgoing(&self.client, &self.keys, room, target, text)
             .await?;
         Ok(message.into())
     }
@@ -3214,7 +3239,7 @@ impl Actor {
     async fn send_text(&self, permit: SendPermit, body: String) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let message = self.outgoing(room, &body).await?;
+        let message = self.outgoing(room, LookupFor::Room, &body).await?;
         open.timeline
             .send(message.with_relation(None).into())
             .await
@@ -3301,6 +3326,72 @@ impl Actor {
         attachments::upload(&open.timeline, permit, attachment_permit, item).await
     }
 
+    /// Whether `action` on `item` asks the user first: the core's
+    /// `needs_confirmation` over the item's provenance as it stands now.
+    fn pool_asks(&self, item: &EventTimelineItem, action: &RowAction) -> bool {
+        let provenance = key_pool::provenance_of(
+            self.seat.as_ref(),
+            item.event_id(),
+            item.content().is_unable_to_decrypt(),
+        );
+        let action = match action {
+            RowAction::Reply(_) => kyubi_core::key_pool::RowAction::Reply,
+            RowAction::React(_) => kyubi_core::key_pool::RowAction::React,
+        };
+        kyubi_core::key_pool::needs_confirmation(action, provenance)
+    }
+
+    /// The event `row` of the room's open timeline shows.
+    async fn event_of_row(
+        &self,
+        open: &OpenTimeline,
+        room: RoomKey,
+        row: RowKey,
+    ) -> Option<EventTimelineItem> {
+        let items = open.timeline.items().await;
+        items
+            .iter()
+            .find(|i| self.keys.row(room, open.generation, &i.unique_id().0) == row)
+            .and_then(|i| i.as_event().cloned())
+    }
+
+    /// Checks and carries out an action on a row. The key pool's question
+    /// comes before the send-as check, so that nobody is asked to confirm
+    /// the account of a send that is then refused, and no session counts
+    /// as confirmed by one (accounts-and-crypto.md, Acting on a pooled
+    /// message). [`Self::act_on_row`] asks it again under the permit, since
+    /// the row may have become pooled in between. A row that is gone is
+    /// left to the check and to `act_on_row` to refuse.
+    async fn check_and_act(
+        &mut self,
+        send_as: SendAs,
+        room: RoomKey,
+        row: RowKey,
+        relation: Target,
+        action: RowAction,
+        confirmed: bool,
+    ) -> Result<(), SendError> {
+        if !confirmed
+            && let Some(open) = self.timelines.get(&room)
+            && let Some(item) = self.event_of_row(open, room, row).await
+            && self.pool_asks(&item, &action)
+        {
+            return Err(SendError::NeedsConfirmation);
+        }
+        let permit = self
+            .send_checks
+            .check(
+                &self.client,
+                &self.keys,
+                send_as,
+                room,
+                LookupFor::Room,
+                Some(relation),
+            )
+            .await?;
+        self.act_on_row(permit, row, action, confirmed).await
+    }
+
     /// Replies to or reacts to a row of the room `permit` names, under the
     /// send-as check's permit, taken by value (SA-7). Whether that needs
     /// the user's confirmation is the core's `needs_confirmation` (KS-24),
@@ -3315,30 +3406,17 @@ impl Actor {
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let item = open
-            .timeline
-            .items()
+        let item = self
+            .event_of_row(open, room, row)
             .await
-            .iter()
-            .find(|i| self.keys.row(room, open.generation, &i.unique_id().0) == row)
-            .and_then(|i| i.as_event().cloned())
             .ok_or(SendError::NoSuchRow)?;
-        let provenance = key_pool::provenance_of(
-            self.seat.as_ref(),
-            item.event_id(),
-            item.content().is_unable_to_decrypt(),
-        );
-        let core_action = match &action {
-            RowAction::Reply(_) => kyubi_core::key_pool::RowAction::Reply,
-            RowAction::React(_) => kyubi_core::key_pool::RowAction::React,
-        };
-        if kyubi_core::key_pool::needs_confirmation(core_action, provenance) && !confirmed {
+        if self.pool_asks(&item, &action) && !confirmed {
             return Err(SendError::NeedsConfirmation);
         }
         match action {
             RowAction::Reply(body) => {
                 let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
-                let message = self.outgoing(room, &body).await?;
+                let message = self.outgoing(room, LookupFor::Room, &body).await?;
                 open.timeline
                     .send_reply(message, event)
                     .await

@@ -49,7 +49,10 @@ use matrix_sdk::encryption::verification::{SasVerification, Verification};
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
 use secrecy::SecretString;
+use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
+
+use crate::real::settings_route;
 
 /// How long one scenario step may take.
 const STEP: Duration = Duration::from_secs(60);
@@ -206,7 +209,12 @@ impl Account {
         let options = actor::Options {
             pool,
             receive_from: how.receive_from,
-            room_settings: None,
+            room_settings: how.confirm_send.map(|value| {
+                settings_route(vec![
+                    ("composer.confirm_send", json!(value)),
+                    ("composer.markdown", json!(true)),
+                ])
+            }),
             notify: None,
             facts_timer: None,
             own_users: None,
@@ -470,6 +478,9 @@ struct How {
     receive_from: ReceiveFrom,
     /// The pool, the account's profile and its registry order.
     pool: Option<(KeyPool, &'static str, u32)>,
+    /// `composer.confirm_send` for every room; none, and the account has no
+    /// settings route.
+    confirm_send: Option<&'static str>,
 }
 
 impl How {
@@ -1847,7 +1858,9 @@ fn shown_by(row: &TimelineRow, by: AcctId) -> bool {
 /// decrypted by A's client and marked with A as the decrypter. Replying to
 /// and reacting to it is refused until confirmed (KS-24). With
 /// `key_pool.enabled` off the row reverts to undecryptable at once; on
-/// again, it is asked again and shown.
+/// again, it is asked again and shown. B confirms its first send of a
+/// session: the pool's question comes before that one, so a reply the pool
+/// refuses leaves the session unconfirmed (bug B57).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn key_pool_decrypts_for_another_account_of_the_profile() {
@@ -1858,7 +1871,11 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     pool.set_enabled(PROFILE, EnabledRead::Value(true));
     let how = |order| How::pooled(&pool, PROFILE, order, ReceiveFrom::CrossSignedOrLegacy);
     let mut first = Account::login_with(&fixture.homeserver, &a, "pool-a", how(0)).await;
-    let mut second = Account::login_with(&fixture.homeserver, &b, "pool-b", how(1)).await;
+    let how_b = How {
+        confirm_send: Some("first-in-session"),
+        ..how(1)
+    };
+    let mut second = Account::login_with(&fixture.homeserver, &b, "pool-b", how_b).await;
 
     let name = format!("pool-{}", random_tag());
     let (peer, room_id) = pool_room(&fixture, &name, std::slice::from_ref(&a.user_id)).await;
@@ -1885,9 +1902,13 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
 
     // Acting on a pooled row asks first: unconfirmed, the actor refuses.
     let as_b = second.acct;
+    let as_b_confirmed = SendAs {
+        confirmed_for: Some(as_b),
+        ..SendAs::new(as_b)
+    };
     let refused: SendOutcome = second
         .ask(|done| Command::SendReply {
-            send_as: SendAs::new(as_b),
+            send_as: as_b_confirmed,
             room: at_b,
             row,
             target: Target {
@@ -1967,10 +1988,30 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
             "an unconfirmed report by a pooled row is refused"
         );
     }
+    // The refused reply carried the send-as confirmation and did not use
+    // it up: the session's first send still asks.
+    let refused: SendOutcome = second
+        .ask(|done| Command::SendReply {
+            send_as: SendAs::new(as_b),
+            room: at_b,
+            row,
+            target: Target {
+                acct: as_b,
+                room: at_b,
+            },
+            body: "no account confirmed".to_owned(),
+            confirmed: true,
+            done,
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(SendError::ConfirmSend)),
+        "the session's first send asks which account sends"
+    );
     let reply = format!("reply {}", random_tag());
     let sent: SendOutcome = second
         .ask(|done| Command::SendReply {
-            send_as: SendAs::new(as_b),
+            send_as: as_b_confirmed,
             room: at_b,
             row,
             target: Target {
