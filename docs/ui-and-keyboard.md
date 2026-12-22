@@ -4438,6 +4438,13 @@ D106).
   as for everything else a homeserver answers.
 - **Nothing is said of it** in a snapshot or an accessible label. The
   log has `account.avatar` with the outcome alone.
+- **A sender's avatar spans the two lines every message has** (since
+  2026-12-21, the owner's request): beside a message it is the head's
+  line, the gap below it and one line of the body high (18 + 3 + 13.5 ×
+  1.48, about 41 design pixels, `timeline_view::SENDER_AVATAR`), its top
+  on the head's top and its bottom on the first body line's, so a
+  one-line message's row is no taller than it was with the 28-pixel
+  avatar before.
 - **Drawn one pixel to one device pixel** (since 2026-12-21,
   [D143](architecture.md#decision-records)). The 96-pixel PNG is decoded
   once and, at each size it is drawn at, resized on the CPU to exactly
