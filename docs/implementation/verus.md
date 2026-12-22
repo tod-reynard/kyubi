@@ -69,8 +69,8 @@ and time is never read.
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
+`room_order`, `copied`, plus `trusted`. The names for components 8 to 18
+are **proposed**. A new decision gets its own module, or a fold into an
 existing one as verification.md proposes, never a helper in the shell
 crate that needed it.
 
@@ -215,8 +215,8 @@ From
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
-  previews, in `egress`). The ranges are in the
-  [summary table](../verification.md#summary).
+  previews, in `egress`), `PC-` (the pieces of a copied stretch). The
+  ranges are in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1453,9 +1453,10 @@ that every other statement named. What that means in kyubi:
   decisions), 17 (attachment decisions), 19 (data root and automation
   gate), 20 (storage decisions), 23 (screen-capture exclusion), 24
   (pending invites), 25 (verification actions: KV-13 to KV-16, no flow
-  between own accounts) and 82 (image previews). A new component that
-  decides what leaves the machine, what is shown in clear, or what is
-  kept secret joins the list.
+  between own accounts), 82 (image previews) and 86 (copied text: a
+  masked spoiler is never copied as text). A new component that decides
+  what leaves the machine, what is shown in clear, or what is kept
+  secret joins the list.
 
 ### Checking a spec by mutating it
 
