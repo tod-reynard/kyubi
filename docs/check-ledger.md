@@ -3492,3 +3492,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test scales the padding too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on `add_account`'s two hosts, slip
+
+- **Check**: `clippy::byte_char_slices`, in the clippy job of
+  `check.yml` on CI (run 51124019040, job 157876878035) on `a96e5cfa`.
+- **Change under test**: the bodies and proofs of
+  `kyubi-core::add_account`.
+- **What failed**: "can be more succinctly written as a byte str", for
+  the two arrays of byte literals that `on_machine` compares a host
+  with.
+- **Cause**: the prover wrote the bytes as character literals. A byte
+  string has no value in a Verus specification
+  ([verus.md](implementation/verus.md#findings-of-2026-12-05)), and
+  `network` writes such words in hex.
+- **Bug**: none.
+- **Follow-up**: hex in `dcc30b09`.
+- **Model**: `claude-opus-5-6`, in Claude Code.

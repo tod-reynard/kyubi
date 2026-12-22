@@ -43047,3 +43047,97 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: for the prover. `ipv4_split`, `decimal_value` and
   `ipv6_literal_ok` are `ids`' own, whose exec parser of a dotted quad
   allows a leading zero, where AA-9 does not.
+
+### 2026-12-22, Adding an account, verified
+
+- **Component and properties**:
+  [98. Adding an account](verification.md#98-adding-an-account), AA-1 to
+  AA-10, against the spec frozen in `f47150ba`. Proved: the whole
+  contracts of `may_drop`, `undo`, `left_behind`, `same_user`,
+  `held_as`, `login_page` and `hop_warnings`, and all ten public lemmas.
+  `lemma_aa3_answers_in_values` and
+  `lemma_aa4_the_answers_about_a_stage_agree` verify with the empty
+  bodies they were frozen with. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification, audit and amendment: as in the two entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the form in the shell (Claude Code harness); the
+    agent definition names Opus 5.5 at `high`, and the task is not shown
+    its effort setting. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: `add_account.rs` grows from 956 to 1,693 lines. Exec, about
+  125 lines: the seven bodies and six private helpers (`refused`,
+  `number_end`, `number_and_dot`, `is_quad`, `is_ipv6_literal`,
+  `on_machine`), counted without contracts, invariants, proof blocks and
+  braces. Proof, about 500: three private specification functions,
+  eleven private lemmas, the bodies of the public ones, and the helpers'
+  contracts, invariants and proof blocks; many of these lines hold one
+  byte of a host each, as verusfmt lays them out. Both counts by a
+  script over the functions and by hand inside them. Ratio about 4 to 1.
+  In `ids`, `decimal_at` and `ipv6_char` became `pub(crate)`, and
+  nothing else changed.
+
+- **Effort**: one session, under an hour. The runs while writing were
+  the pinned release's `verus` binary in the session's container, on a
+  copy of the crate
+  ([how](implementation/verus.md#findings-of-2026-12-22)). The first run
+  with bodies gave 43 verified and 1 error: `held_as`, whose
+  `CannotTell` needed the unknown account named as a witness in
+  `held_model`; the second passed. A scripted trim took about 50 more
+  runs, four at a time, and 30 of 144 assertions and lemma calls went.
+  The gate, `check-verus` run 51124018816 on `a96e5cfa` with
+  `--no-cheating` and `--check-toolchain`: 5,556 verified, 0 errors.
+  `check` 51124019040 on the same commit failed the layout, since the
+  container has no verusfmt, and one clippy lint
+  ([check-ledger.md](check-ledger.md)). On `dcc30b09`, which repairs
+  both, `check` 51125675931 passed and `check-verus` 51125675932 gave
+  the same count. The module alone: 44 verified, 9 s in the solver and
+  19.2 million rlimit units, of which `lemma_aa9_hosts_in_values` takes
+  11.5 million, the most of any function.
+
+- **Exec bugs a failed proof exposed**: none. The one failed run needed
+  a hint.
+
+- **Second statements**: as in the two entries above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entries above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures`, type or public signature, and found no
+  statement false or unprovable. verusfmt, which the specifier could not
+  run, changed the layout of `spec_held_from`'s signature and of the
+  statement of `lemma_aa9_hosts_in_values`. The component is on the
+  high-stakes list since this entry, and the owner has not read its
+  top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell does, as
+  section 98's *Not proved* says.
+
+- **Notes**: the plan of the proof. `held_as` walks the way
+  `spec_held_from` recurs. `is_quad` reads the digits that begin at a
+  place to their end, which is the only place where a number followed by
+  a dot, or by the end of the host, can end (`lemma_one_end`), so the
+  three dots it finds are the only ones `spec_quad` can mean. It uses
+  `ids::decimal_at` for the value and checks the needless zero itself.
+  `on_machine` reads a loopback quad by its first four bytes, which
+  `lemma_aa9_hosts_by_their_bytes` proves to be the same as a first
+  number of 127. AA-8 follows from LA-6's and LA-7's lemmas alone. No
+  slip or misreading was noticed that the spec lets through.
