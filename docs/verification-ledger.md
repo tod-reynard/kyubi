@@ -43653,7 +43653,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     of hints each: six went, among them a lemma call that cost over half
     of the units, and 2.6 million were left.
 
-  The gate's result follows in the next commit.
+  The gate on the final text, `check-verus.yml` run 51153330439 on
+  commit `42be9e68`:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  5,597 verified, 0 errors; the `check.yml` run of the same commit,
+  51153330502, passed, with the API scan at 493 files and 0 findings and
+  the check of `verusfmt`.
 
 - **Exec bugs a failed proof exposed**: none. The run without invariants
   failed for want of them.
