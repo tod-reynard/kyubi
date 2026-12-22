@@ -33,8 +33,6 @@ use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use matrix_sdk::ruma::{RoomId, event_id, owned_device_id, room_id, user_id};
 use matrix_sdk::send_queue::RoomSendQueueUpdate;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
-use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
@@ -854,6 +852,9 @@ async fn a_message_left_unsent_waits_for_this_runs_rooms() {
 /// here a sign-out the server does not answer, and no sync follows it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_ends_an_account_in_the_middle_of_a_request() {
+    use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+    use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+
     let (server, relay) = server().await;
     server.mock_sliding_sync().ok_json(synced()).mount().await;
     Mock::given(method("POST"))
