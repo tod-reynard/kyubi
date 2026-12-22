@@ -3095,3 +3095,38 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test closes the bottom dock before it goes on.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-21, clippy on the first draft of `room_order`, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets` with warnings
+  denied, through `on-ci.yml` on Linux, run 50914519986, job
+  157167442257. The job itself passed, since its command went on after
+  clippy to rustdoc and verusfmt.
+- **Change under test**: the draft of component 70's specification
+  (D175), applied to the branch's head as a patch, before it was
+  committed.
+- **What failed**: `unused_imports` on `TreeRoom` in
+  `crates/kyubi-core/src/room_order.rs`.
+- **Cause**: only specification functions name the type, and the plain
+  build erases them, so the import belongs under `cfg(verus_only)`. The
+  Verus run of the same draft (50914460551) accepts it either way.
+- **Bug**: none.
+- **Follow-up**: the import moved under `cfg(verus_only)` before the
+  spec was frozen in `e4d9162df`; clippy passed there (run 50915496367).
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-21, verusfmt on the revised draft of `room_order`, slip
+
+- **Check**: `verusfmt --check` 0.7.4, through `on-ci.yml` on Linux, run
+  50920227745. Clippy, the plain build and rustdoc passed before it in
+  the same run.
+- **Change under test**: the draft of component 70's specification as
+  revised after its audit, applied to the branch's head as a patch.
+- **What failed**: the layout of one `seq![..]` in `room_order.rs`,
+  which fits on one line.
+- **Cause**: verusfmt is not installed on the machine the draft was
+  written on.
+- **Bug**: none.
+- **Follow-up**: laid out as verusfmt has it before the commit; the
+  frozen text passed (run 50921284381).
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.

@@ -4315,6 +4315,21 @@ document in brackets at the end of an entry is the one that raised it.
   Recommended: refuse both kinds of copy, and leave the order, which
   tells little. [privacy-and-security.md, testing-and-automation.md]
 
+- **Q460. Does the navigator's Rooms tab still list direct messages?**
+  (Raised 2026-12-21, [D176](architecture.md#decision-records).) Since
+  direct messages have a tab of their own, the tab of rooms outside
+  spaces leaves them out, so no room outside a space is on both pinned
+  tabs. The other way would keep that tab complete, and show such a room
+  twice. [verification.md §14](verification.md#14-room-list), RL-11.
+
+- **Q461. Which settings file do the navigator's buttons write?**
+  (Raised 2026-12-21, [D175](architecture.md#decision-records).) The
+  buttons for the order and the rows write the setting where it is set
+  now, the account's file first, and otherwise the file of the account's
+  profile, so a change shows for every account of the profile. The
+  alternative is always the account's file, so each account keeps its
+  own. [verification.md §70](verification.md#70-room-order), RO-8.
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

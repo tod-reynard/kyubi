@@ -97,6 +97,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [50. Emoji presentation](#50-emoji-presentation)
   - [55. Settings search](#55-settings-search)
   - [58. The log table's order](#58-the-log-tables-order)
+  - [70. Room order](#70-room-order)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -133,7 +134,7 @@ attempt, successful or not, is recorded in
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
-| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-22 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
+| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-23 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); RL-10, RL-11, RL-14 and RL-23 specified 2026-12-21, not proved yet); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-9 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded; text inside a spoiler stays inside one |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day; nothing calls `saved_name` yet) |
@@ -160,7 +161,7 @@ attempt, successful or not, is recorded in
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 | 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin or an unpin sends the room's whole list of pinned events with one entry more or one fewer and every other entry where it was, and sends nothing when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events)); specified and proved 2026-12-14; `kyubi-matrix` asks it for a pin since 2026-12-14, and an unpin keeps the shell's own rule until [Q316](open-questions.md#for-the-user) is answered |
-| 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16 |
+| 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16; RT-8 with the tab of direct messages ([D176](architecture.md#decision-records)) specified 2026-12-21, not proved yet |
 | 42 | User colours | `kyubi-core::theme`, `kyubi-core::identity` | UC-1 to UC-13 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16. Widened by D116 (UC-7 to UC-11): a seed is a hue with levels of relative lightness and chroma, and in a palette grown from its anchors the colour whose point is nearest wins, the hue counting most, while the anchors alone, or a grown palette of one lightness and chroma, give the nearest hue as before; the focused group's frame (UC-12, D117) and an element's colour by its switch (UC-13); specified and verified 2026-12-20 |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
 | 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17. A whole tab group is dragged by the same rules, beside another group or into it with its tabs in order ([D102](architecture.md#decision-records)); specified and verified on 2026-12-17 |
@@ -171,6 +172,7 @@ attempt, successful or not, is recorded in
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
+| 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-8 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -9937,6 +9939,19 @@ superseded in part and marked so; `space_edit_permit` and its proof are
 untouched, and a removal still goes under its permit. Nothing calls the
 new functions yet ([TODO.md](../TODO.md)).
 
+**Status (2026-12-21).** [D176](architecture.md#decision-records) gives
+direct messages a tab of their own. `Tab` has the variant `Direct`,
+`RoomFacts` the field `direct`, and `room_facts` an argument for it.
+RL-10, RL-11, RL-12, RL-14, RL-16, RL-17 and RL-20 are restated for two
+pinned tabs and RL-23 is new, specified by the verus-specifier (ledger
+entry "Room list and room tree (the tab of direct messages)"), with the
+bodies that must change left as stubs. The properties about space edits
+(RL-7, RL-15, RL-18, RL-19, RL-21, RL-22) are untouched and stay proved;
+of the others, what an unproved body or lemma carries is open until the
+proof lands. "The pinned tabs" below are the **Rooms tab**
+(`Tab::Outside`, first) and the **tab of direct messages**
+(`Tab::Direct`, second).
+
 **Purpose.** The navigator browses one account at a time. Which tabs it
 shows for the browsed account, which rooms a tab lists, and which tab it
 falls back to when the account's spaces change are `kyubi-core`
@@ -9951,11 +9966,11 @@ that authorizes it is a capability token
 ([rule 4](#how-the-shell-uses-the-core)). The functions read plain lists
 and name no view, so another navigation view can be built on them (D59).
 
-*Sketch (as verified):*
+*Sketch (as verified, and since 2026-12-21 as specified):*
 
 ```rust
-pub enum Tab { Outside, Space(u64) }
-pub struct RoomFacts { pub room: u64, pub left: bool, pub is_space: bool }
+pub enum Tab { Outside, Direct, Space(u64) }
+pub struct RoomFacts { pub room: u64, pub left: bool, pub is_space: bool, pub direct: bool }
 pub struct SpaceList { pub space: u64, pub top_level: bool, pub rooms: Vec<u64> }
 
 pub fn nav_tabs(spaces: &[u64]) -> (tabs: Vec<Tab>)
@@ -9972,8 +9987,8 @@ pub fn strip_after(batch: &[DiffKind]) -> (step: StripStep)
             forall|current: Tab, spaces: Seq<u64>|
                 step is Hold <==> spec_kept_tab_after(current, batch@, spaces) is Wait;
 pub enum Membership { Joined, Left, Invited, Knocked, Banned }
-pub fn room_facts(room: u64, membership: Membership, is_space: bool) -> (facts: RoomFacts)
-    ensures facts.left == spec_has_left(membership);
+pub fn room_facts(room: u64, membership: Membership, is_space: bool, direct: bool) -> (facts: RoomFacts)
+    ensures facts.left == spec_has_left(membership), facts.direct == direct;
 pub fn tab_lists(tab: Tab, room: RoomFacts, lists: &[SpaceList]) -> (listed: bool)
     ensures listed == spec_tab_lists(tab, room, lists@);
 pub fn tab_entries(tab: Tab, rooms: &[RoomFacts], lists: &[SpaceList]) -> (entries: Vec<usize>);
@@ -10013,15 +10028,16 @@ and accounts are the layout's interned accounts. `spaces` holds the
 account's top-level joined spaces in the order its actor gives them.
 `RoomFacts` is one room of the account's room list: whether the account
 has left it (a room it has joined, been invited to or knocked on is not
-left) and whether it is a space. A `SpaceList` is what the actor reports
-of one joined space, as matrix-sdk-ui's `SpaceFilter` gives it (0.20.0,
-`spaces/mod.rs`, read 2026-12-04): for a top-level space its direct
-children, and for a space below one every room under it. `EditorFacts`
-is what one local account's actor reports of a space: whether the
-account has joined it, its power level there, the level the space's
-power levels require for `m.space.child`, whether the space's room
-version gives creators unlimited power, and whether the account's user
-is a creator.
+left), whether it is a space, and whether the account's `m.direct`
+account data names it (`direct`). A `SpaceList` is what the actor
+reports of one joined space, as matrix-sdk-ui's `SpaceFilter` gives it
+(0.20.0, `spaces/mod.rs`, read 2026-12-04): for a top-level space its
+direct children, and for a space below one every room under it.
+`EditorFacts` is what one local account's actor reports of a space:
+whether the account has joined it, its power level there, the level the
+space's power levels require for `m.space.child`, whether the space's
+room version gives creators unlimited power, and whether the account's
+user is a creator.
 
 **Properties.**
 
@@ -10056,25 +10072,33 @@ is a creator.
   never panic and depend only on their inputs.
 - RL-9. Account-filter override. *Withdrawn: superseded by D38.* The
   navigator has no account filter and no linked account list.
-- RL-10. Tab order. The navigator's tabs for the browsed account are the
-  pinned tab of rooms outside any space, then one tab for each of the
-  account's top-level joined spaces, in the order given.
-- RL-11. The pinned tab. It lists exactly the rooms the account has not
-  left that are no space and that no space's list holds, at any level.
+- RL-10. Tab order (changed 2026-12-21,
+  [D176](architecture.md#decision-records)). The navigator's tabs for
+  the browsed account are the Rooms tab, the tab of direct messages, and
+  then one tab for each of the account's top-level joined spaces, in the
+  order given. The two pinned tabs are there whatever spaces and direct
+  messages the account has. Second statements: the literal clauses of
+  `nav_tabs`, and the two lists in values in `lemma_rl10_tab_order`.
+- RL-11. The Rooms tab (changed 2026-12-21, D176). It lists exactly the
+  rooms the account has not left that are no space, that no space's list
+  holds, at any level, and that are not direct. Second statements: the
+  literal clauses of `tab_lists`, `lemma_rl11_pinned_tab` and the two
+  relations named under RL-23.
 - RL-12. A space's tab. It lists exactly the rooms and subspaces the
   account has not left that a top-level list of that space holds: the
-  space's direct children. A room a space's tab lists is never on the
-  pinned tab, and a tab of a space the actor reports no list for lists
-  nothing.
+  space's direct children, direct rooms included. A room a space's tab
+  lists is never on the Rooms tab, and a tab of a space the actor
+  reports no list for lists nothing.
 - RL-13. Entries. `tab_entries` answers with the places, in the browsed
-  account's room list, of exactly the rooms RL-11 or RL-12 lists for the
-  tab, each once and in the list's order. Every entry is a room of the
-  browsed account's own list.
+  account's room list, of exactly the rooms RL-11, RL-12 or RL-23 lists
+  for the tab, each once and in the list's order. Every entry is a room
+  of the browsed account's own list.
 - RL-14. The kept tab. After the account's spaces change, the navigator
   browses the tab it browsed before exactly when that is still one of
-  the account's tabs (RL-10), and the pinned tab otherwise. The answer
-  is always one of the account's tabs, so the navigator never stays on
-  the tab of a space the account has left.
+  the account's tabs (RL-10), and the Rooms tab otherwise. The answer is
+  always one of the account's tabs, so the navigator never stays on the
+  tab of a space the account has left; and it never leaves a pinned tab,
+  the tab of direct messages included, whatever becomes of the spaces.
 - RL-15. The edit permit. A `SpaceEditPermit` is issued exactly when the
   candidates name the asked account and every entry that names it may
   edit by RL-7, and it names that account and the space. So an edit goes
@@ -10099,7 +10123,7 @@ is a creator.
   exactly when the batch holds nothing or its last change is a clear:
   the list is being replaced and nothing is decided. Otherwise the tab
   after the step is RL-14's: the answer is `Keep` exactly when the tab
-  browsed is still one of the account's tabs, and `Browse` of the pinned
+  browsed is still one of the account's tabs, and `Browse` of the Rooms
   tab when it is not, so every tab the answer names is one of the
   account's tabs and is not the tab browsed. A replacement split over
   two batches decides as one change: through a first batch that ends in
@@ -10110,10 +10134,10 @@ is a creator.
 - RL-17. Left rooms (added 2026-12-05). `room_facts` makes a `RoomFacts`
   from an account's membership of a room, by the names of matrix-sdk's
   `RoomState`. The room counts as left exactly when the account left it
-  or is banned from it, so no tab lists such a room (RL-11, RL-12); a
-  room it has joined, been invited to or knocked on is not left.
-  matrix-sdk-ui's own filter of rooms not left reads the membership the
-  same way (0.20.0).
+  or is banned from it, so no tab lists such a room (RL-11, RL-12,
+  RL-23); a room it has joined, been invited to or knocked on is not
+  left. matrix-sdk-ui's own filter of rooms not left reads the
+  membership the same way (0.20.0).
 - RL-18. A missing level (added 2026-12-05). `required_level` gives the
   `required` of an `EditorFacts` from the level the space's power levels
   give for `m.space.child`, or none when the account's actor read no
@@ -10135,9 +10159,9 @@ is a creator.
 - RL-20. The tab strip over batches (added 2026-12-07). The navigator's
   tab strip draws the tabs RL-10 gives for a list of spaces that the
   strip shows. Drawn from the account's own list, it shows the pinned
-  tab alone between the clear and the append of a replacement, while the
-  navigator stays on its space's tab (RL-16). So the strip shows a list
-  of its own, and `strip_after` says what a batch of changes to the
+  tabs alone between the clear and the append of a replacement, while
+  the navigator stays on its space's tab (RL-16). So the strip shows a
+  list of its own, and `strip_after` says what a batch of changes to the
   account's spaces does to it, from the kinds of the batch's changes in
   order. The answer is `Hold` exactly when the batch holds nothing or
   its last change is a clear: the strip goes on showing the spaces it
@@ -10191,11 +10215,23 @@ is a creator.
   under: a permit that names the parent was issued to an account that
   may send it there. A removal's permit is a `SpaceEditPermit`, a type
   that cannot name the parent.
+- RL-23. The tab of direct messages (added 2026-12-21,
+  [D176](architecture.md#decision-records)). It lists exactly the rooms
+  the account has not left that are no space and that are direct,
+  whether or not a space holds them: `lists` does not matter to it.
+  Together with RL-11, a room the account has not left that is no space
+  and that no list holds is on exactly one of the two pinned tabs; and
+  no room is on both. Second statements: the literal clause of
+  `tab_lists`; `lemma_rl23_direct_tab`, in values;
+  `lemma_rl23_direct_moves_a_room_between_the_pinned_tabs`, the relation
+  that becoming direct takes a room off the Rooms tab, puts it on the
+  tab of direct messages and changes no space's tab; and
+  `lemma_rl23_a_room_no_space_holds_is_on_one_pinned_tab`, the coverage.
 
-Each of the two rules is stated a second time, in another form (D77).
-For RL-21, `lemma_rl21_cases` gives the offer in values: a member at the
-level the event requires is offered it and one a level below is not; an
-account that has not joined is not, at any level; a creator with
+RL-21's and RL-22's rules are each stated a second time, in another form
+(D77). For RL-21, `lemma_rl21_cases` gives the offer in values: a member
+at the level the event requires is offered it and one a level below is
+not; an account that has not joined is not, at any level; a creator with
 unlimited power is, below the level, and a creator of a room of an older
 version is not; a report of another account and no report offer nothing;
 and in a room that gives no level a member at 2^53 - 1 is not offered.
@@ -10275,6 +10311,30 @@ Where the design did not speak, these readings were made for RL-20 on
   reads the batch alone. So an account whose list is being replaced
   while another is browsed still shows its tabs when the navigator turns
   to it between the two batches.
+
+For [D176](architecture.md#decision-records) these readings were made on
+2026-12-21:
+
+- What the Rooms tab does with direct messages is D176's proposal,
+  [Q460](open-questions.md#for-the-user): it leaves them out.
+- "Every room is still on at least one tab" is stated of rooms no
+  space's list holds (RL-23). A room that only a subspace's list holds
+  is on no tab's first level, as before; it stands in the tree of a
+  space's tab ([component 41](#41-room-tree)). When it is direct it is
+  on the tab of direct messages too.
+- A space `m.direct` names is on neither pinned tab: D176 has "spaces
+  excepted".
+- When the space of the tab browsed is gone, the navigator goes to the
+  Rooms tab, also when that tab is empty and the other is not. D176
+  changes nothing there.
+
+**What a caller must give** for RL-23: `direct` read from `m.direct`,
+which is `!room.direct_targets().is_empty()` in matrix-sdk 0.20.1
+(`matrix-sdk-base`, `room/mod.rs`, read 2026-12-21). `Room::is_direct`
+is not that for an invitation: it answers the invitation's own
+`is_direct` flag, and D176 leaves an invitation to a direct chat on the
+Rooms tab until it is accepted. And the filter of the tab must be asked
+again when `m.direct` changes, as it is when the space graph does.
 
 **Not proved.** That each account's `RoomListService` and `SpaceService`
 streams are right, and that the actor converts each `SpaceFilter` to a
@@ -13901,15 +13961,16 @@ rooms are here, and refuses the chord until then or when no navigator is
 open; and the readings above, which rest on Q344. Not specified here,
 because each is an existing decision of the core used as it stands: the
 n-th space tab (`navigator::ShowNthTab`) is place `n - 1` of the tabs
-`room_list::nav_tabs` lists (RL-10), and since D119 the n-th space
-(`secondary-1` … `secondary-8`, `navigator::ShowNthSpace`) is place
-`n - 1` of that list's space tabs and `secondary-9` the last of them;
-the n-th tab of the focused group (`secondary-shift-1` …
-`secondary-shift-9` since D119) is `Layout::activate(group, n - 1)`,
-which refuses with `OutOfRange` a place the group lacks, and the n-th
-centre group (`workspace::FocusGroup`, the palette's in `kyubi` since
-D119) is place `n - 1` of `Layout::reading_order`. Turning a chord's `n`
-into `n - 1` and refusing 0 there is the shell's.
+`room_list::nav_tabs` lists (RL-10; the tab of direct messages is the
+second), and since D119 the n-th space (`secondary-1` … `secondary-8`,
+`navigator::ShowNthSpace`) is place `n - 1` of that list's space tabs
+and `secondary-9` the last of them; the n-th tab of the focused group
+(`secondary-shift-1` … `secondary-shift-9` since D119) is
+`Layout::activate(group, n - 1)`, which refuses with `OutOfRange` a
+place the group lacks, and the n-th centre group
+(`workspace::FocusGroup`, the palette's in `kyubi` since D119) is place
+`n - 1` of `Layout::reading_order`. Turning a chord's `n` into `n - 1`
+and refusing 0 there is the shell's.
 
 ### 23. Screen-capture exclusion
 
@@ -20246,6 +20307,13 @@ entry "Room tree and user colours, verified"). The navigator calls it
 since the same day (`kyubi-ui`'s `workspace/navigator.rs` and
 `navigator_view.rs`).
 
+RT-8 was changed on 2026-12-21 for the tab of direct messages
+([D176](architecture.md#decision-records), RL-23), with an argument
+`on_direct_tab` more in `reveal_tab` (named `direct` until the audit of
+the same day), and is specified and not proved yet (ledger entry "Room
+list and room tree (the tab of direct messages)"). RT-10's statement
+takes the argument on; nothing else of the component changed.
+
 Nothing stops a space from containing a space above it, or itself:
 matrix-sdk-ui 0.20.0 looks for such loops and cuts them in the graph it
 builds (`spaces/graph.rs`, `remove_cycles`). The children lists given
@@ -20263,8 +20331,9 @@ pub enum Presence { None, Background, Visible }
 pub fn tree_rows(root: Option<u64>, top: &[TreeRoom], rooms: &[TreeRoom],
                  spaces: &[SpaceChildren], closed: &[u64]) -> (rows: Vec<TreeRow>)
     ensures rows@ == spec_tree_rows(root, top@, rooms@, spaces@, closed@), /* RT-1 to RT-6 again */;
-pub fn reveal_tab(browsed: Tab, tabs: &[u64], room: u64, spaces: &[SpaceChildren]) -> (tab: Tab)
-    ensures tab == spec_reveal_tab(browsed, tabs@, room, spaces@), /* RT-8 again */;
+pub fn reveal_tab(browsed: Tab, tabs: &[u64], room: u64, spaces: &[SpaceChildren],
+                  on_direct_tab: bool) -> (tab: Tab)
+    ensures tab == spec_reveal_tab(browsed, tabs@, room, spaces@, on_direct_tab), /* RT-8 again */;
 pub fn opened_for(closed: &[u64], room: u64, spaces: &[SpaceChildren]) -> (opened: Vec<u64>)
     ensures opened@ == spec_opened_for(closed@, room, spaces@), /* RT-9 again */;
 pub fn presence(panels: &[(u64, bool)], key: u64) -> (mark: Presence)
@@ -20272,7 +20341,7 @@ pub fn presence(panels: &[(u64, bool)], key: u64) -> (mark: Presence)
 ```
 
 Rooms, spaces and accounts are the shell's interned keys. `root` is the
-browsed top-level space, `None` on the pinned tab; `top` the tab's own
+browsed top-level space, `None` on a pinned tab; `top` the tab's own
 entries in the tab's order; `rooms` every room the account has not left,
 spaces included, in the room list's order; `spaces` the **direct**
 children of each joined space; `closed` the spaces the user folded; and
@@ -20283,8 +20352,11 @@ beside its function too:
 
 - `tabs` is the strip the navigator holds (`strip_after`, RL-20), not
   the account's own list of spaces, which is empty while the SDK
-  replaces it: from an empty list `reveal_tab` would name the pinned
-  tab.
+  replaces it: from an empty list `reveal_tab` would name a pinned tab.
+- `on_direct_tab` is whether the tab of direct messages lists the room
+  (`tab_lists` for `Tab::Direct`, RL-23), and not whether `m.direct`
+  names it, so it is `false` for a space and for a room the account has
+  left. A room is called direct below when it is `true`.
 - `rooms` holds no room the account has left. RL-17 keeps such a room
   from a tab's own entries, which decides depth 0 only; deeper, whatever
   `rooms` holds is drawn.
@@ -20340,10 +20412,15 @@ beside its function too:
 - RT-8. The tab of a room. A space *holds* a room when a chain of
   children lists leads from it to the room and the two are not the same.
   For a room that is itself the space of one of `tabs`, `reveal_tab`
-  answers that tab. Otherwise it answers the space browsed when that
-  holds the room, else the first of `tabs` that holds it, and the pinned
-  tab when none does. Second statements: five literal clauses,
-  `lemma_rt8_holding_goes_through_children`, `lemma_rt_cases_reveal`.
+  answers that tab. Otherwise it answers the tab browsed while that
+  lists the room: the space browsed when it holds the room, and the tab
+  of direct messages when the room is direct, also where a space holds
+  it. Else it answers the first of `tabs` that holds the room, and when
+  none does the tab of direct messages for a direct room and the Rooms
+  tab for any other (the direct room's cases since 2026-12-21, D176).
+  Second statements: seven literal clauses, which together leave one
+  answer, `lemma_rt8_holding_goes_through_children`,
+  `lemma_rt_cases_reveal`.
 - RT-9. The folds of a room. `opened_for` answers `closed` without
   exactly the spaces that hold the room, in order. Second statements:
   the literal clause and `lemma_rt_cases_reveal`.
@@ -20354,10 +20431,11 @@ beside its function too:
   list is in `rooms`, and is a space wherever it is listed. A room that
   is the tab's own space has no row; the tab shows it. Stated by
   `lemma_rt10_a_revealed_room_has_a_row`, over the three functions
-  together. The pinned tab is not covered: what it lists is component
-  14's answer (RL-11) from lists of its own, so the room is there only
-  when the caller's `spaces` is the SDK's own graph, the one those lists
-  and the tabs come from.
+  together. The pinned tabs are not covered: what they list is component
+  14's answer from lists of its own. The tab of direct messages has the
+  room whenever `on_direct_tab` was that answer (RL-23); the Rooms tab
+  (RL-11) only when the caller's `spaces` is the SDK's own graph, the
+  one those lists and the tabs come from.
 - RT-11. The mark. `Visible` exactly when a panel of the key is on
   screen; `Background` exactly when the key has a panel and none of them
   is; `None` exactly when it has no panel. Second statements: three
@@ -20408,6 +20486,10 @@ beside its function too:
    space that holds it is browsed.
 10. "On screen" for RT-11 is the caller's to say, under "What a caller
     must give".
+11. A direct room that a space holds goes to the space's tab and not to
+    the tab of direct messages, unless that is the tab browsed. D176
+    says only where a direct room no space holds goes; the space is
+    where the reveal went before, and keeps it (2026-12-21).
 
 **Not proved.** That `children` holds direct children: the SDK's
 `SpaceFilter` for a level-1 space names all its descendants, and giving
@@ -22593,6 +22675,169 @@ decides and D155 describes.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 70. Room order
+
+**Purpose.** The navigator's rooms are sorted as the user chooses: by
+latest activity, by name, or in the order each space gives its rooms
+([D175](architecture.md#decision-records)). Which rows its tree has is
+[component 41](#41-room-tree)'s, and stays so. This component decides
+their order, the order the sort button goes on to, and which settings
+file the navigator's two buttons write
+([Q461](open-questions.md#for-the-user)). All of it is a decision over
+plain data, so it is `kyubi-core`'s (D15): `kyubi-core::room_order`,
+specified on 2026-12-21 by the verus-specifier (ledger entry "Room
+order"), audited the same day before any proof, and revised for what the
+audit found in RO-5 (ledger entry "Room order, revised after the
+audit"). Not proved yet, and nothing calls it yet: the navigator is to
+ask `ordered_rows` where it asks `tree_rows` now, in the same milestone.
+
+*Sketch (as specified):*
+
+```rust
+pub enum RoomOrder { Recent, Name, Space }
+pub struct NamedRoom { pub room: u64, pub space: bool, pub name: Vec<u32> }
+pub enum WriteScope { Account, Profile }
+
+pub fn ordered_rows(order: RoomOrder, root: Option<u64>, top: &[NamedRoom], rooms: &[NamedRoom],
+                    spaces: &[SpaceChildren], closed: &[u64]) -> (rows: Vec<TreeRow>)
+    ensures rows@ == spec_ordered_rows(order, root, top@, rooms@, spaces@, closed@), /* RO-1 and RO-2 again */;
+pub fn next_order(order: RoomOrder) -> (next: RoomOrder)
+    ensures next == spec_next_order(order), /* RO-7 again */;
+pub fn write_scope(set_in_account: bool, set_in_profile: bool) -> (scope: WriteScope)
+    ensures scope == spec_write_scope(set_in_account, set_in_profile), /* RO-8 again */;
+```
+
+`root`, `top`, `rooms`, `spaces` and `closed` are `tree_rows`'
+([component 41](#41-room-tree)), with a name beside each room. `top` and
+`rooms` come in the recent order, the one the account's room list has.
+
+**What a caller must give**, beside what component 41 asks. No
+precondition can say these:
+
+- Each `children` in its space's own order: the Matrix spec's order of a
+  space's children, which `ruma`'s `SpaceChildOrd` compares
+  (`ruma-events` 0.36.0, `space/child.rs`, read 2026-12-21). The core
+  takes the list as it is. `kyubi-matrix`'s `space_children` gives the
+  children in the order `Client::rooms` has them until it sorts them.
+- One entry in `spaces` for each space. In which order the spaces stand
+  there makes no difference.
+- `name` folded as the filter folds it (EX-3), for every entry of `top`
+  and `rooms` while the order is `Name`. It is not read otherwise and
+  may be empty.
+- `set_in_account` and `set_in_profile` for the setting the button
+  writes, from the files of the browsed account and of its profile, and
+  not from the resolved value.
+
+**Properties.**
+
+- RO-1. An order orders. Under every order the rows are those of the
+  tree component 41 gives for the same entries listed in another order,
+  in which plain rooms side by side under one space may change places.
+  No row is added or lost, and none moves to another depth or parent. So
+  what RT-1, RT-2, RT-4 to RT-7 and RT-12 say holds of the rows, and of
+  RT-3 that among siblings the plain rooms stand before the subspaces.
+  The navigator relies on a row standing under its parent, on that order
+  of the kinds, and on parent and room together naming one row. Changing
+  the order hides no room and shows no other: each plain room keeps its
+  row under the same spaces, and each space its one row. Second
+  statements: five literal clauses of `ordered_rows`,
+  `lemma_ro1_the_tree_of_the_lists_in_another_order`,
+  `lemma_ro1_every_order_shows_the_same_rooms` and `lemma_ro_cases`.
+- RO-2. Recent. The rows are exactly those of the tree for the lists as
+  given. Second statements: a literal clause of `ordered_rows` and
+  `lemma_ro_cases`.
+- RO-3. By name. Of two rows of one kind side by side, the first's name
+  comes before the second's, or the two have the same name and the first
+  is listed first. Names are compared code point by code point; a name
+  comes before the longer ones it begins. Second statements:
+  `lemma_ro3_side_by_side_by_name` (which reads the order of two names
+  as a common beginning and what follows it),
+  `lemma_ro3_names_in_values` and `lemma_ro_cases`.
+- RO-4. In space order, rooms. The plain rooms directly under a space
+  stand in the order of their first place in that space's children list,
+  for each space on its own, so a room in two spaces can stand
+  differently in each. On the tab of a space, the tab's own entries,
+  plain rooms and then subspaces, stand by the browsed space's list; an
+  entry that list does not hold stands after those it holds, in the
+  recent order. On a pinned tab the tab's own entries keep the recent
+  order. Second statements: `lemma_ro4_side_by_side_in_the_spaces_order`
+  and `lemma_ro_cases`.
+- RO-5. In space order, subspaces. The subspaces directly under a space
+  stand in the order of their first place in that space's children list
+  too, whatever other lists hold them. A subspace that two open spaces
+  hold stands under the first of them from the top (RT-2), read in the
+  tree whose rows stand in this order, and so in that one's order. A
+  space with no row, the browsed one aside, and one that is folded order
+  nothing: what they list, and where `spaces` has their entries, changes
+  no row. Second statements:
+  `lemma_ro5_subspaces_in_their_parents_order` (over the entries of
+  `spaces` and the places in their lists),
+  `lemma_ro5_a_space_with_no_open_row_orders_nothing` (a relation
+  between the trees of two groups of children lists), and in values
+  `lemma_ro5_cases_another_space_lists_them`,
+  `lemma_ro5_cases_shared_below_the_first_level` and `lemma_ro_cases`.
+- RO-6. Totality. No function has a precondition; each depends only on
+  its arguments, ends on any space graph, cycles included, and never
+  panics. The rows are asked for on every frame the navigator draws, for
+  accounts with thousands of rooms, so no property asks for more than
+  sorting: the names by comparison, and under `Space` one walk down the
+  tree that reads the children list of each open space once. That cost
+  is a design rule for the body and is not proved. That the walk ends is
+  `lemma_ro6_the_walk_ends`.
+- RO-7. The next order. From recent the button goes on to name, from
+  name to space, from space to recent. Second statements: three literal
+  clauses of `next_order` and `lemma_ro7_every_order_has_its_turn`.
+- RO-8. The file written. The account's file exactly when it sets the
+  setting now, and otherwise the profile's, also when neither sets it.
+  Second statements: three literal clauses of `write_scope`, which name
+  all four cases.
+
+**Readings chosen**, where D175 is silent:
+
+1. **In space order the tree is walked in that order.** Where a shared
+   subspace stands, and in which order its siblings do, depend on each
+   other: it stands under the first open space from the top that holds
+   it, and which is first depends on the order of the spaces above. The
+   walk settles both together, from the top: an open space's subspaces
+   that have no place yet get theirs beneath it, in its own order,
+   before anything below them is looked at. So D175's rule holds without
+   an exception. The recent order reaches below depth 0 only through the
+   order of the tab's own spaces, where RO-4 leaves that recent. Before
+   the audit a shared subspace took its place from the first entry of
+   `spaces` that held it, by which a space without a row could reorder
+   another's.
+2. Because an order changes which open space comes first, a subspace two
+   spaces hold may stand under the other one in another order (RT-2).
+   Its contents go with it.
+3. A child of the browsed space that its list does not hold can only be
+   one whose streams have not caught up. It stands last rather than
+   first or nowhere.
+4. An empty name comes first, as the beginning of every name. The shell
+   gives every room a display name, so this shows only where it has none
+   yet. The member list (MB-3) puts such a member last.
+5. Equal names keep the recent order, so two rooms of one name change
+   places when one becomes active. Names are compared as folded, so "Ab"
+   and "ab" are equal. Nothing is transliterated or collated by a
+   language's rules: `é` stands after `z`.
+6. A key listed twice in `top` or `rooms` takes the entry that is first
+   in the order: under `Name` the one whose name reads first. The shell
+   gives each key once.
+7. Several entries of `spaces` for one space are read as one list, the
+   later behind the earlier, as RT's reading 5 has it. Here alone the
+   order of `spaces` counts.
+8. RO-8 does not read `set_in_profile`: whether the profile's file sets
+   the setting makes no difference to the answer. It is an argument so
+   that the four cases Q461 asks about are the function's, and the
+   owner's answer changes no caller. A setting set for the application
+   alone is neither's, so the change goes to the profile's file.
+
+**Not proved.** What the caller must give, above. That the rows are
+drawn as given; that the selected room stays selected when the order
+changes (D175), which is the shell's; that the filter ranks as before
+under every order; and the cost of RO-6.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -22730,7 +22975,7 @@ island lands.
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
-| Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs; for RL-21 and RL-22 (2026-12-13, `tests/space_parent.rs`, by neither Verus role, D77), `parent_offered` and `space_add_permit` over eleven reports of the child room (none, another account's, not joined, below, at and above the level, creators with and without unlimited power) and both choices of the add dialog, against the answer to Q146 written as code, failing on the frozen spec's stubs and passing on the proved bodies; a child room with no level for `m.space.parent`, and whether an add that asks for a parent it may not send is refused whole, are left to [Q285](open-questions.md#for-the-user), and the actor test of one event or two waits until the actor sends them itself ([TODO.md](../TODO.md)) |
+| Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs; for RL-21 and RL-22 (2026-12-13, `tests/space_parent.rs`, by neither Verus role, D77), `parent_offered` and `space_add_permit` over eleven reports of the child room (none, another account's, not joined, below, at and above the level, creators with and without unlimited power) and both choices of the add dialog, against the answer to Q146 written as code, failing on the frozen spec's stubs and passing on the proved bodies; a child room with no level for `m.space.parent`, and whether an add that asks for a parent it may not send is refused whole, are left to [Q285](open-questions.md#for-the-user), and the actor test of one event or two waits until the actor sends them itself ([TODO.md](../TODO.md)). Partial since 2026-12-21: the tab of direct messages (RL-10, RL-11, RL-14, RL-23) is with the `TODO.md` item of the room order's row |
 | Keyboard tools | `kyubi-ui` | For the reserved chords (`conflict_tests::kt20_`, 2026-12-13, by neither Verus role): the design's five examples, each reserved on its system (`ctrl-space` on each) and found at the first keystroke of a binding whatever follows. Not written ([TODO.md](../TODO.md), "The chords the OS reserves"): the other rows of KT-20's table, the examples on the other systems and each row with one modifier more, until [Q273](open-questions.md#for-the-user) is answered; each row as a keystroke GPUI parses and every default binding of kyubi's on every system, with the loader's call. For the conflict findings (`conflict_tests`, written 2026-12-07 and again 2026-12-19 for the amended KT-15 and KT-17, by neither Verus role, from ui-and-keyboard.md's Conflict detection and `gpui-pre` 0.3.14's matcher; [TODO.md](../TODO.md), "The conflict findings' test after the amendment of 2026-12-19"): an oracle over a probe's lists, run over every small keymap of the four layers with `false` and `unbind` entries and every list the shell's conversion can give, a place the keymap does not hold included, and with two probes at once for KT-17; a second oracle from small real `gpui::Keymap`s of `g`, `g g` and `g x` in two depths of context, with the layers' `KeyBindingMetaIndex` and `NoAction` and `Unbind` entries, which asks the keymap what typing does, every probe held to the shell's conversion invariants; the design's and the amendments' situations with literal findings; and the severities against the table's two columns. Six readings the design does not settle were taken from the proved body (the pairing of clashes, the override past a binding of the same action, text rows on every match, places the keymap does not hold, the binding an ambiguity names, its owner from every match and longer binding); each is stated in the spec's readings. The test's ambiguity where only GPUI's flag shows it (bindings of `extending` bound after the winner) is the design's, against the body proved from the spec of c7ae3ea61; the spec follows it since 2026-12-19 (KT-15, amended again), and the proof is to be redone. Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter. For KT-19 (hint rows; `hint_tests::kt19_`, 2026-12-14, by neither Verus role): 500 random lists of targets with heights against rows grouped apart from the core's definition, by merging overlapping extents, and the two targets of Q145 by hand; they fail on the frozen spec's order by top and left edge and pass on the proved one (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q263](open-questions.md#for-the-user) is answered: a chain, touching edges, a target of no height and one left edge in a row ([TODO.md](../TODO.md)). `hint_tests` gives its targets a height less than the distance of its rows, so its sort by top and left is the row order too |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees. Built for the fuzzing (2026-12-06, the `formatted_body` target, [testing-and-automation.md](testing-and-automation.md)). Built for the corpus (2026-12-13, `kyubi_ui::html::corpus`, compiled locally and first run in CI): 28 synthetic bodies in the shapes clients send (a reply fallback, Matrix links, the five link schemes, lists and a table, unbalanced markup) and the shapes HTML sanitizers are attacked with (`javascript:` targets in mixed case, split by an entity and behind a space; `data:`, `vbscript:`, `file:` and protocol-relative targets; an unknown `matrix:` link; event handlers; script, style, frames, objects and forms; markup in entities and comments; links in SVG and `MathML`; remote images; messages past the nesting, span and text limits, one in two-byte characters), and the fuzzer's 12 seeds, each through html5ever and `sanitize` under a plain and a high-contrast theme. Each result is checked against HS-1 to HS-8 restated over the output (kept schemes, `mxc://` images only, depth, spans, text, character boundaries, and the kept text equal to the text outside `mx-reply`, `script` and `style`, or a start of it when shortened) and, for the 28, against the links, images and text the design keeps and whether it is shortened; colours and spoilers have tests of their own. The spec's examples are the hand-built token lists of `rich_text_tests`, not run through the parser |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode stops with `Undecided`; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Built for AT-20, AT-21, AT-23 and AT-32 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-13, `tests/reencode.rs`), from steps 5 and 6 of privacy-and-security.md's Images and D85: every width and height up to 40 under every bound up to 40, read and not, with and without original quality, against the nearest whole number worked out in exact fractions; sides around 16,384 and around the largest; the design's cases; and both formats with the type each is sent as. Not yet through the real decoder and encoder, which waits on `kyubi-media`'s call and on Q305 and Q306 ([TODO.md](../TODO.md)). Built for AT-24 and AT-25 by neither Verus role (D77; 2026-12-13, `tests/found.rs`): the JFIF headers `image`'s and ffmpeg's encoders write, and the header's layout from the JFIF specification written out by hand, against `jpeg_benign`, beside a header holding a thumbnail and JFXX, EXIF, XMP, ICC, IPTC and comment segments; the corpus's camera and motion photos, files of known PNG, WebP and GIF parts and every list of up to five verdicts, their findings listed by hand, against `found_places`; and the parts `kept_places` names, which hold none. Not yet: a camera's own JFIF header, which the corpus lacks, and the cases that rest on Q297 ([TODO.md](../TODO.md)). Built for AT-26 to AT-29 by neither Verus role (D77; 2026-12-13, `tests/cleaned.rs`), from Microsoft's naming page and the owner's answer to Q162: each added extension in three spellings; paths, both separators, every C0 control character, DEL and the C1 controls; names behind an override or an isolate, answered exactly; each reserved device name in three spellings, bare and with one extension; names of 239 to 300 bytes with one-, two- and four-byte characters at the cut; each answer checked for what it may not hold, and created as a file in a folder of its own on Windows. Not yet: the exact saved names, stream names (the colon) and device names before a second extension, which wait on Q296 ([TODO.md](../TODO.md)) |
@@ -22766,7 +23011,8 @@ island lands.
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. For MB-8 (`mb8_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four keys out of three against no selection, each key and a key never listed, by the standard library's search, and the design's cases with the answer to Q250 |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. Not built for an unpin, whose call waits on [Q316](open-questions.md#for-the-user) |
-| Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel |
+| Room order | `kyubi-ui` | Not built (RO-1 to RO-8, 2026-12-21): an item of [TODO.md](../TODO.md), by neither Verus role |
+| Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel. Partial since 2026-12-21: RT-8 with a direct room and the tab of direct messages is with the `TODO.md` item of the row above |
 | User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red. For UC-10 to UC-13, built 2026-12-20 in `tests/core/identity_colours.rs`: `focus_frame` and `element_paint` over every input, and an unexpanded palette as `user_colour`; the rest is an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77) |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |
 | Drops, and previews since D99 (LT-20) | `kyubi-ui` | Not built for either, as open items of [TODO.md](../TODO.md), for neither Verus role ([D77](architecture.md#decision-records)). Drops: `drop_zone` over every point of small panels against a comparison in fractions written from D100; a table of plans for hand-drawn workspaces, with whole groups dragged among them (D102), each carried out by the shell's own steps and compared with the tabs drawn by hand; and random drops, after which the panel set has grown by one only for a room no panel showed, and a dragged group's tabs stand together in their order. Previews: random runs of edits, with the test's own record of which panel is a preview and what ends it by D99 |

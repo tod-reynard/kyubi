@@ -42,7 +42,7 @@ pub closed spec fn spec_child(spaces: Seq<SpaceChildren>, space: u64, room: u64)
 /// RT-4. The entries of a list that can have a row of their own: those whose
 /// key is not among `taken` and is not the key of an earlier entry, in
 /// order. A key listed twice counts where it is listed first.
-closed spec fn spec_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>) -> Seq<TreeRoom>
+pub(crate) open spec fn spec_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>) -> Seq<TreeRoom>
     decreases entries.len(),
 {
     if entries.len() == 0 {
@@ -61,7 +61,7 @@ closed spec fn spec_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>) -> Seq<TreeRo
 
 /// RT-2. The entries of a list that the children list of `space` holds, with
 /// `held`, or those it does not hold, without; in order.
-closed spec fn spec_split(
+pub(crate) open spec fn spec_split(
     waiting: Seq<TreeRoom>,
     spaces: Seq<SpaceChildren>,
     space: u64,
@@ -82,7 +82,7 @@ closed spec fn spec_split(
 }
 
 /// RT-3. The spaces of a list, or its plain rooms, in order.
-closed spec fn spec_of_kind(entries: Seq<TreeRoom>, space: bool) -> Seq<TreeRoom>
+pub(crate) open spec fn spec_of_kind(entries: Seq<TreeRoom>, space: bool) -> Seq<TreeRoom>
     decreases entries.len(),
 {
     if entries.len() == 0 {
@@ -116,7 +116,7 @@ pub closed spec fn spec_row(
 
 /// RT-3. The rows of a list's entries, side by side under `parent`, in the
 /// list's order.
-closed spec fn spec_rows(
+pub(crate) open spec fn spec_rows(
     entries: Seq<TreeRoom>,
     depth: usize,
     closed: Seq<u64>,
@@ -167,7 +167,7 @@ closed spec fn spec_walk(
 }
 
 /// The browsed space as the list of keys that never have a row (RT-4).
-closed spec fn spec_root_taken(root: Option<u64>) -> Seq<u64> {
+pub(crate) open spec fn spec_root_taken(root: Option<u64>) -> Seq<u64> {
     match root {
         Some(space) => seq![space],
         None => Seq::empty(),
@@ -270,34 +270,47 @@ pub closed spec fn spec_holds(spaces: Seq<SpaceChildren>, space: u64, room: u64)
 }
 
 /// RT-8. The first of the account's top-level spaces that holds a room, and
-/// the pinned tab when none does.
-pub closed spec fn spec_first_tab(tabs: Seq<u64>, room: u64, spaces: Seq<SpaceChildren>) -> Tab
+/// when none does the pinned tab that lists it: the tab of direct messages
+/// for a direct room, and the Rooms tab for any other.
+pub closed spec fn spec_first_tab(
+    tabs: Seq<u64>,
+    room: u64,
+    spaces: Seq<SpaceChildren>,
+    direct: bool,
+) -> Tab
     decreases tabs.len(),
 {
     if tabs.len() == 0 {
-        Tab::Outside
+        if direct {
+            Tab::Direct
+        } else {
+            Tab::Outside
+        }
     } else if spec_holds(spaces, tabs.first(), room) {
         Tab::Space(tabs.first())
     } else {
-        spec_first_tab(tabs.drop_first(), room, spaces)
+        spec_first_tab(tabs.drop_first(), room, spaces, direct)
     }
 }
 
 /// RT-8. The tab that shows a room: the room's own when it is the space of a
-/// tab; otherwise the one browsed when its space holds the room, and else
-/// the first that does.
+/// tab; otherwise the one browsed when it lists the room, which is a space
+/// that holds it, or the tab of direct messages where the room is direct;
+/// and else the first space that holds it, or a pinned tab.
 pub closed spec fn spec_reveal_tab(
     browsed: Tab,
     tabs: Seq<u64>,
     room: u64,
     spaces: Seq<SpaceChildren>,
+    direct: bool,
 ) -> Tab {
     if tabs.contains(room) {
         Tab::Space(room)
     } else {
         match browsed {
             Tab::Space(space) if spec_holds(spaces, space, room) => browsed,
-            _ => spec_first_tab(tabs, room, spaces),
+            Tab::Direct if direct => browsed,
+            _ => spec_first_tab(tabs, room, spaces, direct),
         }
     }
 }
@@ -389,7 +402,7 @@ pub enum Presence {
 }
 
 /// Decides the rows of the navigator's room tree, top to bottom. `root` is
-/// the browsed top-level space, and `None` on the pinned tab; `top` holds
+/// the browsed top-level space, and `None` on a pinned tab; `top` holds
 /// the browsed tab's own entries in the tab's order; `rooms` every room the
 /// account has not left, spaces included, in the room list's order;
 /// `spaces` the direct children of each joined space; and `closed` the
@@ -532,23 +545,38 @@ pub fn tree_rows(
 
 /// Decides which tab shows `room`, for the action that shows the focused
 /// panel's room in the navigator. `browsed` is the tab browsed, `tabs` the
-/// account's top-level spaces in the order of their tabs, and `spaces` the
-/// direct children of each joined space.
+/// account's top-level spaces in the order of their tabs, `spaces` the
+/// direct children of each joined space, and `on_direct_tab` whether the tab
+/// of direct messages lists the room.
+///
+/// `on_direct_tab` is `room_list::tab_lists`' answer for `Tab::Direct`
+/// (RL-23) and not whether `m.direct` names the room: it is `false` for a
+/// space and for a room the account has left, though `m.direct` name them.
+/// The function would else name a tab that does not list the room. Below, a
+/// room is direct when `on_direct_tab` is `true`.
 ///
 /// `tabs` must be the strip the navigator holds, the spaces it draws tabs
 /// for (`room_list::strip_after`, RL-20), and not the account's own list,
 /// which is empty while the SDK replaces it: for an empty list the answer is
-/// the pinned tab, or the tab browsed.
+/// a pinned tab, or the tab browsed.
 ///
 /// RT-8: a room that is itself the space of one of `tabs` is shown by that
-/// tab. Otherwise the space browsed stays browsed when it holds the room,
-/// through any number of subspaces; else the answer is the first of `tabs`
-/// that holds it, and the pinned tab when none does. A space does not hold
-/// itself. RT-12: the function has no precondition, ends on a space graph
-/// with cycles and never panics.
-pub fn reveal_tab(browsed: Tab, tabs: &[u64], room: u64, spaces: &[SpaceChildren]) -> (tab: Tab)
+/// tab. Otherwise the tab browsed stays browsed while it lists the room: a
+/// space that holds it, through any number of subspaces, or the tab of direct
+/// messages when the room is direct, also where a space holds the room. Else
+/// the answer is the first of `tabs` that holds it, and when none does the
+/// tab of direct messages for a direct room and the Rooms tab for any other.
+/// A space does not hold itself. RT-12: the function has no precondition,
+/// ends on a space graph with cycles and never panics.
+pub fn reveal_tab(
+    browsed: Tab,
+    tabs: &[u64],
+    room: u64,
+    spaces: &[SpaceChildren],
+    on_direct_tab: bool,
+) -> (tab: Tab)
     ensures
-        tab == spec_reveal_tab(browsed, tabs@, room, spaces@),
+        tab == spec_reveal_tab(browsed, tabs@, room, spaces@, on_direct_tab),
         // RT-8. A room that is a tab's own space is shown by that tab.
         (exists|t: int| 0 <= t < tabs@.len() && #[trigger] tabs@[t] == room) ==> tab == Tab::Space(
             room,
@@ -557,6 +585,10 @@ pub fn reveal_tab(browsed: Tab, tabs: &[u64], room: u64, spaces: &[SpaceChildren
         (forall|t: int| 0 <= t < tabs@.len() ==> #[trigger] tabs@[t] != room) ==> (
         browsed matches Tab::Space(space) ==> (spec_holds(spaces@, space, room) ==> tab
             == browsed)),
+        // RT-8. The tab of direct messages stays browsed for a direct room
+        // that is no tab's own space, whatever holds it.
+        browsed is Direct && on_direct_tab && (forall|t: int|
+            0 <= t < tabs@.len() ==> #[trigger] tabs@[t] != room) ==> tab is Direct,
         // RT-8. A space it names is the room, as a tab, or holds it.
         tab matches Tab::Space(space) ==> (if space == room {
             exists|t: int| 0 <= t < tabs@.len() && #[trigger] tabs@[t] == room
@@ -568,14 +600,22 @@ pub fn reveal_tab(browsed: Tab, tabs: &[u64], room: u64, spaces: &[SpaceChildren
         tab matches Tab::Space(space) ==> (tab != browsed && space != room ==> exists|t: int|
             0 <= t < tabs@.len() && #[trigger] tabs@[t] == space && forall|j: int|
                 0 <= j < t ==> !spec_holds(spaces@, #[trigger] tabs@[j], room)),
-        // RT-8. The pinned tab only when no tab's space is or holds the room.
-        tab is Outside ==> forall|t: int|
+        // RT-8. The Rooms tab only for a room that is not direct, and only
+        // when no tab's space is or holds the room.
+        tab is Outside ==> !on_direct_tab && forall|t: int|
             0 <= t < tabs@.len() ==> #[trigger] tabs@[t] != room && !spec_holds(
                 spaces@,
                 tabs@[t],
                 room,
             ),
+        // RT-8. The tab of direct messages only for a direct room that is no
+        // tab's own space, and only where it is browsed or no tab's space
+        // holds the room.
+        tab is Direct ==> on_direct_tab && forall|t: int|
+            0 <= t < tabs@.len() ==> #[trigger] tabs@[t] != room && (browsed is Direct
+                || !spec_holds(spaces@, tabs@[t], room)),
 {
+    let _ = on_direct_tab;
     if has_key(tabs, room) {
         return Tab::Space(room);
     }
@@ -600,14 +640,14 @@ pub fn reveal_tab(browsed: Tab, tabs: &[u64], room: u64, spaces: &[SpaceChildren
         let space = tabs[at];
         if space != room && has_key(found.as_slice(), space) {
             proof {
-                lemma_first_tab(tabs@, room, spaces@, at as int);
+                lemma_first_tab(tabs@, room, spaces@, on_direct_tab, at as int);
             }
             return Tab::Space(space);
         }
         at += 1;
     }
     proof {
-        lemma_first_tab(tabs@, room, spaces@, tabs@.len() as int);
+        lemma_first_tab(tabs@, room, spaces@, on_direct_tab, tabs@.len() as int);
     }
     Tab::Outside
 }
@@ -711,7 +751,7 @@ pub fn presence(panels: &[(u64, bool)], key: u64) -> (mark: Presence)
 }
 
 /// Every entry of a list is on one side of a split.
-proof fn lemma_split_len(waiting: Seq<TreeRoom>, spaces: Seq<SpaceChildren>, space: u64)
+pub(crate) proof fn lemma_split_len(waiting: Seq<TreeRoom>, spaces: Seq<SpaceChildren>, space: u64)
     ensures
         spec_split(waiting, spaces, space, true).len() + spec_split(
             waiting,
@@ -1138,8 +1178,8 @@ pub proof fn lemma_rt_cases_folds(spaces: Seq<SpaceChildren>)
 /// RT-2 and RT-12, in values: a space's own child stays its child. Space 10
 /// holds the spaces 20 and 30; 20 holds 30 too, room 5, itself and 10; 30
 /// holds room 6. With nothing folded 30 stands beside 20 and not under it,
-/// so folding 20 does not move it; and the cycles add no row. On the pinned
-/// tab the rows are the tab's rooms.
+/// so folding 20 does not move it; and the cycles add no row. On a pinned tab
+/// the rows are the tab's rooms.
 pub proof fn lemma_rt_cases_own_children_and_cycles(spaces: Seq<SpaceChildren>)
     requires
         spaces.len() == 3,
@@ -1451,13 +1491,16 @@ pub proof fn lemma_rt8_holding_goes_through_children(
 /// 30, which is in 10, which is in 1.
 ///
 /// - Browsing 1, the tab stays 1, though 20 comes first; browsing 40 or the
-///   pinned tab, it is 20, the first that holds the room.
-/// - Room 9 is on the tab 1 alone, and room 7, in no space, on the pinned
-///   tab.
+///   Rooms tab, it is 20, the first that holds the room, direct or not.
+/// - Room 9 is on the tab 1 alone, and room 7, in no space, on the Rooms tab,
+///   or, when it is direct, on the tab of direct messages; whichever tab is
+///   browsed.
+/// - Browsing the tab of direct messages, it stays for room 3 while that is
+///   direct, though 20 and 1 hold it, and gives way to 20 when it is not.
 /// - A browsed space that is no longer a tab stays while it holds the room.
 /// - Room 20 is a tab's own space: its tab shows it, also while browsing 1,
-///   which holds it. Room 10 is a space and no tab, so 1, which holds it,
-///   stays.
+///   which holds it, or the tab of direct messages. Room 10 is a space and
+///   no tab, so 1, which holds it, stays.
 /// - Showing room 3 opens 10, 20 and 30 and leaves 40 folded; showing 30
 ///   opens 10 and leaves 30 itself folded, although the two contain each
 ///   other.
@@ -1471,15 +1514,24 @@ pub proof fn lemma_rt_cases_reveal(spaces: Seq<SpaceChildren>)
     ensures
         ({
             let tabs = seq![20u64, 1, 40];
-            &&& spec_reveal_tab(Tab::Space(1), tabs, 3, spaces) == Tab::Space(1)
-            &&& spec_reveal_tab(Tab::Space(40), tabs, 3, spaces) == Tab::Space(20)
-            &&& spec_reveal_tab(Tab::Outside, tabs, 3, spaces) == Tab::Space(20)
-            &&& spec_reveal_tab(Tab::Space(20), tabs, 9, spaces) == Tab::Space(1)
-            &&& spec_reveal_tab(Tab::Space(1), tabs, 7, spaces) == Tab::Outside
-            &&& spec_reveal_tab(Tab::Space(10), tabs, 3, spaces) == Tab::Space(10)
-            &&& spec_reveal_tab(Tab::Space(1), tabs, 20, spaces) == Tab::Space(20)
-            &&& spec_reveal_tab(Tab::Outside, tabs, 1, spaces) == Tab::Space(1)
-            &&& spec_reveal_tab(Tab::Space(1), tabs, 10, spaces) == Tab::Space(1)
+            &&& spec_reveal_tab(Tab::Space(1), tabs, 3, spaces, false) == Tab::Space(1)
+            &&& spec_reveal_tab(Tab::Space(40), tabs, 3, spaces, false) == Tab::Space(20)
+            &&& spec_reveal_tab(Tab::Outside, tabs, 3, spaces, false) == Tab::Space(20)
+            &&& spec_reveal_tab(Tab::Space(20), tabs, 9, spaces, false) == Tab::Space(1)
+            &&& spec_reveal_tab(Tab::Space(1), tabs, 7, spaces, false) == Tab::Outside
+            &&& spec_reveal_tab(Tab::Space(10), tabs, 3, spaces, false) == Tab::Space(10)
+            &&& spec_reveal_tab(Tab::Space(1), tabs, 20, spaces, false) == Tab::Space(20)
+            &&& spec_reveal_tab(Tab::Outside, tabs, 1, spaces, false) == Tab::Space(1)
+            &&& spec_reveal_tab(Tab::Space(1), tabs, 10, spaces, false) == Tab::Space(1)
+            &&& spec_reveal_tab(Tab::Direct, tabs, 3, spaces, true) == Tab::Direct
+            &&& spec_reveal_tab(Tab::Direct, tabs, 3, spaces, false) == Tab::Space(20)
+            &&& spec_reveal_tab(Tab::Space(1), tabs, 3, spaces, true) == Tab::Space(1)
+            &&& spec_reveal_tab(Tab::Outside, tabs, 3, spaces, true) == Tab::Space(20)
+            &&& spec_reveal_tab(Tab::Space(1), tabs, 7, spaces, true) == Tab::Direct
+            &&& spec_reveal_tab(Tab::Outside, tabs, 7, spaces, true) == Tab::Direct
+            &&& spec_reveal_tab(Tab::Direct, tabs, 7, spaces, true) == Tab::Direct
+            &&& spec_reveal_tab(Tab::Direct, tabs, 7, spaces, false) == Tab::Outside
+            &&& spec_reveal_tab(Tab::Direct, tabs, 20, spaces, true) == Tab::Space(20)
             &&& spec_opened_for(seq![40u64, 10, 20, 30], 3, spaces) =~= seq![40u64]
             &&& spec_opened_for(seq![30u64, 10, 20], 30, spaces) =~= seq![30u64, 20]
             &&& spec_opened_for(seq![30u64, 10, 20], 7, spaces) =~= seq![30u64, 10, 20]
@@ -1499,10 +1551,12 @@ pub proof fn lemma_rt_cases_reveal(spaces: Seq<SpaceChildren>)
 /// with those folds, has a row for the room. A room that is itself the space
 /// of the tab has none (RT-4): the tab shows it.
 ///
-/// The pinned tab is not covered. RT-8 names it when no tab's space holds
-/// the room, but what the tab lists, `top`, is component 14's answer (RL-11)
-/// from lists of its own: the rooms that are no space and that no space's
-/// list holds. The two agree only when the caller's `spaces` is the SDK's
+/// The pinned tabs are not covered. RT-8 names the tab of direct messages for
+/// a direct room, and that tab lists every direct room (RL-23), so the room
+/// is there whenever the caller's `direct` is that answer. It names the Rooms
+/// tab when no tab's space holds the room, but what that tab lists, `top`, is
+/// component 14's answer (RL-11) from lists of its own: the rooms that are no
+/// space, not direct and in no space's list. The two agree only when the caller's `spaces` is the SDK's
 /// own graph, the one those lists and the tabs come from, with its loops
 /// cut. Nothing here can say that of plain lists.
 pub proof fn lemma_rt10_a_revealed_room_has_a_row(
@@ -1514,10 +1568,11 @@ pub proof fn lemma_rt10_a_revealed_room_has_a_row(
     rooms: Seq<TreeRoom>,
     spaces: Seq<SpaceChildren>,
     closed: Seq<u64>,
+    direct: bool,
 )
     requires
         rooms.len() <= usize::MAX,
-        spec_reveal_tab(browsed, tabs, room, spaces) == Tab::Space(root),
+        spec_reveal_tab(browsed, tabs, room, spaces, direct) == Tab::Space(root),
         root != room,
         exists|r: int| 0 <= r < rooms.len() && (#[trigger] rooms[r]).room == room,
         forall|r: int|
@@ -1552,7 +1607,7 @@ pub proof fn lemma_rt10_a_revealed_room_has_a_row(
             )[a]).room == room,
 {
     let left = spec_opened_for(closed, room, spaces);
-    lemma_first_tab_holds(tabs, room, spaces);
+    lemma_first_tab_holds(tabs, room, spaces, direct);
     let chain = choose|chain: Seq<u64>| #[trigger]
         spec_chain(spaces, chain) && chain.first() == root && chain.last() == room;
     lemma_opened_for_holds(closed, room, spaces);
@@ -3897,17 +3952,28 @@ proof fn lemma_opened_for_holds(closed: Seq<u64>, room: u64, spaces: Seq<SpaceCh
     }
 }
 
-/// RT-8. The first tab that holds the room, and the pinned one when none does.
-proof fn lemma_first_tab(tabs: Seq<u64>, room: u64, spaces: Seq<SpaceChildren>, at: int)
+/// RT-8. The first tab that holds the room, and a pinned one when none does.
+proof fn lemma_first_tab(
+    tabs: Seq<u64>,
+    room: u64,
+    spaces: Seq<SpaceChildren>,
+    direct: bool,
+    at: int,
+)
     requires
         0 <= at <= tabs.len(),
         forall|j: int| 0 <= j < at ==> !spec_holds(spaces, #[trigger] tabs[j], room),
     ensures
-        spec_first_tab(tabs, room, spaces) == spec_first_tab(tabs.skip(at), room, spaces),
+        spec_first_tab(tabs, room, spaces, direct) == spec_first_tab(
+            tabs.skip(at),
+            room,
+            spaces,
+            direct,
+        ),
     decreases at,
 {
     if at > 0 {
-        lemma_first_tab(tabs.drop_first(), room, spaces, at - 1);
+        lemma_first_tab(tabs.drop_first(), room, spaces, direct, at - 1);
         assert(tabs.drop_first().skip(at - 1) =~= tabs.skip(at));
     } else {
         assert(tabs.skip(0) =~= tabs);
@@ -4142,9 +4208,9 @@ proof fn lemma_tree_under(
 }
 
 /// RT-8. The first tab, when it is a space's, holds the room.
-proof fn lemma_first_tab_holds(tabs: Seq<u64>, room: u64, spaces: Seq<SpaceChildren>)
+proof fn lemma_first_tab_holds(tabs: Seq<u64>, room: u64, spaces: Seq<SpaceChildren>, direct: bool)
     ensures
-        spec_first_tab(tabs, room, spaces) matches Tab::Space(space) ==> spec_holds(
+        spec_first_tab(tabs, room, spaces, direct) matches Tab::Space(space) ==> spec_holds(
             spaces,
             space,
             room,
@@ -4152,7 +4218,7 @@ proof fn lemma_first_tab_holds(tabs: Seq<u64>, room: u64, spaces: Seq<SpaceChild
     decreases tabs.len(),
 {
     if tabs.len() > 0 {
-        lemma_first_tab_holds(tabs.drop_first(), room, spaces);
+        lemma_first_tab_holds(tabs.drop_first(), room, spaces, direct);
     }
 }
 

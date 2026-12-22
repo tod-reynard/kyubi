@@ -36,7 +36,8 @@
 //! events a pin or an unpin sends ([`pins`]).
 //! For the navigator's room tree: its rows
 //! with subspaces that fold, and which tab and folds show a room
-//! ([`room_tree`]). For the log viewer: its query, which records it keeps,
+//! ([`room_tree`]), and the order the user sorts them in ([`room_order`]).
+//! For the log viewer: its query, which records it keeps,
 //! and the edits of the query its quick keys make ([`log_filter`]), and
 //! the order its table shows them in and the sort a press gives
 //! ([`log_order`]). For
@@ -146,6 +147,8 @@ pub mod renderer;
 pub mod rich_text;
 
 pub mod room_list;
+
+pub mod room_order;
 
 pub mod room_tree;
 
