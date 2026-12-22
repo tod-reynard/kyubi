@@ -24,6 +24,7 @@ use crate::accounts::{self, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
+use crate::workspace::quiet_actions::{Mute, Unmute, Why};
 use crate::workspace::status_bar::actions as status_bar;
 
 /// An entry made from what the workspace offers: the action with its
@@ -172,6 +173,9 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(APP, ANYWHERE, "workspace::ToggleDock", toggle_docks),
     each(APP, ANYWHERE, "notifications::DoNotDisturb", do_not_disturb),
+    each(ROOM, ANYWHERE, "notifications::Mute", mute),
+    each(ROOM, ANYWHERE, "notifications::Unmute", unmute),
+    each(ROOM, ANYWHERE, "notifications::Why", why),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     found_by(
         APP,
@@ -905,6 +909,47 @@ fn status_parts(offer: &Offer) -> Vec<Filled> {
             filled(status_bar::Toggle { part }, title)
         })
         .collect()
+}
+
+fn mute(offer: &Offer) -> Vec<Filled> {
+    let room = offer
+        .mutable
+        .then(|| filled(Mute::default(), "Mute this room for a while"));
+    let unmuted = |account: &usize| !offer.muted_accounts.contains(account);
+    let accounts = offer.accounts.iter().filter(|(a, _)| unmuted(a));
+    room.into_iter()
+        .chain(accounts.map(|(account, name)| {
+            let mute = Mute {
+                account: Some(*account),
+                length: None,
+            };
+            naming(mute, "Mute for a while all of", name)
+        }))
+        .collect()
+}
+
+fn unmute(offer: &Offer) -> Vec<Filled> {
+    let room = offer
+        .muted
+        .then(|| filled(Unmute::default(), "Take the mute off this room"));
+    let muted = |account: &usize| offer.muted_accounts.contains(account);
+    let accounts = offer.accounts.iter().filter(|(a, _)| muted(a));
+    room.into_iter()
+        .chain(accounts.map(|(account, name)| {
+            let account = Some(*account);
+            naming(Unmute { account }, "Take the mute off", name)
+        }))
+        .collect()
+}
+
+fn why(offer: &Offer) -> Vec<Filled> {
+    let message = offer
+        .message
+        .then(|| filled(Why::default(), "Did this message notify, and why?"));
+    let room = offer
+        .mutable
+        .then(|| filled(Why { room: true }, "Does this room notify, and why?"));
+    message.into_iter().chain(room).collect()
 }
 
 fn theme_modes(_: &Offer) -> Vec<Filled> {

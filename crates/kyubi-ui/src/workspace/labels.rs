@@ -61,18 +61,18 @@ pub(super) fn row_head_in(sender: &str, time: Option<u64>, text: &str, zone: &Ti
     clippy::disallowed_methods,
     reason = "kyubi-ui's display formatter, the sanctioned reader of the OS time zone"
 )]
-fn system_zone() -> TimeZone {
+pub(super) fn system_zone() -> TimeZone {
     TimeZone::system()
 }
 
 /// [`row_head_in`] in this machine's zone.
-pub(super) fn row_head(sender: &str, time: Option<u64>, text: &str) -> String {
+pub(crate) fn row_head(sender: &str, time: Option<u64>, text: &str) -> String {
     row_head_in(sender, time, text, &system_zone())
 }
 
 /// When somebody read a message, to its minute in this machine's zone, for
 /// a tooltip: `YYYY-MM-DD HH:MM`.
-pub(super) fn moment(ms: u64) -> Option<String> {
+pub(crate) fn moment(ms: u64) -> Option<String> {
     time_text(ms, &system_zone())
 }
 
@@ -191,6 +191,7 @@ impl Workspace {
             unread: badge.unread,
             count: badge.count,
             mentions: badge.mentions,
+            muted: self.room_is_muted(self.nav.account, row.room),
             membership: self
                 .nav_entry(row.room)
                 .map_or("joined", |e| membership_name(e.membership)),
@@ -291,7 +292,7 @@ mod tests {
         assert_eq!((busy.count, busy.mentions), (3, 1));
         assert_eq!(
             entry_label("general", busy, None, "work"),
-            "general, 3 unread, 1 mentions, as work"
+            "general, 3 unread, 1 mention, as work"
         );
         // TH-7: an unread message that does not notify still marks the
         // room unread.

@@ -977,6 +977,148 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "notifications.quiet_days": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "description": "A day of the week, for the quiet hours.",
+        "oneOf": [
+          {
+            "description": "Monday.",
+            "type": "string",
+            "const": "monday"
+          },
+          {
+            "description": "Tuesday.",
+            "type": "string",
+            "const": "tuesday"
+          },
+          {
+            "description": "Wednesday.",
+            "type": "string",
+            "const": "wednesday"
+          },
+          {
+            "description": "Thursday.",
+            "type": "string",
+            "const": "thursday"
+          },
+          {
+            "description": "Friday.",
+            "type": "string",
+            "const": "friday"
+          },
+          {
+            "description": "Saturday.",
+            "type": "string",
+            "const": "saturday"
+          },
+          {
+            "description": "Sunday.",
+            "type": "string",
+            "const": "sunday"
+          }
+        ]
+      },
+      "title": "Days quiet hours begin on",
+      "description": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+      "markdownDescription": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+      "default": [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday"
+      ],
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.quiet_from": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+      "title": "Quiet from",
+      "description": "When the quiet hours begin, as a time of day such as 22:00.",
+      "markdownDescription": "When the quiet hours begin, as a time of day such as `22:00`.",
+      "default": "22:00",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.quiet_hours": {
+      "type": "boolean",
+      "title": "Quiet hours",
+      "description": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+      "markdownDescription": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.quiet_to": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+      "title": "Quiet until",
+      "description": "When the quiet hours end, as a time of day such as 08:00. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+      "markdownDescription": "When the quiet hours end, as a time of day such as `08:00`. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+      "default": "08:00",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.quiet_whole_days": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "description": "A day of the week, for the quiet hours.",
+        "oneOf": [
+          {
+            "description": "Monday.",
+            "type": "string",
+            "const": "monday"
+          },
+          {
+            "description": "Tuesday.",
+            "type": "string",
+            "const": "tuesday"
+          },
+          {
+            "description": "Wednesday.",
+            "type": "string",
+            "const": "wednesday"
+          },
+          {
+            "description": "Thursday.",
+            "type": "string",
+            "const": "thursday"
+          },
+          {
+            "description": "Friday.",
+            "type": "string",
+            "const": "friday"
+          },
+          {
+            "description": "Saturday.",
+            "type": "string",
+            "const": "saturday"
+          },
+          {
+            "description": "Sunday.",
+            "type": "string",
+            "const": "sunday"
+          }
+        ]
+      },
+      "title": "Days that are quiet throughout",
+      "description": "Days that are quiet from midnight to midnight, such as a weekend.",
+      "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
+      "default": [],
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.show_account": {
       "type": "boolean",
       "title": "Name the account",
@@ -2919,6 +3061,148 @@ expression: s
           "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
           "default": false,
           "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_days": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "description": "A day of the week, for the quiet hours.",
+            "oneOf": [
+              {
+                "description": "Monday.",
+                "type": "string",
+                "const": "monday"
+              },
+              {
+                "description": "Tuesday.",
+                "type": "string",
+                "const": "tuesday"
+              },
+              {
+                "description": "Wednesday.",
+                "type": "string",
+                "const": "wednesday"
+              },
+              {
+                "description": "Thursday.",
+                "type": "string",
+                "const": "thursday"
+              },
+              {
+                "description": "Friday.",
+                "type": "string",
+                "const": "friday"
+              },
+              {
+                "description": "Saturday.",
+                "type": "string",
+                "const": "saturday"
+              },
+              {
+                "description": "Sunday.",
+                "type": "string",
+                "const": "sunday"
+              }
+            ]
+          },
+          "title": "Days quiet hours begin on",
+          "description": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+          "markdownDescription": "The days on which the quiet hours begin. The night before Monday\nmorning begins on Sunday.",
+          "default": [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday"
+          ],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_from": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Quiet from",
+          "description": "When the quiet hours begin, as a time of day such as 22:00.",
+          "markdownDescription": "When the quiet hours begin, as a time of day such as `22:00`.",
+          "default": "22:00",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_hours": {
+          "type": "boolean",
+          "title": "Quiet hours",
+          "description": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+          "markdownDescription": "Show no desktop notification during the hours and days set below, by\nthis computer's clock. Unread marks stay as they are.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_to": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Quiet until",
+          "description": "When the quiet hours end, as a time of day such as 08:00. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+          "markdownDescription": "When the quiet hours end, as a time of day such as `08:00`. A time\nbefore the start is on the next day. The same time as the start means\nthat there are none.",
+          "default": "08:00",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "quiet_whole_days": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "description": "A day of the week, for the quiet hours.",
+            "oneOf": [
+              {
+                "description": "Monday.",
+                "type": "string",
+                "const": "monday"
+              },
+              {
+                "description": "Tuesday.",
+                "type": "string",
+                "const": "tuesday"
+              },
+              {
+                "description": "Wednesday.",
+                "type": "string",
+                "const": "wednesday"
+              },
+              {
+                "description": "Thursday.",
+                "type": "string",
+                "const": "thursday"
+              },
+              {
+                "description": "Friday.",
+                "type": "string",
+                "const": "friday"
+              },
+              {
+                "description": "Saturday.",
+                "type": "string",
+                "const": "saturday"
+              },
+              {
+                "description": "Sunday.",
+                "type": "string",
+                "const": "sunday"
+              }
+            ]
+          },
+          "title": "Days that are quiet throughout",
+          "description": "Days that are quiet from midnight to midnight, such as a weekend.",
+          "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
+          "default": [],
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },

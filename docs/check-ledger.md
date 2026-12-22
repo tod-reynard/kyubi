@@ -3696,6 +3696,62 @@ Backfilled on 2026-12-19 (issue 2).
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `verusfmt --check` and clippy on the drafts of `quiet.rs`, slip
+
+- **Check**: `verusfmt --check` (lint) and clippy, in `check` runs
+  51107365748 on `3ab378c5` and 51121473786 on `db7bfbf3`.
+- **Change under test**: the spec of quiet and its reasons (component
+  101), its first draft and the draft of its revision after the audit.
+- **What failed**: the layout of six places in the first and two in the
+  second, and in the first clippy's `enum_variant_names` on
+  `Quiet::QuietHours`.
+- **Cause**: verusfmt is not in the cloud container, so its layout is
+  known only from CI. The lint is about a name the design gives.
+- **Bug**: none.
+- **Follow-up**: laid out as verusfmt asks in `e260ee83` and `c0f3e155`;
+  the type expects the lint, with its reason.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on `kyubi-e2e` after a new account event, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, in the cloud
+  container.
+- **Change under test**: `AccountEvent::Mutes` (D340).
+- **What failed**: two matches of `kyubi-e2e`'s tests, which name every
+  event, did not name the new one (E0004).
+- **Cause**: the earlier runs had checked only the packages changed.
+- **Bug**: none.
+- **Follow-up**: both name it and do nothing with it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, view tests of quiet and of a set's toggles, slip
+
+- **Check**: `kyubi-ui`'s view tests, run in the cloud container.
+- **Change under test**: the quiet dialog, the answers of "Did this
+  notify?" and the settings editor's toggles for a set.
+- **What failed**: four of the change's own new tests, on their first
+  runs: two on their set-up (no tab room was set, another preset's
+  keys), one on the order in which a typed set is written, and one that
+  pressed `enter` in the same call as the keys that open the dialog,
+  before the actor's answer was drawn.
+- **Cause**: the tests' own expectations. A set is written in the order
+  typed, which its type then reads as a set.
+- **Bug**: none.
+- **Follow-up**: the tests were corrected; none was loosened.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, rustdoc on the module of mutes, slip
+
+- **Check**: `cargo doc --workspace --no-deps` with warnings denied, in
+  the cloud container, before the landing.
+- **Change under test**: `kyubi-matrix::account::quiet` (D340).
+- **What failed**: the module's text linked a private function.
+- **Cause**: the module is public and the function is not; clippy does
+  not look at links.
+- **Bug**: none.
+- **Follow-up**: the text names it without a link.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the palette's test of keys that run where an action is offered, a limit of the test
 
 - **Check**: `kyubi-ui`'s
@@ -3946,4 +4002,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: it waits for the count, for 5 s at most, as
   `a_fetch_ends_with_its_asker` did.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the view tests on Windows, the window's buttons
+
+- **Check**: `kyubi-ui`'s tests in the landing's `test-ui` job on
+  Windows (CI run 51183706071).
+- **Change under test**: the accessibility contract.
+- **What failed**: "a button that nothing can press", for minimize,
+  maximize and close, in `a_failed_login_is_told_in_the_form`, the first
+  view test the job ran.
+- **Cause**: the bug the contract is for. It had run on Linux alone
+  before, where the window manager draws those buttons in a test.
+- **Bug**: B348 in [bug-ledger.md](bug-ledger.md).
+- **Follow-up**: fixed, and the tests were run on Windows before the
+  next landing.
 - **Model**: `claude-opus-5-6`, in Claude Code.

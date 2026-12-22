@@ -465,6 +465,102 @@ pub proof fn lemma_at12_metadata_chunks_are_dropped(block: GifBlock<'_>)
 {
 }
 
+/// AT-12. The PNG keep list as a bound over every chunk type, byte by byte.
+/// A chunk is kept exactly when its type is four bytes long and is one of
+/// eleven: the critical chunks `IHDR`, `PLTE` and `IDAT`; transparency,
+/// `tRNS`; the four that place the colours, `sRGB`, `gAMA`, `cHRM` and
+/// `cICP`; and the three of an animation, `acTL`, `fcTL` and `fdAT`. `IEND`
+/// alone ends the file. So every other type is dropped, whether or not
+/// anybody has heard of it: this is an allow-list, and one type more is not
+/// this list.
+pub proof fn lemma_at12_png_keeps_only_the_listed_types(kind: Seq<u8>)
+    ensures
+        spec_png_verdict(kind) is Keep <==> kind.len() == 4 && {
+            // The critical chunks but for the end.
+            ||| kind[0] == b'I' && kind[1] == b'H' && kind[2] == b'D' && kind[3] == b'R'
+            ||| kind[0] == b'P' && kind[1] == b'L' && kind[2] == b'T' && kind[3] == b'E'
+            ||| kind[0] == b'I' && kind[1] == b'D' && kind[2] == b'A' && kind[3]
+                == b'T'
+            // Transparency.
+            ||| kind[0] == b't' && kind[1] == b'R' && kind[2] == b'N' && kind[3]
+                == b'S'
+            // Colour.
+            ||| kind[0] == b's' && kind[1] == b'R' && kind[2] == b'G' && kind[3] == b'B'
+            ||| kind[0] == b'g' && kind[1] == b'A' && kind[2] == b'M' && kind[3] == b'A'
+            ||| kind[0] == b'c' && kind[1] == b'H' && kind[2] == b'R' && kind[3] == b'M'
+            ||| kind[0] == b'c' && kind[1] == b'I' && kind[2] == b'C' && kind[3]
+                == b'P'
+            // Animation.
+            ||| kind[0] == b'a' && kind[1] == b'c' && kind[2] == b'T' && kind[3] == b'L'
+            ||| kind[0] == b'f' && kind[1] == b'c' && kind[2] == b'T' && kind[3] == b'L'
+            ||| kind[0] == b'f' && kind[1] == b'd' && kind[2] == b'A' && kind[3] == b'T'
+        },
+        spec_png_verdict(kind) is End <==> kind.len() == 4 && kind[0] == b'I' && kind[1] == b'E'
+            && kind[2] == b'N' && kind[3] == b'D',
+{
+    if kind.len() == 4 {
+        assert(kind =~= seq![kind[0], kind[1], kind[2], kind[3]]);
+    }
+}
+
+/// AT-13. The WebP keep list as a bound over every chunk code, byte by byte.
+/// A chunk is kept exactly when its code is four bytes long and is one of
+/// six: the image data `VP8 ` and `VP8L`, the header `VP8X`, the alpha plane
+/// `ALPH`, and `ANIM` and `ANMF` of an animation. No chunk ends the file, so
+/// every other code is dropped, whatever it is.
+pub proof fn lemma_at13_webp_keeps_only_the_listed_codes(code: Seq<u8>)
+    ensures
+        spec_webp_verdict(code) is Keep <==> code.len() == 4 && {
+            ||| code[0] == b'V' && code[1] == b'P' && code[2] == b'8' && (code[3] == b' ' || code[3]
+                == b'L' || code[3] == b'X')
+            ||| code[0] == b'A' && code[1] == b'L' && code[2] == b'P' && code[3] == b'H'
+            ||| code[0] == b'A' && code[1] == b'N' && code[2] == b'I' && code[3] == b'M'
+            ||| code[0] == b'A' && code[1] == b'N' && code[2] == b'M' && code[3] == b'F'
+        },
+        !(spec_webp_verdict(code) is End),
+{
+    if code.len() == 4 {
+        assert(code =~= seq![code[0], code[1], code[2], code[3]]);
+    }
+}
+
+/// AT-14. The GIF keep list as a bound over every block. A block is kept
+/// exactly when it is an image (`0x2C`) or an extension (`0x21`) of one of
+/// two kinds: the graphic control extension (`0xF9`), and the application
+/// extension (`0xFF`) whose eleven bytes spell `NETSCAPE2.0`. The trailer
+/// (`0x3B`) alone ends the file. So an extension with any other label, and a
+/// block with any other introducer, is dropped.
+pub proof fn lemma_at14_gif_keeps_only_the_listed_blocks(block: GifBlock<'_>)
+    ensures
+        spec_gif_verdict(block) is Keep <==> {
+            let id = block.application@;
+            ||| block.introducer == 0x2c
+            ||| block.introducer == 0x21 && block.label == 0xf9
+            ||| block.introducer == 0x21 && block.label == 0xff && id.len() == 11 && id[0] == b'N'
+                && id[1] == b'E' && id[2] == b'T' && id[3] == b'S' && id[4] == b'C' && id[5] == b'A'
+                && id[6] == b'P' && id[7] == b'E' && id[8] == b'2' && id[9] == b'.' && id[10]
+                == b'0'
+        },
+        spec_gif_verdict(block) is End <==> block.introducer == 0x3b,
+{
+    let id = block.application@;
+    if id.len() == 11 {
+        assert(id =~= seq![
+            id[0],
+            id[1],
+            id[2],
+            id[3],
+            id[4],
+            id[5],
+            id[6],
+            id[7],
+            id[8],
+            id[9],
+            id[10],
+        ]);
+    }
+}
+
 /// AT-15. The parts written are exactly the ones that are not dropped and
 /// that no ending part stands before, each once and in the file's order.
 pub proof fn lemma_at15_nothing_after_the_end_is_written(verdicts: Seq<Verdict>)

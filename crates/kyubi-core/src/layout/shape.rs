@@ -11,6 +11,8 @@ use super::arena::Arena;
 #[cfg(verus_only)]
 use super::drops::lemma_close_unzoomed;
 #[cfg(verus_only)]
+use super::links::lemma_distinct_within;
+#[cfg(verus_only)]
 use super::load::fresh;
 #[cfg(verus_only)]
 use super::model::*;
@@ -169,6 +171,29 @@ pub open spec fn shape_post(
     &&& links_survive(m, m2)
 }
 
+/// `s` lists the tab groups of the centre, each once.
+pub open spec fn lists_centre(m: LayoutModel, s: Seq<NodeId>) -> bool {
+    &&& s.no_duplicates()
+    &&& forall|g: NodeId| #[trigger] s.contains(g) <==> m.is_group(g) && m.nodes[g].region is Centre
+}
+
+/// LT-37 (L2-3): the tab groups whose every panel a shape-only save drops.
+/// A centre group among them is left empty and gets one start panel.
+pub open spec fn emptied_by_shape(m: LayoutModel) -> spec_fn(NodeId) -> bool {
+    |g: NodeId|
+        forall|i: int|
+            0 <= i < m.tabs(g).len() ==> shaped_out(m.info[#[trigger] m.tabs(g)[i]].facts)
+}
+
+/// LT-37 (L2-3): `shape_only` cannot be carried out: the centre groups it
+/// leaves empty need more start panels than the panel counter can give.
+/// Each takes the next number, so with `k` of them the counter at `next`
+/// must reach `next + k`, which no panel counter passes `u64::MAX` to do.
+pub open spec fn shape_spent(m: LayoutModel, next: nat) -> bool {
+    exists|s: Seq<NodeId>| #[trigger]
+        lists_centre(m, s) && next + keep(s, emptied_by_shape(m)).len() > u64::MAX
+}
+
 /// One step of `shape_only` keeps [`links_survive`]: an edit that removes
 /// panels and at most one group, and repairs the links.
 pub(crate) proof fn lemma_links_survive_step(
@@ -239,6 +264,219 @@ pub(crate) proof fn lemma_links_survive_step(
         assert(o matches Link::Target { from: f, to: _ } && f == from);
         assert(c.links.contains(Link::Target { from, to: o->Target_to }));
     }
+}
+
+/// Every panel tab group `g` had in `m` is one of the first `k` of
+/// `victims`.
+pub open spec fn tabs_gone(m: LayoutModel, victims: Seq<PanelId>, k: int, g: NodeId) -> bool {
+    forall|j: int| 0 <= j < m.tabs(g).len() ==> victims.take(k).contains(#[trigger] m.tabs(g)[j])
+}
+
+/// `gs` are different tab groups of `m`'s centre, and the first `k` of
+/// `victims` are every panel they had.
+pub open spec fn blanked_upto(
+    m: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    gs: Seq<NodeId>,
+) -> bool {
+    &&& gs.no_duplicates()
+    &&& forall|i: int|
+        0 <= i < gs.len() ==> m.is_group(#[trigger] gs[i]) && m.nodes[gs[i]].region is Centre
+            && tabs_gone(m, victims, k, gs[i])
+}
+
+/// What the first closes emptied stays emptied.
+proof fn lemma_blanked_later(
+    m: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    k2: int,
+    gs: Seq<NodeId>,
+)
+    requires
+        0 <= k <= k2 <= victims.len(),
+        blanked_upto(m, victims, k, gs),
+    ensures
+        blanked_upto(m, victims, k2, gs),
+{
+    assert forall|i: int| 0 <= i < gs.len() implies m.is_group(#[trigger] gs[i])
+        && m.nodes[gs[i]].region is Centre && tabs_gone(m, victims, k2, gs[i]) by {
+        let t = m.tabs(gs[i]);
+        assert forall|j: int| 0 <= j < t.len() implies victims.take(k2).contains(
+            #[trigger] m.tabs(gs[i])[j],
+        ) by {
+            assert(victims.take(k).contains(t[j]));
+            let x = choose|x: int| 0 <= x < victims.take(k).len() && victims.take(k)[x] == t[j];
+            assert(victims.take(k2)[x] == t[j]);
+        }
+    }
+}
+
+/// Closing the panel `victims[k]` that its centre group `g` holds alone in
+/// `c` empties one more group of `m`.
+proof fn lemma_blanked_push(
+    m: LayoutModel,
+    c: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    gs: Seq<NodeId>,
+)
+    requires
+        m.wf(),
+        c.wf(),
+        0 <= k < victims.len(),
+        victims.no_duplicates(),
+        m.info.contains_key(victims[k]),
+        c.info.contains_key(victims[k]),
+        survivors_stay(m, c),
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) ==> (c.info.contains_key(q) <==> !victims.take(k).contains(q)),
+        c.tabs(c.info[victims[k]].group).len() == 1,
+        c.nodes[c.info[victims[k]].group].region is Centre,
+        blanked_upto(m, victims, k, gs),
+    ensures
+        blanked_upto(m, victims, k + 1, gs.push(c.info[victims[k]].group)),
+{
+    let p = victims[k];
+    let g = c.info[p].group;
+    c.lemma_panel(p);
+    m.lemma_panel(p);
+    lemma_blanked_later(m, victims, k, k + 1, gs);
+    assert(!gs.contains(g)) by {
+        if gs.contains(g) {
+            let i = choose|i: int| 0 <= i < gs.len() && gs[i] == g;
+            assert(tabs_gone(m, victims, k, gs[i]));
+            let j = choose|j: int| 0 <= j < m.tabs(g).len() && m.tabs(g)[j] == p;
+            assert(victims.take(k).contains(m.tabs(g)[j]));
+        }
+    }
+    assert(tabs_gone(m, victims, k + 1, g)) by {
+        assert forall|j: int| 0 <= j < m.tabs(g).len() implies victims.take(k + 1).contains(
+            #[trigger] m.tabs(g)[j],
+        ) by {
+            let q = m.tabs(g)[j];
+            m.lemma_tab(g, j);
+            assert(victims.take(k + 1)[k] == p);
+            if c.info.contains_key(q) {
+                c.lemma_panel(q);
+                assert(c.tabs(g)[0] == p && c.tabs(g)[0] == q);
+            } else {
+                let x = choose|x: int| 0 <= x < victims.take(k).len() && victims.take(k)[x] == q;
+                assert(victims.take(k + 1)[x] == q);
+            }
+        }
+    }
+    let gs2 = gs.push(g);
+    assert forall|i: int| 0 <= i < gs2.len() implies m.is_group(#[trigger] gs2[i])
+        && m.nodes[gs2[i]].region is Centre && tabs_gone(m, victims, k + 1, gs2[i]) by {
+        if i < gs.len() {
+            assert(gs2[i] == gs[i]);
+        }
+    }
+    assert forall|i: int, j: int| 0 <= i < gs2.len() && 0 <= j < gs2.len() && i != j implies gs2[i]
+        != gs2[j] by {
+        if i < gs.len() {
+            assert(gs.contains(gs[i]));
+        }
+        if j < gs.len() {
+            assert(gs.contains(gs[j]));
+        }
+    }
+}
+
+/// The centre's tab groups that hold one of the first `k` of `ids`, each
+/// once.
+proof fn lemma_centre_groups_of(m: LayoutModel, ids: Seq<PanelId>, k: int) -> (s: Seq<NodeId>)
+    requires
+        m.core(),
+        0 <= k <= ids.len(),
+        forall|i: int| 0 <= i < ids.len() ==> m.info.contains_key(#[trigger] ids[i]),
+    ensures
+        s.no_duplicates(),
+        forall|g: NodeId| #[trigger] s.contains(g) ==> m.is_group(g) && m.nodes[g].region is Centre,
+        forall|i: int|
+            0 <= i < k && m.panel_region(#[trigger] ids[i]) is Centre ==> s.contains(
+                m.info[ids[i]].group,
+            ),
+    decreases k,
+{
+    if k == 0 {
+        Seq::empty()
+    } else {
+        let s0 = lemma_centre_groups_of(m, ids, k - 1);
+        let g = m.info[ids[k - 1]].group;
+        m.lemma_panel(ids[k - 1]);
+        if m.nodes[g].region is Centre && !s0.contains(g) {
+            lemma_push_contains(s0, g);
+            let s = s0.push(g);
+            assert forall|i: int, j: int|
+                0 <= i < s.len() && 0 <= j < s.len() && i != j implies s[i] != s[j] by {
+                if i < s0.len() {
+                    assert(s0.contains(s0[i]));
+                }
+                if j < s0.len() {
+                    assert(s0.contains(s0[j]));
+                }
+            }
+            s
+        } else {
+            s0
+        }
+    }
+}
+
+/// LT-37 (L2-3): when the groups `gs` that a shape-only save emptied ask
+/// for more start panels than the counter can give, the centre's groups it
+/// must empty do ([`shape_spent`]). `ids` lists every panel.
+proof fn lemma_shape_spent(
+    m: LayoutModel,
+    ids: Seq<PanelId>,
+    victims: Seq<PanelId>,
+    gs: Seq<NodeId>,
+    next: nat,
+)
+    requires
+        m.wf(),
+        forall|q: PanelId| ids.contains(q) <==> m.info.contains_key(q),
+        forall|q: PanelId| victims.contains(q) ==> shaped_out(m.info[q].facts),
+        blanked_upto(m, victims, victims.len() as int, gs),
+        next + gs.len() > u64::MAX,
+    ensures
+        shape_spent(m, next),
+{
+    assert forall|i: int| 0 <= i < ids.len() implies m.info.contains_key(#[trigger] ids[i]) by {
+        assert(ids.contains(ids[i]));
+    }
+    let s = lemma_centre_groups_of(m, ids, ids.len() as int);
+    assert(lists_centre(m, s)) by {
+        assert forall|g: NodeId| #[trigger]
+            s.contains(g) <==> m.is_group(g) && m.nodes[g].region is Centre by {
+            if m.is_group(g) && m.nodes[g].region is Centre {
+                m.lemma_node(g);
+                m.lemma_tab(g, 0);
+                assert(ids.contains(m.tabs(g)[0]));
+                let i = choose|i: int| 0 <= i < ids.len() && ids[i] == m.tabs(g)[0];
+                assert(m.panel_region(ids[i]) is Centre);
+            }
+        }
+    }
+    let emptied = keep(s, emptied_by_shape(m));
+    assert(victims.take(victims.len() as int) =~= victims);
+    assert forall|i: int| 0 <= i < gs.len() implies emptied.contains(#[trigger] gs[i]) by {
+        let g = gs[i];
+        assert(tabs_gone(m, victims, victims.len() as int, g));
+        assert(emptied_by_shape(m)(g)) by {
+            assert forall|j: int| 0 <= j < m.tabs(g).len() implies shaped_out(
+                m.info[#[trigger] m.tabs(g)[j]].facts,
+            ) by {
+                assert(victims.contains(m.tabs(g)[j]));
+            }
+        }
+        assert(s.contains(g));
+        lemma_keep_contains(s, emptied_by_shape(m), g);
+    }
+    lemma_distinct_within(gs, emptied);
 }
 
 impl Arena {
@@ -357,7 +595,7 @@ impl Arena {
                     &&& next_panel < u64::MAX
                     &&& final(self)@.panels_below(next_panel as nat + 1)
                 },
-                Err(e) => e is Exhausted && final(self)@ == old(self)@,
+                Err(e) => e is Exhausted && next_panel == u64::MAX && final(self)@ == old(self)@,
             },
     {
         let ghost m = self@;
@@ -435,7 +673,7 @@ impl Arena {
                     &&& marks_stay(old(self)@, final(self)@)
                     &&& final(self)@.panels_below(next2 as nat)
                 },
-                Err(e) => e is Exhausted,
+                Err(e) => e is Exhausted && shape_spent(old(self)@, next_panel as nat),
             },
     {
         let ghost m = self@;
@@ -495,7 +733,18 @@ impl Arena {
                 assert(victims@.contains(victims@[i]));
             }
         }
-        self.close_listed(&victims, true, next_panel, start_key)
+        match self.close_listed(&victims, true, next_panel, start_key) {
+            Ok(next2) => Ok(next2),
+            Err(e) => {
+                proof {
+                    let gs = choose|gs: Seq<NodeId>| #[trigger]
+                        blanked_upto(m, victims@, victims@.len() as int, gs) && next_panel
+                            + gs.len() > u64::MAX;
+                    lemma_shape_spent(m, ids@, victims@, gs, next_panel as nat);
+                }
+                Err(e)
+            },
+        }
     }
 
     /// Closes each of `victims`, which are distinct panels other than
@@ -557,7 +806,11 @@ impl Arena {
                             && final(self)@.info[s].facts == start_facts(start_key)
                             && final(self)@.panel_region(s) is Centre)
                 },
-                Err(e) => e is Exhausted,
+                // With `blank`, more centre groups lost every panel than
+                // the counter can give start panels.
+                Err(e) => e is Exhausted && (blank ==> exists|gs: Seq<NodeId>| #[trigger]
+                    blanked_upto(old(self)@, victims@, victims@.len() as int, gs) && next_panel
+                        + gs.len() > u64::MAX),
             },
             // Without `blank`, at most one start panel is made, when the
             // counter is first asked, so a counter below its end suffices.
@@ -565,6 +818,9 @@ impl Arena {
     {
         let ghost m = self@;
         let ghost mut first: Option<PanelId> = None;
+        // With `blank`, the centre groups whose last panel a start panel has
+        // replaced: one number of the counter each.
+        let ghost mut blanked: Seq<NodeId> = Seq::empty();
         // A prune of a workspace without zoom clears the zoom a close may
         // leave, so that what it gives has none (LT-50).
         let unzoomed = !blank && self.zoomed().is_none();
@@ -628,6 +884,8 @@ impl Arena {
                 self@.dock_size == m.dock_size,
                 blank ==> centre_kept(m, self@),
                 blank ==> marks_stay(m, self@),
+                blank ==> blanked_upto(m, victims@, k as int, blanked) && np == next_panel
+                    + blanked.len(),
                 !blank ==> np <= next_panel + 1,
                 !blank ==> (np == next_panel + 1 <==> first is Some),
                 !blank && first is Some ==> self@.info.contains_key(first.unwrap())
@@ -672,6 +930,15 @@ impl Arena {
             let ghost mut step_start: Option<PanelId> = None;
             let ghost removed: Option<NodeId>;
             let ghost replacement: Option<NodeId>;
+            proof {
+                if in_place {
+                    lemma_blanked_push(m, c, victims@, k as int, blanked);
+                    blanked = blanked.push(g);
+                    lemma_blanked_later(m, victims@, k as int + 1, victims@.len() as int, blanked);
+                } else if blank {
+                    lemma_blanked_later(m, victims@, k as int, k as int + 1, blanked);
+                }
+            }
             if in_place {
                 match self.blank_op(p, np, start_key) {
                     Ok(_s) => {
@@ -905,8 +1172,9 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// `Exhausted` when a start panel is needed and the panel counter is
-    /// spent.
+    /// `Exhausted` exactly when the centre groups left empty need more
+    /// start panels than the panel counter can give (`shape_spent`).
+    /// Nothing else refuses it.
     pub fn shape_only(&self) -> (r: Result<Layout, EditError>)
         ensures
             match r {
@@ -925,15 +1193,26 @@ impl Layout {
                     &&& fresh(l@, self@.start)
                     &&& l@.profile == self@.profile
                 },
-                Err(e) => e is Exhausted,
+                Err(e) => e is Exhausted && shape_spent(self@.now, self@.next_panel),
             },
+            // L2-3, in literal terms: a centre that shows no room, thread
+            // or space needs no start panel, and the shape-only form is
+            // always made.
+            (forall|q: PanelId| #[trigger]
+                self@.now.info.contains_key(q) && self@.now.panel_region(q) is Centre
+                    ==> !self@.now.info[q].facts.per_room) ==> r is Ok,
     {
         proof {
             use_type_invariant(self);
         }
         let mut arena = self.arena.dup();
         match arena.shape_only_op(self.next_panel, self.start) {
-            Err(e) => Err(e),
+            Err(e) => {
+                proof {
+                    lemma_spent_shows_a_room(self@.now, self@.next_panel);
+                }
+                Err(e)
+            },
             Ok(next_panel) => Ok(
                 Layout {
                     arena,
@@ -951,6 +1230,28 @@ impl Layout {
             ),
         }
     }
+}
+
+/// When the centre groups a shape-only save empties need more start panels
+/// than the counter can give, there is such a group, and it shows a room.
+proof fn lemma_spent_shows_a_room(m: LayoutModel, next: nat)
+    requires
+        m.wf(),
+        next <= u64::MAX,
+        shape_spent(m, next),
+    ensures
+        exists|q: PanelId| #[trigger]
+            m.info.contains_key(q) && m.panel_region(q) is Centre && m.info[q].facts.per_room,
+{
+    let s = choose|s: Seq<NodeId>| #[trigger]
+        lists_centre(m, s) && next + keep(s, emptied_by_shape(m)).len() > u64::MAX;
+    let g = keep(s, emptied_by_shape(m))[0];
+    assert(keep(s, emptied_by_shape(m)).contains(g));
+    lemma_keep_contains(s, emptied_by_shape(m), g);
+    assert(s.contains(g));
+    m.lemma_node(g);
+    m.lemma_tab(g, 0);
+    assert(m.info.contains_key(m.tabs(g)[0]));
 }
 
 /// A panel of a centre whose root is the tab group `g` is one of `g`'s.

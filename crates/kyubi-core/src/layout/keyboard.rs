@@ -289,9 +289,10 @@ pub open spec fn dock_result(m: LayoutModel, d: Region, delta: int) -> LayoutMod
 /// What `resize_toward(g, dir, step)` does (LT-41). When an ancestor split
 /// of `g` lies along `dir`'s axis, the nearest one is resized as `resize`
 /// does (LT-7), by `step` across the boundary [`toward_child`] names, and
-/// consecutive resizes of one split share an undo entry (LT-36). Otherwise
-/// the dock that holds `g` is resized as `resize_dock` does (LT-23), which
-/// pushes nothing.
+/// consecutive resizes of one split share an undo entry (LT-36); a step
+/// that the clamp leaves with nothing to move changes nothing, as for
+/// `resize` (L1-17). Otherwise the dock that holds `g` is resized as
+/// `resize_dock` does (LT-23), which pushes nothing.
 pub open spec fn toward_post(
     w: WorkspaceModel,
     w2: WorkspaceModel,
@@ -304,7 +305,11 @@ pub open spec fn toward_post(
         Some(c) => {
             let s = m.nodes[c].parent.unwrap();
             &&& w2.now == resize_result(m, s, toward_child(m, c), toward_delta(m, c, dir, step))
-            &&& w2 == resized(w, w2.now, s)
+            &&& w2 == (if w2.now == m {
+                w
+            } else {
+                resized(w, w2.now, s)
+            })
         },
         None => match toward_dock(m.nodes[g].region, dir) {
             Some(delta) => w2.now == dock_result(m, m.nodes[g].region, delta) && w2 == replaced(
@@ -953,6 +958,10 @@ impl Layout {
                 ),
                 Err(e) => final(self)@ == old(self)@ && toward_err(old(self)@.now, g, dir, e),
             },
+            // L1-17, in literal terms: a step of nothing across a split
+            // leaves the workspace as it was.
+            r is Ok && step == 0 && axis_child(old(self)@.now, g, dir_axis(dir).0) is Some
+                ==> final(self)@ == old(self)@,
     {
         proof {
             use_type_invariant(&*self);
@@ -961,12 +970,18 @@ impl Layout {
         match arena.resize_toward_op(g, dir, step) {
             Err(e) => Err(e),
             Ok(Some(split)) => {
-                let closed: Vec<ClosedPanel> = Vec::new();
-                let again = match self.resize_run {
-                    Some(s) => s.same(split),
-                    None => false,
-                };
-                self.commit(arena, self.next_panel, !again, true, Some(split), &closed);
+                proof {
+                    let m = self@.now;
+                    lemma_axis_child(m, g, dir_axis(dir).0);
+                    m.lemma_node(split);
+                    if step == 0 {
+                        let ws = m.weights(split);
+                        let i = toward_child(m, axis_child(m, g, dir_axis(dir).0).unwrap());
+                        assert(ws[i] >= MIN_WEIGHT && ws[i + 1] >= MIN_WEIGHT);
+                        assert(arena@.weights(split) =~= ws);
+                    }
+                }
+                self.commit_resized(arena, split);
                 Ok(())
             },
             Ok(None) => {

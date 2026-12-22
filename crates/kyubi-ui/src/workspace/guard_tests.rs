@@ -14,7 +14,7 @@ use gpui::{
     point, px,
 };
 use kyubi_core::layout::OpenKind;
-use kyubi_core::send::ReceiptKind;
+use kyubi_core::send::{ReceiptKind, receipt_check};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendOutcome, Tab};
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, RowPool, TimelineRow};
@@ -77,8 +77,11 @@ impl AccountHandle for Hearing {
                 }
             }
             Command::Receipts(ReceiptCommand::Permitted(permit)) => {
-                if permit.kind() == ReceiptKind::Read {
-                    self.note(format!("read {}", permit.room()));
+                let acct = kyubi_core::key_pool::AcctId::new(self.acct().as_u128());
+                if let Some(own) = receipt_check(permit, acct)
+                    && own.kind() == ReceiptKind::Read
+                {
+                    self.note(format!("read {}", own.room()));
                 }
             }
             Command::Threads(ThreadCommand::Open { room, .. }) => {

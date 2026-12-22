@@ -29,6 +29,8 @@ mod interface_zoom;
 mod profiles;
 #[path = "core/received.rs"]
 mod received;
+#[path = "layout/refusals.rs"]
+mod refusals;
 #[path = "core/room_tree.rs"]
 mod room_tree;
 #[path = "core/unread_wait.rs"]

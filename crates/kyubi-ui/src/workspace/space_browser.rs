@@ -2101,6 +2101,7 @@ impl Workspace {
             .and_then(crate::accounts::AccountModel::drawn_id)
             .map(str::to_owned);
         let count = rows.len();
+        let asking = leave.is_some();
         let entries: Vec<AnyElement> = rows
             .iter()
             .enumerate()
@@ -2165,7 +2166,11 @@ impl Workspace {
                     // A row shown in place adds the number its
                     // expansion pages under, which does not move when
                     // rows above it change.
-                    .when(selected, StatefulInteractiveElement::aria_active_descendant)
+                    // The keys move the leave question's choice while it waits.
+                    .when(
+                        selected && !asking,
+                        StatefulInteractiveElement::aria_active_descendant,
+                    )
                     .selectable(
                         match list {
                             None => format!("kyubi.panel.space_browser.{p}.entry.{k}"),
@@ -2279,7 +2284,7 @@ impl Workspace {
                         } else {
                             Toggled::False
                         })
-                        .aria_selected(selected)
+                        .keys_on(selected)
                         .aria_position_in_set(i + 1)
                         .aria_size_of_set(size)
                         .selectable(
