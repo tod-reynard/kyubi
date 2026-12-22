@@ -3852,11 +3852,11 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    `origin/master` with `git merge-tree` and makes one commit of the
    result, in the object database alone: the landing worktree and its
    branch stay as they are. What both sides only added is merged
-   ([D221, D223](architecture.md#decision-records)). Any other conflict,
-   or a dirty or diverged local `master`, ends it here. The landing is
-   announced as a request, the branch `land/<branch>`: a commit on HEAD
-   with the landing's message and no files, so that no workflow runs for
-   it.
+   ([D221, D223](architecture.md#decision-records)), and so are entries
+   that each side took out (D224). Any other conflict, or a dirty or
+   diverged local `master`, ends it here. The landing is announced as a
+   request, the branch `land/<branch>`: a commit on HEAD with the
+   landing's message and no files, so that no workflow runs for it.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
    request that waits and merges, the oldest first, six features at most

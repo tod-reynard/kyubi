@@ -5997,6 +5997,21 @@ Rejected: compiling each batch before it goes to CI. It would find those
 clashes sooner, but nothing compiles on the user's machine (D93), and a
 cloud session without a warm build can take as long as CI does to fail.
 
+### D224. Entries that two features took out merge too (accepted)
+
+A feature that finishes an open item takes it out of `TODO.md` and adds
+it under *Done*. Where two features finished neighbouring items, git
+sees one conflict, though neither touched the other's item, and on
+2026-12-22 that alone kept two features out of one CI run (D220).
+`scripts/merge_records.py`, which merges what both sides added
+([D221, D223](#decision-records)), therefore also settles a conflict in
+the records where each side only took out whole entries that the other
+left as they were: all of them go.
+
+An entry that both sides took out, or that one changed, stays a
+conflict: two features that finish the same item have done the same
+work, which someone has to look at.
+
 ### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
 
 Until 2026-12-22 the window listed an invitation as a room like any
