@@ -471,10 +471,13 @@ Windows, runs `just test-ui` a second time with `ITERATIONS=50`, so
 every `#[gpui::test]` of `kyubi-ui` and the feature crates, the async
 wiring tests among them, runs under 50 seeds of the test dispatcher
 (locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
-one). The accessibility contract test is not built: gpui-base's query
-helpers need its `test-support` feature, which `cargo deny` refuses, and
-they see only elements that call `.test_support()`, which no kyubi view
-does ([TODO.md](../TODO.md), the in-process contract layer;
+one). Since 2026-12-22 the dev profile optimizes GPUI and its component
+crates, which halves the time these tests take
+([D222](architecture.md#decision-records)). The accessibility contract
+test is not built: gpui-base's query helpers need its `test-support`
+feature, which `cargo deny` refuses, and they see only elements that
+call `.test_support()`, which no kyubi view does ([TODO.md](../TODO.md),
+the in-process contract layer;
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### 5. Property and model-based tests
@@ -3775,10 +3778,13 @@ alone:
 alone compiles nothing. Neither run gates anything, and nobody waits for
 them. They are there so that an agent hears of broken code while it
 works and not from the gate. They leave out Windows-only code, the
-tests, rustdoc, `fuzz/` and the end-to-end tiers. Type checking starts
-from the dependencies' cache on a fresh machine each time, so kyubi's
-own crates are checked whole; with 30 s for all of them, keeping their
-incremental state between runs was judged not worth its download.
+tests, `fuzz/` and the end-to-end tiers. Since 2026-12-22 `check.yml`
+also builds the documentation of the workspaces that changed and runs
+the inventory test of `kyubi-e2e`: both had stopped landings that no
+check of the branch had warned of. Type checking starts from the
+dependencies' cache on a fresh machine each time, so kyubi's own crates
+are checked whole; with 30 s for all of them, keeping their incremental
+state between runs was judged not worth its download.
 
 ### Anything else on CI
 
@@ -3824,17 +3830,19 @@ pushed.
    changes to tracked files. It then merges HEAD into the latest
    `origin/master` with `git merge-tree` and makes one commit of the
    result, in the object database alone: the landing worktree and its
-   branch stay as they are. A conflict or a dirty or diverged local
-   `master` ends it here.
+   branch stay as they are. Entries both sides added to TODO.md and the
+   ledgers are merged ([D221](architecture.md#decision-records)). Any
+   other conflict, or a dirty or diverged local `master`, ends it here.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist. The branch is the lock: while another
    thread holds it, the script waits, then starts again at 1 from the
    new master. A lock left behind is taken over by moving the branch to
    the new landing's commit: at once when the lock's commit is on master
-   already, and otherwise when its CI runs have been over for 30
-   minutes, since its thread then died. A landing whose script was cut
-   off goes on with the CI run it has when the same command is run
-   again, as long as HEAD, the message and master are the same.
+   already or CI failed on it, and otherwise when its CI runs have been
+   over for 30 minutes, since its thread then died. A landing whose
+   script was cut off goes on with the CI run it has when the same
+   command is run again, as long as HEAD, the message and master are the
+   same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends it, with the command that prints
    the failed job's log.
@@ -3852,10 +3860,11 @@ delete, so `.github/workflows/landing-lock.yml` does the same on GitHub:
 on each push to master, and when a workflow run on `ci/landing` ends, it
 runs `scripts/land.py --free`, which deletes the branch if its commit is
 on master or CI failed on it. Nobody has to delete the branch by hand. A
-failure in `ci` frees it when that whole run has ended, which can be
-later than `just land` gave up. A commit that passed but never landed
-keeps the lock until the next landing takes it over, 30 minutes after
-its runs ended.
+failure in `ci` frees it when that whole run has ended; since 2026-12-22
+a landing that waits takes the lock over at the first failure instead of
+waiting for that end. A commit that passed but never landed keeps the
+lock until the next landing takes it over, 30 minutes after its runs
+ended.
 
 It takes as long as CI's slowest gating job, so it runs in the
 background. `just land-test` tests it against a throwaway repository. A
@@ -3868,10 +3877,11 @@ Documentation alone runs the `fmt` job only: Markdown, skills, REUSE and
 the inventory test of `kyubi-e2e`, the one test that reads documents
 (`docs/implementation/rust.md` and `docs/privacy-and-security.md`),
 which `rustc` builds alone in seconds. A commit that reaches master
-having passed on `ci/landing` runs nothing more there, unless a lockfile
-or the toolchain changed or one of master's caches is missing:
-rust-cache saves caches only on master, since a run restores only its
-own branch's caches and the default branch's (GitHub's
+having passed on `ci/landing` runs nothing more there, unless a
+lockfile, a workspace's `Cargo.toml` or the toolchain changed or one of
+master's caches is missing: rust-cache saves caches only on master,
+since a run restores only its own branch's caches and the default
+branch's (GitHub's
 [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
 read 2026-12-06).
 
