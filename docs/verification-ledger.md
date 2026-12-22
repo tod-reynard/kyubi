@@ -40881,7 +40881,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `settings/profile.rs` one specification function, one exec function
   and one lemma, 91 lines. The stubs name no value and no lost base.
 
-- **Effort**: one session, 07:55 to 08:50 UTC. Verus ran on CI only. The
+- **Effort**: one session, ended 08:25 UTC. Verus ran on CI only. The
   gate on the frozen text, commit `356d97cc` (run 51007731680, job
   `verus`): 5,265 verified and 11 errors, each a postcondition not
   satisfied in the two stubs or in nine of the 12 lemmas, well formed at
