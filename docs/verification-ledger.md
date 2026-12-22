@@ -43102,9 +43102,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Spec review**: the audit (D89), by the verus-auditor before any
   proof, run by the session that amended the design; this entry's author
-  has its findings from that session, not its report, and does not know
-  the model it ran as (its definition names Fable 5.2 at `high`). It
-  found the rules of mutes, quiet hours, the decision and the total
+  has its findings from that session, not its report. The auditor ran as
+  Fable 5.2 (from that session, filled in with the proof's entry below).
+  It found the rules of mutes, quiet hours, the decision and the total
   sound, and gaps in the half for "Does this notify?". Answered: (1)
   which of two outcomes of an event stays was assumed of the shell, and
   wrongly, the first always. QT-11 decides it. (2) "Do not disturb" was
@@ -43153,3 +43153,109 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   holds. That lemma verified with its empty body in the first entry's
   runs and `lemma_qt3_ends_in_values` did not, and now it is the other
   way round, so both want their hints written out.
+
+### 2026-12-22, Quiet and its reasons, verified
+
+- **Component and properties**:
+  [101. Quiet and its reasons](verification.md#101-quiet-and-its-reasons),
+  QT-1 to QT-12, against the spec frozen in `e6e2e713`. Proved: the
+  whole contracts of the 13 functions, and the five lemmas the entry
+  above left failing. `lemma_qt3_ends_in_values`, which verified with an
+  empty body in some runs and not in others, has its hints written out.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core::quiet`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the two entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent (Claude
+    Code harness, at a reasoning-effort setting of 8; the agent
+    definition names Opus 5.5 at `high`). No switch of model; no
+    subagent was started; no escalation to the specifier.
+
+- **Size**: `quiet.rs` grows from 1,607 to 1,858 lines; the diff against
+  `e6e2e713` removes the stubs' lines and rewrites the imports. Counted
+  by a script as the non-blank, non-comment lines it adds, 283: exec,
+  172 (the 13 bodies and seven private helpers); proof, 105 (the
+  helpers' contracts, two loops' invariants, one assertion, one private
+  lemma and the bodies of six public ones); imports, 6. Ratio of proof
+  to exec about 0.6 to 1.
+
+- **Effort**: one session. Runs of `on-ci.yml`, each on the frozen
+  commit with the draft applied as a patch. 51134412344: refused before
+  any proof, "trigger does not cover variable other" on the assertion
+  after `next_end`'s loop, which quantified over two variables and named
+  one in its trigger. 51135260129: the module verified, 59 and 0 errors;
+  then the slips of *Mutants*, and each hint left out in turn. Two hints
+  went, the witness in QT-3's lemma and the step of the sum in QT-7's.
+  51139023111: the trimmed module, the same 59 and 0, also under six
+  other seeds of the solver; verusfmt, clippy and rustdoc clean.
+  51140941784: the gate, `just stage verus:kyubi-core` (`--no-cheating`,
+  `--check-toolchain`), 5,572 verified and 0 errors, the erasure stage
+  built, the API scan 0 findings. The module takes about 0.3 s in the
+  solver. Its costliest function,
+  `lemma_a_span_of_the_week_is_todays_or_yesterdays`, takes 193,000
+  rlimit units, under 1 % of the default limit's 30 million, and no
+  function sets a limit of its own.
+
+- **Exec bugs a failed proof exposed**: none; no draft body computed a
+  wrong answer.
+
+- **Second statements**: as in the two entries above; all proved.
+
+- **Mutants**: the misreadings planned in the two entries above were not
+  run by the prover (D84), and the plan stands for the independent pass.
+  The slips of the bodies alone, which both entries name as not tried,
+  were run at the request of the session that started the proof, in runs
+  51135260129 and, for (26), 51139023111, on copies, with the module
+  verified alone. Each was rejected, in the function it changes. By the
+  first clause and a literal one (Verus shows two failures at most):
+  (25), (27) with `to <= from`, and with Monday morning read from
+  Monday's entry, (28) for the account's mute and for the room's, (29),
+  (31), (32) and (33) of the first entry, and (23) to (27) of the
+  second. By the length of the list and the first clause: (30). By the
+  overflow check: (24), and (27) with `place - 1`; (24) with wrapping
+  arithmetic instead by the first clause and the one on the largest
+  time. By the assertion after the loop, which states what the literal
+  clauses say: (26), both forms. Three more slips, not of the plan, were
+  rejected too: `mute_for` without the test against `now`, a night whose
+  last minute is quiet, and `next_end`'s helper counting a mute that has
+  ended (by the helper's own contract).
+
+- **Second check**: missing, as in the entries above; the bodies the
+  test is to run on are there now.
+
+- **Human help**: none. The specifier's hints under *Notes* of the entry
+  above named the lemmas of component 10 to call and the terms to name.
+
+- **Unsupported features met**: none. A match with or-patterns inside a
+  tuple, a guard on an `Option`'s arm, and `saturating_add` and
+  `saturating_mul` all verify.
+
+- **Trusted assumptions added**: none. vstd's specifications of
+  `saturating_add`, `saturating_mul`, `Vec::new`, `Vec::push`, `len` and
+  indexing at the pinned release carry the exec side.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. No slip or misreading was noticed that the spec
+  lets through.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; what is assumed of the
+  shell, as section 101 says.
+
+- **Notes**: `next_end` keeps the earliest end of the mutes read so far
+  and, as its invariant, that every `spec_ends_at` of theirs is no
+  earlier; the assertion after the loop names `spec_ends_at` for a mute,
+  which the literal clauses do not. QT-4's lemma on the week rests on a
+  private lemma for one day: the days since it, times 1,440, and the
+  minutes since its start are the remainder of a week, so only today's
+  span and yesterday's can hold. In the trim, the module verified
+  without that lemma's assertion, and without either of the two hints
+  tried in `lemma_qt3_ends_in_values`. They stay, since both statements
+  have changed sides between runs with an empty body.
