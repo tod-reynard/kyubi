@@ -60,11 +60,13 @@ impl Workspace {
             return Some(ViewKind::Settings.facts());
         };
         let account = AcctRef::new(u32::try_from(account + 1).ok()?);
-        let existing = self
-            .settings_contexts
-            .iter()
-            .find(|(_, v)| **v == of)
-            .map(|(k, _)| *k);
+        // A room's editor restored from the session may be a second key.
+        let existing = self.pick_key(
+            self.settings_contexts
+                .iter()
+                .filter(|(_, v)| **v == of)
+                .map(|(k, _)| *k),
+        );
         let key = existing.unwrap_or_else(|| {
             let key = self.next_context;
             self.next_context += 1;
@@ -121,6 +123,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // A report that came after its editor closed is an old one by now.
+        self.drop_reports(cx);
         let subject = self.subject(of, cx).ok();
         if subject.is_none() && !matches!(of, SettingsOf::Room(..)) {
             return;
@@ -193,7 +197,7 @@ impl Workspace {
             self.apply_capture(window, cx);
         }
         if let (Some(asked), SettingsOf::Room(account, room)) = (outcome.ask, of) {
-            self.change_room(panel.raw(), account, room, asked, cx);
+            self.change_room(panel.raw(), account, room, asked, window, cx);
         }
         if !outcome.in_field {
             self.sync_focus(window, cx);

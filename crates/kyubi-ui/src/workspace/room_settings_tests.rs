@@ -33,6 +33,7 @@ use crate::snapshot::{ModelSnap, SettingRowSnap};
 
 const AUTOLOAD: &str = "privacy.media.autoload";
 const RECEIPTS: &str = "privacy.receipts.public";
+const QUALITY: &str = "privacy.attachments.jpeg_quality";
 
 type Inbox = Arc<Mutex<Vec<Command>>>;
 
@@ -78,14 +79,29 @@ fn room_id(room: RoomKey) -> String {
     format!("!room-{}:example.org", room.0)
 }
 
+/// Whether the fake account has `room` as a space.
+fn is_space(room: RoomKey) -> bool {
+    room.0 >= 70
+}
+
 /// A window with rooms in the navigator, whose first account answers through
 /// [`serve`].
 fn window(cx: &mut TestAppContext) -> Window<'_> {
+    window_with(cx, None)
+}
+
+/// [`window`], where the account's settings file holds `plain`.
+fn window_with<'a>(cx: &'a mut TestAppContext, plain: Option<&str>) -> Window<'a> {
     let name = std::thread::current().name().map(str::to_owned);
     let name = name.unwrap_or_default().replace(':', "-");
     let config = std::env::temp_dir().join(format!("kyubi-{name}-{}", std::process::id()));
     let _clean = std::fs::remove_dir_all(&config);
-    std::fs::create_dir_all(&config).expect("the config directory");
+    let acct = AcctId::new_random();
+    let own = config.join("accounts").join(acct.to_string());
+    std::fs::create_dir_all(&own).expect("the config directory");
+    if let Some(plain) = plain {
+        std::fs::write(own.join("settings.jsonc"), plain).expect("the account's file");
+    }
     let mut settings = Settings::load(Options {
         config: config.clone(),
         machine_policy: None,
@@ -98,7 +114,6 @@ fn window(cx: &mut TestAppContext) -> Window<'_> {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load");
-    let acct = AcctId::new_random();
     let info = AccountInfo {
         profile: "default".to_owned(),
         network: NetworkPolicy::Direct,
@@ -156,10 +171,11 @@ impl Window<'_> {
                 };
                 let graph = SpaceGraph { rooms: Vec::new() };
                 let id = room_id(room);
-                let place = Place::Room {
-                    id: &id,
-                    facts,
-                    graph: &graph,
+                let (id, graph) = (id.as_str(), &graph);
+                let place = if is_space(room) {
+                    Place::Space { id, facts, graph }
+                } else {
+                    Place::Room { id, facts, graph }
                 };
                 let settings = &cx.global::<SettingsGlobal>().0;
                 let report = settings.report_room(&acct, place).expect("a report");
@@ -254,9 +270,11 @@ impl Window<'_> {
 }
 
 fn target(acct: &str, room: RoomKey) -> Target {
-    Target::Room {
-        account: acct.to_owned(),
-        room: room_id(room),
+    let (account, id) = (acct.to_owned(), room_id(room));
+    if is_space(room) {
+        Target::Space { account, space: id }
+    } else {
+        Target::Room { account, room: id }
     }
 }
 
@@ -360,6 +378,153 @@ fn a_room_is_reset_once_that_is_confirmed(cx: &mut TestAppContext) {
     assert!(!w.shown().2);
     assert_eq!(w.row(AUTOLOAD).1, "default");
     assert!(w.said().starts_with("Reset"), "{}", w.said());
+    let _clean = std::fs::remove_dir_all(&w.config);
+}
+
+/// A space's editor changes and resets the space, from its tab.
+#[gpui::test]
+fn a_spaces_settings_are_its_own(cx: &mut TestAppContext) {
+    let mut w = window(cx);
+    let tab = Tab::Space(RoomKey(77));
+    w.workspace.update(w.cx, |ws, _| ws.nav.tab = tab);
+    run(w.cx, OpenSettings { space: true });
+    w.serve();
+    let (key, value) = (AUTOLOAD.to_owned(), "never".to_owned());
+    run(w.cx, Set { key, value });
+    w.serve();
+    assert_eq!(
+        w.row(AUTOLOAD),
+        is("\"never\"", "this-space", Some("\"never\""))
+    );
+    assert!(w.said().ends_with("for this space"), "{}", w.said());
+    run(w.cx, ResetSettings { space: true });
+    w.serve();
+    press(w.cx, "y");
+    w.serve();
+    assert_eq!(w.row(AUTOLOAD).1, "default");
+    let _clean = std::fs::remove_dir_all(&w.config);
+}
+
+/// What an old plain table sets for the room is not the editor's to remove,
+/// which it says, and says again after a reset.
+#[gpui::test]
+fn a_reset_tells_of_an_old_table(cx: &mut TestAppContext) {
+    let id = room_id(RoomKey(2));
+    let plain = format!(r#"{{ "rooms": {{ "{id}": {{ "{AUTOLOAD}": "all" }} }} }}"#);
+    let mut w = window_with(cx, Some(&plain));
+    w.menu_entry(2, "settings");
+    w.serve();
+    assert_eq!(w.row(AUTOLOAD), is("\"all\"", "this-room", None));
+    let key = AUTOLOAD.to_owned();
+    run(w.cx, Select { key });
+    press(w.cx, "x");
+    assert!(w.said().contains("settings file"), "{}", w.said());
+
+    let (key, value) = (AUTOLOAD.to_owned(), "never".to_owned());
+    run(w.cx, Set { key, value });
+    w.serve();
+    assert_eq!(w.row(AUTOLOAD).0, "\"never\"");
+    press(w.cx, "shift-x");
+    press(w.cx, "y");
+    w.serve();
+    assert_eq!(w.row(AUTOLOAD).0, "\"all\"");
+    assert!(w.said().contains("still sets"), "{}", w.said());
+    let _clean = std::fs::remove_dir_all(&w.config);
+}
+
+/// A value typed in the field stays there until the change is made: a
+/// refusal does not lose it.
+#[gpui::test]
+fn a_refused_change_keeps_what_was_typed(cx: &mut TestAppContext) {
+    let mut w = window(cx);
+    w.menu_entry(2, "settings");
+    w.serve();
+    let key = QUALITY.to_owned();
+    run(w.cx, Select { key });
+    press(w.cx, "enter");
+    w.cx.simulate_input("61");
+    press(w.cx, "enter");
+    for command in std::mem::take(&mut *w.inbox.lock().expect("the inbox")) {
+        if let Command::ChangeRoomSettings { done, .. } = command {
+            let _gone = done.send(Err(RoomSettingsError::NotSaved));
+        }
+    }
+    w.cx.run_until_parked();
+    w.serve();
+    assert!(w.said().starts_with("Refused"), "{}", w.said());
+    assert_eq!(w.row(QUALITY).2, None);
+
+    // The field is still open with its text, and has the keys.
+    press(w.cx, "enter");
+    w.serve();
+    assert_eq!(w.row(QUALITY).0, "61");
+    // Now it is closed, and the rows have them.
+    press(w.cx, "x");
+    w.serve();
+    assert_eq!(w.row(QUALITY).2, None);
+    let _clean = std::fs::remove_dir_all(&w.config);
+}
+
+/// An answer that comes once its editor is gone says nothing in the editor
+/// that has the panel's number since, nor lets a second change of it pass.
+#[gpui::test]
+fn a_late_answer_reaches_no_other_editor(cx: &mut TestAppContext) {
+    let mut w = window(cx);
+    w.menu_entry(2, "settings");
+    w.serve();
+    let set = |w: &mut Window<'_>, value: &str| {
+        let (key, value) = (AUTOLOAD.to_owned(), value.to_owned());
+        run(w.cx, Set { key, value });
+    };
+    set(&mut w, "never");
+    let late = std::mem::take(&mut *w.inbox.lock().expect("the inbox"));
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        let panel = ws.layout.focused_panel().raw();
+        assert!(ws.editors.remove(&panel).is_some());
+        ws.reconcile_composers(window, cx);
+        assert!(ws.editors.contains_key(&panel), "another one");
+    });
+    let asked = std::mem::take(&mut *w.inbox.lock().expect("the inbox"));
+    for command in asked {
+        w.answer(command);
+    }
+    w.cx.run_until_parked();
+    set(&mut w, "all");
+    let second = std::mem::take(&mut *w.inbox.lock().expect("the inbox"));
+    assert_eq!(second.len(), 1);
+    for command in late {
+        w.answer(command);
+    }
+    w.cx.run_until_parked();
+    w.serve();
+    assert_eq!(w.said(), "");
+    set(&mut w, "joined");
+    assert!(w.said().contains("still being saved"), "{}", w.said());
+    for command in second {
+        w.answer(command);
+    }
+    w.cx.run_until_parked();
+    w.serve();
+    assert_eq!(w.row(AUTOLOAD).0, "\"all\"");
+    let _clean = std::fs::remove_dir_all(&w.config);
+}
+
+/// A report made while its editor closed is not what the next editor of the
+/// room shows first.
+#[gpui::test]
+fn an_old_report_is_not_shown(cx: &mut TestAppContext) {
+    let mut w = window(cx);
+    w.menu_entry(2, "settings");
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        let panel = ws.layout.focused_panel();
+        ws.edit(window, cx, |l| l.close(panel));
+    });
+    w.serve();
+    run(w.cx, crate::actions::OpenNavigator);
+    w.menu_entry(2, "settings");
+    assert_eq!(w.shown().0.len(), 0, "nothing until the account answers");
+    w.serve();
+    assert_ne!(w.shown().0.len(), 0);
     let _clean = std::fs::remove_dir_all(&w.config);
 }
 

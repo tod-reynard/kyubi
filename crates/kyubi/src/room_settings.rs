@@ -154,6 +154,7 @@ mod tests {
     use kyubi_core::network::EnvFindings;
     use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
     use kyubi_matrix::account::room_settings::RoomChange;
+    use kyubi_matrix::account::rows::RoomKey;
     use kyubi_settings::schema::FileFormat;
     use kyubi_settings::store::{AccountInfo, Options};
     use serde_json::{Value, json};
@@ -163,6 +164,45 @@ mod tests {
 
     const ACCT: &str = "acct-00000000-0000-4000-8000-0000000000e1";
     const KEY: &str = "privacy.receipts.public";
+
+    /// A store over a new directory, which knows the account.
+    fn store(name: &str) -> (Settings, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("kyubi-{name}-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the config directory");
+        let mut settings = Settings::load(Options {
+            config: dir.clone(),
+            machine_policy: None,
+            env: EnvFindings {
+                whonix_workstation_file: false,
+                whonix_marker_file: false,
+                tails_version_file: false,
+                tor_socks_vars: false,
+            },
+            new_file_format: FileFormat::Jsonc,
+        })
+        .expect("the store loads");
+        settings.set_account(
+            ACCT,
+            AccountInfo {
+                profile: "default".to_owned(),
+                network: NetworkPolicy::Direct,
+            },
+        );
+        (settings, dir)
+    }
+
+    fn facts() -> Facts {
+        Facts {
+            direct: false,
+            encrypted: true,
+            join_rule: JoinRule::Invite,
+            membership: Membership::Join,
+            low_priority: false,
+            favourite: false,
+            thread: false,
+        }
+    }
 
     fn give(settings: &mut Settings, rooms: RoomsRead) {
         let (taken, mut answer) = oneshot::channel();
@@ -197,15 +237,7 @@ mod tests {
         let lookup = RoomLookup {
             account: ACCT.to_owned(),
             room_id: Some(room.try_into().expect("a room ID")),
-            facts: Facts {
-                direct: false,
-                encrypted: true,
-                join_rule: JoinRule::Invite,
-                membership: Membership::Join,
-                low_priority: false,
-                favourite: false,
-                thread: false,
-            },
+            facts: facts(),
             graph: SpaceGraph { rooms: Vec::new() },
             keys: vec![KEY.to_owned()],
             reply,
@@ -217,28 +249,7 @@ mod tests {
     /// once the actor gives it back; a lost file refuses it.
     #[test]
     fn a_change_applies_once_it_is_given_back() {
-        let dir = std::env::temp_dir().join(format!("kyubi-serve-rooms-{}", std::process::id()));
-        let _clean = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("the config directory");
-        let mut settings = Settings::load(Options {
-            config: dir.clone(),
-            machine_policy: None,
-            env: EnvFindings {
-                whonix_workstation_file: false,
-                whonix_marker_file: false,
-                tails_version_file: false,
-                tor_socks_vars: false,
-            },
-            new_file_format: FileFormat::Jsonc,
-        })
-        .expect("the store loads");
-        settings.set_account(
-            ACCT,
-            AccountInfo {
-                profile: "default".to_owned(),
-                network: NetworkPolicy::Direct,
-            },
-        );
+        let (mut settings, dir) = store("serve-rooms");
         edited(&settings, &to(Some(json!(true)))).expect_err("not given");
         give(&mut settings, RoomsRead::Missing);
         let without = look(&settings, "!one:example.org");
@@ -262,6 +273,63 @@ mod tests {
         );
         give(&mut settings, RoomsRead::Unread);
         edited(&settings, &to(Some(json!(true)))).expect_err("lost");
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A room and a space of one ID are reported and reset apart: the report
+    /// goes to the asker's room key, and a reset takes away what that one
+    /// sets and nothing of the other.
+    #[gpui::test]
+    fn a_report_and_a_reset_are_of_the_one_asked_for(cx: &mut gpui::TestAppContext) {
+        let (mut settings, dir) = store("report-rooms");
+        let one = |space, kind| RoomEdit {
+            space,
+            kind,
+            ..to(Some(json!(true)))
+        };
+        let set = || {
+            RoomEditKind::Change(vec![RoomChange {
+                key: KEY.to_owned(),
+                value: Some(json!(true)),
+            }])
+        };
+        give(&mut settings, RoomsRead::Missing);
+        for space in [false, true] {
+            let text = edited(&settings, &one(space, set())).expect("allowed");
+            give(&mut settings, RoomsRead::Text(text));
+        }
+        let own = |settings: Settings, cx: &mut gpui::TestAppContext| {
+            cx.update(|cx| {
+                cx.set_global(SettingsGlobal(settings));
+                let own = [false, true].map(|space| {
+                    let (reported, _answer) = oneshot::channel();
+                    let request = RoomReportRequest {
+                        account: ACCT.to_owned(),
+                        room: RoomKey(u64::from(space)),
+                        room_id: "!one:example.org".try_into().expect("a room ID"),
+                        space,
+                        facts: facts(),
+                        graph: SpaceGraph { rooms: Vec::new() },
+                        reported,
+                    };
+                    report(&request, cx).expect("a report");
+                    let made = cx.global::<RoomReports>().get(ACCT, request.room);
+                    let made = made.expect("under its key");
+                    assert_eq!(made.space, space);
+                    made.settings[KEY].own.clone()
+                });
+                (own, cx.remove_global::<SettingsGlobal>().0)
+            })
+        };
+        let (both, mut settings) = own(settings, cx);
+        assert_eq!(both, [Some(json!(true)), Some(json!(true))]);
+        let text = edited(&settings, &one(true, RoomEditKind::Clear)).expect("cleared");
+        give(&mut settings, RoomsRead::Text(text));
+        let (left, mut settings) = own(settings, cx);
+        assert_eq!(left, [Some(json!(true)), None]);
+        let text = edited(&settings, &one(false, RoomEditKind::Clear)).expect("cleared");
+        give(&mut settings, RoomsRead::Text(text));
+        assert_eq!(own(settings, cx).0, [None, None]);
         let _removed = std::fs::remove_dir_all(&dir);
     }
 }

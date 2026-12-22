@@ -3342,13 +3342,13 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &room_settings::actions::ConfirmReset, _, cx| {
-                    this.answer_room_reset(true, cx);
+                cx.listener(|this, _: &room_settings::actions::ConfirmReset, w, cx| {
+                    this.answer_room_reset(true, w, cx);
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &room_settings::actions::CancelReset, _, cx| {
-                    this.answer_room_reset(false, cx);
+                cx.listener(|this, _: &room_settings::actions::CancelReset, w, cx| {
+                    this.answer_room_reset(false, w, cx);
                 }),
             )
             .on_action(cx.listener(|this, a: &settings_editor::Select, w, cx| {

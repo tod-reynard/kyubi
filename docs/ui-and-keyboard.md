@@ -2137,13 +2137,15 @@ room by its `RoomKey` only: the account's actor has the store report the
 room's settings (`Command::ReportRoomSettings`) and makes each change
 (`Command::ChangeRoomSettings`), and neither the report nor the panel
 holds a room ID. While a change is being saved, a second one is refused.
-The report is made again whenever the settings change. An editor of a
-room is restored with the session, like its members panel.
+A value field stays open until its change is made, so a refusal loses
+nothing. The report is made again whenever the settings change. An
+editor of a room is restored with the session, like its members panel.
 
 "Reset settings" opens that editor, so that what would go is in view,
 and asks there (`kyubi.panel.settings.<p>.reset`, with `.confirm` and
 `.cancel`; context `SettingsEditor` with `resetting`). It cannot be
-undone.
+undone. Where an old plain table of the account's settings file still
+sets something for the room, the editor says so.
 
 The row menu, condition-block targets, the lock file, fan-out and the
 confirmation for security-ordered settings are not built (TODO.md).

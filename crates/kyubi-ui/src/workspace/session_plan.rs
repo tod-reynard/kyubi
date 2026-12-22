@@ -504,6 +504,7 @@ mod tests {
             RoomView::Members,
             RoomView::ThreadList,
             RoomView::Thread,
+            RoomView::Settings,
         ] {
             assert_eq!(revive_plan(view, false, Some(true)), Revive::Close);
             assert_eq!(revive_plan(view, true, Some(true)), Revive::Show);

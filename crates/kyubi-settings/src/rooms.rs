@@ -59,6 +59,22 @@ pub struct RoomReport {
     pub settings: BTreeMap<&'static str, RoomSetting>,
 }
 
+impl RoomSetting {
+    /// Whether only an old plain table of the account's settings file sets it
+    /// there, which no edit of the sealed file changes.
+    pub fn in_file(&self) -> bool {
+        self.layer.is_some() && self.own.is_none()
+    }
+}
+
+impl RoomReport {
+    /// Whether an old plain table of the account's settings file sets
+    /// something there that the sealed file does not.
+    pub fn in_file(&self) -> bool {
+        self.settings.values().any(RoomSetting::in_file)
+    }
+}
+
 /// The text of a sealed file that holds nothing.
 const EMPTY: &str = "{\n}\n";
 

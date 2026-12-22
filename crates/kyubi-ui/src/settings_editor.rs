@@ -40,8 +40,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    Action, App, BorrowAppContext as _, Entity, FocusHandle, Focusable as _, ListAlignment,
-    ListState, ScrollHandle, Subscription, Window, px,
+    Action, App, BorrowAppContext as _, Entity, EntityId, FocusHandle, Focusable as _,
+    ListAlignment, ListState, ScrollHandle, Subscription, Window, px,
 };
 use gpui_base::input::InputState;
 use kyubi_core::members::selection_after;
@@ -1075,9 +1075,12 @@ pub struct EditorState {
     reveal: Cell<Reveal>,
     /// The scroll of the list of sections.
     sections: ScrollHandle,
-    /// Whether a change waits for the account, which refuses another one
-    /// until the row shows what the first did.
-    saving: bool,
+    /// The change that waits for the account, by the value field it was
+    /// typed in ([`Self::opened`]). Another one is refused until the row
+    /// shows what the first did.
+    saving: Option<u64>,
+    /// How many times the value field was opened.
+    opened: u64,
     /// Whether it asks before a room loses its own settings
     /// (`room::ResetSettings`).
     pub resetting: bool,
@@ -1124,24 +1127,44 @@ impl EditorState {
             items: RefCell::default(),
             reveal: Cell::default(),
             sections: ScrollHandle::new(),
-            saving: false,
+            saving: None,
+            opened: 0,
             resetting: false,
             _searching: searching,
         }
     }
 
+    /// What tells this editor from another that later has its panel's
+    /// number.
+    pub fn id(&self) -> EntityId {
+        self.input.entity_id()
+    }
+
     /// A change goes to the account: false while another one is still out.
+    /// A value field stays open until it is made, so that a refusal does not
+    /// lose what was typed.
     pub fn save(&mut self) -> bool {
-        self.mode = Mode::Rows;
-        !std::mem::replace(&mut self.saving, true)
+        if self.saving.is_some() {
+            return false;
+        }
+        self.saving = Some(self.opened);
+        if !self.editing() {
+            self.mode = Mode::Rows;
+        }
+        true
     }
 
     /// The account answered a change: it was made, and the editor says
     /// `saved`, or it was not, for the reason given.
     pub fn answered(&mut self, saved: Message, answer: Result<(), String>) {
-        self.saving = false;
+        let from = self.saving.take();
         match answer {
-            Ok(()) => self.message = Some(saved),
+            Ok(()) => {
+                if self.editing() && from == Some(self.opened) {
+                    self.mode = Mode::Rows;
+                }
+                self.message = Some(saved);
+            }
             Err(why) => self.fail(saved.key, why),
         }
     }
@@ -1393,6 +1416,7 @@ pub fn act(
                 shape => {
                     let text = shape.edit_text(&row.current);
                     state.mode = Mode::Field;
+                    state.opened += 1;
                     state.input.update(cx, |input, cx| {
                         input.set_value(text, window, cx);
                         input.select_all(window, cx);
@@ -1446,9 +1470,21 @@ pub fn act(
             };
             state.select(Some(row.key));
             let Some(target) = row.reset_in.and_then(|i| targets.get(i)) else {
+                let in_file = match subject {
+                    Subject::Room(report) => report
+                        .settings
+                        .get(row.key)
+                        .is_some_and(RoomSetting::in_file),
+                    _ => false,
+                };
+                let title = &row.title;
                 state.message = Some(Message {
                     error: false,
-                    text: format!("{} is not set here", row.title),
+                    text: if in_file {
+                        format!("{title} is set in the account's settings file, not here")
+                    } else {
+                        format!("{title} is not set here")
+                    },
                     key: Some(row.key),
                 });
                 return Outcome::default();

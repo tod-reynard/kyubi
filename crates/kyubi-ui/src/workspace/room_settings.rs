@@ -21,8 +21,8 @@
 use std::collections::BTreeSet;
 
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, Context, EntityId, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Role, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::room_settings::{Discarded, RoomSettingsError};
@@ -33,7 +33,7 @@ use tokio::sync::oneshot;
 use super::status::StatusLine;
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
-use crate::settings_editor::{Message, RoomWrite, STILL_SAVING};
+use crate::settings_editor::{EditorState, Message, RoomWrite, STILL_SAVING, Subject};
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
@@ -83,6 +83,12 @@ pub mod actions {
 /// The question before a room or a space loses its own settings.
 const RESET_ASK: &str = "Reset everything that is set for it alone? Other settings then decide, \
                          such as this account's. This cannot be undone.";
+
+/// Said once a room or a space lost its own settings.
+const RESET: &str = "Reset: nothing is set for it alone";
+
+/// Said instead where an old plain table still names the room.
+const RESET_IN_FILE: &str = "Reset. The account's settings file still sets some settings for it";
 
 /// Said when an account's sealed room settings, or a part of them, are lost.
 const LOST: &str = "An account's room settings could not all be read, so the safest values are \
@@ -164,11 +170,14 @@ impl Workspace {
         let SettingsOf::Room(account, room) = of else {
             return;
         };
+        let Some(asker) = self.editors.get(&panel).map(EditorState::id) else {
+            return;
+        };
         let answer = self.ask_room(account, |done| Command::ReportRoomSettings { room, done });
         cx.spawn(async move |this, cx| {
             let answer = in_words(answer.await);
             let _updated = this.update(cx, |ws, cx| {
-                if let (Err(why), Some(editor)) = (answer, ws.editors.get_mut(&panel)) {
+                if let (Err(why), Some(editor)) = (answer, ws.asker(panel, asker)) {
                     editor.fail(None, why);
                 }
                 ws.data_revision += 1;
@@ -176,6 +185,12 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// The editor that asked an account something, unless it closed since:
+    /// its panel's number may be another editor's by now.
+    fn asker(&mut self, panel: u64, asker: EntityId) -> Option<&mut EditorState> {
+        self.editors.get_mut(&panel).filter(|e| e.id() == asker)
     }
 
     /// The settings changed: what the open editors of rooms list is asked
@@ -190,7 +205,7 @@ impl Workspace {
         }
     }
 
-    /// Drops the reports of rooms whose editor is closed.
+    /// Drops the reports of rooms that no editor shows.
     pub(super) fn drop_reports(&self, cx: &mut Context<'_, Self>) {
         if !cx.has_global::<RoomReports>() {
             return;
@@ -199,6 +214,7 @@ impl Workspace {
             .layout
             .panels()
             .into_iter()
+            .filter(|panel| self.editors.contains_key(&panel.raw()))
             .filter_map(|panel| match self.panel_kind(panel) {
                 PanelKind::Settings(SettingsOf::Room(a, room)) => {
                     self.accounts.get(a).map(|m| (m.acct.to_string(), room))
@@ -234,6 +250,7 @@ impl Workspace {
         account: usize,
         room: RoomKey,
         asked: RoomWrite,
+        window: &Window,
         cx: &mut Context<'_, Self>,
     ) {
         let RoomWrite { change, saved } = asked;
@@ -242,19 +259,25 @@ impl Workspace {
             changes: vec![change],
             done,
         });
-        Self::once_changed(panel, account, room, saved, changed, cx);
+        self.once_changed(panel, (account, room), |_| saved, changed, window, cx);
     }
 
-    /// Says how a change ended, once the editor lists what it did.
+    /// Says how a change ended, once the editor lists what it did: `saved`
+    /// is told whether the account's settings file still sets something for
+    /// the room.
     fn once_changed(
+        &self,
         panel: u64,
-        account: usize,
-        room: RoomKey,
-        saved: Message,
+        (account, room): (usize, RoomKey),
+        saved: impl FnOnce(bool) -> Message + 'static,
         changed: Answer,
+        window: &Window,
         cx: &mut Context<'_, Self>,
     ) {
-        cx.spawn(async move |this, cx| {
+        let Some(asker) = self.editors.get(&panel).map(EditorState::id) else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
             let answer = in_words(changed.await);
             let report = this.update(cx, |ws, _| {
                 ws.ask_room(account, |done| Command::ReportRoomSettings { room, done })
@@ -264,9 +287,13 @@ impl Workspace {
                 // change is made all the same.
                 let _reported = report.await;
             }
-            let _updated = this.update(cx, |ws, cx| {
-                if let Some(editor) = ws.editors.get_mut(&panel) {
-                    editor.answered(saved, answer);
+            let _updated = this.update_in(cx, |ws, window, cx| {
+                let subject = ws.subject(SettingsOf::Room(account, room), cx);
+                let in_file = matches!(subject, Ok(Subject::Room(report)) if report.in_file());
+                if let Some(editor) = ws.asker(panel, asker) {
+                    editor.answered(saved(in_file), answer);
+                    // The value field may have closed.
+                    ws.sync_focus_from(panel, window, cx);
                 }
                 ws.data_revision += 1;
                 cx.notify();
@@ -304,7 +331,12 @@ impl Workspace {
 
     /// `room::ConfirmReset` and `room::CancelReset`: answers the focused
     /// settings editor's question.
-    pub(super) fn answer_room_reset(&mut self, yes: bool, cx: &mut Context<'_, Self>) {
+    pub(super) fn answer_room_reset(
+        &mut self,
+        yes: bool,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let panel = self.layout.focused_panel();
         let PanelKind::Settings(SettingsOf::Room(account, room)) = self.panel_kind(panel) else {
             return;
@@ -318,13 +350,13 @@ impl Workspace {
         if yes && !editor.save() {
             editor.fail(None, STILL_SAVING);
         } else if yes {
-            let saved = Message {
+            let saved = |in_file| Message {
                 error: false,
-                text: "Reset: nothing is set for it alone".to_owned(),
+                text: if in_file { RESET_IN_FILE } else { RESET }.to_owned(),
                 key: None,
             };
             let reset = self.ask_room(account, |done| Command::ResetRoomSettings { room, done });
-            Self::once_changed(panel.raw(), account, room, saved, reset, cx);
+            self.once_changed(panel.raw(), (account, room), saved, reset, window, cx);
         }
         self.data_revision += 1;
         cx.notify();
