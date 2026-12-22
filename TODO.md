@@ -6154,23 +6154,6 @@ What M6 built is under Done. What is left of the rules in
       owner would rather keep them, a D-record says so instead.
 
 - [ ] The end-to-end test
-      `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
-      timed out once on Linux "waiting for the incoming request"
-      (landing job 156837694474, 2026-12-21,
-      [check-ledger.md](docs/check-ledger.md)) and passed when landed
-      again unchanged. It failed the same way on 2026-12-22 (landing job
-      157849612959), as the only one of 38.
-      `e2ee::a_second_device_verified_by_the_first_reads_old_messages`
-      timed out the same way (landing job 157146473802, 2026-12-21),
-      "waiting for the request at the first device". The cause is not
-      known: the request may reach kyubi's actor later than the test
-      waits (60 s in the second), or not at all. Intended outcome: the
-      cause is shown from the test's logs, and the test waits on the
-      request's arrival rather than a span if that is the cause. Done
-      when the cause is recorded and both tests pass 20 Linux runs in a
-      row.
-
-- [ ] The end-to-end test
       `outage::a_recovered_account_starts_its_delays_over` failed three
       times on Windows landings of changes it cannot reach (2026-12-20
       and 2026-12-21, jobs 156212282895, 156327104355 and 157195324601,
@@ -10020,7 +10003,9 @@ What is left:
       request comes with a new room key (their first event in the DM, or
       the first after a member reload), or who asks from a device new to
       kyubi, is never shown the request, and kyubi gives no sign of it.
-      Found 2026-12-12 as the cause of the flaky T1a test
+      The same holds between the user's own devices, when the asking one
+      has just logged in (seen 2026-12-22, Q247). Found 2026-12-12 as
+      the cause of the flaky T1a test
       `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` (Done),
       from the SDK's source and a traced CI run (Q247). Upstream already
       tracks it: matrix-org/matrix-rust-sdk#7490, #5007, #2896
@@ -10794,6 +10779,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] The end-to-end tests
+      `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
+      and
+      `e2ee::a_second_device_verified_by_the_first_reads_old_messages`
+      timed out at times "waiting for the incoming request", which
+      stopped three landings (jobs 156837694474, 157146473802 and
+      157849612959, [check-ledger.md](docs/check-ledger.md)). The cause,
+      shown from a local run's log on 2026-12-22: matrix-sdk drops a
+      request whose sending device it has not stored yet
+      ([Q247](docs/open-questions.md#waiting-on-upstream)). Both tests
+      now ask again when nothing has arrived after 40 seconds. On
+      2026-12-22, against a local tuwunel on Linux with fourteen runs at
+      a time, 360 runs of the first and 200 of the second all passed;
+      two of each had lost their first request.
 
 - [x] A sender's avatar spans the two lines every message has (the
       owner's request, 2026-12-21): `timeline_view::SENDER_AVATAR` is

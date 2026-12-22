@@ -270,9 +270,11 @@ sites; this section lists what it catches for testing purposes.
   limit per test: reported as slow after each minute and killed after
   twenty, so a test that hangs names itself and ends its job (added
   2026-12-12, after a CI test job ran 1 hour 40 minutes and its log was
-  lost to the cancellation). Since 2026-12-13 (M6 12C) the `e2e`
-  profile, which inherits the rest from `default`, writes a JUnit report
-  for the end-to-end tiers
+  lost to the cancellation). In the end-to-end tiers other than `tor` it
+  is killed after eight (2026-12-22, after a test that hung kept a
+  landing's failure back by a quarter of an hour). Since 2026-12-13 (M6
+  12C) the `e2e` profile, which inherits the rest from `default`, writes
+  a JUnit report for the end-to-end tiers
   ([One command](#a-throwaway-local-homeserver)); the `ci` profile that
   would write one for `just test` is not built.
 - **Layout.** Unit tests in `#[cfg(test)] mod tests` at the bottom of

@@ -6007,6 +6007,15 @@ document in brackets at the end of an entry is the one that raised it.
     L1028), so the message after that comes with a new key, as in the
     first way.
 
+  A request sent to-device, between two devices of one user, is lost in
+  the same way when the asking device has just logged in: the machine
+  ignores it, with the same warning, until the key query that brings the
+  device has returned. *Seen locally, 2026-12-22,* with matrix-sdk
+  0.20.1: in one of 120 runs of the T1a test
+  `sas_verification_between_a_peer_device_and_kyubi_ends_trusted`, the
+  query returned 460 ms after the request; three landings had failed on
+  it or its sibling. Both tests now ask again after 40 seconds.
+
   *Seen in CI:* the T1a test
   `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` timed out
   waiting for the peer's request at 150 seconds in runs 47927032527,
