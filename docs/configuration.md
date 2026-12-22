@@ -474,7 +474,8 @@ inheritance, which VS Code profiles do not offer
 - A cycle, a missing base, or a chain longer than 8 is an error
   diagnostic on the `extends` key. The chain is cut just before the
   repeated, missing or ninth profile, so the profile still applies with
-  the part of the chain that is valid.
+  the part of the chain that is valid. A missing or ninth profile then
+  counts as a layer that [cannot be read](#what-cannot-be-read).
 - [Inspecting a setting](#inspecting-a-setting) names the profile in the
   chain that supplied a value.
 
@@ -1317,7 +1318,8 @@ Each file scope has exactly one file, in one of three formats chosen by
 its extension: `.jsonc`, `.yaml` or `.yml`, `.toml`. If two exist for
 one scope (for example `settings.jsonc` and `settings.toml`), kyubi
 reports an error on both and uses **neither**, since the user's intent
-is unknown. Files kyubi creates use `settings.new_file_format`.
+is unknown; the scope then [cannot be read](#what-cannot-be-read). Files
+kyubi creates use `settings.new_file_format`.
 `kyubi config convert <scope> --to toml` rewrites a scope file in
 another format through the reader and a fresh writer. Comments are not
 carried across formats, and the command says so before it runs.
@@ -1630,10 +1632,10 @@ For each file read:
    records its key span and value span. On a syntax error the file's
    last successful parse in this run stays in effect, so a half-saved
    file does not reset settings. At startup, with no earlier parse, the
-   scope is empty. Either way the error is shown. A parser library that
-   panics on a file instead of returning an error gives a syntax error
-   over the whole file, and the file is handled the same way
-   ([D113](architecture.md#decision-records)).
+   layer [could not be read](#what-cannot-be-read). Either way the error
+   is shown. A parser library that panics on a file instead of returning
+   an error gives a syntax error over the whole file, and the file is
+   handled the same way ([D113](architecture.md#decision-records)).
 2. **Normalise** flat and nested keys into one canonical tree, and build
    a side table from canonical JSON Pointer to source span. Duplicates,
    null, reserved-key misuse and alias room keys are diagnosed here.
@@ -1657,11 +1659,48 @@ For each file read:
    span.
 5. **Deserialise per key** into the content twin, one setting at a time,
    using `serde_path_to_error` for nested values. A key that fails is
-   dropped from that layer and the layers below show through. The file
-   stays partly effective.
+   dropped from that layer. The file stays partly effective.
+
+Where a security-ordered setting is lost on the way, in any of these
+steps but the scope checks, its layer holds the setting's safest value
+instead ([below](#what-cannot-be-read)). The layers below show through
+for every other setting.
 
 Spans are byte ranges. They are converted to 1-based line and column (in
 characters) for display and for the CLI.
+
+### What cannot be read
+
+A layer, or a key of it, that could not be read may have held the
+stricter value. So it counts as holding the safest value of each
+[security-ordered](#safety-orders) setting that it may set and that
+could not be read ([D147](architecture.md#decision-records), proposed).
+The safest value is the least of the setting's safety order: the safe
+value of a boolean, the first variant of an enum and the empty set of an
+allow-list. An order without a least value (`lower`, `higher`,
+`superset`) gives none; no registered setting has one.
+
+| What could not be read | What counts as unreadable |
+|---|---|
+| The file does not parse at the start, is not UTF-8 text, or its top level is not an object | Every setting the file's top-level layer may set |
+| The scope has two files | The same |
+| A room or space table is given twice or is not an object | Every setting that table may set |
+| `rooms` or `spaces` is given twice or is not an object | The same, for every table of that kind |
+| A condition block is given twice or is not an object | Every setting that block may set, while its conditions hold |
+| A key is given twice, is null or fails the schema or its type | That key, in that layer |
+| `extends` is given twice or is not a string, or its chain is cut because the base does not exist or would be the ninth profile | Every setting a profile may set, in a layer below the chain's root |
+
+These are not unreadable: a file that does not exist, a key that names
+no setting, a key its layer may not set, a condition kyubi does not
+know, an `extends` in `default`, and a base that is already in the
+chain. None of them could have been in force.
+
+The layer takes its usual place, so the ordinary rules apply to it. A
+narrower layer that was read overrides a `replace` setting; a
+`tighten-only` setting stays at the safest value; a policy layer pins as
+always, and a policy file that cannot be read pins the safest values.
+`inspect` marks the layer as unreadable, and the settings editor says so
+beside the setting.
 
 ### Diagnostic shape
 

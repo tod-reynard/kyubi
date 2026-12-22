@@ -3976,12 +3976,14 @@ document in brackets at the end of an entry is the one that raised it.
   in a profile directory with two settings files, of which neither is
   used, and one in a base profile that an `extends` chain no longer
   reaches. Recommended: for both, a layer that could not be read counts
-  as the safe value. (b) When `SetWindowDisplayAffinity` fails, or GPUI
-  gives no Win32 handle, the window stays open to capture behind a
-  status-line notice that the next notice replaces, and nothing tries
-  again. A notice that stays, another try, or no message content drawn
-  until the call succeeds? [verification.md, privacy-and-security.md,
-  configuration.md]
+  as the safe value. Being built that way since 2026-12-22, for every
+  security-ordered setting ([D147](architecture.md#decision-records),
+  proposed); (a) stays open until the owner confirms it. (b) When
+  `SetWindowDisplayAffinity` fails, or GPUI gives no Win32 handle, the
+  window stays open to capture behind a status-line notice that the next
+  notice replaces, and nothing tries again. A notice that stays, another
+  try, or no message content drawn until the call succeeds?
+  [verification.md, privacy-and-security.md, configuration.md]
 
 - **Q391. Pending invites: dropping a failed one, a retry that shares
   again, and the cause.** (Raised 2026-12-19 by Fable's second look,
