@@ -42942,3 +42942,125 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   there, is the induction QS-7 needs. The branch that changes `jump`
   (D205) changes `history.rs` above the new code, which stands at the
   file's end.
+
+### 2026-12-22, The quick switcher's order and the places visited, verified
+
+- **Component and properties**:
+  [104. The quick switcher's order](verification.md#104-the-quick-switchers-order),
+  QS-1 to QS-8, and LT-58 of
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  against the spec frozen in `48e2b71d`. Proved: the whole contracts of
+  `switcher_order` and `Layout::visited`, and the seven lemmas the stubs
+  left failing, those of QS-3 to QS-7 and the values of QS-1.
+  `lemma_qs1_what_is_matched_in_values` and
+  `lemma_lt58_what_is_recorded_was_visited_last` verified before with
+  their empty bodies and are unchanged. Not proved: none. The body of
+  `keys::best_total` (KT-9, KT-11, component 15) was rewritten for speed
+  and proved again; its contract, and that of `rank`, are as they were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D370 (Claude Code harness), at a reasoning-effort
+    setting of 8. No switch of model; no subagent was started; no
+    escalation to the specifier. An earlier prover was stopped by a
+    usage limit before it changed anything.
+
+- **Size**: counted as the non-blank, non-comment lines the diff against
+  `48e2b71d` adds. `switcher.rs`, 943: exec, 175 by a script (the body
+  of `switcher_order` and ten private helpers, without contracts,
+  invariants and ghost code), and proof, 768 (specification functions
+  and lemmas, private, the contracts and invariants, and the bodies of
+  the seven public lemmas), a ratio of about 4.4 to 1. `history.rs`, 16,
+  half of them exec. `keys.rs`, 100, the rewritten scorer with its
+  invariants and one lemma. Of `switcher.rs` and `history.rs` the diff
+  removes only the stubs' lines and an import.
+
+- **Effort**: one session, about an hour, with Verus in the session's
+  own container and not on CI. Both exec bodies were written first. Of
+  the runs with proofs, two failed and the third passed. (1) The module
+  `switcher`, 40 verified and 2 errors: `merged` lacked the bound that
+  keeps the sum of its two lengths in a `usize`, and
+  `lemma_qs4_the_base_order_in_values` met the resource limit, until its
+  front became a lemma of its own. (2) `keys`, two functions: the
+  relation between a cell and the table did not say that a total is not
+  negative. (3) `keys`, 54 verified, 0 errors. Then a scripted trim of
+  `switcher.rs` with the `verus` binary, each hint taken out in turn and
+  left out where the module still verified: one round, 17 min, 91 of 172
+  hints out. The module alone: 43 verified, 5.2 million rlimit units,
+  1.5 s in the solver; the largest function,
+  `lemma_qs1_a_sigil_in_values`, 1.3 million. The last run, the whole
+  crate with `--no-cheating` and `--check-toolchain`: 5,561 verified, 0
+  errors. Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and the
+  API scan passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: the component's row in verification.md's
+  *Property tests in the shell*, kept by the session that builds the
+  shell's side. Before the proof, a program outside the tree, not
+  committed, compared the body with an order the prover wrote with the
+  standard library's sort, on 200,000 seeded inputs of up to eight
+  places; they agreed every time. It is no second check, as the prover
+  knew the specification.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. vstd's `slice_subrange` and its
+  specifications of `Vec::with_capacity`, `Vec::push`, `len`,
+  `is_empty`, indexing and assignment to an element carry the exec side.
+
+- **Spec review**: the verus-auditor, Claude Fable 5.2
+  (`claude-fable-5-2`), audited the frozen spec on 2026-12-22, before
+  the proof (D89). It found nothing wrong and nothing weak, and had
+  three doubts, all answered:
+  - after a jump back in the jump list, "the latest first" is not the
+    place left last: accepted as it is, and D370 says so;
+  - the new-tab panel must pass the whole list and filter the answer, so
+    that the indices agree: the shell does that;
+  - the five in front are five besides `here`: accepted, and D370 says
+    so.
+
+  The prover changed no specification function of the component, no
+  `requires`, no `ensures` and no public signature, and found no
+  statement false or unprovable. No slip or misreading was noticed that
+  the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 104 lists under *Not proved*.
+
+- **Notes**: the plan of the proof. A `Stand` holds what decides where a
+  place stands, as numbers, and `spec_leads` compares two; for the
+  stands of two places that is `spec_stands_before`
+  (`lemma_leads_is_stands_before`), and of two stands one always leads,
+  so the merge sort, with the invariants of `log_order`'s, gives the
+  strict order. `keys::rank` was not asked twice, as the entry above
+  proposes: it would need a copy of every name and of all words in the
+  base order at each keystroke. `lemma_the_front_stands_first` says that
+  the answer starts with the front when nothing is matched; the lemmas
+  of QS-3 and QS-4 and the clause on going back and forth rest on it.
+  `lemma_found_since` ties the front to the count of
+  `spec_others_since`, by induction from the last visit back.
+  - Cost, in a release build on the session's container, 5,000 places
+    with random names of 20 code points and words of 60, from an
+    alphabet of 13: 0.4 ms with nothing typed, and at most 2.8 ms with
+    one to ten code points typed. With `best_total` as it was the
+    slowest of these took 34 ms, which is why it changed: a pass over
+    the entry now refuses what does not match before a table is made,
+    and the table is two rows written in place, of a number a cell in
+    place of an `Option`.
+  - `best_total` and `lemma_strictly_ordered_lists_agree` of `keys` are
+    `pub(crate)` now.
