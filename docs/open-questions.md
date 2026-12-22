@@ -2786,6 +2786,14 @@ document in brackets at the end of an entry is the one that raised it.
   names) (k) Is "the centre's first group" of a saved layout the first
   in its node table, as today, or the first in reading order? (L2-12)
 
+  *Proposed 2026-12-22* for (c), in D205 and specified (LT-35): yes,
+  unless that entry is still in front in some tab group, and a closed
+  room then takes the preview's place. To confirm with it: an entry in
+  front in another split, a collapsed group, behind a zoom or in a
+  hidden dock counts as in front, so back passes it over; a preview in a
+  centre group that has never had focus is not replaced; and with two
+  navigators a room may come back as the other one's preview.
+
   [TODO.md, the layout in the shell]
 
 - **Q334. Logs and Matrix IDs.** From the audit of 2026-12-16

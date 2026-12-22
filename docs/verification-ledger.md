@@ -41242,6 +41242,150 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   LR-10's statement is unchanged. The five values that hold no secret
   are read off `lemma_no_secret`, which asks where `ac` and `au` stand.
 
+### 2026-12-22, Workspace and layout tree (where back leads, D205), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-35 amended for the two proposed rules about back of
+  [D205](architecture.md#decision-records): back goes to the current
+  entry while no tab group has it in front, and an entry that no panel
+  shows takes a preview's place. Specified and frozen; not audited, not
+  proved. `jump` was proved before (2026-11-30) and is not now.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  Claude Code subagent in a cloud container, delegated by the session
+  that writes the shell's side, in its tree. The system turns of the
+  session gave a reasoning-effort setting of 8. No switch of model.
+  Prover: not yet.
+
+- **Size**: `layout/open.rs`: seven specification functions new
+  (`in_front`, `replaceable_preview`, `holds_a_preview`, `jump_place`,
+  `jump_plan`, `preview_taken_post`, `jump_post`). `layout/history.rs`:
+  `jump_to` changed, `jump_contract` new, `jump`'s `ensures` and
+  documentation changed. `layout/props.rs`:
+  `lemma_lt35_jump_moves_one_step` restated as
+  `lemma_lt35_jump_moves_at_most_one_step`, eight lemmas new.
+  `summon_plan`, `summon_post`, `made_post` and `jumped` are unchanged,
+  so `reopen_closed`, the loaders and the profile lemmas are too. Lines
+  are for the prover's entry to count.
+
+- **Effort**: one session, begun about 08:40 UTC. Nothing compiled on
+  the machine (D93); the drafts ran on CI (`on-ci.yml`), as patches in
+  the run's command. Run 51014600304, the spec with empty lemma bodies:
+  every statement was read, clippy passed on `kyubi-core` without Verus,
+  and the gate answered 5316 verified and 7 errors, `jump` and six of
+  the new lemmas, nothing else. Run 51016363877, the same spec with
+  proof bodies written only to see whether the statements are true: 5324
+  verified and 1 error, `jump`. So every lemma above is provable as it
+  stands. Those bodies are not in the frozen commit: the proof is the
+  prover's.
+
+- **Exec bugs a failed proof exposed**: none. The body met its old
+  contract; D205 changed the rule.
+
+- **Exec changed with the spec**: none. `jump` keeps the body of the old
+  rule, which fails its new contract, in place of a stub, as the changed
+  bodies of 2026-12-19 did.
+
+- **Second statements**: the first rule (`jump_to`, over `in_front`,
+  which speaks of tab groups):
+  `lemma_lt35_back_leads_to_the_room_last_looked_at` and
+  `lemma_lt35_back_passes_the_room_in_front`, both over panels, for the
+  one-entry list too; `lemma_lt35_back_again_goes_one_further`,
+  relational: after any jump the next back is one entry further;
+  `lemma_lt35_jump_moves_at_most_one_step`. The second rule (`jump_post`
+  over `jump_place`):
+  `lemma_lt35_a_closed_room_comes_back_as_the_preview`, over tab indices
+  and positions in `mru`, with the mark, the tab count, the other panels
+  and the docks; `lemma_lt35_without_a_preview_a_closed_room_is_a_tab`;
+  `lemma_lt35_an_open_room_is_only_focused`; and
+  `lemma_lt35_a_jump_is_a_preview_open_and_a_focus`, relational, against
+  `open_post` (LT-20). Both rules: `lemma_lt35_back_from_the_settings`,
+  D205's example in values, with the closed list, the undo entry and the
+  next back.
+
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Misreadings, each applied to the exec body and the specification
+  function together: (1) the old rule, back always takes the entry
+  before the current one:
+  `lemma_lt35_back_leads_to_the_room_last_looked_at` and the settings
+  example. (2) Back asks whether the *focused* panel shows the current
+  entry, not whether any group has it in front:
+  `lemma_lt35_back_passes_the_room_in_front`. (3) Back asks whether any
+  panel shows the current entry (`found`), so an entry behind another
+  tab is passed over:
+  `lemma_lt35_back_leads_to_the_room_last_looked_at`. (4) Back never
+  moves past the current entry when focus is elsewhere, or always
+  returns `jump_at`: `lemma_lt35_back_again_goes_one_further`. (5) The
+  rule holds only with two entries (`jump_at >= 2`):
+  `lemma_lt35_back_leads_to_the_room_last_looked_at` at `jump_at == 1`.
+  (6) Forward also stays at an entry that is not in front:
+  `lemma_lt35_jump_moves_at_most_one_step`. (7) The panel made has no
+  mark, or the mark `Thread`:
+  `lemma_lt35_a_closed_room_comes_back_as_the_preview`. (8) The preview
+  taken is the one of the centre's first group in reading order, or the
+  last in `mru`, or the last tab: the same lemma, whose `k` and `i` are
+  the first. (9) Only the most recent centre group is searched, not the
+  most recent that holds a preview: the same lemma at `k > 0`. (10) A
+  preview in a dock is taken too, or a thread panel is taken for a
+  preview: `lemma_lt35_without_a_preview_a_closed_room_is_a_tab`. (11)
+  The preview's place is taken also by a context that is open:
+  `lemma_lt35_an_open_room_is_only_focused`. (12) Focus stays where it
+  was, as for a preview open:
+  `lemma_lt35_a_closed_room_comes_back_as_the_preview`. Slips, in the
+  exec body only: (13) the new panel becomes a tab after the preview,
+  which stays; (14) the replaced preview is not recorded in `closed`;
+  (15) no undo entry is pushed, or `redo` is kept; (16) the search for a
+  preview looks at the active tab of each group alone; (17) `in_front`'s
+  search leaves out groups of docks; (18) `Exhausted` is answered for an
+  entry that is open. Each fails `jump`'s `ensures`. Trivial bodies:
+  always `None` fails wherever `jump_to` is some; always `Exhausted`
+  fails but for a spent counter; focusing nothing and answering a panel
+  fails `jump_post`.
+
+- **Second check**: missing for the amended rule. The layout row of
+  verification.md's *Property tests in the shell* says what is owed, and
+  [TODO.md](../TODO.md) has the item, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked it against D205, D99, D110 and
+  D17, ui-and-keyboard.md (the row of `jump`, Preview panels, Where an
+  open lands), WF-8, WF-10 and WF-12, and the one caller,
+  `Workspace::jump` and `bring_back` in
+  `kyubi-ui/src/workspace/history.rs`: it relies on `None` for "no panel
+  that way", on the returned panel being new exactly when it was not
+  among the panels before, and on nothing changed when refused; each is
+  in the contract. Checked besides: `open` of kind `Preview` from the
+  taken preview's opener always lands in that preview's own place, since
+  WF-12 gives an opener one preview, a preview taken here stands in the
+  centre, which `allowed_region` always allows, and its opener is
+  another panel; it is a lemma and not the contract, which says what the
+  arrangement is without an intermediate one. The readings are in
+  verification.md under *Readings*; three are put to the owner in
+  [Q333](open-questions.md#for-the-user) (c), which D205 answers as a
+  proposal. Not yet audited: the audit by the verus-auditor (D89) is
+  owed before the proof. Not reviewed by a person. The component is not
+  on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `jump` and the lemmas named above, until the
+  prover is done.
+
+- **Notes**: the profile argument of LT-51 (a jump brings back only what
+  the workspace named) holds as before: the preview a jump replaces was
+  named by the arrangement.
+
 ### 2026-12-21, Docks and the centre's edits, not verified
 
 - **Component and properties**:

@@ -743,6 +743,119 @@ pub open spec fn summon_post(
     }
 }
 
+/// LT-35 (D205): some tab group has context `key` in front: its active tab
+/// shows it. Any tab group counts, focused or not and in any region.
+pub open spec fn in_front(m: LayoutModel, key: ContextKey) -> bool {
+    exists|g: NodeId| #[trigger]
+        m.is_group(g) && m.info[m.tabs(g)[m.nodes[g].kind->active as int]].facts.context == key
+}
+
+/// LT-35 (D205): the panels whose place a jump may take: the previews.
+/// Whose preview it is does not matter, only that its opener is another
+/// panel, which therefore stays when the preview goes.
+pub open spec fn replaceable_preview(m: LayoutModel) -> spec_fn(PanelId) -> bool {
+    |p: PanelId|
+        m.info.contains_key(p) && match m.info[p].opened_by {
+            Some((opener, OpenedAs::Preview)) => opener != p,
+            _ => false,
+        }
+}
+
+/// The centre's tab groups that hold a preview.
+pub open spec fn holds_a_preview(m: LayoutModel) -> spec_fn(NodeId) -> bool {
+    |g: NodeId|
+        m.is_group(g) && m.nodes[g].region is Centre && first_such(
+            m.tabs(g),
+            replaceable_preview(m),
+        ) is Some
+}
+
+/// LT-35 (D205): the panel whose place a jump to context `key` takes, if it
+/// takes one. A context that is open takes none: its panel is focused. A
+/// context that no panel shows takes the place of the first preview tab of
+/// the centre group that had focus last among those that hold one.
+pub open spec fn jump_place(m: LayoutModel, key: ContextKey) -> Option<PanelId> {
+    if found(m, key) is Some {
+        None
+    } else {
+        match first_such(m.mru, holds_a_preview(m)) {
+            Some(g) => first_such(m.tabs(g), replaceable_preview(m)),
+            None => None,
+        }
+    }
+}
+
+/// What a jump to the context of `facts` does (LT-35): it takes the place
+/// [`jump_place`] names, and otherwise brings the context back as
+/// [`summon_plan`] does without a place.
+pub open spec fn jump_plan(m: LayoutModel, facts: PanelFacts) -> OpenPlan {
+    match jump_place(m, facts.context) {
+        Some(u) => OpenPlan::Replace(u),
+        None => summon_plan(m, facts, None),
+    }
+}
+
+/// LT-35 (D205): what a jump that takes the place of preview `u` does. The
+/// fresh panel `p` with `facts` stands in `u`'s tab group at `u`'s tab
+/// index, is the active tab there, and is the preview of the panel `u` was
+/// the preview of. `u` is the only panel that leaves; every other panel
+/// keeps its facts, its group and, while the panel that opened it is there,
+/// its mark; nothing outside the centre changes, and the links are
+/// repaired. The group is focused, and a zoom on another group is cleared.
+pub open spec fn preview_taken_post(
+    m: LayoutModel,
+    m2: LayoutModel,
+    facts: PanelFacts,
+    u: PanelId,
+    p: PanelId,
+    next: nat,
+) -> bool {
+    let g = m.info[u].group;
+    &&& p.spec_raw() == next
+    &&& !m.info.contains_key(p)
+    &&& m2.info.contains_key(p)
+    &&& m2.info[p].facts == facts
+    &&& m2.info[p].opened_by == m.info[u].opened_by
+    &&& placed(m, m2, OpenPlan::Replace(u), p)
+    &&& panels_stay(m, m2)
+    &&& marks_stay(m, m2)
+    &&& same_outside(m, m2, Region::Centre)
+    &&& m2.dock_size == m.dock_size
+    &&& m2.dock_visibility == m.dock_visibility
+    &&& m2.links == repaired_links(m2, m.links, None, None, false)
+    &&& m2.focus == g
+    &&& m2.mru == mru_after(LayoutModel { nodes: m2.nodes, ..m }, g)
+    &&& m2.zoomed == (if m.zoomed == Some(g) {
+        m.zoomed
+    } else {
+        None
+    })
+}
+
+/// What carrying out [`jump_plan`] does and returns (LT-35): the panel that
+/// was focused or made. With no preview to replace it is [`summon_post`]
+/// without a place, so a context that is open is only focused and keeps its
+/// mark, and one that is made has none.
+pub open spec fn jump_post(
+    m: LayoutModel,
+    m2: LayoutModel,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+) -> bool {
+    match jump_place(m, facts.context) {
+        Some(u) => {
+            &&& forall|q: PanelId| #[trigger]
+                m.info.contains_key(q) ==> m.info[q].facts.context != facts.context
+            &&& m.info.contains_key(u)
+            &&& m.panel_region(u) is Centre
+            &&& m2.focused_panel() == p
+            &&& preview_taken_post(m, m2, facts, u, p, next)
+        },
+        None => summon_post(m, m2, facts, None, p, next),
+    }
+}
+
 /// What `open` returns to the public edit: the panel, whether it was made,
 /// and the closed-list entry of a panel it replaced.
 pub(crate) struct OpenOut {
