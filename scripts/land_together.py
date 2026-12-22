@@ -154,7 +154,8 @@ def withdraw(asked: Request) -> None:
     push here names its commit with a `+`, which would overrule the lease."""
     if land.git("push", f"--force-with-lease={asked.ref}:{asked.sha}", "origin", f":{asked.ref}",
            check=False).returncode != 0:
-        land.git("push", f"--force-with-lease={asked.ref}:{asked.sha}", "origin", f"{land.MASTER}:{asked.ref}", check=False)
+        land.git("push", f"--force-with-lease={asked.ref}:{asked.sha}", "origin",
+                 f"{land.MASTER}:{asked.ref}", check=False)
 
 
 def let_go(sha: str) -> None:
@@ -429,9 +430,14 @@ def land_feature(args: argparse.Namespace) -> int:
     land.check_local_master(land.out("rev-parse", land.MASTER), head, branch, status_code=2)
     own = request(args, branch, head)
     known: dict[str, frozenset] = {}
-    alone, run, failed = True, None, {}
+    failed: dict[str, str] = {}
     try:
-        while run := acquire(own, env, head, branch, known):
+        while True:
+            # Until it is in a run again, nobody else depends on this script.
+            alone, run = True, None
+            run = acquire(own, env, head, branch, known)
+            if run is None:
+                break
             alone = not run.batch & {r.who for r in requests() if r.ref != own.ref}
             land.say(f"CI checks {run.sha[:9]} on master {run.base[:9]} in {env['GH_REPO']}")
             failed = {}

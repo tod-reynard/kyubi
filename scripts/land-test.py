@@ -473,6 +473,23 @@ def test_batch_of_others() -> None:
                 status, len(batch), set(box.checked), box.remote("refs/heads/master"), box.git("rev-parse", "master")),
                 (0, 2, {tip}, tip, tip))
 
+    # A conflict that turns up after a batch failed takes the request back.
+    with sandbox() as box:
+        box.commit("mine", b="b\n")
+        box.ask("two", c="c\n")
+        moved = []
+
+        def bad(files: list[str]) -> bool:
+            if "c" in files and not moved:
+                moved.append(1)
+                box.move_master(b="theirs\n")
+            return "c" in files
+
+        box.bad = bad
+        status, _ = box.land()
+        expect("a feature that conflicts after its batch failed waits no longer", (status, box.waiting()),
+               (2, ["t3/two"]))
+
     # A withdrawn landing leaves the run, and its script stops.
     with sandbox() as box:
         box.commit("mine", b="b\n")
