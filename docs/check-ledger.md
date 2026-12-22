@@ -3080,3 +3080,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: all fixed in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `every_view_meets_the_accessibility_contract` on Windows after the log dock grew, wrong expectation
+
+- **Check**: the trial job `gui-windows` of the log table's landing, run
+  51005179167, which blocks nothing.
+- **Change under test**: the log viewer's 16-line dock (D155).
+- **What failed**: the press on `appearance.mode` in the settings panel
+  matched no element.
+- **Cause**: the test opens the log below the settings and then presses
+  a setting. The taller dock leaves the settings too little of the
+  runner's small window to draw that row, and the list draws only the
+  rows in view. Linux's window is larger.
+- **Bug**: none.
+- **Follow-up**: the test closes the bottom dock before it goes on.
+- **Model**: `claude-opus-5-6`, in Claude Code.
