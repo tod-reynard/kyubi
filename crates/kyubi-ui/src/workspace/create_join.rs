@@ -659,7 +659,11 @@ impl Workspace {
             .accounts
             .get(dialog.account)
             .map(|a| id_draw::name_or_id(a.drawn_name(), a.drawn_id().is_some()));
-        let pages = Page::ALL.map(|page| self.render_page_tab(p, page, page == dialog.page));
+        let mut at = 0;
+        let pages = Page::ALL.map(|page| {
+            at += 1;
+            self.render_page_tab(p, page, (at, Page::ALL.len()), page == dialog.page)
+        });
         let what = match dialog.page {
             Page::Room | Page::Space => "Name",
             Page::Address => "Address of a room, a space or a person",
@@ -736,7 +740,13 @@ impl Workspace {
     }
 
     /// One page's tab.
-    fn render_page_tab(&self, p: u64, page: Page, chosen: bool) -> AnyElement {
+    fn render_page_tab(
+        &self,
+        p: u64,
+        page: Page,
+        (at, of): (usize, usize),
+        chosen: bool,
+    ) -> AnyElement {
         let t = &self.tokens;
         let key = page.key();
         div()
@@ -744,6 +754,8 @@ impl Workspace {
             .role(Role::Tab)
             .aria_label(page.title())
             .aria_selected(chosen)
+            .aria_position_in_set(at)
+            .aria_size_of_set(of)
             .pressable(
                 format!("kyubi.panel.navigator.{p}.create_join.page.{key}"),
                 a11y::click_handler(None, Box::new(actions::ShowPage { page })),

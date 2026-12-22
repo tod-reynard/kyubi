@@ -7,7 +7,8 @@
 // text units, so that it follows the interface zoom (D170); a button hides
 // what is behind it from the mouse, since it stands within the bar's drag
 // area; on Linux a button is a target of hint mode (D122), and close quits;
-// no right-to-left order.
+// a screen reader can press one on every system (B348); no right-to-left
+// order.
 
 //! The window's own buttons in the window bar: minimize, maximize or
 //! restore, and close. gpui-component's title bar draws them at a width
@@ -15,7 +16,9 @@
 //! the interface zoom (B123), so kyubi draws its own.
 //!
 //! On Windows the system carries out a press, told by the button's
-//! `WindowControlArea` which one it is; on Linux the button does. macOS
+//! `WindowControlArea` which one it is; on Linux the button does. A screen
+//! reader's press goes to the button on both, since it comes from no place
+//! in the window that Windows could ask about (B348). macOS
 //! draws its own buttons at a size of its own, and so does a Linux window
 //! manager that decorates the window: there is nothing to draw then.
 
@@ -159,15 +162,59 @@ fn button(which: WindowButton, corner: Pixels, window: &Window, cx: &App) -> Any
         .rounded_tr(corner)
         .hover(|d| d.bg(hovered).text_color(text))
         .active(|d| d.bg(pressed).text_color(text))
-        .when(cfg!(target_os = "windows"), |d| d.window_control_area(area))
+        .when(cfg!(target_os = "windows"), |d| {
+            d.window_control_area(area).on_a11y_action(
+                gpui::AccessibleAction::Click,
+                move |_, window, cx| {
+                    press(which, window, cx);
+                },
+            )
+        })
         .when(cfg!(target_os = "linux"), |d| {
-            d.pressable(id, move |_, window, cx| match which {
-                WindowButton::Minimize => window.minimize_window(),
-                WindowButton::Maximize => window.zoom_window(),
-                // Quitting saves the layout; a removed window does not.
-                WindowButton::Close => window.dispatch_action(Box::new(actions::Quit), cx),
-            })
+            d.pressable(id, move |_, window, cx| press(which, window, cx))
         })
         .child(Icon::new(icon).small())
         .into_any_element()
+}
+
+/// Does what a button says.
+fn press(which: WindowButton, window: &mut Window, cx: &mut App) {
+    match which {
+        WindowButton::Minimize => window.minimize_window(),
+        // GPUI's zoom on Windows maximizes and does not take it back.
+        WindowButton::Maximize if window.is_maximized() && restore(window) => {}
+        WindowButton::Maximize => window.zoom_window(),
+        // Quitting saves the layout; a removed window does not.
+        WindowButton::Close => window.dispatch_action(Box::new(actions::Quit), cx),
+    }
+}
+
+/// Gives a maximized window its size back, and whether that was asked of
+/// the system here.
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "ShowWindowAsync on the window kyubi-ui holds (D35)"
+)]
+fn restore(window: &Window) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SW_RESTORE, ShowWindowAsync};
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return false;
+    };
+    let RawWindowHandle::Win32(raw) = handle.as_raw() else {
+        return false;
+    };
+    let hwnd = HWND(raw.hwnd.get() as *mut core::ffi::c_void);
+    // SAFETY: `hwnd` is the live top-level window GPUI created for `window`,
+    // which the borrowed handle keeps alive for this call.
+    unsafe { ShowWindowAsync(hwnd, SW_RESTORE) }.as_bool()
+}
+
+/// GPUI's zoom does it elsewhere.
+#[cfg(not(windows))]
+fn restore(_window: &Window) -> bool {
+    false
 }

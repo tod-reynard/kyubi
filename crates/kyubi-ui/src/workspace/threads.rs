@@ -523,16 +523,34 @@ pub(super) fn badge_text(badge: ThreadBadge) -> String {
         ThreadMark::None => "nothing unread".to_owned(),
         ThreadMark::Quiet => "unread, not counted".to_owned(),
         ThreadMark::Unread => format!("{} unread", badge.count),
-        ThreadMark::Mention => format!("{} unread, {} mentions", badge.count, badge.mentions),
+        ThreadMark::Mention => {
+            format!("{} unread, {}", badge.count, mentions_text(badge.mentions))
+        }
     }
 }
 
 /// A room badge as labels read it: the thread list's and the navigator's.
 pub(super) fn room_badge_text(badge: RoomBadge) -> String {
-    if badge.unread {
-        format!("{} unread, {} mentions", badge.count, badge.mentions)
-    } else {
-        "nothing unread".to_owned()
+    if !badge.unread {
+        return "nothing unread".to_owned();
+    }
+    let mut text = match badge.count {
+        // What is unread there counts for nothing, as in a muted room.
+        0 => "unread".to_owned(),
+        count => format!("{count} unread"),
+    };
+    if badge.mentions > 0 {
+        text.push_str(", ");
+        text.push_str(&mentions_text(badge.mentions));
+    }
+    text
+}
+
+/// How many mentions, in words.
+fn mentions_text(count: u64) -> String {
+    match count {
+        1 => "1 mention".to_owned(),
+        _ => format!("{count} mentions"),
     }
 }
 
@@ -2477,7 +2495,7 @@ impl Workspace {
                     )))
                     .role(Role::ListItem)
                     .aria_label(label)
-                    .aria_selected(is_selected)
+                    .keys_on(is_selected)
                     .aria_position_in_set(at + 1)
                     .aria_size_of_set(count)
                     .selectable(

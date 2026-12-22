@@ -123,6 +123,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["log::SelectRange", "log::SelectNext", "log::SelectPrev"],
     ),
     (
+        "log::SelectField",
+        "absolute select",
+        &["log::NextField", "log::PrevField"],
+    ),
+    (
         "timeline::SelectPinned",
         "absolute select",
         &["timeline::NextPinned", "timeline::PrevPinned"],
