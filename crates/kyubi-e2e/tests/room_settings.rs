@@ -83,6 +83,13 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
             let _gone = lookup.reply.send(values);
         }
         RoomRequest::Given(given) => {
+            settings.set_account(
+                &given.account,
+                AccountInfo {
+                    profile: "default".to_owned(),
+                    network: NetworkPolicy::Direct,
+                },
+            );
             let rooms = match given.rooms {
                 RoomsRead::Missing => RoomsText::Missing,
                 RoomsRead::Text(text) => RoomsText::Text(text.to_string()),
@@ -146,17 +153,6 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
         .await
         .expect("peer-a creates the second room");
 
-    let (lookups, mut served) = RoomSettingsLookups::channel();
-    let mut kyubi = Kyubi::login_full(
-        &fixture,
-        "kyubi-a",
-        "room-settings",
-        kyubi_matrix::account::Threading::Off,
-        Some(lookups),
-    )
-    .await;
-    let acct = kyubi.handle.acct().to_string();
-
     // The settings: the flag on for every room in the application file. It
     // is turned off for the first room below, through the actor.
     let config = std::env::temp_dir().join(format!(
@@ -169,9 +165,11 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
         json!({ FLAG: true }).to_string(),
     )
     .expect("the application file is written");
-    // The store lives on one thread, as it does on the window's.
+    // The store lives on one thread, as it does on the window's. It serves
+    // before the account starts, which waits until the store has taken its
+    // sealed text; that first request names the account.
+    let (lookups, mut served) = RoomSettingsLookups::channel();
     let server_config = config.clone();
-    let server_acct = acct.clone();
     let server = std::thread::spawn(move || {
         let mut settings = Settings::load(Options {
             config: server_config,
@@ -185,17 +183,19 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
             new_file_format: FileFormat::Jsonc,
         })
         .expect("the store loads");
-        settings.set_account(
-            &server_acct,
-            AccountInfo {
-                profile: "default".to_owned(),
-                network: NetworkPolicy::Direct,
-            },
-        );
         while let Some(request) = served.blocking_recv() {
             serve(&mut settings, request);
         }
     });
+
+    let mut kyubi = Kyubi::login_full(
+        &fixture,
+        "kyubi-a",
+        "room-settings",
+        kyubi_matrix::account::Threading::Off,
+        Some(lookups),
+    )
+    .await;
 
     let off = join(&mut kyubi, &off_name).await;
     let on = join(&mut kyubi, &on_name).await;
