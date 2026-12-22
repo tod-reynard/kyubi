@@ -98,6 +98,7 @@ use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 #[cfg(test)]
 mod forward_tests;
 mod gate;
+mod resend;
 mod restart;
 mod session;
 mod state;
@@ -105,6 +106,7 @@ mod state;
 use gate::GateInputs;
 pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
 pub use kyubi_core::sync_restart::RestartBounds;
+use resend::Resend;
 use restart::{Restart, SyncSignal};
 use session::SessionTask;
 pub use state::{AccountState, StateCell, Stepped, state_name};
@@ -654,7 +656,8 @@ pub struct Options {
     pub own_users: Option<ProfileUsers>,
     /// The bounds of the delays before the account's sync starts again
     /// after an error (D107); none, and the core's
-    /// `kyubi_core::sync_restart::RESTART_BOUNDS`. Only a test passes others.
+    /// `kyubi_core::sync_restart::RESTART_BOUNDS`. The send queue's tries
+    /// take the same ones (D320). Only a test passes others.
     pub restart_bounds: Option<RestartBounds>,
 }
 
@@ -1247,6 +1250,12 @@ pub async fn start_prepared(
     let thread_key = Arc::clone(&sessions.key);
 
     let mut tasks: Vec<JoinHandle<()>> = Vec::new();
+    // The send queue's updates are heard from before the first request can
+    // fail. A step of the account's state into `Syncing` asks the command
+    // loop to switch the queue on (D320, `resend`).
+    let send_updates = client.send_queue().subscribe();
+    let (switch_queue, switch_queue_rx) = mpsc::unbounded_channel();
+    let sync_switch_queue = switch_queue.clone();
     // Sync state. A return to running after an error or going offline asks
     // the actor to read the server facts again (features-and-mscs.md, When
     // the gate is re-evaluated). Each report then goes to the command loop,
@@ -1267,6 +1276,9 @@ pub async fn start_prepared(
                 let stepped = sync_state.sync_reported(report);
                 if stepped.refresh_facts {
                     let _asked = sync_recovered.send(());
+                }
+                if stepped.switch_queue {
+                    let _asked = sync_switch_queue.send(());
                 }
                 if !stepped.heard || sync_signals.send(SyncSignal::Report(report)).is_err() {
                     break;
@@ -1289,6 +1301,9 @@ pub async fn start_prepared(
                     let stepped = list_state_cell.responded();
                     if stepped.refresh_facts {
                         let _asked = recovered.send(());
+                    }
+                    if stepped.switch_queue {
+                        let _asked = switch_queue.send(());
                     }
                     if !stepped.heard {
                         break;
@@ -1556,6 +1571,7 @@ pub async fn start_prepared(
             session_task,
             state,
             restart: Restart::new(options.restart_bounds, signals_rx),
+            resend: Resend::new(options.restart_bounds, send_updates, switch_queue_rx),
             tabs,
             commands: commands_rx,
             incoming,
@@ -1639,6 +1655,8 @@ struct Actor {
     state: StateCell,
     /// When the account's sync starts again after an error (D107).
     restart: Restart,
+    /// When the account's send queue is switched on again (D320).
+    resend: Resend,
     /// The account's seat in the key pool, if it is in one.
     seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
@@ -1845,6 +1863,19 @@ async fn serve(mut actor: Actor) {
             () = restart::due(&mut actor.restart.timer) => {
                 actor.restart.timer = None;
                 actor.restart_if_due().await;
+                continue;
+            }
+            report = resend::heard(&mut actor.resend.updates) => {
+                actor.resend.take(report);
+                continue;
+            }
+            Some(()) = actor.resend.asked.recv() => {
+                actor.switch_queue_if_due().await;
+                continue;
+            }
+            () = restart::due(&mut actor.resend.timer) => {
+                actor.resend.timer = None;
+                actor.switch_queue_if_due().await;
                 continue;
             }
             command = actor.commands.recv() => command,

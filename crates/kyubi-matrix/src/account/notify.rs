@@ -727,7 +727,35 @@ mod tests {
         FormattedBody, ImageMessageEventContent, MessageType, TextMessageEventContent,
     };
 
-    use super::html_body;
+    use matrix_sdk::ruma::serde::Raw;
+    use serde_json::json;
+
+    use super::{html_body, thread_root};
+
+    /// Bug B267: the root of a thread reply is read from an event of any
+    /// type, and only from a thread's relation.
+    #[test]
+    fn the_thread_of_a_reply_is_read_whatever_its_type() {
+        let root = |kind: &str, relation: &str| {
+            let event = json!({
+                "type": kind,
+                "content": {
+                    "m.relates_to": { "rel_type": relation, "event_id": "$root:hs.test" },
+                },
+            });
+            thread_root(&Raw::from_json_string(event.to_string()).expect("an event"))
+                .map(|id| id.to_string())
+        };
+        for kind in [
+            "m.room.message",
+            "m.sticker",
+            "org.matrix.msc3381.poll.start",
+            "m.room.encrypted",
+        ] {
+            assert_eq!(root(kind, "m.thread").as_deref(), Some("$root:hs.test"));
+            assert_eq!(root(kind, "m.reference"), None);
+        }
+    }
 
     /// A media message's formatted caption is read as a text message's
     /// formatted body is, so a spoiler in either keeps its `body` out of a

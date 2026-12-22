@@ -23,11 +23,12 @@ use kyubi_core::layout::AcctRef;
 use kyubi_core::notify::{
     AccountCounts, ContentLevel, Delivery, DoNotDisturb, EventFacts, FlaggedAs, ListState, Named,
     Notification, NotifyAnswer, NotifyReads, NotifySession, NotifySettings, Passed, Read,
-    RoomEncryption, Shown, Silence, ThreadReply, account_counts, badge_total, counts_as_encrypted,
-    decide_notification, delivery_for, delivery_of, dnd_holds, muted_as_read, muted_for_badge,
-    posted_text, settings_as_read, thread_rules_apply,
+    RoomEncryption, Shown, Silence, ThreadReply, account_counts, badge_total, body_as_markup,
+    counts_as_encrypted, decide_notification, delivery_for, delivery_of, dnd_holds, muted_as_read,
+    muted_for_badge, posted_text, settings_as_read, thread_rules_apply,
 };
 use kyubi_core::thread_rules::{Subscription, ThreadNotify};
+use proptest::prelude::*;
 
 const BOOLS: [bool; 2] = [false, true];
 const LEVELS: [ContentLevel; 3] = [
@@ -1046,6 +1047,53 @@ fn nt24_the_posted_text_carries_the_room_it_names() {
     }
 }
 
+/// What a reader of the freedesktop.org bodies makes of `markup`: the text,
+/// with the three entities turned back. None for a tag or for an `&` that
+/// starts none of them.
+fn read_markup(markup: &str) -> Option<String> {
+    let mut text = String::new();
+    let mut rest = markup;
+    while let Some(first) = rest.chars().next() {
+        let (read, left) = match first {
+            '<' | '>' => return None,
+            '&' => [("&amp;", '&'), ("&lt;", '<'), ("&gt;", '>')]
+                .into_iter()
+                .find_map(|(entity, meant)| Some((meant, rest.strip_prefix(entity)?)))?,
+            other => (other, rest.strip_prefix(other)?),
+        };
+        text.push(read);
+        rest = left;
+    }
+    Some(text)
+}
+
+/// NT-25 (D321): a body that holds a link, an image or an entity of its own
+/// is posted as text that shows them.
+#[test]
+fn nt25_a_link_in_a_body_is_shown_and_not_made() {
+    for (body, markup) in [
+        ("plain, é 日本", "plain, é 日本"),
+        (
+            "Bob: <a href=\"https://example.org\">here</a>",
+            "Bob: &lt;a href=\"https://example.org\"&gt;here&lt;/a&gt;",
+        ),
+        ("1 < 2 && 3 > 2", "1 &lt; 2 &amp;&amp; 3 &gt; 2"),
+        ("&lt;b&gt;", "&amp;lt;b&amp;gt;"),
+        ("", ""),
+    ] {
+        assert_eq!(body_as_markup(body), markup);
+    }
+}
+
+proptest! {
+    /// NT-25: whatever the body holds, its markup has no tag and no entity
+    /// but the three, and reads as the body.
+    #[test]
+    fn nt25_a_body_reads_as_itself(body in "([&<>;a-z\"é日]|&amp;|&lt;|&gt;|<b>){0,40}") {
+        prop_assert_eq!(read_markup(&body_as_markup(&body)), Some(body));
+    }
+}
+
 // ---- The account actor's facts (`kyubi_matrix::account::notify`), T0 ----
 
 /// Mock-server tests of the facts the actor reports for an event the push
@@ -1200,55 +1248,41 @@ mod facts {
         assert_eq!(facts.own, [facts.sender], "the sender is the user's own");
     }
 
-    /// B267: a sticker, a poll's start and an event that does not decrypt
-    /// are put to the thread rules when they reply in a thread, as a message
-    /// is.
+    /// B267: a reply in a thread that does not decrypt is put to the thread
+    /// rules, as a message is.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_thread_reply_of_any_type_is_put_to_the_thread_rules() {
-        let relation = json!({
-            "rel_type": "m.thread",
-            "event_id": "$root:hs.test",
-        });
-        let sticker = json!({
-            "body": "a fox",
-            "url": "mxc://hs.test/fox",
-            "info": {},
-            "m.relates_to": relation,
-        });
+    async fn a_thread_reply_that_does_not_decrypt_is_put_to_the_thread_rules() {
         let encrypted = json!({
             "algorithm": "m.megolm.v1.aes-sha2",
             "ciphertext": "AwgAEnACgAkLmt6qF84IK++J7UDH2Za1YVchHyprqTqsg2yyOwAtHaZTwyNg37afzg8f3r9IsN9r4RNFg7MaZencUJe4qvELiDiopUjy5wYVDAtqdBzer5bWRD9ldxp1FLgbQvBcjkkywYjCsmsq6+hArELd9oAQZnGKn/qLsK+5uNX3PaWzDRC9wZPQvWYYPCTov3jCwXKTPsLKIiTrcCXDqMvnn8m+T3zF/I2zqxg158tnUwWWIw51UO",
             "device_id": "DEVICE",
             "sender_key": "DeHIg4gwhClxzFYcmNntPNF9YtsdZbmMy8+3kzCMXHA",
             "session_id": "gM8i47Xhu0q52xLfgUXzanCMpLinoyVyH7R58cBuVBU",
-            "m.relates_to": relation,
+            "m.relates_to": { "rel_type": "m.thread", "event_id": "$root:hs.test" },
         });
-        for (kind, content) in [("m.sticker", sticker), ("m.room.encrypted", encrypted)] {
-            let server = MatrixMockServer::new().await;
-            let ids = ProfileIds::default();
-            let threads = ThreadsActive::default();
-            threads.set(true);
-            let (client, mut rx) =
-                account_from(&server, &ids, None, synced(), Some(0), threads).await;
-            let reply: Raw<AnySyncTimelineEvent> = serde_json::from_value(json!({
-                "type": kind,
-                "event_id": "$reply:hs.test",
-                "sender": SENDER,
-                "origin_server_ts": 1_000,
-                "content": content,
-            }))
-            .expect("a raw event");
-            server
-                .sync_room(
-                    &client,
-                    JoinedRoomBuilder::new(room())
-                        .add_state_event(member(OWN, "Me"))
-                        .add_timeline_event(reply),
-                )
-                .await;
-            let facts = next(&mut rx).await.expect("the reply is reported");
-            assert!(facts.thread.is_some(), "{kind} in a thread");
-        }
+        let server = MatrixMockServer::new().await;
+        let ids = ProfileIds::default();
+        let threads = ThreadsActive::default();
+        threads.set(true);
+        let (client, mut rx) = account_from(&server, &ids, None, synced(), Some(0), threads).await;
+        let reply: Raw<AnySyncTimelineEvent> = serde_json::from_value(json!({
+            "type": "m.room.encrypted",
+            "event_id": "$reply:hs.test",
+            "sender": SENDER,
+            "origin_server_ts": 1_000,
+            "content": encrypted,
+        }))
+        .expect("a raw event");
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room())
+                    .add_state_event(member(OWN, "Me"))
+                    .add_timeline_event(reply),
+            )
+            .await;
+        let facts = next(&mut rx).await.expect("the reply is reported");
+        assert!(facts.thread.is_some());
     }
 
     /// [`account`], for a session that started at `started`, with the

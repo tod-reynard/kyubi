@@ -34,6 +34,13 @@ pub const ACCOUNT_SYNC_RESTART_ARMED: &str = "account.sync_restart_armed";
 /// The account's sync was started again; `state` is the account's state
 /// when it was (D107).
 pub const ACCOUNT_SYNC_RESTARTED: &str = "account.sync_restarted";
+/// The core armed a try of the account's kept sends after `ms`
+/// milliseconds; `failures` counts the timers armed since a request was
+/// last sent (D320).
+pub const ACCOUNT_RESEND_ARMED: &str = "account.resend_armed";
+/// Every room's send queue was switched on, which sends what a failure
+/// kept; `state` is the account's state when it was (D320).
+pub const ACCOUNT_SEND_QUEUE_ENABLED: &str = "account.send_queue_enabled";
 /// A refreshed session was written.
 pub const ACCOUNT_SESSION_PERSISTED: &str = "account.session_persisted";
 /// A room's timeline was opened.
@@ -334,6 +341,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_SYNC_RESTARTED,
+        level: "info",
+        fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_RESEND_ARMED,
+        level: "info",
+        fields: &[("ms", "number"), ("failures", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_SEND_QUEUE_ENABLED,
         level: "info",
         fields: &[("state", "string")],
     },

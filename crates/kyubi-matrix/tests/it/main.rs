@@ -91,6 +91,8 @@ mod saved_find;
 mod send;
 #[path = "../send_as.rs"]
 mod send_as;
+#[path = "../send_queue.rs"]
+mod send_queue;
 #[path = "../session_saving.rs"]
 mod session_saving;
 #[path = "../space_edits.rs"]
