@@ -67,7 +67,10 @@ async fn a_read_receipt_goes_only_from_the_focused_panel_at_its_tail() {
     // Public receipts in every room, so the peer sees kyubi-a's.
     let (lookups, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
-        while let Some(lookup) = asked.recv().await {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
             let answer = lookup
                 .keys
                 .iter()

@@ -18,7 +18,16 @@
 //! The room ID reaches the lookup's server and no further: the answer
 //! carries the keys and their values only.
 //!
+//! The account's own values for a room are sealed in its `rooms.enc`
+//! ([D146](../../../docs/architecture.md#decision-records)), whose key only
+//! the actor holds. It gives the store the text when it starts, before any
+//! lookup, and changes it by asking the store for the new text, sealing that
+//! and giving it back ([`SealedRooms`]).
+//!
 //! [`AccountEvent::RoomSettings`]: super::actor::AccountEvent::RoomSettings
+
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
@@ -30,6 +39,11 @@ use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
+use zeroize::Zeroizing;
+
+use crate::log_events;
+use crate::storage::rooms::RoomsRead;
+use crate::storage::{self, AcctId, StoreKey};
 
 /// One room-scope lookup: the room's inputs, the keys wanted and where the
 /// values go. It carries a room ID, so it has no `Debug` that prints one,
@@ -60,15 +74,215 @@ impl std::fmt::Debug for RoomLookup {
     }
 }
 
-/// Where the actors send [`RoomLookup`]s. Cloned into every actor; the
+/// What an actor sends to the thread that holds the settings store, in the
+/// order it is to be served.
+#[derive(Debug)]
+pub enum RoomRequest {
+    /// Resolve settings in a room.
+    Lookup(RoomLookup),
+    /// Take the account's sealed room settings (D146), in the place of what
+    /// it gave before. Sent before the account's first lookup, and after
+    /// each write.
+    Given(RoomsGiven),
+    /// Say what the sealed text is with changes made to it.
+    Edit(RoomEdit),
+}
+
+impl RoomRequest {
+    /// The lookup in it, for a route that keeps no room settings, such as a
+    /// test's: it answers that given ones were taken, and lets an edit go
+    /// unanswered.
+    #[must_use]
+    pub fn into_lookup(self) -> Option<RoomLookup> {
+        match self {
+            Self::Lookup(lookup) => Some(lookup),
+            Self::Given(given) => {
+                let _gone = given.taken.send(());
+                None
+            }
+            Self::Edit(_) => None,
+        }
+    }
+}
+
+/// An account's sealed room settings, as read from its file.
+#[derive(Debug)]
+pub struct RoomsGiven {
+    /// The account's `acct-id`.
+    pub account: String,
+    /// What the file holds.
+    pub rooms: RoomsRead,
+    /// Answered once the store has taken them.
+    pub taken: oneshot::Sender<()>,
+}
+
+/// One change to a room's or a space's own settings.
+#[derive(Clone, PartialEq)]
+pub struct RoomChange {
+    /// The setting.
+    pub key: String,
+    /// Its new value; `None` takes the room's own value away.
+    pub value: Option<Value>,
+}
+
+impl std::fmt::Debug for RoomChange {
+    // Values are a user's settings: the outline gives the key only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoomChange")
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A change to one room's or space's own settings, for the store to check
+/// and to apply to the text it holds. It carries a room ID, as
+/// [`RoomLookup`] does.
+pub struct RoomEdit {
+    /// The account's `acct-id`.
+    pub account: String,
+    /// The room or space.
+    pub room_id: OwnedRoomId,
+    /// Whether it is a space, whose settings its rooms take too.
+    pub space: bool,
+    /// The changes, applied in order.
+    pub changes: Vec<RoomChange>,
+    /// The new text, or why the changes are refused.
+    pub reply: oneshot::Sender<Result<Zeroizing<String>, String>>,
+}
+
+impl std::fmt::Debug for RoomEdit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoomEdit")
+            .field("space", &self.space)
+            .field("changes", &self.changes)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a room's own settings did not change. No message names the room.
+#[derive(Debug, thiserror::Error)]
+pub enum RoomSettingsError {
+    /// The account does not hold the room any more.
+    #[error("this account no longer has the room")]
+    UnknownRoom,
+    /// The account keeps no room settings: it was started without a route
+    /// to a settings store, or the store is gone.
+    #[error("the settings are not loaded")]
+    NoStore,
+    /// The store refused the change, with its reason.
+    #[error("{0}")]
+    Refused(String),
+    /// The sealed file could not be written, or set aside.
+    #[error("the room settings could not be saved")]
+    NotSaved,
+}
+
+/// An account's sealed room settings: the file, its key and the store that
+/// reads its text. The actor's command loop makes one change at a time, so
+/// each starts from the text the last one left.
+pub(crate) struct SealedRooms {
+    lookups: Option<RoomSettingsLookups>,
+    data: PathBuf,
+    acct: AcctId,
+    key: Arc<StoreKey>,
+}
+
+impl SealedRooms {
+    pub(crate) fn new(
+        lookups: Option<RoomSettingsLookups>,
+        data: PathBuf,
+        acct: AcctId,
+        key: Arc<StoreKey>,
+    ) -> Self {
+        Self {
+            lookups,
+            data,
+            acct,
+            key,
+        }
+    }
+
+    /// Reads the file and gives the store what it holds. Called before
+    /// anything asks for a room's settings; until then the store resolves
+    /// none.
+    pub(crate) async fn load(&self) {
+        let Some(lookups) = &self.lookups else {
+            return;
+        };
+        let (data, acct, key) = (self.data.clone(), self.acct, Arc::clone(&self.key));
+        let rooms = tokio::task::spawn_blocking(move || storage::rooms::read(&data, acct, &key))
+            .await
+            .unwrap_or(RoomsRead::Unread);
+        tracing::info!(name: log_events::ACCOUNT_ROOMS_READ, outcome = rooms.name());
+        let _taken = lookups.give(acct, rooms).await;
+    }
+
+    /// Makes `changes` to the own settings of a room, or of a space: the
+    /// store checks them and gives the new text, which is sealed and written
+    /// before the store takes it.
+    pub(crate) async fn change(
+        &self,
+        room_id: OwnedRoomId,
+        space: bool,
+        changes: Vec<RoomChange>,
+    ) -> Result<(), RoomSettingsError> {
+        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
+        let (reply, answer) = oneshot::channel();
+        lookups
+            .0
+            .send(RoomRequest::Edit(RoomEdit {
+                account: self.acct.to_string(),
+                room_id,
+                space,
+                changes,
+                reply,
+            }))
+            .map_err(|_closed| RoomSettingsError::NoStore)?;
+        let text = answer
+            .await
+            .map_err(|_closed| RoomSettingsError::NoStore)?
+            .map_err(RoomSettingsError::Refused)?;
+        let (data, acct, key) = (self.data.clone(), self.acct, Arc::clone(&self.key));
+        let sealed = text.clone();
+        let written =
+            tokio::task::spawn_blocking(move || storage::rooms::write(&data, acct, &key, &sealed))
+                .await;
+        let ok = matches!(written, Ok(Ok(())));
+        tracing::info!(name: log_events::ACCOUNT_ROOMS_WRITTEN, ok);
+        if !ok {
+            return Err(RoomSettingsError::NotSaved);
+        }
+        lookups
+            .give(self.acct, RoomsRead::Text(text))
+            .await
+            .ok_or(RoomSettingsError::NoStore)
+    }
+
+    /// Sets the file aside and starts again with no room settings.
+    pub(crate) async fn discard(&self) -> Result<(), RoomSettingsError> {
+        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
+        let (data, acct) = (self.data.clone(), self.acct);
+        let set_aside =
+            tokio::task::spawn_blocking(move || storage::rooms::discard(&data, acct)).await;
+        if !matches!(set_aside, Ok(Ok(()))) {
+            return Err(RoomSettingsError::NotSaved);
+        }
+        lookups
+            .give(self.acct, RoomsRead::Missing)
+            .await
+            .ok_or(RoomSettingsError::NoStore)
+    }
+}
+
+/// Where the actors send [`RoomRequest`]s. Cloned into every actor; the
 /// receiving end is served on the thread that holds the settings store.
 #[derive(Clone, Debug)]
-pub struct RoomSettingsLookups(mpsc::UnboundedSender<RoomLookup>);
+pub struct RoomSettingsLookups(mpsc::UnboundedSender<RoomRequest>);
 
 impl RoomSettingsLookups {
     /// A lookup route and its receiving end.
     #[must_use]
-    pub fn channel() -> (Self, mpsc::UnboundedReceiver<RoomLookup>) {
+    pub fn channel() -> (Self, mpsc::UnboundedReceiver<RoomRequest>) {
         let (tx, rx) = mpsc::unbounded_channel();
         (Self(tx), rx)
     }
@@ -116,14 +330,28 @@ impl RoomSettingsLookups {
     ) -> Option<Vec<Option<Value>>> {
         let (reply, answer) = oneshot::channel();
         self.0
-            .send(RoomLookup {
+            .send(RoomRequest::Lookup(RoomLookup {
                 account: account.to_owned(),
                 room_id,
                 facts,
                 graph,
                 keys: keys.to_vec(),
                 reply,
-            })
+            }))
+            .ok()?;
+        answer.await.ok()
+    }
+
+    /// Gives the store an account's room settings, and waits until it has
+    /// taken them. `None` when nothing serves the route any more.
+    async fn give(&self, acct: AcctId, rooms: RoomsRead) -> Option<()> {
+        let (taken, answer) = oneshot::channel();
+        self.0
+            .send(RoomRequest::Given(RoomsGiven {
+                account: acct.to_string(),
+                rooms,
+                taken,
+            }))
             .ok()?;
         answer.await.ok()
     }

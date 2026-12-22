@@ -3,9 +3,9 @@
 
 //! T1a, room-scope settings through the account actor against the
 //! throwaway tuwunel ([D54](../../../docs/architecture.md#decision-records)):
-//! `peer-a` makes two rooms and invites kyubi-a. The account file turns
-//! the polls module's flag off in one room's own table. kyubi-a's actor
-//! watches both rooms with the flag's key, reads each room's inputs from
+//! `peer-a` makes two rooms and invites kyubi-a. kyubi-a's actor turns the
+//! polls module's flag off in one room, in the account's sealed room
+//! settings (D146). It watches both rooms with the flag's key, reads each room's inputs from
 //! its client, and sends them to a real settings store, served here as the
 //! `kyubi` binary serves it on the window's thread. The answers come back
 //! by `RoomKey` alone: the flag is off in that room and on in the other.
@@ -15,10 +15,14 @@
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
-use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+use kyubi_matrix::account::room_settings::{RoomChange, RoomRequest, RoomSettingsLookups};
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::storage::rooms::RoomsRead;
+use kyubi_settings::edit::EditOp;
+use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{AccountInfo, Options, Settings};
+use kyubi_settings::write::{Edit, Target};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
@@ -60,6 +64,56 @@ async fn join(kyubi: &mut Kyubi, name: &str) -> RoomKey {
     room
 }
 
+/// Serves one request of the actor's as the binary does.
+fn serve(settings: &mut Settings, request: RoomRequest) {
+    match request {
+        RoomRequest::Lookup(lookup) => {
+            let values = match &lookup.room_id {
+                Some(room) => settings.room_values(
+                    &lookup.account,
+                    room.as_str(),
+                    lookup.facts,
+                    &lookup.graph,
+                    &lookup.keys,
+                ),
+                None => settings.account_values(&lookup.account, &lookup.keys),
+            };
+            let _gone = lookup.reply.send(values);
+        }
+        RoomRequest::Given(given) => {
+            let rooms = match given.rooms {
+                RoomsRead::Missing => RoomsText::Missing,
+                RoomsRead::Text(text) => RoomsText::Text(text.to_string()),
+                RoomsRead::Unread => RoomsText::Unread,
+            };
+            settings
+                .set_rooms(&given.account, rooms)
+                .expect("the store takes them");
+            let _gone = given.taken.send(());
+        }
+        RoomRequest::Edit(edit) => {
+            let edits: Vec<Edit> = edit
+                .changes
+                .iter()
+                .map(|change| Edit {
+                    target: Target::Room {
+                        account: edit.account.clone(),
+                        room: edit.room_id.to_string(),
+                    },
+                    condition: None,
+                    key: change.key.clone(),
+                    op: change.value.clone().map_or(EditOp::Remove, EditOp::Set),
+                })
+                .collect();
+            let text = settings
+                .edit_rooms(&edit.account, &edits)
+                .map(Into::into)
+                .map_err(|refused| refused.to_string());
+            let _gone = edit.reply.send(text);
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_rooms_own_flag_value_comes_back_by_room_key() {
@@ -79,8 +133,7 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
         .map_or(0, |d| d.as_millis());
     let off_name = format!("settings-off-{}-{stamp}", fixture.run_id);
     let on_name = format!("settings-on-{}-{stamp}", fixture.run_id);
-    let off_id = peer
-        .create_room(&off_name, std::slice::from_ref(&kyubi_id))
+    peer.create_room(&off_name, std::slice::from_ref(&kyubi_id))
         .await
         .expect("peer-a creates the first room");
     peer.create_room(&on_name, std::slice::from_ref(&kyubi_id))
@@ -98,24 +151,18 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
     .await;
     let acct = kyubi.handle.acct().to_string();
 
-    // The settings: the flag on for every room in the application file,
-    // and off in the first room's own table of the account file.
+    // The settings: the flag on for every room in the application file. It
+    // is turned off for the first room below, through the actor.
     let config = std::env::temp_dir().join(format!(
         "kyubi-t1a-room-settings-{}-{stamp}",
         fixture.run_id
     ));
-    std::fs::create_dir_all(config.join("accounts").join(&acct))
-        .expect("the config directory is created");
+    std::fs::create_dir_all(&config).expect("the config directory is created");
     std::fs::write(
         config.join("settings.jsonc"),
         json!({ FLAG: true }).to_string(),
     )
     .expect("the application file is written");
-    std::fs::write(
-        config.join("accounts").join(&acct).join("settings.jsonc"),
-        json!({ "rooms": { off_id.as_str(): { FLAG: false } } }).to_string(),
-    )
-    .expect("the account file is written");
     // The store lives on one thread, as it does on the window's.
     let server_config = config.clone();
     let server_acct = acct.clone();
@@ -139,18 +186,8 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
                 network: NetworkPolicy::Direct,
             },
         );
-        while let Some(lookup) = served.blocking_recv() {
-            let values = match &lookup.room_id {
-                Some(room) => settings.room_values(
-                    &lookup.account,
-                    room.as_str(),
-                    lookup.facts,
-                    &lookup.graph,
-                    &lookup.keys,
-                ),
-                None => settings.account_values(&lookup.account, &lookup.keys),
-            };
-            let _gone = lookup.reply.send(values);
+        while let Some(request) = served.blocking_recv() {
+            serve(&mut settings, request);
         }
     });
 
@@ -167,7 +204,29 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
             .expect("the actor takes commands");
     }
     kyubi
-        .until("both rooms' settings, the first joined", |k| {
+        .until("both rooms' settings", |k| {
+            flag_in(k, off) == Some(json!(true)) && flag_in(k, on) == Some(json!(true))
+        })
+        .await;
+    // The first room's own value, sealed by the account (D146).
+    let (done, changed) = oneshot::channel();
+    kyubi
+        .handle
+        .command(Command::ChangeRoomSettings {
+            room: off,
+            changes: vec![RoomChange {
+                key: FLAG.to_owned(),
+                value: Some(json!(false)),
+            }],
+            done,
+        })
+        .expect("the actor takes commands");
+    changed
+        .await
+        .expect("the actor answers")
+        .expect("the change is made");
+    kyubi
+        .until("the first room's own value", |k| {
             flag_in(k, off) == Some(json!(false)) && flag_in(k, on) == Some(json!(true))
         })
         .await;

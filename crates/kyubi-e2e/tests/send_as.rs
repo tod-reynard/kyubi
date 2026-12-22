@@ -47,7 +47,10 @@ async fn a_send_goes_only_as_its_own_account_and_after_the_confirmation() {
     // `composer.confirm_send = always` in every room.
     let (lookups, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
-        while let Some(lookup) = asked.recv().await {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
             let answer = lookup
                 .keys
                 .iter()
