@@ -1320,6 +1320,17 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The independent test of quiet and its reasons (QT-1 to QT-9,
+      component 101;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::quiet`'s specification functions (D77), in
+      `kyubi-ui`, written from
+      [D340, D341 and D342](docs/architecture.md#decision-records). What
+      it compares with what is in the row "Quiet and its reasons" of
+      that table. Done when it passes on the proved bodies, fails on the
+      frozen spec's stubs, and the row says so.
+
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read

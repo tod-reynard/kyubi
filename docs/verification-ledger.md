@@ -42835,3 +42835,178 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with those later than or as late as it, so receipts given oldest first
   take one comparison each, and a list given newest first a quadratic
   number.
+
+### 2026-12-22, Quiet and its reasons, not verified
+
+- **Component and properties**:
+  [101. Quiet and its reasons](verification.md#101-quiet-and-its-reasons),
+  a new component, QT-1 to QT-10, in a new module, `kyubi-core::quiet`
+  (`mute_for`, `mute_holds`, `next_end`, `quiet_hours_hold`,
+  `quiet_reason`, `decide_with_quiet`, `counted_highlights`,
+  `account_is_muted`, `why_message`, `room_outlook` and their types).
+  Specified and frozen; not audited and not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D340 to D342 and
+  builds the shell's side (Claude Code harness). The agent definition
+  names Opus 5.5 at `high`; the session ran as Opus 5.6 and is not shown
+  its effort setting. No switch of model; no subagent was started.
+
+- **Size**: `quiet.rs` as frozen 1,228 lines, 829 without blank and
+  comment lines: ten exec functions with stub bodies, 18 specification
+  functions, 14 lemmas with empty bodies and 17 types, one of them
+  ghost. And `Debug` of the 16 others in `fmt.rs`.
+
+- **Effort**: one session. Runs on CI: of `3ab378c5`, the first draft,
+  `check-verus` 51107365626, well formed, 5,537 verified and 14 errors,
+  all in `quiet.rs`; `check` 51107365748, whose lint stage failed on
+  verusfmt 0.7.4's layout of six places and whose clippy failed on the
+  variant name `Quiet::QuietHours`, for which the type now expects the
+  lint. Of `e260ee83`, the frozen code: `check-verus` 51109401286, the
+  same 5,537 and 14, the erasure stage built; `check` 51109401208
+  passed. The 14 errors: the ten stubs, each failing its first clause
+  and a literal one; and four lemmas with their empty bodies,
+  `lemma_qt3_nothing_changes_before_the_next_end`,
+  `lemma_qt3_ends_in_values`,
+  `lemma_qt9_the_outlook_agrees_with_the_decision` and
+  `lemma_qt9_the_push_rules_come_first`. The other ten lemmas verified
+  with their empty bodies. Three runs of `on-ci.yml` on copies of this
+  code, nothing of which is committed, asked whether the statements can
+  be proved: 51107451844, 51109399757 and 51115060617. With the lemma of
+  *Left unverified* added to a copy of `notify.rs` and short hints, all
+  14 lemmas verified, that lemma too, and the literal clauses of all ten
+  contracts followed from their first clause, stated as lemmas. No body
+  was written.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  Each contract's first clause is the mirror; `counted_highlights`'s is
+  one for each room, and `next_end`'s a relation. QT-1: the clauses of
+  `mute_holds`, `lemma_qt2_a_mute_holds_from_now_to_its_end`. QT-2: the
+  clauses of `mute_for`, the same lemma, `lemma_qt2_lengths_in_values`.
+  QT-3: the clauses of `next_end`,
+  `lemma_qt3_nothing_changes_before_the_next_end`,
+  `lemma_qt3_ends_in_values`. QT-4: the clauses of `quiet_hours_hold`,
+  `lemma_qt4_a_span_belongs_to_the_day_it_begins_on`, and three lemmas
+  in values. QT-5: the clauses of `quiet_reason`,
+  `lemma_qt5_what_is_named_goes_first`. QT-6: the clauses of
+  `decide_with_quiet`, `lemma_qt6_quiet_only_takes_away`. QT-7: the
+  clauses of `counted_highlights` and `account_is_muted`. QT-8: the
+  clauses of `why_message`, `lemma_qt8_what_was_decided_wins`. QT-9: the
+  clauses of `room_outlook`,
+  `lemma_qt9_the_outlook_agrees_with_the_decision`,
+  `lemma_qt9_the_push_rules_come_first`,
+  `lemma_qt9_unknown_push_rules_hide_no_silence`. QT-10: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84), to be
+  applied to the specification function and the body together. The
+  specifier tried each of these 23 on the specification functions alone,
+  there being no bodies, in run 51109399757; each was rejected by the
+  statements named, where "clauses" means the function's literal
+  clauses. (1) QT-1, a mute holds at its end: the clauses,
+  `lemma_qt2_a_mute_holds_from_now_to_its_end`. (2) QT-2, minutes
+  counted as seconds: the clauses and the values. (3) QT-2, an end past
+  the largest time wraps: the same. (4) QT-2, a time gone by starts a
+  mute: the clauses, both lemmas. (5) QT-3, the latest end for the
+  earliest: both lemmas. (6) QT-3, mutes that have ended count: the
+  values. (7) QT-4, a night belongs to the day it ends on: the clauses,
+  the lemma on the week, the values. (8) QT-4, the end's own minute is
+  quiet: the same. (9) QT-4, equal times are a whole day: the clauses,
+  the week, `lemma_qt4_a_day_and_no_span_in_values`. (10) QT-4, a whole
+  day is quiet only from `from` on: the clauses, the week, D341's
+  example. (11) QT-4, a whole day's quiet runs into the next morning:
+  the week, D341's example. (12) QT-4, the lists of days start with
+  Sunday: the clauses, the values. (13) QT-4, Monday morning read from
+  Monday's entry: the clauses, the week, the values. (14) QT-5, the
+  room's mute named before the account's: the clauses,
+  `lemma_qt5_what_is_named_goes_first`. (15) QT-6, a merge passes quiet:
+  the clauses. (16) QT-7, a muted room keeps its count: the clauses.
+  (17) QT-7, an account is muted only by both: the clauses. (18) QT-8, a
+  rule that would notify means it notified: the clauses, the lemma. (19)
+  QT-8, its own message only with a known rule: the same. (20) QT-9, the
+  lasting mute named before `enabled`: the clauses, the agreement. (21)
+  QT-9, unknown push rules first: the clauses, the agreement,
+  `lemma_qt9_unknown_push_rules_hide_no_silence`. (22) QT-9, quiet
+  before the push rules: the clauses,
+  `lemma_qt9_the_push_rules_come_first`. (23) QT-9, mentions pass quiet:
+  the clauses, the agreement. Slips, the body alone, not tried: (24)
+  `mute_for`, `minutes * 60_000` that can overflow; (25) `mute_holds`,
+  `<=`; (26) `next_end` stopping one mute short, or keeping the first
+  end it finds; (27) `quiet_hours_hold`, the day before taken as
+  `place - 1` without Monday's case, or `to <= from` for a night; (28)
+  `quiet_reason`, the mute's end not looked at; (29)
+  `decide_with_quiet`, quiet asked before the decision, so that it
+  replaces the decision's own reason; (30) `counted_highlights`, a muted
+  room left out of the list instead of counted 0; (31)
+  `account_is_muted`, the setting alone; (32) `why_message`, `own` asked
+  before `decided`; (33) `room_outlook`, `do_not_disturb` not asked.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the component's row in verification.md's
+  *Property tests in the shell*, for neither Verus role (D77), and is an
+  open item of [TODO.md](../TODO.md) ("The independent test of quiet and
+  its reasons").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D340 to D342 and
+  "Timed mutes, quiet hours and reasons" in accounts-and-crypto.md, with
+  each wrong rule of *Mutants* traced to the statement that rejects it.
+  Component 10's code was read as far as its specification and its
+  caller, `kyubi-ui`'s `workspace/notifier.rs`; the shell's new code was
+  not written yet. A stub that always refuses fails every contract. Not
+  audited (D89). Not on the high-stakes list: it only takes away from
+  what component 10, which is on it, would show, and QT-6 states so. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the ten bodies and the four lemmas named under
+  *Effort*, the verus-prover's. One of them,
+  `lemma_qt9_the_outlook_agrees_with_the_decision`, needs a public lemma
+  of component 10 that does not exist: its specification functions are
+  closed, and its public lemmas say neither which reason comes first nor
+  that an event nothing silences and no record names is shown. The
+  specifier was not to change that component's files. The lemma verifies
+  in `notify.rs` with an empty body and changes nothing else there:
+
+  ```rust
+  pub proof fn lemma_nt1_an_event_that_is_no_exception(
+      ev: EventModel,
+      s: NotifySettings,
+      own: Seq<u64>,
+      already: Seq<Shown>,
+  )
+      requires
+          ev.push_notify,
+          ev.thread is None,
+          !own.contains(ev.sender) || s.from_own_accounts,
+          forall|i: int| 0 <= i < already.len() ==> (#[trigger] already[i]).event != ev.event,
+      ensures
+          spec_notify(ev, s, own, already) == if !s.enabled {
+              AnswerModel::Silent(Silence::Disabled)
+          } else if s.muted {
+              AnswerModel::Silent(Silence::Muted)
+          } else if s.do_not_disturb {
+              AnswerModel::Silent(Silence::DoNotDisturb)
+          } else {
+              AnswerModel::Show(spec_notification(ev, s, already))
+          },
+  {
+  }
+  ```
+
+- **Notes**: for the prover. `lemma_qt9_the_push_rules_come_first` needs
+  only a call of `lemma_nt1_shown_only_when_allowed`. The two lemmas of
+  QT-3 and the literal clauses of `next_end` need `spec_ends_at` named
+  for the mute in question, since it is what the quantifiers trigger on.
