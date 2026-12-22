@@ -968,6 +968,30 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       a workflow rather than a script run by hand. Done when the walk
       applies both after every step.
 
+- [ ] Image sampling over every drawn frame: the bug ledger's family M
+      ([bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
+      B92, [D143](docs/architecture.md#decision-records)). Every raster
+      image is drawn through `kyubi-ui`'s `picture` at its device size,
+      and `kyubi-media`'s `sized` tests judge the resize, but nothing
+      reads what a frame paints. Wanted: after every step of the
+      workspace walk and in the avatar view tests, at scale factors 1,
+      1.25, 1.5 and 2, each image sprite's texture covers its device
+      bounds one to one, give or take a pixel; GPUI's scene is
+      crate-private, so this needs a hook in `paint::checks` or a
+      recorded `paint_image` call. Done when the walk applies it after
+      every step.
+
+- [ ] Attachments shrink in straight alpha: `kyubi_media::encode`
+      resizes with `resize_exact` on straight RGBA, so a transparent
+      image a re-encode shrinks gets a dark rim at its transparent edges
+      (B92's second half, fixed for avatars by D143). Proposed: shrink
+      with `sized::resample` in premultiplied alpha, as `avatar_png` now
+      does. It changes what leaves the machine, so it takes the
+      `shell-reviewer` (D90). Done when `encode` resizes in
+      premultiplied alpha and a test like
+      `a_transparent_edge_draws_no_dark_fringe` holds for a re-encoded
+      PNG and WebP.
+
 - [ ] A row head narrower than its least width (bug B85,
       [bug-ledger.md](docs/bug-ledger.md), D125): the sender line's left
       padding, the time and the marks do not shrink, so a head narrower
@@ -5867,25 +5891,29 @@ What M6 built is under Done. What is left of the rules in
       timed out once on Linux "waiting for the incoming request"
       (landing job 156837694474, 2026-12-21,
       [check-ledger.md](docs/check-ledger.md)) and passed when landed
-      again unchanged. The cause is not known: the peer's request may
-      reach kyubi's actor later than the test waits, or not at all.
-      Intended outcome: the cause is shown from the test's logs, and the
-      test waits on the request's arrival rather than a span if that is
-      the cause. Done when the cause is recorded and the test passes 20
-      Linux runs in a row.
+      again unchanged.
+      `e2ee::a_second_device_verified_by_the_first_reads_old_messages`
+      timed out the same way (landing job 157146473802, 2026-12-21),
+      "waiting for the request at the first device". The cause is not
+      known: the request may reach kyubi's actor later than the test
+      waits (60 s in the second), or not at all. Intended outcome: the
+      cause is shown from the test's logs, and the test waits on the
+      request's arrival rather than a span if that is the cause. Done
+      when the cause is recorded and both tests pass 20 Linux runs in a
+      row.
 
 - [ ] The end-to-end test
-      `outage::a_recovered_account_starts_its_delays_over` failed twice
-      on Windows landings of changes it cannot reach (2026-12-20, jobs
-      156212282895 and 156327104355,
+      `outage::a_recovered_account_starts_its_delays_over` failed three
+      times on Windows landings of changes it cannot reach (2026-12-20
+      and 2026-12-21, jobs 156212282895, 156327104355 and 157195324601,
       [check-ledger.md](docs/check-ledger.md)): the account came back
-      after 4.0 s and 1.7 s where the test allows 1.2 s. Inferred, not
-      shown: the test waits a fixed 500 ms after `Syncing` for the room
-      list's `Running`, which starts D107's delays over, and a slow
-      runner reports it later. Intended outcome: the test waits for the
-      reset itself (an event or log line saying the count started over)
-      rather than a fixed span. Done when the cause is shown and the
-      test passes 20 Windows runs in a row.
+      after 4.0 s, 1.7 s and 1.4 s where the test allows 1.2 s.
+      Inferred, not shown: the test waits a fixed 500 ms after `Syncing`
+      for the room list's `Running`, which starts D107's delays over,
+      and a slow runner reports it later. Intended outcome: the test
+      waits for the reset itself (an event or log line saying the count
+      started over) rather than a fixed span. Done when the cause is
+      shown and the test passes 20 Windows runs in a row.
 
 - [ ] The session test
       `session_tests::a_read_file_is_restored_set_aside_and_saved`
@@ -9063,6 +9091,31 @@ What is left:
       watcher exists (the settings store item below). Done when each is
       built or dropped from configuration.md.
 
+- [ ] Settings per profile, account and room
+      ([D145, D146](docs/architecture.md#decision-records),
+      [plan](docs/plans/settings-scopes.md#work)). Built 2026-12-21: the
+      max scopes, and every reader resolves for its window's or
+      account's profile. One room's values can still only be written by
+      hand, under its real ID, and a profile the account manager was not
+      told of at the start refuses every login without Tor, saying that
+      `network.require_tor` is on. It is told of `default`, the
+      registry's profiles and those with a settings directory, so a
+      profile made while kyubi runs, or an empty one without a
+      directory, needs its settings resolved when the login asks, before
+      profiles can be made in the app. `switch_profile_now`, which
+      nothing calls yet, lifts the capture exclusion of the profile it
+      leaves before that profile's last frame is replaced: lift it only
+      after the new profile's first frame, by a rule beside SC-1 to
+      SC-3, with a test, before a switch is offered. To do, in the
+      plan's order: the editor's "All profiles"; the core's rule for an
+      unreadable file, then the sealed room settings, their writes
+      through the account actor and the move of old tables; the editor's
+      room and space targets; presets; the two-window theme test (Q424).
+      Q422 and Q423 are open. Done when a view test sets a setting on
+      two profiles and one room and each context reads its own value,
+      and a test shows that no file under `<config>` holds a room ID
+      after a room edit.
+
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope
       file with the core's `permits`, builds a context's layers for
@@ -10486,6 +10539,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `view_tests::rich::details_open_and_close`, with the whole
       `kyubi-ui` library suite, in a cloud checkout on Linux. Not yet
       looked at in the running app.
+
+- [x] Avatars and thumbnails drawn one pixel to one device pixel
+      ([D143](docs/architecture.md#decision-records), B92). Done
+      2026-12-21: avatars of people, rooms, spaces and accounts and a
+      module's `media_thumbnail` are painted by `kyubi-ui`'s
+      `picture::pictured`, a canvas that counts its device pixels
+      (`device_px::device_span`, with Kani harnesses built in
+      `kyubi-media`) and hands GPUI a picture resized to exactly them by
+      `kyubi_media::sized::cover` (Catmull-Rom, premultiplied alpha);
+      `avatar_png` shrinks in premultiplied alpha too; a thumbnail is
+      decoded by `kyubi_media::sized::picture` off the main thread.
+      Tested: `kyubi-media`'s `sized::tests` (an even tone from thin
+      lines, no dark fringe, exact sizes), `kyubi-ui`'s `picture::tests`
+      (sizes made once, BGRA, a thumbnail decoded when drawn),
+      `device_px::tests`, and the navigator's avatar test with a real
+      PNG.
 
 - [x] A row's notes as icons before its time, and the time last
       ([D138](docs/architecture.md#decision-records)). Done 2026-12-21:

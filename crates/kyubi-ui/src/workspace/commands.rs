@@ -284,8 +284,8 @@ impl Workspace {
         }
     }
 
-    /// `appearance::SetMode`: saves the theme mode in the application's
-    /// settings file, as the settings editor does, and draws in it. The
+    /// `appearance::SetMode`: saves the theme mode in the settings file of
+    /// the window's profile (D145), and draws in it. The
     /// status line says what was saved, since the mode chosen may already
     /// be the one in use, and says so if the file could not be written.
     pub(super) fn set_theme_mode(
@@ -305,7 +305,7 @@ impl Workspace {
             return;
         }
         let edit = SettingsEdit {
-            target: Target::Application,
+            target: Target::Profile(self.window_profile().to_owned()),
             condition: None,
             key: MODE_KEY.to_owned(),
             op: EditOp::Set(value.into()),

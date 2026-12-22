@@ -136,7 +136,7 @@ pub mod appearance {
     }
 
     /// Use the light theme, the dark one or the operating system's, by
-    /// saving `appearance.mode` in the application's settings file.
+    /// saving `appearance.mode` in the settings file of the window's profile.
     #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = appearance)]
     pub struct SetMode {

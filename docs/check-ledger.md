@@ -2911,6 +2911,95 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the script drops names 21 and 22 as well.
 - **Model**: `claude-opus-5-5`, in Claude Code.
 
+### 2026-12-21, a second device's verification request timed out once, unknown
+
+- **Check**: the end-to-end test
+  `e2ee::a_second_device_verified_by_the_first_reads_old_messages`, in
+  the `e2e` job 157146473802 of landing run 50908343904 on Linux, at
+  `a2f7d7901`.
+- **Change under test**: D142, which changes the landing script, its
+  workflow and documents, on matrix-sdk 0.20.1. It builds nothing the
+  test runs; the same job had passed on the commit below it.
+- **What failed**: the test timed out after 60 s "waiting for the
+  request at the first device": the first device never saw the second
+  one's verification request. The other 37 tests of the tier passed.
+- **Cause**: not found. The SAS test with a peer device failed the same
+  way earlier the same day (job 156837694474, above), before the move to
+  0.20.1, so both may have one cause.
+- **Bug**: none known.
+- **Follow-up**: landed again once with only this record and the TODO
+  item's change added. The [TODO.md](../TODO.md) item on the other
+  test's timeout now names both.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-21, `outage::a_recovered_account_starts_its_delays_over` a third time, unknown
+
+- **Check**: the end-to-end test
+  `kyubi-e2e::it outage::a_recovered_account_starts_its_delays_over`,
+  mock tier, in the `test (windows-2025)` job 157195324601 of a landing
+  run, at `a0e524dbd`.
+- **Change under test**: D142 again, which builds nothing the test runs.
+- **What failed**: "back after 1.3707591s, as from a count that did not
+  start over"; the test allows 1.2 s. The other 1454 tests passed.
+- **Cause**: not shown. The two entries of 2026-12-20 infer a slow
+  runner and the test's fixed 500 ms wait.
+- **Bug**: none known.
+- **Follow-up**: `TODO.md`, "The end-to-end test
+  `outage::a_recovered_account_starts_its_delays_over` failed three
+  times"; landed again with only this entry and that item changed. It is
+  the third landing this test has stopped, each of a change it cannot
+  reach.
+- **Model**: `claude-opus-5-6`, in Claude Code, for this entry.
+
+### 2026-12-22, `picture::tests::a_thumbnail_is_decoded_when_drawn` at 50 iterations, wrong check
+
+- **Check**: `just land`'s CI, the `test-ui` job (ubuntu-26.04) on the
+  landing commit `b95f5c520`, job 157225969334, with `ITERATIONS=50`.
+- **Change under test**: D143, raster images drawn one pixel to one
+  device pixel, merged with master at `dc493eca2`.
+- **What failed**: "nothing yet" at `picture.rs:288` on seed 1; seed 0
+  passed.
+- **Cause**: the test's. The thumbnail cache is thread-local, and GPUI
+  runs every iteration of a `#[gpui::test]` on the same thread, so the
+  second iteration found the first one's thumbnails decoded. The
+  branch's CI runs had one iteration each.
+- **Bug**: none; the app draws on one thread for its whole life.
+- **Follow-up**: the test empties the cache when it starts. Run a new
+  `#[gpui::test]` that reads a thread-local or a static with
+  `ITERATIONS` above 1 before landing.
+- **Model**: the commit's `Co-Authored-By` trailer names it, in Claude
+  Code.
+
+### 2026-12-21, clippy on the test of a window's own settings, slip
+
+- **Check**: clippy, the `check` run 50917966796 on
+  `claude/project-thread-r2qi2t` at `3b86e7e`.
+- **Change under test**: settings read in their own profile (D145).
+- **What failed**: `assertions_on_result_states` on
+  `assert!(switched.is_ok())` in a new view test.
+- **Cause**: the crates were type-checked and tested before the push,
+  not linted.
+- **Bug**: none.
+- **Follow-up**: `expect` in the next commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `session_tests::a_login_goes_into_the_windows_profile` on Windows, wrong check
+
+- **Check**: view test; `just land`'s CI, the `test-ui` job
+  (windows-2025) on the landing commit `7f8746a2d`, job 157247130514,
+  with `ITERATIONS=50`.
+- **Change under test**: settings read in their own profile (D145).
+- **What failed**: on seed 1, the login into the default profile was
+  answered with "network.require_tor is on". Linux passed 50 iterations
+  in 156 s.
+- **Cause**: the test's. Its homeserver was a closed loopback port,
+  whose connection the SDK retries; on Windows that outlasted the test's
+  wait of 10 s, which then read the status of the login before.
+- **Bug**: none.
+- **Follow-up**: the same commit gives the logins an `http:` homeserver,
+  which the core refuses before anything connects, clears the status
+  before each and fails if a login has not ended.
+
 ### 2026-12-21, the spaces module's test of where its actions are meant for, on narrower predicates
 
 - **Check**: `cargo test -p kyubi-feature-spaces --test it`,

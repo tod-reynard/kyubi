@@ -10,14 +10,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use gpui::{Entity, KeyBindingContextPredicate, TestAppContext, VisualTestContext, px};
+use gpui::{
+    BorrowAppContext as _, Entity, KeyBindingContextPredicate, TestAppContext, VisualTestContext,
+    px,
+};
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::layout::{OpenKind, Region, Visibility};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab};
 use kyubi_matrix::storage::AcctId;
+use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
 use super::drift_tests::{self, PRESETS};
 use super::preset_tests::workspace_with;
@@ -586,6 +591,19 @@ fn browsing_an_account_shows_the_navigator(cx: &mut TestAppContext) {
 fn a_theme_entry_saves_the_mode_and_draws_in_it(cx: &mut TestAppContext) {
     use actions::appearance::{Mode, SetMode};
     let (workspace, _, cx) = window_at(From::Message, cx);
+    // Over a mode the window's profile has already (D145), which one saved
+    // for all profiles would not change.
+    cx.update(|_, cx| {
+        cx.update_global::<SettingsGlobal, _>(|settings, _| {
+            settings.0.write(&SettingsEdit {
+                target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
+                condition: None,
+                key: "appearance.mode".to_owned(),
+                op: EditOp::Set("dark".into()),
+            })
+        })
+        .expect("the profile's mode is written");
+    });
     for (mode, drawn) in [
         (Mode::Light, ThemeMode::Light),
         (Mode::Dark, ThemeMode::Dark),

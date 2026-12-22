@@ -3863,9 +3863,12 @@ dark_theme = "kyubi-dark"
 The default is `system`, so R3 holds with no configuration.
 gpui-component's `Theme` is an app-wide `Global` with
 `ThemeMode::{Light, Dark}` and no system variant (gpui-component 0.11.0
-`src/theme/mod.rs`). Every window therefore shows the same mode, and
-`appearance.mode` has max scope `application` until kyubi stops relying
-on the global theme for colours.
+`src/theme/mod.rs`). `appearance.mode` has max scope `profile`
+([D145](architecture.md#decision-records)), and a window applies its own
+profile's. kyubi's own colours are each window's, but the components
+follow the window that applied its mode last, until
+[Q424](open-questions.md#settled-by-a-test-or-prototype)'s test says how
+two windows of different modes are drawn.
 
 ### Following the OS
 
@@ -4090,6 +4093,13 @@ D106).
   as for everything else a homeserver answers.
 - **Nothing is said of it** in a snapshot or an accessible label. The
   log has `account.avatar` with the outcome alone.
+- **Drawn one pixel to one device pixel** (since 2026-12-21,
+  [D143](architecture.md#decision-records)). The 96-pixel PNG is decoded
+  once and, at each size it is drawn at, resized on the CPU to exactly
+  the device pixels it covers, in premultiplied alpha, so GPUI, which
+  samples once per screen pixel without mipmaps, draws each pixel once
+  and edges stay smooth (B92). A module's thumbnail is drawn the same
+  way.
 
 ### Hashed colours
 

@@ -123,7 +123,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
@@ -241,6 +241,8 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/sdk/        matrix-sdk state and crypto stores, encrypted
   accounts/<acct-id>/media/      kyubi's own encrypted caches
   accounts/<acct-id>/session.enc session, when it does not fit the keyring
+  accounts/<acct-id>/rooms.enc   the account's room and space settings; sealed
+                                 (D146, not built)
   keys.enc                       passphrase-wrapped keys, where no keyring exists
   session/windows.enc            per-window layouts restored at start; sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
@@ -296,6 +298,7 @@ implementation document.
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
 | **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), the machine policy file, and the user's lock file. |
+| **preset** | A named group of room settings that rooms, spaces and accounts can use (D146, not built). Not the keymap's `keymap.preset`. |
 | **condition block** | A key such as `"[dm]"` or `"[encrypted]"` inside a scope's file, holding overrides that apply where the condition holds. It is the analogue of VS Code's `"[python]"`. |
 | **max scope** | The narrowest scope at which a setting may be set. A value written at a narrower scope is ignored with a diagnostic. |
 | **merge kind** | How a setting combines across scopes: `replace`, `deep-merge`, `union`, or `tighten-only` (a narrower scope may only move the value toward the safe end of its order). |
@@ -1145,7 +1148,7 @@ reviewable, and the termination rules protect the totality properties.
 (Rule 17's reason, the API-safety check, is replaced by D75's source
 scan; the rule stays.)
 
-### D32. Kyubi encrypts the state it writes; files the user edits stay plain (accepted)
+### D32. Kyubi encrypts the state it writes; files the user edits stay plain (accepted; room and space tables in settings files superseded by D146 on 2026-12-21)
 
 The owner chose it on 2026-11-30 (Q22). A file that only kyubi writes
 and that names accounts, homeservers, rooms or contexts is encrypted at
@@ -2696,7 +2699,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -4680,6 +4683,180 @@ Reason: the owner's choice. Even dashed, the frame was a strong line
 around half the window; a quiet solid edge still says which group has
 focus, at a glance, without drawing the eye.
 
+### D142. GitHub frees the landing lock (accepted)
+
+The owner approved it on 2026-12-21, after landings from cloud sessions
+had left `ci/landing` behind again and again. It amends D93, where
+`just land` alone deleted the lock: a cloud session's git proxy lets it
+push a branch but not delete one, so each such landing blocked the next
+until someone deleted the branch from another machine.
+
+- **A workflow deletes it.** `landing-lock.yml` runs on each push to
+  master and whenever a workflow run on `ci/landing` ends. It deletes
+  `ci/landing` if its commit is on master or CI failed on it, and
+  otherwise leaves it. `just land` still deletes the lock itself where
+  it may, which is sooner after a failure.
+- **One judgement.** The workflow runs `scripts/land.py --free`, which
+  reads CI's runs with the function `just land` waits with, so a trial
+  job's failure frees nothing and the newest run of a commit counts.
+- **The commit being landed never gets the token.** The job's token can
+  write to the repository, so the workflow and the script are read from
+  master, not from `ci/landing`, and the delete names the commit it
+  expects there.
+- **A lock left behind is moved, not deleted.** The next `just land`
+  takes it over by pushing its own commit over it, which needs no right
+  to delete. It does so at once when the lock's commit is on master,
+  whether or not the workflow has run. A thread that died after CI
+  passed leaves a lock nobody can tell from a landing still under way;
+  that one is taken over after 30 minutes, as before.
+- **A landing that was cut off can go on.** The commit `just land` makes
+  is the same whenever HEAD, the message and master are, and pushing a
+  commit to a lock already at it succeeds. So running the same command
+  again waits for the CI run it has and finishes. This was so before,
+  but written down nowhere: on 2026-12-21 a cloud machine's restart cut
+  off a landing that had passed, and its agent took it for lost.
+
+Freeing the lock early could not harm master: `just land` checks that it
+still holds the lock before it pushes, and master takes only
+fast-forwards.
+
+Reason: the lock belongs to GitHub's side of the landing, which every
+machine shares. Freeing it there depends on no machine's rights and
+nobody's attention.
+
+### D143. Raster images are drawn one pixel to one device pixel, resized on the CPU (accepted)
+
+On 2026-12-21 the owner compared kyubi's space rail with Sable's, a
+browser-based client, and found kyubi's avatars jagged at their edges
+and outlines, and asked that every image and avatar drawn through
+`img()` be fixed, not only the rail's (B92).
+
+The cause is GPUI's drawing of an image, not kyubi's. GPUI 0.3.0 uploads
+an image to its sprite atlas at its own size, with one mip level
+(`MipLevels: 1` in `gpui_renderer_d3d11`'s `directx_atlas.rs`,
+`mip_level_count: 1` in `gpui_renderer_wgpu`'s `wgpu_atlas.rs`, read
+2026-12-21), and its fragment shader samples it once per screen pixel
+with a bilinear sampler. Kyubi's avatars are 96-pixel PNGs drawn at 13
+to 28 design pixels; at 100 % scale each screen pixel then reads 4 of
+the 9 to 49 pixels under it, and thin lines and edges break into stairs.
+A browser shrinks with every source pixel counted.
+
+- **One pixel to one device pixel.** A raster image `kyubi-ui` draws is
+  a `Picture` painted on a canvas: at paint time it counts the device
+  pixels its bounds cover, with each edge rounded as GPUI rounds it
+  (`device_px::device_span`, EX-1), and hands `Window::paint_image` a
+  picture of exactly that many pixels, so GPUI samples each once.
+  Avatars of people, rooms, spaces and accounts, and a module's
+  `media_thumbnail`, are drawn so; SVG icons and glyphs are not, since
+  GPUI rasterizes them at their device size already.
+- **Resized by `kyubi-media`, in premultiplied alpha.**
+  `kyubi_media::sized::cover` resizes with a Catmull-Rom cubic, which
+  counts every pixel under a screen pixel, is sharper than a tent and
+  rings less than Lanczos at a hard edge, and cuts to the target as
+  `object-fit: cover` does. Colours are weighed by their alpha first, so
+  a transparent pixel's black does not fringe an edge; `avatar_png`'s
+  shrink to 96 pixels does the same (with Lanczos, as before).
+- **Made once per size.** A picture keeps the last four sizes it was
+  drawn at; GPUI's atlas drops the textures of those released.
+- **Thumbnails decoded by kyubi.** A module's thumbnail is decoded by
+  `kyubi_media::sized::picture` (the decoder its sniffed type names,
+  under an avatar's limits, first frame only) on GPUI's background
+  executor once it is first painted, kept at most 720 pixels on its
+  shorter side, and drawn at its own size in logical pixels shrunk to
+  fit 240 by 240, as `img()` drew it before. GPUI's own decoder no
+  longer reads a module's bytes.
+
+Reason: the owner's request, and the cause above. Resizing on the CPU
+needs no change to GPUI: mipmaps in GPUI's atlas would fix every image
+for every GPUI app, but would need a `[patch.crates-io]` of three GPUI
+crates until upstream takes it. An avatar's resize is of a 96-pixel
+picture, once per size, on the main thread; a thumbnail's larger decode
+is off it.
+
+### D145. A setting may be set as narrowly as it can take effect; profiles hold the settings (accepted; the scope of each setting and the timing rule proposed)
+
+The owner asked on 2026-12-21 that a profile hold the application's
+settings, with only rare exceptions above it, and that most settings
+also be settable for an account or a room. On the same day the owner
+chose to keep a shared layer beneath the profiles
+([Q421](open-questions.md#for-the-user)).
+
+- **The rule.** A setting's max scope is the narrowest place where a
+  different value could take effect. `application` is only for what the
+  process has one of (its log, its Tor helper, its state key, an
+  external program) or what must hold across profiles.
+- **"All profiles".** The application scope keeps its place beneath the
+  profile and is shown as "All profiles". Edits go to the window's
+  profile unless the user chooses otherwise. A setting that can only be
+  shared is never a refused row: it says that it applies to all
+  profiles, and editing it writes the application file.
+- **The settings** (**proposed**). Of the 48 settings that
+  `kyubi-settings` registered as application-only, 42 are raised, one
+  (`keymap.preset`) waits for scoped keymaps, and five stay:
+  `log.filter`, `network.tor.detect_environment`,
+  `privacy.attachments.ffmpeg_path`,
+  `privacy.timing.startup_delay_max_secs` and `window.default_profile`.
+  The list is in
+  [plans/settings-scopes.md](plans/settings-scopes.md#registered-settings-that-are-application-only-today).
+  Every reader resolves with the profile of its window or account.
+- **Security settings** (**proposed**). `network.require_tor` stays
+  `tighten-only`, so a profile can add the requirement and never remove
+  it. A setting raised to `room` that affects what leaves the machine
+  gets a safety order first, unless neither end is the safer one:
+  `privacy.attachments.max_dimension` and `.jpeg_quality` scale a
+  picture the user chose to send and leave none of its metadata in, so
+  they have none. No network setting goes below `account`.
+- **Between profiles** (**proposed**). A shared edit that acts on
+  accounts, such as publishing presence, reaches the active window's
+  profile at once and each other active profile after a delay of its own
+  from the core's schedule, so that one edit does not link them.
+
+Reason: the owner's model of a profile. The earlier scopes followed what
+had a single reader at the time, not what could differ. The shared layer
+stays because profiles exist to keep accounts apart, so sharing a value
+between them should be a deliberate step.
+
+### D146. A room's own settings are sealed; presets group rooms (accepted; the choices listed as proposed are proposed)
+
+The owner did not want room and account IDs in the configuration files,
+and wanted changing one room from its right-click menu to stay simple.
+On 2026-12-21 the owner chose sealed values for each room, with presets
+added later ([Q420](open-questions.md#for-the-user)). An account's
+directory is already named by a random `acct-id`, so only the room and
+space tables change.
+
+- **Sealed.** The values of one room or space, and the pins and presets
+  that name one, are state kyubi writes. They are sealed (D32) in a file
+  of the account under `<data>`, and no configuration file kyubi writes
+  holds a room or space ID. **Proposed**: the file is
+  `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key,
+  padded to a multiple of 4 KiB.
+- **Through the app.** Changing one room never requires naming or
+  creating anything. The interface addresses rooms by `RoomKey`, and the
+  account actor supplies the ID for a write as it does for a read (D54).
+- **Presets, later.** A preset is a named group of settings of max scope
+  `room` in the application's or a profile's file. Its name and content
+  are plain text; which rooms use it is sealed. **Proposed**: a room's
+  presets apply after its space chain and before its own values.
+- **An unreadable file** (**proposed**). The account's rooms take the
+  safe end of every security-ordered setting of max scope `room` until
+  the user discards or replaces the file, since the lost values may have
+  been the stricter ones.
+- **Old tables** (**proposed**). `rooms` and `spaces` tables in an
+  account's settings file keep applying, with a warning and an action
+  that moves them into the sealed file.
+
+This supersedes the part of D32 that leaves the room IDs of an account's
+room tables readable, and narrows D9 and R7: room and space values are
+edited in the app, not in the files
+([Q422](open-questions.md#for-the-user) asks what text editing remains).
+[plans/settings-scopes.md](plans/settings-scopes.md) has the options and
+the work.
+
+Reason: the owner's choice. One room and a group of rooms are separate
+jobs: a sealed value keeps the first simple, and a preset does the
+second without a generated group for every customised room.
+
 ### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed)
 
 The owner said on 2026-12-21 that the command palette had no clear use:
@@ -4723,9 +4900,9 @@ scrolling. With a room open that was about 320 entries, and of the first
   name is no longer drawn, but still finds the entry and is its
   accessible description.
 - **The theme from the palette** (**proposed**). `appearance::SetMode`
-  sets `appearance.mode` for the application, as the settings editor
-  does: "Use the dark theme", "Use the light theme", "Use the system's
-  light or dark theme".
+  sets `appearance.mode` for the window's profile, where D145 puts an
+  edit unless the user chooses otherwise: "Use the dark theme", "Use the
+  light theme", "Use the system's light or dark theme".
 
 Reason: the owner's report. A list that holds everything, most of it
 inert where it is read, teaches the reader that the palette does not

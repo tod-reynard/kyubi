@@ -249,6 +249,20 @@ expression: s
       ],
       "x-kyubi-safe-order": "subset"
     },
+    "network.direct.ipv4_only": {
+      "type": "boolean",
+      "title": "Ipv4 only",
+      "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+      "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
     "notifications.content": {
       "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
       "type": "string",
@@ -341,6 +355,21 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "privacy.attachments.jpeg_quality": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "title": "JPEG quality",
+      "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+      "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+      "default": 85,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "privacy.attachments.keep_filenames": {
       "type": "boolean",
       "title": "Keep file names",
@@ -357,6 +386,21 @@ expression: s
         "safe": false
       }
     },
+    "privacy.attachments.max_dimension": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16384,
+      "title": "Largest image size",
+      "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+      "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+      "default": 2048,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "privacy.attachments.original_quality": {
       "type": "boolean",
       "title": "Original quality",
@@ -371,6 +415,37 @@ expression: s
       ],
       "x-kyubi-safe-order": {
         "safe": false
+      }
+    },
+    "privacy.attachments.review": {
+      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "type": "string",
+      "enum": [
+        "always",
+        "when-unclean"
+      ],
+      "enumDescriptions": [
+        "For every attachment.",
+        "Only for an attachment in which kyubi found something it could not\nremove."
+      ],
+      "markdownEnumDescriptions": [
+        "For every attachment.",
+        "Only for an attachment in which kyubi found something it could not\nremove."
+      ],
+      "title": "Show the review",
+      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "default": "always",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "always",
+          "when-unclean"
+        ]
       }
     },
     "privacy.attachments.strip": {
@@ -941,6 +1016,46 @@ expression: s
       },
       "additionalProperties": false
     },
+    "network": {
+      "type": "object",
+      "properties": {
+        "direct.ipv4_only": {
+          "type": "boolean",
+          "title": "Ipv4 only",
+          "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+          "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "direct": {
+          "type": "object",
+          "properties": {
+            "ipv4_only": {
+              "type": "boolean",
+              "title": "Ipv4 only",
+              "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+              "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+              "default": false,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "notifications": {
       "type": "object",
       "properties": {
@@ -1042,6 +1157,21 @@ expression: s
     "privacy": {
       "type": "object",
       "properties": {
+        "attachments.jpeg_quality": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "JPEG quality",
+          "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "default": 85,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "attachments.keep_filenames": {
           "type": "boolean",
           "title": "Keep file names",
@@ -1058,6 +1188,21 @@ expression: s
             "safe": false
           }
         },
+        "attachments.max_dimension": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "title": "Largest image size",
+          "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "default": 2048,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "attachments.original_quality": {
           "type": "boolean",
           "title": "Original quality",
@@ -1072,6 +1217,37 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": false
+          }
+        },
+        "attachments.review": {
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "type": "string",
+          "enum": [
+            "always",
+            "when-unclean"
+          ],
+          "enumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "markdownEnumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "title": "Show the review",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "default": "always",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "always",
+              "when-unclean"
+            ]
           }
         },
         "attachments.strip": {
@@ -1257,6 +1433,21 @@ expression: s
         "attachments": {
           "type": "object",
           "properties": {
+            "jpeg_quality": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "title": "JPEG quality",
+              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "default": 85,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
@@ -1273,6 +1464,21 @@ expression: s
                 "safe": false
               }
             },
+            "max_dimension": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384,
+              "title": "Largest image size",
+              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "default": 2048,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "original_quality": {
               "type": "boolean",
               "title": "Original quality",
@@ -1287,6 +1493,37 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "review": {
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "type": "string",
+              "enum": [
+                "always",
+                "when-unclean"
+              ],
+              "enumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "markdownEnumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "title": "Show the review",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "default": "always",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "always",
+                  "when-unclean"
+                ]
               }
             },
             "strip": {
@@ -1774,6 +2011,21 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.jpeg_quality": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "JPEG quality",
+          "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "default": 85,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "privacy.attachments.keep_filenames": {
           "type": "boolean",
           "title": "Keep file names",
@@ -1790,6 +2042,21 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.max_dimension": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "title": "Largest image size",
+          "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "default": 2048,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "privacy.attachments.original_quality": {
           "type": "boolean",
           "title": "Original quality",
@@ -1804,6 +2071,37 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": false
+          }
+        },
+        "privacy.attachments.review": {
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "type": "string",
+          "enum": [
+            "always",
+            "when-unclean"
+          ],
+          "enumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "markdownEnumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "title": "Show the review",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "default": "always",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "always",
+              "when-unclean"
+            ]
           }
         },
         "privacy.attachments.strip": {
@@ -2275,6 +2573,21 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.jpeg_quality": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "title": "JPEG quality",
+              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "default": 85,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "attachments.keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
@@ -2291,6 +2604,21 @@ expression: s
                 "safe": false
               }
             },
+            "attachments.max_dimension": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384,
+              "title": "Largest image size",
+              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "default": 2048,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "attachments.original_quality": {
               "type": "boolean",
               "title": "Original quality",
@@ -2305,6 +2633,37 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "attachments.review": {
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "type": "string",
+              "enum": [
+                "always",
+                "when-unclean"
+              ],
+              "enumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "markdownEnumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "title": "Show the review",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "default": "always",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "always",
+                  "when-unclean"
+                ]
               }
             },
             "attachments.strip": {
@@ -2458,6 +2817,21 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "jpeg_quality": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "title": "JPEG quality",
+                  "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "default": 85,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "keep_filenames": {
                   "type": "boolean",
                   "title": "Keep file names",
@@ -2474,6 +2848,21 @@ expression: s
                     "safe": false
                   }
                 },
+                "max_dimension": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16384,
+                  "title": "Largest image size",
+                  "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "default": 2048,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "original_quality": {
                   "type": "boolean",
                   "title": "Original quality",
@@ -2488,6 +2877,37 @@ expression: s
                   ],
                   "x-kyubi-safe-order": {
                     "safe": false
+                  }
+                },
+                "review": {
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "when-unclean"
+                  ],
+                  "enumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "title": "Show the review",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "default": "always",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "always",
+                      "when-unclean"
+                    ]
                   }
                 },
                 "strip": {
@@ -2931,6 +3351,21 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.jpeg_quality": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "JPEG quality",
+          "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "default": 85,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "privacy.attachments.keep_filenames": {
           "type": "boolean",
           "title": "Keep file names",
@@ -2947,6 +3382,21 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.max_dimension": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "title": "Largest image size",
+          "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "default": 2048,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "privacy.attachments.original_quality": {
           "type": "boolean",
           "title": "Original quality",
@@ -2961,6 +3411,37 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": false
+          }
+        },
+        "privacy.attachments.review": {
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "type": "string",
+          "enum": [
+            "always",
+            "when-unclean"
+          ],
+          "enumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "markdownEnumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "title": "Show the review",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "default": "always",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "always",
+              "when-unclean"
+            ]
           }
         },
         "privacy.attachments.strip": {
@@ -3431,6 +3912,21 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.jpeg_quality": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "title": "JPEG quality",
+              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "default": 85,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "attachments.keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
@@ -3447,6 +3943,21 @@ expression: s
                 "safe": false
               }
             },
+            "attachments.max_dimension": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384,
+              "title": "Largest image size",
+              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "default": 2048,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "attachments.original_quality": {
               "type": "boolean",
               "title": "Original quality",
@@ -3461,6 +3972,37 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "attachments.review": {
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "type": "string",
+              "enum": [
+                "always",
+                "when-unclean"
+              ],
+              "enumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "markdownEnumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "title": "Show the review",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "default": "always",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "always",
+                  "when-unclean"
+                ]
               }
             },
             "attachments.strip": {
@@ -3614,6 +4156,21 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "jpeg_quality": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "title": "JPEG quality",
+                  "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "default": 85,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "keep_filenames": {
                   "type": "boolean",
                   "title": "Keep file names",
@@ -3630,6 +4187,21 @@ expression: s
                     "safe": false
                   }
                 },
+                "max_dimension": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16384,
+                  "title": "Largest image size",
+                  "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "default": 2048,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "original_quality": {
                   "type": "boolean",
                   "title": "Original quality",
@@ -3644,6 +4216,37 @@ expression: s
                   ],
                   "x-kyubi-safe-order": {
                     "safe": false
+                  }
+                },
+                "review": {
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "when-unclean"
+                  ],
+                  "enumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "title": "Show the review",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "default": "always",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "always",
+                      "when-unclean"
+                    ]
                   }
                 },
                 "strip": {
@@ -4088,6 +4691,21 @@ expression: s
                 "safe": false
               }
             },
+            "privacy.attachments.jpeg_quality": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "title": "JPEG quality",
+              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "default": 85,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "privacy.attachments.keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
@@ -4104,6 +4722,21 @@ expression: s
                 "safe": false
               }
             },
+            "privacy.attachments.max_dimension": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384,
+              "title": "Largest image size",
+              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "default": 2048,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "privacy.attachments.original_quality": {
               "type": "boolean",
               "title": "Original quality",
@@ -4118,6 +4751,37 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "privacy.attachments.review": {
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "type": "string",
+              "enum": [
+                "always",
+                "when-unclean"
+              ],
+              "enumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "markdownEnumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "title": "Show the review",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "default": "always",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "always",
+                  "when-unclean"
+                ]
               }
             },
             "privacy.attachments.strip": {
@@ -4588,6 +5252,21 @@ expression: s
             "privacy": {
               "type": "object",
               "properties": {
+                "attachments.jpeg_quality": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "title": "JPEG quality",
+                  "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "default": 85,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "attachments.keep_filenames": {
                   "type": "boolean",
                   "title": "Keep file names",
@@ -4604,6 +5283,21 @@ expression: s
                     "safe": false
                   }
                 },
+                "attachments.max_dimension": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16384,
+                  "title": "Largest image size",
+                  "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "default": 2048,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "attachments.original_quality": {
                   "type": "boolean",
                   "title": "Original quality",
@@ -4618,6 +5312,37 @@ expression: s
                   ],
                   "x-kyubi-safe-order": {
                     "safe": false
+                  }
+                },
+                "attachments.review": {
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "when-unclean"
+                  ],
+                  "enumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "title": "Show the review",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "default": "always",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "always",
+                      "when-unclean"
+                    ]
                   }
                 },
                 "attachments.strip": {
@@ -4771,6 +5496,21 @@ expression: s
                 "attachments": {
                   "type": "object",
                   "properties": {
+                    "jpeg_quality": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100,
+                      "title": "JPEG quality",
+                      "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                      "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                      "default": 85,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ]
+                    },
                     "keep_filenames": {
                       "type": "boolean",
                       "title": "Keep file names",
@@ -4787,6 +5527,21 @@ expression: s
                         "safe": false
                       }
                     },
+                    "max_dimension": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 16384,
+                      "title": "Largest image size",
+                      "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                      "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                      "default": 2048,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ]
+                    },
                     "original_quality": {
                       "type": "boolean",
                       "title": "Original quality",
@@ -4801,6 +5556,37 @@ expression: s
                       ],
                       "x-kyubi-safe-order": {
                         "safe": false
+                      }
+                    },
+                    "review": {
+                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "when-unclean"
+                      ],
+                      "enumDescriptions": [
+                        "For every attachment.",
+                        "Only for an attachment in which kyubi found something it could not\nremove."
+                      ],
+                      "markdownEnumDescriptions": [
+                        "For every attachment.",
+                        "Only for an attachment in which kyubi found something it could not\nremove."
+                      ],
+                      "title": "Show the review",
+                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "default": "always",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safest-first": [
+                          "always",
+                          "when-unclean"
+                        ]
                       }
                     },
                     "strip": {
@@ -5244,6 +6030,21 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.jpeg_quality": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "JPEG quality",
+          "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "default": 85,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "privacy.attachments.keep_filenames": {
           "type": "boolean",
           "title": "Keep file names",
@@ -5260,6 +6061,21 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.max_dimension": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "title": "Largest image size",
+          "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "default": 2048,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "privacy.attachments.original_quality": {
           "type": "boolean",
           "title": "Original quality",
@@ -5274,6 +6090,37 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": false
+          }
+        },
+        "privacy.attachments.review": {
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "type": "string",
+          "enum": [
+            "always",
+            "when-unclean"
+          ],
+          "enumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "markdownEnumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "title": "Show the review",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "default": "always",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "always",
+              "when-unclean"
+            ]
           }
         },
         "privacy.attachments.strip": {
@@ -5744,6 +6591,21 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.jpeg_quality": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "title": "JPEG quality",
+              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "default": 85,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "attachments.keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
@@ -5760,6 +6622,21 @@ expression: s
                 "safe": false
               }
             },
+            "attachments.max_dimension": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384,
+              "title": "Largest image size",
+              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "default": 2048,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "attachments.original_quality": {
               "type": "boolean",
               "title": "Original quality",
@@ -5774,6 +6651,37 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "attachments.review": {
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "type": "string",
+              "enum": [
+                "always",
+                "when-unclean"
+              ],
+              "enumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "markdownEnumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "title": "Show the review",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "default": "always",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "always",
+                  "when-unclean"
+                ]
               }
             },
             "attachments.strip": {
@@ -5927,6 +6835,21 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "jpeg_quality": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "title": "JPEG quality",
+                  "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "default": 85,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "keep_filenames": {
                   "type": "boolean",
                   "title": "Keep file names",
@@ -5943,6 +6866,21 @@ expression: s
                     "safe": false
                   }
                 },
+                "max_dimension": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16384,
+                  "title": "Largest image size",
+                  "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "default": 2048,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "original_quality": {
                   "type": "boolean",
                   "title": "Original quality",
@@ -5957,6 +6895,37 @@ expression: s
                   ],
                   "x-kyubi-safe-order": {
                     "safe": false
+                  }
+                },
+                "review": {
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "when-unclean"
+                  ],
+                  "enumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "title": "Show the review",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "default": "always",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "always",
+                      "when-unclean"
+                    ]
                   }
                 },
                 "strip": {
@@ -6401,6 +7370,21 @@ expression: s
                 "safe": false
               }
             },
+            "privacy.attachments.jpeg_quality": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "title": "JPEG quality",
+              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "default": 85,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "privacy.attachments.keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
@@ -6417,6 +7401,21 @@ expression: s
                 "safe": false
               }
             },
+            "privacy.attachments.max_dimension": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384,
+              "title": "Largest image size",
+              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "default": 2048,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "privacy.attachments.original_quality": {
               "type": "boolean",
               "title": "Original quality",
@@ -6431,6 +7430,37 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "privacy.attachments.review": {
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "type": "string",
+              "enum": [
+                "always",
+                "when-unclean"
+              ],
+              "enumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "markdownEnumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "title": "Show the review",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "default": "always",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "always",
+                  "when-unclean"
+                ]
               }
             },
             "privacy.attachments.strip": {
@@ -6901,6 +7931,21 @@ expression: s
             "privacy": {
               "type": "object",
               "properties": {
+                "attachments.jpeg_quality": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "title": "JPEG quality",
+                  "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "default": 85,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "attachments.keep_filenames": {
                   "type": "boolean",
                   "title": "Keep file names",
@@ -6917,6 +7962,21 @@ expression: s
                     "safe": false
                   }
                 },
+                "attachments.max_dimension": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16384,
+                  "title": "Largest image size",
+                  "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "default": 2048,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ]
+                },
                 "attachments.original_quality": {
                   "type": "boolean",
                   "title": "Original quality",
@@ -6931,6 +7991,37 @@ expression: s
                   ],
                   "x-kyubi-safe-order": {
                     "safe": false
+                  }
+                },
+                "attachments.review": {
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "when-unclean"
+                  ],
+                  "enumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "For every attachment.",
+                    "Only for an attachment in which kyubi found something it could not\nremove."
+                  ],
+                  "title": "Show the review",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "default": "always",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "always",
+                      "when-unclean"
+                    ]
                   }
                 },
                 "attachments.strip": {
@@ -7084,6 +8175,21 @@ expression: s
                 "attachments": {
                   "type": "object",
                   "properties": {
+                    "jpeg_quality": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100,
+                      "title": "JPEG quality",
+                      "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                      "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                      "default": 85,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ]
+                    },
                     "keep_filenames": {
                       "type": "boolean",
                       "title": "Keep file names",
@@ -7100,6 +8206,21 @@ expression: s
                         "safe": false
                       }
                     },
+                    "max_dimension": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 16384,
+                      "title": "Largest image size",
+                      "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                      "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                      "default": 2048,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ]
+                    },
                     "original_quality": {
                       "type": "boolean",
                       "title": "Original quality",
@@ -7114,6 +8235,37 @@ expression: s
                       ],
                       "x-kyubi-safe-order": {
                         "safe": false
+                      }
+                    },
+                    "review": {
+                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "when-unclean"
+                      ],
+                      "enumDescriptions": [
+                        "For every attachment.",
+                        "Only for an attachment in which kyubi found something it could not\nremove."
+                      ],
+                      "markdownEnumDescriptions": [
+                        "For every attachment.",
+                        "Only for an attachment in which kyubi found something it could not\nremove."
+                      ],
+                      "title": "Show the review",
+                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "default": "always",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safest-first": [
+                          "always",
+                          "when-unclean"
+                        ]
                       }
                     },
                     "strip": {

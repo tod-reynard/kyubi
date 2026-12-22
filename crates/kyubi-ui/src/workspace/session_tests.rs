@@ -1826,6 +1826,59 @@ fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut() -> bool) {
     panic!("timed out");
 }
 
+/// A login from a window goes into the window's profile (D37, D145): the
+/// manager refuses it for want of Tor in a profile it was not told of,
+/// and tries the server in the default one, which does not require it.
+#[gpui::test]
+fn a_login_goes_into_the_windows_profile(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::manager::ClientSettings;
+
+    cx.executor().allow_parking();
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let temp = Temp::new();
+    let manager = Arc::into_inner(temp.manager(&runtime))
+        .expect("one owner")
+        .with_profile(
+            session_file::DEFAULT_PROFILE,
+            ClientSettings {
+                require_tor: false,
+                ..ClientSettings::default()
+            },
+        );
+    cx.update(|cx| cx.set_global(AccountsGlobal(Arc::new(manager))));
+    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    let mut said = |profile: Option<&str>| {
+        workspace.update_in(cx, |ws, window_, cx| {
+            ws.session.profile = profile.map(str::to_owned);
+            ws.status = None;
+            let login = crate::accounts::AddPassword {
+                // The core refuses `http:` under any settings, so neither
+                // login opens a connection.
+                homeserver: "http://127.0.0.1:1".to_owned(),
+                user: "synthetic".to_owned(),
+                password: "synthetic".to_owned(),
+            };
+            assert!(ws.log_in(&login, None, window_, cx));
+        });
+        for _ in 0..1000 {
+            cx.run_until_parked();
+            if workspace.read_with(cx, |ws, _| ws.pending_logins) == 0 {
+                break;
+            }
+            std::thread::park_timeout(std::time::Duration::from_millis(10));
+        }
+        workspace.read_with(cx, |ws, _| {
+            assert_eq!(ws.pending_logins, 0, "the login has not ended");
+            ws.status.clone().map(|s| format!("{s:?}"))
+        })
+    };
+    let unresolved = said(Some("unresolved")).expect("the login failed");
+    let default = said(None).expect("the login failed");
+    assert!(unresolved.contains("require_tor"), "{unresolved}");
+    assert!(!default.contains("require_tor"), "{default}");
+    assert!(default.contains("Login failed"), "{default}");
+}
+
 /// The file read at start, end to end through the manager: a file that
 /// loads as written is restored and asks its accounts, and nothing is set
 /// aside, though a removed account's panels were dropped; one that does
@@ -2127,6 +2180,76 @@ fn a_profile_switch_saves_one_entry_and_restores_another(cx: &mut TestAppContext
         None
     );
     workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// A window reads its own profile's settings (D145): the theme mode, the
+/// identity colours' switches and the settings editor's subject are the
+/// default profile's when it opens and the other's once it switches, and
+/// what the other profile leaves unset is the application's.
+#[gpui::test]
+fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
+    use crate::settings_editor::Subject;
+    use kyubi_core::appearance::ThemeMode;
+    use kyubi_settings::store::{Options, Settings};
+
+    let dir = std::env::temp_dir().join(format!("kyubi-own-profile-{}", std::process::id()));
+    let _clean = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("profiles/work")).expect("the config directory");
+    for (file, text) in [
+        (
+            "settings.jsonc",
+            r#"{ "appearance.mode": "light", "appearance.identity_colours.tab_name": false }"#,
+        ),
+        (
+            "profiles/work/settings.jsonc",
+            r#"{ "appearance.mode": "dark", "appearance.identity_colours.tab_avatar": false }"#,
+        ),
+    ] {
+        std::fs::write(dir.join(file), text).expect("the settings file");
+    }
+    let settings = Settings::load(Options {
+        config: dir.clone(),
+        machine_policy: None,
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
+    })
+    .expect("the settings load");
+    cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
+    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    let read = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, _| {
+            let Some(Subject::Window { profile }) = ws.subject(None) else {
+                panic!("the window's editor is for the window");
+            };
+            let colours = &ws.identity_colours;
+            (
+                profile,
+                ws.theme_mode(),
+                colours.tab_name,
+                colours.tab_avatar,
+            )
+        })
+    };
+    let default = ("default".to_owned(), ThemeMode::Light, false, true);
+    assert_eq!(read(cx), default);
+    let switch = |cx: &mut VisualTestContext, profile: Option<&str>| {
+        let _restored = workspace
+            .update_in(cx, |ws, window_, cx| {
+                ws.switch_profile_now(profile.map(str::to_owned), window_, cx)
+            })
+            .expect("the window switches");
+    };
+    switch(cx, Some("work"));
+    assert_eq!(read(cx), ("work".to_owned(), ThemeMode::Dark, false, false));
+    switch(cx, None);
+    assert_eq!(read(cx), default);
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+    let _removed = std::fs::remove_dir_all(&dir);
 }
 
 /// A timeline's member list shown is saved with its panel and shown again

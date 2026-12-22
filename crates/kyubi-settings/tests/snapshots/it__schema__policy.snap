@@ -57,7 +57,7 @@ expression: s
       "title": "Emoji",
       "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
       "default": "system",
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -67,7 +67,7 @@ expression: s
       "description": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
       "markdownDescription": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -92,7 +92,7 @@ expression: s
       "title": "Focus border",
       "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
       "default": "room",
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -102,7 +102,7 @@ expression: s
       "description": "An account's fallback avatar in the account manager.",
       "markdownDescription": "An account's fallback avatar in the account manager.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -112,7 +112,7 @@ expression: s
       "description": "The swatch beside an account's tag or ID in lists and headers.",
       "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -122,7 +122,7 @@ expression: s
       "description": "An account's fallback avatar in the account rail.",
       "markdownDescription": "An account's fallback avatar in the account rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -132,7 +132,7 @@ expression: s
       "description": "The mark under the chosen account in the account rail.",
       "markdownDescription": "The mark under the chosen account in the account rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -142,7 +142,7 @@ expression: s
       "description": "The dot on an account with a panel open, in the account rail.",
       "markdownDescription": "The dot on an account with a panel open, in the account rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -152,7 +152,7 @@ expression: s
       "description": "The accent bar down the left of the composer, in the account's\ncolour.",
       "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -162,7 +162,7 @@ expression: s
       "description": "The account's fallback avatar in the composer.",
       "markdownDescription": "The account's fallback avatar in the composer.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -172,7 +172,7 @@ expression: s
       "description": "The room's address in the composer's placeholder text.",
       "markdownDescription": "The room's address in the composer's placeholder text.",
       "default": false,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -182,7 +182,7 @@ expression: s
       "description": "The account's user ID in the composer's placeholder text.",
       "markdownDescription": "The account's user ID in the composer's placeholder text.",
       "default": false,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -192,7 +192,7 @@ expression: s
       "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
       "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -202,7 +202,7 @@ expression: s
       "description": "A room's fallback avatar in the room list.",
       "markdownDescription": "A room's fallback avatar in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -212,7 +212,7 @@ expression: s
       "description": "The mark beside the open room in the room list.",
       "markdownDescription": "The mark beside the open room in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -222,7 +222,7 @@ expression: s
       "description": "A room's name in the room list.",
       "markdownDescription": "A room's name in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -232,7 +232,7 @@ expression: s
       "description": "The space's fallback avatar at the top of the room list.",
       "markdownDescription": "The space's fallback avatar at the top of the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -242,7 +242,7 @@ expression: s
       "description": "The space's name at the top of the room list.",
       "markdownDescription": "The space's name at the top of the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -252,7 +252,7 @@ expression: s
       "description": "A subspace's fallback avatar in the room list.",
       "markdownDescription": "A subspace's fallback avatar in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -262,7 +262,7 @@ expression: s
       "description": "A subspace's name in the room list.",
       "markdownDescription": "A subspace's name in the room list.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -272,7 +272,7 @@ expression: s
       "description": "A space's fallback avatar in the space rail.",
       "markdownDescription": "A space's fallback avatar in the space rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -282,7 +282,7 @@ expression: s
       "description": "The mark beside the chosen space in the space rail.",
       "markdownDescription": "The mark beside the chosen space in the space rail.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -292,7 +292,7 @@ expression: s
       "description": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
       "markdownDescription": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -302,7 +302,7 @@ expression: s
       "description": "An account's fallback avatar in the status bar.",
       "markdownDescription": "An account's fallback avatar in the status bar.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -312,7 +312,7 @@ expression: s
       "description": "An account's fallback avatar on the tab of a panel it is in.",
       "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -322,7 +322,7 @@ expression: s
       "description": "A room's fallback avatar on its tab.",
       "markdownDescription": "A room's fallback avatar on its tab.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -332,7 +332,7 @@ expression: s
       "description": "The mark over the active tab.",
       "markdownDescription": "The mark over the active tab.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -342,7 +342,7 @@ expression: s
       "description": "A room's name on its tab.",
       "markdownDescription": "A room's name on its tab.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -352,7 +352,7 @@ expression: s
       "description": "People's fallback avatars in the timeline.",
       "markdownDescription": "People's fallback avatars in the timeline.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -362,7 +362,7 @@ expression: s
       "description": "The pills of @-mentions in messages.",
       "markdownDescription": "The pills of @-mentions in messages.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -372,7 +372,7 @@ expression: s
       "description": "People's display names in the timeline.",
       "markdownDescription": "People's display names in the timeline.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -382,7 +382,7 @@ expression: s
       "description": "The accent bar down the left of the room's title bar.",
       "markdownDescription": "The accent bar down the left of the room's title bar.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -392,7 +392,7 @@ expression: s
       "description": "The room's fallback avatar in its title bar.",
       "markdownDescription": "The room's fallback avatar in its title bar.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -402,7 +402,7 @@ expression: s
       "description": "The room's name in its title bar.",
       "markdownDescription": "The room's name in its title bar.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -412,7 +412,7 @@ expression: s
       "description": "An account's fallback avatar in the verification panel.",
       "markdownDescription": "An account's fallback avatar in the verification panel.",
       "default": true,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -437,7 +437,7 @@ expression: s
       "title": "Mode",
       "markdownDescription": "Whether kyubi is light, dark, or follows the system.",
       "default": "system",
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -738,7 +738,7 @@ expression: s
       "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
       "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
       "default": false,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -749,10 +749,10 @@ expression: s
     "network.require_tor": {
       "type": "boolean",
       "title": "Require tor",
-      "description": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
-      "markdownDescription": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
+      "description": "Require Tor for every account, or for a profile's accounts when set\non the profile. Accounts that do not use Tor do not start while this\nis on. A profile can add the requirement, never remove it.",
+      "markdownDescription": "Require Tor for every account, or for a profile's accounts when set\non the profile. Accounts that do not use Tor do not start while this\nis on. A profile can add the requirement, never remove it.",
       "default": false,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "tighten-only",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -891,7 +891,7 @@ expression: s
       "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
       "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
       "default": 85,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -922,7 +922,7 @@ expression: s
       "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
       "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
       "default": 2048,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -963,12 +963,18 @@ expression: s
       "title": "Show the review",
       "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
       "default": "always",
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
         "privacy"
-      ]
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "always",
+          "when-unclean"
+        ]
+      }
     },
     "privacy.attachments.strip": {
       "type": "boolean",
@@ -1041,7 +1047,7 @@ expression: s
       "description": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
       "markdownDescription": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
       "default": 45,
-      "x-kyubi-max-scope": "application",
+      "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
@@ -1334,7 +1340,7 @@ expression: s
           "title": "Emoji",
           "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
           "default": "system",
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1344,7 +1350,7 @@ expression: s
           "description": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
           "markdownDescription": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1369,7 +1375,7 @@ expression: s
           "title": "Focus border",
           "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
           "default": "room",
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1379,7 +1385,7 @@ expression: s
           "description": "An account's fallback avatar in the account manager.",
           "markdownDescription": "An account's fallback avatar in the account manager.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1389,7 +1395,7 @@ expression: s
           "description": "The swatch beside an account's tag or ID in lists and headers.",
           "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1399,7 +1405,7 @@ expression: s
           "description": "An account's fallback avatar in the account rail.",
           "markdownDescription": "An account's fallback avatar in the account rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1409,7 +1415,7 @@ expression: s
           "description": "The mark under the chosen account in the account rail.",
           "markdownDescription": "The mark under the chosen account in the account rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1419,7 +1425,7 @@ expression: s
           "description": "The dot on an account with a panel open, in the account rail.",
           "markdownDescription": "The dot on an account with a panel open, in the account rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1429,7 +1435,7 @@ expression: s
           "description": "The accent bar down the left of the composer, in the account's\ncolour.",
           "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1439,7 +1445,7 @@ expression: s
           "description": "The account's fallback avatar in the composer.",
           "markdownDescription": "The account's fallback avatar in the composer.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1449,7 +1455,7 @@ expression: s
           "description": "The room's address in the composer's placeholder text.",
           "markdownDescription": "The room's address in the composer's placeholder text.",
           "default": false,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1459,7 +1465,7 @@ expression: s
           "description": "The account's user ID in the composer's placeholder text.",
           "markdownDescription": "The account's user ID in the composer's placeholder text.",
           "default": false,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1469,7 +1475,7 @@ expression: s
           "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
           "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1479,7 +1485,7 @@ expression: s
           "description": "A room's fallback avatar in the room list.",
           "markdownDescription": "A room's fallback avatar in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1489,7 +1495,7 @@ expression: s
           "description": "The mark beside the open room in the room list.",
           "markdownDescription": "The mark beside the open room in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1499,7 +1505,7 @@ expression: s
           "description": "A room's name in the room list.",
           "markdownDescription": "A room's name in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1509,7 +1515,7 @@ expression: s
           "description": "The space's fallback avatar at the top of the room list.",
           "markdownDescription": "The space's fallback avatar at the top of the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1519,7 +1525,7 @@ expression: s
           "description": "The space's name at the top of the room list.",
           "markdownDescription": "The space's name at the top of the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1529,7 +1535,7 @@ expression: s
           "description": "A subspace's fallback avatar in the room list.",
           "markdownDescription": "A subspace's fallback avatar in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1539,7 +1545,7 @@ expression: s
           "description": "A subspace's name in the room list.",
           "markdownDescription": "A subspace's name in the room list.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1549,7 +1555,7 @@ expression: s
           "description": "A space's fallback avatar in the space rail.",
           "markdownDescription": "A space's fallback avatar in the space rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1559,7 +1565,7 @@ expression: s
           "description": "The mark beside the chosen space in the space rail.",
           "markdownDescription": "The mark beside the chosen space in the space rail.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1569,7 +1575,7 @@ expression: s
           "description": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
           "markdownDescription": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1579,7 +1585,7 @@ expression: s
           "description": "An account's fallback avatar in the status bar.",
           "markdownDescription": "An account's fallback avatar in the status bar.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1589,7 +1595,7 @@ expression: s
           "description": "An account's fallback avatar on the tab of a panel it is in.",
           "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1599,7 +1605,7 @@ expression: s
           "description": "A room's fallback avatar on its tab.",
           "markdownDescription": "A room's fallback avatar on its tab.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1609,7 +1615,7 @@ expression: s
           "description": "The mark over the active tab.",
           "markdownDescription": "The mark over the active tab.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1619,7 +1625,7 @@ expression: s
           "description": "A room's name on its tab.",
           "markdownDescription": "A room's name on its tab.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1629,7 +1635,7 @@ expression: s
           "description": "People's fallback avatars in the timeline.",
           "markdownDescription": "People's fallback avatars in the timeline.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1639,7 +1645,7 @@ expression: s
           "description": "The pills of @-mentions in messages.",
           "markdownDescription": "The pills of @-mentions in messages.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1649,7 +1655,7 @@ expression: s
           "description": "People's display names in the timeline.",
           "markdownDescription": "People's display names in the timeline.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1659,7 +1665,7 @@ expression: s
           "description": "The accent bar down the left of the room's title bar.",
           "markdownDescription": "The accent bar down the left of the room's title bar.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1669,7 +1675,7 @@ expression: s
           "description": "The room's fallback avatar in its title bar.",
           "markdownDescription": "The room's fallback avatar in its title bar.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1679,7 +1685,7 @@ expression: s
           "description": "The room's name in its title bar.",
           "markdownDescription": "The room's name in its title bar.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1689,7 +1695,7 @@ expression: s
           "description": "An account's fallback avatar in the verification panel.",
           "markdownDescription": "An account's fallback avatar in the verification panel.",
           "default": true,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1714,7 +1720,7 @@ expression: s
           "title": "Mode",
           "markdownDescription": "Whether kyubi is light, dark, or follows the system.",
           "default": "system",
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -1727,7 +1733,7 @@ expression: s
               "description": "An account's fallback avatar in the account manager.",
               "markdownDescription": "An account's fallback avatar in the account manager.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1737,7 +1743,7 @@ expression: s
               "description": "The swatch beside an account's tag or ID in lists and headers.",
               "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1747,7 +1753,7 @@ expression: s
               "description": "An account's fallback avatar in the account rail.",
               "markdownDescription": "An account's fallback avatar in the account rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1757,7 +1763,7 @@ expression: s
               "description": "The mark under the chosen account in the account rail.",
               "markdownDescription": "The mark under the chosen account in the account rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1767,7 +1773,7 @@ expression: s
               "description": "The dot on an account with a panel open, in the account rail.",
               "markdownDescription": "The dot on an account with a panel open, in the account rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1777,7 +1783,7 @@ expression: s
               "description": "The accent bar down the left of the composer, in the account's\ncolour.",
               "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1787,7 +1793,7 @@ expression: s
               "description": "The account's fallback avatar in the composer.",
               "markdownDescription": "The account's fallback avatar in the composer.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1797,7 +1803,7 @@ expression: s
               "description": "The room's address in the composer's placeholder text.",
               "markdownDescription": "The room's address in the composer's placeholder text.",
               "default": false,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1807,7 +1813,7 @@ expression: s
               "description": "The account's user ID in the composer's placeholder text.",
               "markdownDescription": "The account's user ID in the composer's placeholder text.",
               "default": false,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1817,7 +1823,7 @@ expression: s
               "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
               "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1827,7 +1833,7 @@ expression: s
               "description": "A room's fallback avatar in the room list.",
               "markdownDescription": "A room's fallback avatar in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1837,7 +1843,7 @@ expression: s
               "description": "The mark beside the open room in the room list.",
               "markdownDescription": "The mark beside the open room in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1847,7 +1853,7 @@ expression: s
               "description": "A room's name in the room list.",
               "markdownDescription": "A room's name in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1857,7 +1863,7 @@ expression: s
               "description": "The space's fallback avatar at the top of the room list.",
               "markdownDescription": "The space's fallback avatar at the top of the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1867,7 +1873,7 @@ expression: s
               "description": "The space's name at the top of the room list.",
               "markdownDescription": "The space's name at the top of the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1877,7 +1883,7 @@ expression: s
               "description": "A subspace's fallback avatar in the room list.",
               "markdownDescription": "A subspace's fallback avatar in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1887,7 +1893,7 @@ expression: s
               "description": "A subspace's name in the room list.",
               "markdownDescription": "A subspace's name in the room list.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1897,7 +1903,7 @@ expression: s
               "description": "A space's fallback avatar in the space rail.",
               "markdownDescription": "A space's fallback avatar in the space rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1907,7 +1913,7 @@ expression: s
               "description": "The mark beside the chosen space in the space rail.",
               "markdownDescription": "The mark beside the chosen space in the space rail.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1917,7 +1923,7 @@ expression: s
               "description": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
               "markdownDescription": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1927,7 +1933,7 @@ expression: s
               "description": "An account's fallback avatar in the status bar.",
               "markdownDescription": "An account's fallback avatar in the status bar.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1937,7 +1943,7 @@ expression: s
               "description": "An account's fallback avatar on the tab of a panel it is in.",
               "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1947,7 +1953,7 @@ expression: s
               "description": "A room's fallback avatar on its tab.",
               "markdownDescription": "A room's fallback avatar on its tab.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1957,7 +1963,7 @@ expression: s
               "description": "The mark over the active tab.",
               "markdownDescription": "The mark over the active tab.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1967,7 +1973,7 @@ expression: s
               "description": "A room's name on its tab.",
               "markdownDescription": "A room's name on its tab.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1977,7 +1983,7 @@ expression: s
               "description": "People's fallback avatars in the timeline.",
               "markdownDescription": "People's fallback avatars in the timeline.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1987,7 +1993,7 @@ expression: s
               "description": "The pills of @-mentions in messages.",
               "markdownDescription": "The pills of @-mentions in messages.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -1997,7 +2003,7 @@ expression: s
               "description": "People's display names in the timeline.",
               "markdownDescription": "People's display names in the timeline.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -2007,7 +2013,7 @@ expression: s
               "description": "The accent bar down the left of the room's title bar.",
               "markdownDescription": "The accent bar down the left of the room's title bar.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -2017,7 +2023,7 @@ expression: s
               "description": "The room's fallback avatar in its title bar.",
               "markdownDescription": "The room's fallback avatar in its title bar.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -2027,7 +2033,7 @@ expression: s
               "description": "The room's name in its title bar.",
               "markdownDescription": "The room's name in its title bar.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -2037,7 +2043,7 @@ expression: s
               "description": "An account's fallback avatar in the verification panel.",
               "markdownDescription": "An account's fallback avatar in the verification panel.",
               "default": true,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             }
@@ -2456,7 +2462,7 @@ expression: s
           "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
           "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
           "default": false,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2467,10 +2473,10 @@ expression: s
         "require_tor": {
           "type": "boolean",
           "title": "Require tor",
-          "description": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
-          "markdownDescription": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
+          "description": "Require Tor for every account, or for a profile's accounts when set\non the profile. Accounts that do not use Tor do not start while this\nis on. A profile can add the requirement, never remove it.",
+          "markdownDescription": "Require Tor for every account, or for a profile's accounts when set\non the profile. Accounts that do not use Tor do not start while this\nis on. A profile can add the requirement, never remove it.",
           "default": false,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "tighten-only",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2504,7 +2510,7 @@ expression: s
               "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
               "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
               "default": false,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
@@ -2660,7 +2666,7 @@ expression: s
           "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
           "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
           "default": 85,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2691,7 +2697,7 @@ expression: s
           "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
           "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
           "default": 2048,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2732,12 +2738,18 @@ expression: s
           "title": "Show the review",
           "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
           "default": "always",
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
             "privacy"
-          ]
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "always",
+              "when-unclean"
+            ]
+          }
         },
         "attachments.strip": {
           "type": "boolean",
@@ -2810,7 +2822,7 @@ expression: s
           "description": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
           "markdownDescription": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
           "default": 45,
-          "x-kyubi-max-scope": "application",
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
@@ -2987,7 +2999,7 @@ expression: s
               "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
               "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
               "default": 85,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
@@ -3018,7 +3030,7 @@ expression: s
               "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
               "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
               "default": 2048,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
@@ -3059,12 +3071,18 @@ expression: s
               "title": "Show the review",
               "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
               "default": "always",
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
                 "privacy"
-              ]
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "always",
+                  "when-unclean"
+                ]
+              }
             },
             "strip": {
               "type": "boolean",
@@ -3143,7 +3161,7 @@ expression: s
               "description": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
               "markdownDescription": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
               "default": 45,
-              "x-kyubi-max-scope": "application",
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
