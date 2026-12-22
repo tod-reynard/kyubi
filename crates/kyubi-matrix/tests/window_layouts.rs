@@ -17,7 +17,8 @@ use std::sync::Arc;
 use kyubi_core::network::Environment;
 use kyubi_core::storage::{RemovalFacts, RemovalKind, RemovalNext};
 use kyubi_matrix::account::manager::{Manager, WindowsRead};
-use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, SecretStore};
+use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, SecretName, SecretStore, StoreError};
+use zeroize::Zeroizing;
 
 /// A temporary directory for one test, removed on drop.
 struct Temp(PathBuf);
@@ -41,7 +42,7 @@ impl Temp {
     }
 
     fn manager(&self) -> Manager {
-        let store = FileStore::new(&self.0.join("secrets")).expect("store");
+        let store = Keyring(FileStore::new(&self.0.join("secrets")).expect("store"));
         let book = AccountBook::open(&store, &self.data()).expect("book");
         Manager::new(
             tokio::runtime::Handle::current(),
@@ -53,6 +54,28 @@ impl Temp {
             Environment::Plain,
             Arc::new(book),
         )
+    }
+}
+
+/// A keyring kept in files, so that a missing state key counts as lost
+/// (ST-8) and not as another root's (ST-18).
+struct Keyring(FileStore);
+
+impl SecretStore for Keyring {
+    fn kind(&self) -> kyubi_core::storage::SecretStore {
+        kyubi_core::storage::SecretStore::OsKeyring
+    }
+
+    fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
+        self.0.get(name)
+    }
+
+    fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
+        self.0.set(name, value)
+    }
+
+    fn delete(&self, name: SecretName) -> Result<(), StoreError> {
+        self.0.delete(name)
     }
 }
 

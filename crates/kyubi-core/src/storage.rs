@@ -503,8 +503,15 @@ pub fn state_key_action(store: SecretStore, key_present: bool, registry_exists: 
         // ST-18.
         r is Refuse <==> !key_present && registry_exists && store is FixtureFile,
 {
-    // A stub (D77): the code is the verus-prover's.
-    StateKeyAction::Refuse
+    if key_present {
+        StateKeyAction::UseExisting
+    } else if !registry_exists {
+        StateKeyAction::CreateFresh
+    } else if matches!(store, SecretStore::FixtureFile) {
+        StateKeyAction::Refuse
+    } else {
+        StateKeyAction::SetAsideRegistry
+    }
 }
 
 /// Decides where a session is written. `too_large` says whether the keyring

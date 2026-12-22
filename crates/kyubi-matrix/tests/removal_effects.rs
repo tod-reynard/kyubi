@@ -61,6 +61,10 @@ impl MemoryStore {
 }
 
 impl SecretStore for MemoryStore {
+    fn kind(&self) -> kyubi_core::storage::SecretStore {
+        kyubi_core::storage::SecretStore::OsKeyring
+    }
+
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
         Ok(self
             .entries

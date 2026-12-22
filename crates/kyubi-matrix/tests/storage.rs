@@ -39,6 +39,10 @@ struct LimitedStore {
 const CRED_MAX_CREDENTIAL_BLOB_SIZE: usize = 2560;
 
 impl SecretStore for LimitedStore {
+    fn kind(&self) -> kyubi_core::storage::SecretStore {
+        kyubi_core::storage::SecretStore::OsKeyring
+    }
+
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
         let entries = self.entries.lock().map_err(|_poison| StoreError::BadName)?;
         Ok(entries
@@ -277,7 +281,7 @@ fn a_registry_without_its_key_is_set_aside_and_a_broken_one_is_refused() {
     .unwrap();
     let sealed = std::fs::read(dir.join("accounts.enc")).unwrap();
 
-    let other = FileStore::new(&dir.join("other-credentials")).unwrap();
+    let other = LimitedStore::default();
     let fresh = AccountBook::open(&other, &dir).unwrap();
     let aside = fresh.set_aside().expect("the old registry is set aside");
     assert_eq!(std::fs::read(aside).unwrap(), sealed);
@@ -296,6 +300,44 @@ fn a_registry_without_its_key_is_set_aside_and_a_broken_one_is_refused() {
         AccountBook::open(&store, &dir),
         Err(BookError::Registry(RegistryError::Unreadable))
     ));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// ST-18 (bug B65): with the harness's fixture store and no key in it, a
+/// registry in the directory was sealed elsewhere. Opening refuses, moves
+/// and creates nothing, and does so again.
+#[test]
+fn a_registry_the_harness_did_not_write_is_left_as_it_is() {
+    let dir = scratch("book-harness");
+    let data = dir.join("data");
+    let keyring = LimitedStore::default();
+    std::fs::create_dir_all(&data).unwrap();
+    AccountBook::open(&keyring, &data)
+        .unwrap()
+        .add(
+            AcctId::new_random(),
+            "https://hs.test",
+            NetworkPolicy::Direct,
+            DEFAULT_PROFILE,
+        )
+        .unwrap();
+    let sealed = std::fs::read(data.join("accounts.enc")).unwrap();
+    let fixture = FileStore::at(&data.join("fixture-secrets"));
+    for _ in 0..2 {
+        assert!(matches!(
+            AccountBook::open(&fixture, &data),
+            Err(BookError::NotTheHarnessRegistry)
+        ));
+        let names: Vec<_> = std::fs::read_dir(&data)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["accounts.enc"]);
+        assert_eq!(std::fs::read(data.join("accounts.enc")).unwrap(), sealed);
+    }
+    // The run that holds the key still reads its account.
+    let book = AccountBook::open(&keyring, &data).unwrap();
+    assert_eq!(book.registry().unwrap().accounts.len(), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

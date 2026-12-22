@@ -1990,35 +1990,10 @@ What M6 built is under Done. What is left of the rules in
   a rule stated once, an input the contract lacks, or a decision over
   plain data that the design gives the core and the shell holds (D15).
   Each needs the verus-specifier, then the verus-auditor and the
-  verus-prover (D89). Live today:
-  - HS10-1 (bug B63): two events are merged on the event number alone,
-    and the shell interns the event ID alone. "When two local accounts
-    receive the same event (same event ID in a shared room), kyubi shows
-    one notification with both markers" (accounts-and-crypto.md,
-    Deduplication).
-  - HS19-3 (bug B64): homeservers are compared as strings, where the
-    harness file holds "scheme, host and port of each harness
-    homeserver" (testing-and-automation.md); NP-1 compares URL parts.
-  - HS20-1 (bug B65): `state_key_action` reads "no key in the store
-    chosen for this run" as a lost key, and nothing ties AG-1's stored
-    accounts to the registry the root held when the run began. The
-    endpoint starts only when "every account already stored in the root
-    is on that file's allowlist" (testing-and-automation.md, Gating).
-    The shell's part is the item "A harness file in a root with real
-    accounts sets their registry aside".
-  - HS2-1 (bug B61): `homeserver_previews` and
-    `homeserver_invite_avatars` take `Option<&str>`, so "defined, but
-    not text" and "could not be read" cannot reach the core. "The spec's
-    resolution rule, the reading of unrecognised values as `off` ... are
-    `kyubi-core` decisions" (configuration.md,
-    `m.media_preview_config`). The shell's part is the item "A media
-    preview setting the homeserver sets to a value that is not text
-    counts as unset".
-  - HS19-1 (bug B58): `Reveal` has no kind for the status line's text,
-    and §19 has `do` put it in the reply with no permit, while "the
-    reveal decision still checks it on every request"
-    (testing-and-automation.md). The shell's part is the item "The
-    automation endpoint: what Fable's second look found".
+  verus-prover (D89). Done 2026-12-22: the five that were live (HS2-1,
+  HS10-1, HS19-1, HS19-3 and HS20-1; bugs B58, B61, B63, B64 and B65)
+  and with them HS10-2, HS10-3 and HS10-9; the entries "Five
+  specifications that hid live bugs" of the verification ledger.
 
   Not reached today:
   - HS2-2: `LayerStack::new` accepts a policy layer with a depth, and
@@ -2046,17 +2021,6 @@ What M6 built is under Done. What is left of the rules in
     compare with itself, so nothing checks that the actor that spends it
     is the account it names. "The rules below are layered, so that no
     single bug sends from the wrong account" (accounts-and-crypto.md).
-  - HS10-2: whether a title holds user IDs or labels is chosen in the
-    shell (`notifier.rs`), where D96 says "A notification that several
-    accounts share has their labels"; the doubt about the series of
-    titles is [Q384](docs/open-questions.md#for-the-user) (a). HS10-3:
-    which labels a title shows, where shown and hidden labels mix, is
-    stated once: "The account label appears exactly when
-    `notifications.show_account` is true for the context" (NT-7).
-    HS10-9: §10's "Not proved" leaves out the window's spoiler
-    replacement of the body, that one event number stands for one event
-    of one room, and that `own` holds every local account of the
-    profile.
   - HS13-1: a gate opening scheduled before `CloseGates` is void, a rule
     only the shell holds (`close_gates`, `open_due`), unproved and
     untested. "The decisions in these steps are `kyubi-core`'s, not the
@@ -2223,6 +2187,28 @@ What M6 built is under Done. What is left of the rules in
       Changing the protocol's doc moves its pinned schema snapshot and
       `PROTOCOL_VERSION`, so it waits for Q368's answer rather than
       changing twice.
+
+- [ ] A malformed media preview setting never reaches kyubi (bug B270).
+      matrix-sdk 0.20.1 drops an account-data event it cannot
+      deserialize, so `{"media_previews": false}` reads as absent and
+      media loads. A raw event handler may see the event at sync (not
+      checked), but the event is not sent again after a restart, so what
+      it saw would have to be kept. Done when a value of a wrong type
+      holds media back, also after a restart, or upstream stores the raw
+      event; with the test
+      `a_media_setting_is_read_from_the_room_then_the_account` covering
+      `false`.
+
+- [ ] Second checks for the five repaired specifications of 2026-12-22
+      (SR-19, NT-4 and NT-25, AG-1, AG-8, ST-18). The tests beside them
+      are examples by the author of the specifications, and D77 asks for
+      a check by neither Verus role. Done when each of the bug ledger's
+      checks for B58, B61, B63, B64 and B65 runs: random JSON types and
+      failed reads for the four media events; random events with IDs
+      repeated across rooms; random spellings of one homeserver, judged
+      by "NP-1's admission and the gate agree"; random data roots and
+      start flags; and a session with planted text driven outside a
+      fixture session.
 
 - [ ] A set setting declared `replace` without a set order compares by
       order in `inspect` and the sync merge
@@ -2942,22 +2928,17 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The automation endpoint: what Fable's second look found
       ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
-      HS19-1 (bug B58): a `Refused` or `Failed` reply carries the status
-      line's text in clear in a session that is not a fixture session;
-      the core's part is in "Specifications that Fable's second look
-      found weak". HS19-4 (bug B59): the screenshot path check,
-      `path.starts_with`, admits `..`, so a PNG can be written outside
-      the data root, and the check is a decision over plain data in an
-      `async fn` (D15, D18). HS19-5: `do` without `--panel` dispatches
-      with no availability check, so it answers `dispatched` for an
-      action nothing handled; the `do` row of testing-and-automation.md
-      (proposed) asks for the check, and the companion kyubi-ctl.md
-      claims it for `--panel` only. Done when the reply's text takes a
-      reveal permit, or the owner writes the exception into the
-      endpoint's inventory row; a path with `..`, or outside the
-      screenshot directory once resolved, is refused; and `do` without a
-      panel checks availability, or the design row is corrected; each
-      with a test.
+      HS19-1 (bug B58) is done (2026-12-22, AG-8). HS19-4 (bug B59): the
+      screenshot path check, `path.starts_with`, admits `..`, so a PNG
+      can be written outside the data root, and the check is a decision
+      over plain data in an `async fn` (D15, D18). HS19-5: `do` without
+      `--panel` dispatches with no availability check, so it answers
+      `dispatched` for an action nothing handled; the `do` row of
+      testing-and-automation.md (proposed) asks for the check, and the
+      companion kyubi-ctl.md claims it for `--panel` only. Done when a
+      path with `..`, or outside the screenshot directory once resolved,
+      is refused; and `do` without a panel checks availability, or the
+      design row is corrected; each with a test.
 
 - [ ] The screen-capture notices
       ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
@@ -2973,34 +2954,6 @@ What M6 built is under Done. What is left of the rules in
       privacy-and-security.md's Screen capture asks for, with a test of
       the notices; what a failed call does waits on
       [Q390](docs/open-questions.md#for-the-user) (b).
-
-- [ ] A media preview setting the homeserver sets to a value that is not
-      text counts as unset
-      ([HS-2-3-6](docs/audits/2026-12-19-fable-second-look/HS-2-3-6.md),
-      HS2-1, bug B61). `kyubi-matrix`'s `room_rules` reads each property
-      with `as_str()` and ends a failed read with `.ok().flatten()`, so
-      `{"media_previews": false}` and a failed read of the room's event
-      both pass as "not set" and media loads, where the Matrix
-      specification treats an unrecognised value as `off`. The core's
-      input changes with it ("Specifications that Fable's second look
-      found weak"). Done when a defined value that is no recognised
-      string reaches the core as such and resolves to `off`, a failed
-      read reaches it as failed, and a test covers both at room and
-      global level.
-
-- [ ] A harness file in a root with real accounts sets their registry
-      aside ([HS-20](docs/audits/2026-12-19-fable-second-look/HS-20.md),
-      HS20-1, bug B65). With `--data-root` naming a root whose registry
-      is sealed under the keyring's state key, a hand-placed
-      `harness.json` makes the run choose the fixture store, set the
-      real registry aside as if its key were lost, and open the endpoint
-      over an empty account list. testing-and-automation.md wants the
-      refusal "stored account outside the allowlist", with the root left
-      as it was. The core's part is in "Specifications that Fable's
-      second look found weak"; the shell's is to read what the root
-      holds before it changes anything. Related:
-      [Q336](docs/open-questions.md#for-the-user) (g). Done when such a
-      start refuses and changes nothing in the root, with a test.
 
 - [ ] Smaller findings of Fable's second look
   ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
@@ -10996,6 +10949,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       spaces, panels and views, and that no label or ID names a Matrix
       identifier; `switcher_order_tests` checks the order against one
       written apart.
+
+- [x] The five specifications that hid live bugs
+      ([second look](docs/audits/2026-12-19-fable-second-look.md)). Done
+      2026-12-22, specified, audited, proved and with their shell
+      callers: a media preview setting that is no text, or cannot be
+      read, is `off` (SR-19, B61;
+      [Q630](docs/open-questions.md#for-the-user) asks whether the
+      second is right); one event ID in two rooms is two notifications
+      (NT-4, B63), and the core picks the names a title takes (NT-25);
+      the automation gate compares homeservers by scheme, host and port
+      (AG-1, B64); the status line's text leaves under a reveal permit
+      (AG-8, B58); and a harness file in a root with another registry
+      refuses the start and changes nothing (ST-18, B65). Tested: the
+      regression tests the bug ledger names for each. The random checks
+      it asks for stand in the item after "The settings resolver's
+      second check".
 
 - [x] Markdown in the composer
       ([D180](docs/architecture.md#decision-records)). Done 2026-12-21:
