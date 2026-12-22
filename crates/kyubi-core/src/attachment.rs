@@ -4,7 +4,7 @@
 //! user wrote.
 //!
 //! Component 17 of [verification.md](../../../docs/verification.md),
-//! properties AT-1 to AT-29 and AT-32 to AT-39. What kyubi sends carries metadata too: a local
+//! properties AT-1 to AT-29 and AT-32 to AT-41. What kyubi sends carries metadata too: a local
 //! file name, fallback text in the UI's language, a time that shows the
 //! timezone (D16,
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
@@ -42,7 +42,7 @@
 //! writes itself ([`orientation_transform`], [`orientation_exif`],
 //! [`orientation_block`], [`orientation_of_block`]; AT-16 and AT-17).
 //! `saved` gives the name the save dialog offers for a file someone sent
-//! ([`saved_name`], AT-18, AT-19, AT-26 to AT-29 and AT-33 to AT-39). `encode` gives the size a re-encoded
+//! ([`saved_name`], AT-18, AT-19, AT-26 to AT-29 and AT-33 to AT-41). `encode` gives the size a re-encoded
 //! image is scaled to and the format it is written in ([`scaled_size`],
 //! [`image_encoding`], [`encoded_as`]; AT-20, AT-21, AT-23 and AT-32). `found` says which
 //! parts of an image are findings: those a strip leaves out, but for a
