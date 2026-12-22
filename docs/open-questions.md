@@ -4431,6 +4431,19 @@ document in brackets at the end of an entry is the one that raised it.
   adds nothing to the wire. `g u` (jump to the first unread) waits on
   the same answer. [ui-and-keyboard.md, The timeline]
 
+- **Q560. A long run of one person's messages.** Since
+  [D264](architecture.md#decision-records) a message that follows one of
+  the same person within five minutes has no name of its own. Each is
+  measured against the message above it, so a person who writes for an
+  hour without a longer pause is named once, and the name can be further
+  up than the window shows. Should a run end by itself, after an hour or
+  after a number of messages, or should the name of the first message on
+  screen be drawn at the top while its head is scrolled away?
+  Recommended: neither for now. The selected message says its sender to
+  a screen reader, and scrolling up finds the name. Ending a run after a
+  fixed time is a small change to MH-2; the name at the top is the
+  shell's alone. [ui-and-keyboard.md, The timeline]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

@@ -817,7 +817,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the space rail's buttons for threads and invites, and its wide form
     with names (direct messages have theirs in the item
     *The navigator's orders, rows, direct messages and create or join*);
-  - successive messages of one sender under one name;
+  - successive messages of one sender under one name
+    ([D264](docs/architecture.md#decision-records),
+    [ui-and-keyboard.md](docs/ui-and-keyboard.md#successive-messages-of-one-person));
   - how the account trusts a member's identity, in the member list's
     rows;
   - the navigator's filter kept between runs (its folds and browsed
@@ -1297,6 +1299,22 @@ What M6 built is under Done. What is left of the rules in
       timeline rows, with a pin that carries the fix.
 
 ## Verified core
+
+- [ ] Message heads, component 94 (MH-1 to MH-6;
+      [verification.md §94](docs/verification.md#94-message-heads),
+      [D264](docs/architecture.md#decision-records)): which rows of a
+      timeline are drawn without their sender's name and avatar. The
+      spec was frozen on 2026-12-22 (ledger entry "Message heads"), and
+      `row_heads` is a stub that gives every row a head. *Left:* the
+      audit (D89), the body and three of the four lemmas (the
+      verus-prover), the shell's call, and the independent test in
+      `kyubi-ui`, by neither Verus role and by somebody who has not read
+      `kyubi-core::message_heads`' specification functions (D77), as the
+      row "Message heads" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes it. Done when the proof passes the gate, the panel draws
+      by the answer, and the test passes on the proved body, fails on
+      the frozen spec's stub, and that row says so.
 
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),

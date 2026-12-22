@@ -102,6 +102,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [74. Interface zoom](#74-interface-zoom)
   - [82. Image previews](#82-image-previews)
   - [78. Row readers](#78-row-readers)
+  - [94. Message heads](#94-message-heads)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -181,6 +182,7 @@ attempt, successful or not, is recorded in
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
+| 94 | Message heads | `kyubi-core::message_heads` | MH-1 to MH-6 | A message drawn without its sender's name and avatar stands under a head that names its own sender, drawn alike, with nothing drawn between the two but messages of that sender; it has none exactly when it is no reply and the nearest drawn row above it is a message of the same sender, drawn alike and at most five minutes apart in either order; the first drawn row has a head; and a row that is not drawn changes nothing for the others ([D264](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -493,6 +495,7 @@ existing one:
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
+| Which rows of a timeline are drawn without their sender's avatar, name and user ID, because they continue the message above them | [94. Message heads](#94-message-heads) | [ui-and-keyboard.md](ui-and-keyboard.md#successive-messages-of-one-person), [D264](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -23485,6 +23488,134 @@ avatars overlap (EX-1).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
+### 94. Message heads
+
+**Purpose.** "Successive messages of one sender under one name"
+([D264](architecture.md#decision-records);
+[ui-and-keyboard.md](ui-and-keyboard.md#successive-messages-of-one-person)).
+Which messages are drawn without their sender's avatar, name and user ID
+is a choice over plain data, and under D15 the core's. What it must rule
+out is a message that reads as somebody else's, so that is a property of
+its own (MH-3), stated over the answer and not over the rule. The
+component is `kyubi-core::message_heads`, specified on 2026-12-22 by the
+verus-specifier (ledger entry "Message heads"); not audited and not
+proved yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub const GAP_MS: u64 = 300_000;
+pub struct Message { pub sender: u64, pub look: u64, pub sent_at: Option<u64>, pub replies: bool }
+pub struct Row { pub drawn: bool, pub message: Option<Message> }
+pub fn row_heads(rows: &[Row]) -> (heads: Vec<bool>)
+    ensures
+        heads@.len() == rows@.len(),
+        forall|at: int| 0 <= at < rows@.len() ==> heads@[at] == !spec_continues(rows@, at),
+        /* and the clauses below */;
+```
+
+**What the shell supplies.** The caller is the timeline panel of
+`kyubi-ui`, planned for the same feature. It gives every row of the
+panel's mirror, in order:
+
+- `drawn`: whether the panel draws anything for the row. This is not
+  what `drawn_positions` answers, which is `kyubi-core::readers`' input:
+  that lists the rows the selection rests on, and a day divider and the
+  start of the room are drawn and are not among them. Taken from there,
+  a run would go on through a day divider. The read marker is drawn as
+  nothing today ([Q470](open-questions.md#for-the-user)), so its row is
+  not drawn.
+- `message`: `None` for a drawn row that is no message with a known
+  sender, and otherwise its facts. What it holds for a row that is not
+  drawn is not read.
+- `sender` and `look`: two user IDs never share a key, and neither do
+  two appearances, an appearance being the drawn name, the drawn user ID
+  and the avatar together. MH-3 says no more of names than these keys
+  do.
+- `sent_at`: the event's `origin_server_ts`, or the local echo's time.
+  Another server sets it, so any value may come. matrix-sdk-ui gives one
+  for every event (`EventTimelineItem::timestamp`, read at 0.20.1 on
+  2026-12-22), so it is `None` only where the shell does not know it.
+- `replies`: whether the row quotes a message or is a thread's reply
+  shown among the room's. In a thread's own timeline matrix-sdk-ui
+  leaves the reply out that a thread's message carries for older clients
+  (`is_falling_back` in `extract_reply_and_thread_root`, the same
+  version), so there only a real reply counts. To count every message of
+  a thread panel would give each its head.
+
+**Properties.**
+
+- MH-1. One answer for each row, in the order of the rows. The clause on
+  the length names no specification function, and MH-2's literal clauses
+  speak of each row at its place; `lemma_mh2_a_timeline_in_values`
+  counts the places out.
+- MH-2. When a row has no head: it is a drawn message that does not
+  reply, the nearest drawn row above it is a message with the same
+  sender and the same look, both times are known, and they are at most
+  five minutes apart, in either order. Every other row has one. Second
+  statements: the literal clause on what a row without a head is; the
+  literal clause on two drawn rows with nothing drawn between them,
+  which writes the five minutes as 300,000 and as two bounds where
+  `spec_near` takes a difference; `lemma_mh2_the_gap_in_values`; and
+  `lemma_mh2_a_timeline_in_values`, seventeen rows with their answers.
+- MH-3. No message under another's name. Above each row without a head
+  is a row with one, of the same sender and drawn alike, and every drawn
+  row between the two is a message of that sender, drawn alike and
+  without a head. Second statement, from the reader's side: whoever
+  looks up from a row without a head meets first, among the drawn rows,
+  a head of that row's sender. Both are clauses of `row_heads` over its
+  answer, and neither names the rule (`spec_continues`) that MH-2
+  states.
+- MH-4. The first drawn row has a head, and so has every row before it.
+  Stated as a literal clause; rows 0 and 1 of
+  `lemma_mh2_a_timeline_in_values` are such rows.
+- MH-5. A row that is not drawn changes nothing for the others. Two
+  relational lemmas: `lemma_mh5_an_undrawn_row_may_hold_anything` (what
+  it holds) and `lemma_mh5_an_undrawn_row_may_go` (whether it is there,
+  and read the other way, that one may be put in). Second statement:
+  rows 0, 3 and 4 of `lemma_mh2_a_timeline_in_values`, where a run goes
+  on past another person's message that is not drawn.
+- MH-6. Totality. The function has no precondition and never panics, and
+  no difference of times overflows.
+
+The literal clauses of MH-1, MH-2 and MH-4 leave one answer for every
+list without the specification functions (a script outside the tree
+tried every answer to 40,495 lists of up to three rows). The stub of the
+frozen spec, which gives every row a head, meets MH-1, MH-3 and MH-4 and
+fails MH-2: a head too many is safe and still wrong.
+
+**Readings chosen**, where D264 is silent:
+
+- A row that is not drawn, and one that is no message, is answered
+  `true`. Nothing is drawn by the answer there, and `false` keeps the
+  one meaning "stands under the head above".
+- Each message is measured against the drawn row above it, not against
+  the head of its run. A run can last any length
+  ([Q560](open-questions.md#for-the-user)).
+- Exactly five minutes still continues.
+- That a row replies says nothing of the row below it: a message under a
+  reply of the same person continues it. This holds of a thread's reply
+  shown among the room's messages too, whose own mark says it is in a
+  thread; the message below it, which is not, has no name between them.
+- A message whose sender changed their name or avatar in between has a
+  head, also where only one of its row's three parts differs.
+- An event that could not be decrypted is a message like any other where
+  its sender is known. What it answers is then not known either, since
+  matrix-sdk-ui leaves that out of such a row, and the row shows no
+  quote, so it counts as no reply. It gains its head if it is decrypted
+  and quotes something.
+
+**Cost.** One pass over the list for each batch of changes, with a look
+at the last drawn row for each.
+
+**Not proved.** That the shell gives one record for each row in order,
+that `drawn` is what the panel draws, that its keys tell senders and
+appearances apart, and that it draws by the answer and measures the
+changed rows again. What is said of matrix-sdk-ui above. Where the notes
+and the time of a row without a head stand (EX-1).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -23675,6 +23806,7 @@ island lands.
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
+| Message heads | `kyubi-ui` | Not built: `kyubi-core::message_heads` is specified (2026-12-22) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)) and is an open item of [TODO.md](../TODO.md), written from D264 without reading the specification functions: `row_heads` over every list of up to four rows, built through a `match` with no wildcard from undrawn rows, dividers and messages of two senders with two looks, replying or not, with no time and with times 0, five minutes and a millisecond more; over long random lists, the answer against a walk that keeps the run it is in and the name last drawn; and for every row without a head the name a reader meets first when looking up |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

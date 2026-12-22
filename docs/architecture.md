@@ -5576,3 +5576,50 @@ Reason: the owner's report. A list that holds everything, most of it
 inert where it is read, teaches the reader that the palette does not
 work. The table costs a line for each new action, and buys a title
 written for a reader rather than cut from a doc comment.
+
+### D264. Successive messages of one person stand under one name (accepted; the choices listed as proposed are proposed)
+
+Every message had a head line: the sender's avatar, name and user ID,
+the row's notes and the time. Somebody who writes five messages in a
+minute had it five times, which reads as a log and not as a
+conversation. This is the part "successive messages of one sender under
+one name" of *The rest of Suzuri's window* in [TODO.md](../TODO.md);
+somebody who comes from another chat app expects it
+([ui-and-keyboard.md](ui-and-keyboard.md#successive-messages-of-one-person)).
+
+- **What a message without a head shows.** A message that continues the
+  one above it is drawn without avatar, name and user ID. Its notes
+  stay, the shield's warning among them (D135). Its time shows while it
+  is pointed at or selected, and showing it changes no row's height
+  (**proposed**).
+- **When it continues.** It answers nothing, the nearest drawn row above
+  it is a message of the same sender, whose name, user ID and avatar are
+  drawn the same there, and the two were sent at most five minutes
+  apart, in either order: the sender's server sets the time, so it may
+  run backwards. A row the panel does not draw stands between no two
+  messages. A drawn row that is no message, such as a day divider, ends
+  the run.
+- **Everything else has a head**, and so has every message of which
+  something is not known, such as its time. A head too many costs a
+  line; one too few can put a message under somebody else's name.
+- **No message under another's name.** This is the property the rule is
+  held to on its own: above a message without a head stands a head that
+  names its sender, with nothing drawn between the two but messages of
+  that sender.
+- **What the rows say stays** (**proposed**). The row's accessible label
+  and the snapshot name the sender and the time on every message, with a
+  head or without, so nobody who reads without pixels has to look for a
+  name further up (D25).
+- **The core decides** which rows have a head, for the whole list at
+  once (`kyubi-core::message_heads`,
+  [verification.md section 94](verification.md#94-message-heads)). A row
+  that gains or loses its head changes its height, so the shell compares
+  the answer with the one before and has those rows measured again.
+
+A run has no longest length: whether a very long one repeats the name is
+[Q560](open-questions.md#for-the-user).
+
+Reason: it is how people read a conversation, and it leaves more of it
+on the screen. The rule looks at the row above and not at the run's
+first message, so that a person who keeps writing is not named again in
+the middle of what they say.

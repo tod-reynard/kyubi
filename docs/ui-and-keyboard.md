@@ -3766,6 +3766,30 @@ spoiler mark on an image is not read
   read receipts, reaction senders, the shield explanation and the action
   hints.
 
+### Successive messages of one person
+
+*Specified, not built (2026-12-22,
+[D264](architecture.md#decision-records)).* A message that continues the
+one above it is drawn without its sender's avatar, name and user ID.
+
+- It continues the row above when both are messages of one sender whose
+  name, user ID and avatar are drawn the same, it is no reply, and at
+  most five minutes lie between them, in either order. The row above is
+  the nearest one the panel draws. A day divider between two messages
+  ends the run, and a row that is not drawn does not.
+- Every other row has its head, also a message whose time is not known.
+- The row's notes stay where they are. Its time shows while the row is
+  pointed at or selected, and the row's height is the same either way.
+- The row's label and its snapshot name the sender and the time as
+  before (**proposed**).
+- Which rows have a head is asked for the whole list after every batch
+  of changes. A row whose answer changed is measured again
+  (`ListState::remeasure_items`), since its height changed.
+
+The rule, and that no message stands under another person's name, are
+`kyubi-core::message_heads`
+([verification.md](verification.md#94-message-heads), section 94).
+
 ### Read receipts
 
 In a room's timeline and in a thread panel, the avatars of the people

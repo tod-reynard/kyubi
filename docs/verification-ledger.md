@@ -42835,3 +42835,127 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with those later than or as late as it, so receipts given oldest first
   take one comparison each, and a list given newest first a quadratic
   number.
+
+### 2026-12-22, Message heads, not verified
+
+- **Component and properties**:
+  [94. Message heads](verification.md#94-message-heads), a new
+  component, MH-1 to MH-6, in a new module, `kyubi-core::message_heads`
+  (`row_heads`, with `Row` and `Message`). Specified and frozen; not
+  audited and not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), which gave the design that D264 records. The
+  agent definition names Opus 5.5 at `high`; the session ran as Opus 5.6
+  and is not shown its effort setting. No switch of model.
+
+- **Size**: `message_heads.rs` 330 lines, 218 without blank and comment
+  lines; six specification functions, four lemmas with empty bodies, one
+  exec function with a stub of eleven lines. And two `Debug` impls in
+  `fmt.rs`: `Message`'s says whether it has a time and never the time.
+
+- **Effort**: one session, one draft. On the draft commit (`3eb3db5c`),
+  `check-verus` 51124836196: well formed, 5,518 verified and 4 errors,
+  with six postconditions that failed, every one in `message_heads.rs`:
+  `row_heads` twice (its first clause on the rows and the literal clause
+  on two drawn rows), `lemma_mh2_a_timeline_in_values`,
+  `lemma_mh5_an_undrawn_row_may_hold_anything`, and
+  `lemma_mh5_an_undrawn_row_may_go` twice; `lemma_mh2_the_gap_in_values`
+  verified with its empty body. `check` 51124836174: clippy passed, and
+  `lint` stopped at verusfmt, whose layout of two clauses was taken from
+  `on-ci.yml` run 51124833283. Nothing else of the module changed for
+  the frozen commit. No run failed on a type, a mode, a trigger or a
+  parse. A script outside the tree wrote the clauses and the rule again
+  in Python and tried every answer to each of the 40,495 lists of up to
+  three rows (not drawn, a divider, or a message of two senders, two
+  looks, four times and a reply or not): the literal clauses leave one
+  answer, the rule's. MH-3 and MH-5 held of the rule on 60,000 random
+  lists of four to seven rows, and the seventeen answers of the values
+  lemma are its answers.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  MH-1: the clause on the length, in literal terms, with the values.
+  MH-2: the literal clause on a row without a head, the literal clause
+  on two drawn rows with nothing drawn between them,
+  `lemma_mh2_the_gap_in_values` and `lemma_mh2_a_timeline_in_values`.
+  MH-3: the clause through `spec_named_by` (some head above names the
+  sender) and the literal clause of the reader who looks up (the first
+  head met does); neither names `spec_continues`. MH-4: its literal
+  clause, and rows 0 and 1 of the values. MH-5: the two relational
+  lemmas, and rows 0, 3 and 4 of the values. MH-6: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus but the stub. The misreadings marked * were applied to the
+  script's rule, which showed the clauses named. Misreadings, applied to
+  the specification function and the body together: (1)* MH-2, the row
+  above taken for the nearest drawn row, so a row that is not drawn ends
+  a run: the clause on two drawn rows, row 4 of the values, and MH-5's
+  lemmas; (2)* MH-2 and MH-3, the nearest message above, so a run goes
+  on through a day divider: the same clause, both clauses of MH-3, and
+  row 12; (3)* the look not compared: the same clause, both of MH-3, and
+  row 7; (4)* the sender not compared, only the look: the same, and row
+  5; (5) the time measured from the head of the run: the clause on two
+  drawn rows and row 4; (6)* less than five minutes for at most: the
+  same clause, the gap's values and row 4; (7)* a message sent before
+  the one above it never continues: the same clause, the gap's values
+  and row 8; (8)* a time that is not known read as 0, or as near: the
+  clause on a row without a head and the gap's values; (9)* a reply
+  continues: the clause on a row without a head and row 9; (10)* the
+  message under a reply has a head: the clause on two drawn rows and row
+  10; (11) the gap in seconds (`GAP_MS` 300): the clause on two drawn
+  rows, which writes the number, and the gap's values; (12) a row that
+  is not drawn, or no message, answered `false`: the clause on a row
+  without a head, and rows 0, 3 and 11. Slips, the body alone: (13) the
+  remembered drawn row not moved on at a row without a head, which is
+  (5) in the body; (14) it moved on at a row that is not drawn; (15) it
+  not cleared at a divider: MH-3; (16)
+  `now.saturating_sub(before) <= GAP_MS` alone, which lets a clock run
+  back any distance: the clause on two drawn rows; (17) no entry pushed
+  for a row that is not drawn: MH-1; (18) the first row answered
+  `false`: MH-4.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the row "Message heads" of
+  verification.md's *Property tests in the shell*, for neither Verus
+  role (D77), and is an open item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D264, which states
+  the design the session gave, with each wrong rule of *Mutants* traced
+  to the clause that rejects it. The properties were written before the
+  shell was read; then `timeline_view.rs`, `row_actions.rs` and
+  `rows.rs` were read for what the caller can give. That showed that
+  `drawn_positions` does not say which rows are drawn (it leaves the day
+  divider and the start of the room out), and that matrix-sdk-ui 0.20.1
+  already leaves a thread's fallback reply out in a thread's timeline;
+  section 94 says both. The audit (D89) is still to come. Not on the
+  high-stakes list: it decides how rows the account received are drawn,
+  not what leaves the machine. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and three of the lemmas, the
+  verus-prover's; the shell's conversion of the rows and its drawing by
+  the answer.
+
+- **Notes**: for the prover. One pass that remembers the last drawn
+  row's message is enough. `spec_drawn_above` recurs over a prefix, so
+  the loop can keep that the remembered row is its answer at the loop's
+  place. MH-3's first clause needs, for each row without a head, the
+  head of its run: a ghost place kept by the loop, or an induction from
+  the row above; its second follows from the first. The values lemma
+  needs `spec_drawn_above` unfolded with fuel 3, and MH-5's lemmas an
+  induction over it each.

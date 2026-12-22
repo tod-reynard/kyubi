@@ -176,8 +176,8 @@ pub fn row_heads(rows: &[Row]) -> (heads: Vec<bool>)
         // MH-3. No message under another's name: each row without a head has
         // a head above it that names its sender.
         forall|at: int|
-            0 <= at < rows@.len() && !(#[trigger] heads@[at]) ==> exists|head: int|
-                #[trigger] spec_named_by(rows@, heads@, head, at),
+            0 <= at < rows@.len() && !(#[trigger] heads@[at]) ==> exists|head: int| #[trigger]
+                spec_named_by(rows@, heads@, head, at),
         // MH-3. The same for a reader who looks up from a row without a head:
         // the first drawn row with a head they meet is a message of its
         // sender, drawn alike.
@@ -192,8 +192,8 @@ pub fn row_heads(rows: &[Row]) -> (heads: Vec<bool>)
             },
         // MH-4. The first drawn row, and every row before it.
         forall|at: int|
-            0 <= at < rows@.len() && (forall|k: int|
-                0 <= k < at ==> !(#[trigger] rows@[k]).drawn) ==> #[trigger] heads@[at],
+            0 <= at < rows@.len() && (forall|k: int| 0 <= k < at ==> !(#[trigger] rows@[k]).drawn)
+                ==> #[trigger] heads@[at],
 {
     let mut heads: Vec<bool> = Vec::new();
     while heads.len() < rows.len()
