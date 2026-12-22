@@ -5,10 +5,8 @@
 //! ([ui-and-keyboard.md, Accessibility](../../../../docs/ui-and-keyboard.md#accessibility);
 //! [verification.md §34](../../../../docs/verification.md#34-announcements)).
 //!
-//! GPUI has no live-region API (Q66), so [`LiveRegion`] is kyubi's own
-//! element on GPUI's two accessibility hooks: role `Status`, AccessKit's
-//! `live` polite or assertive, and the text as both label and value, with
-//! the `accessibility_id` `kyubi.announcer` (D25).
+//! What it writes is a [`LiveRegion`] with the `accessibility_id`
+//! `kyubi.announcer` (D25).
 //!
 //! What it says, when, and how politely is the core's decision:
 //! `kyubi_core::announce::Announcer::step` takes the focused panel's
@@ -17,124 +15,36 @@
 //! it on each new message in a timeline, whenever the focus moves, and when
 //! the wake time passes. Which rows of a batch of timeline changes are new
 //! messages is the core's answer too: `kyubi_core::announce::new_messages`
-//! (AN-9). The element writes only what the core returns.
-//!
-//! Left (TODO.md, "The live-region announcer"): send failures and a lost
-//! Tor connection are not fed to it yet.
+//! (AN-9), and so are the sends that failed in one, in a room's timeline or
+//! a thread's: `kyubi_core::announce::newly_failed` (AN-10). Each account
+//! keeps a `kyubi_core::announce::TorWatch`, stepped with every state its
+//! actor publishes, which says when it lost its Tor connection (AN-11). The
+//! element writes only what the core returns.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use eyeball_im::{Vector, VectorDiff};
-use gpui::{
-    AnyElement, App, Bounds, Context, Element, ElementId, GlobalElementId, InspectorElementId,
-    IntoElement, LayoutId, ParentElement, Pixels, Role, SharedString, Task, Window, div,
-};
+use gpui::{Context, IntoElement, SharedString, Task};
+use kyubi_core::account_state::AccountState;
 use kyubi_core::announce::{
     Announcement, Announcer, CarriedRow, Focus, Heard, HeldRow, KeyMove, Politeness, RowDivider,
-    RowOrigin, RowShows, new_messages, politeness,
+    RowOrigin, RowShows, SendRow, TorWatch, new_messages, newly_failed, politeness,
 };
 use kyubi_core::timeline_list::ListDiff;
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::rows::{Divider, RoomKey, RowContent, SendState, TimelineRow};
+use kyubi_matrix::account::threads::ThreadEvent;
 
 use super::{PanelKind, Workspace};
 use crate::accounts::list_diff;
+use crate::live_region::LiveRegion;
 
 /// The announcer's `accessibility_id`.
 pub(super) const ANNOUNCER_ID: &str = "kyubi.announcer";
 
 /// The live region's label while it has said nothing.
 const EMPTY_LABEL: &str = "Announcements";
-
-/// A live region: a `Status` node whose text a screen reader speaks when it
-/// changes, politely or at once.
-pub(super) struct LiveRegion {
-    text: SharedString,
-    assertive: bool,
-}
-
-impl LiveRegion {
-    fn new(text: SharedString, assertive: bool) -> Self {
-        Self { text, assertive }
-    }
-}
-
-impl Element for LiveRegion {
-    type RequestLayoutState = AnyElement;
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        Some(ElementId::Name("announcer".into()))
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, AnyElement) {
-        // Drawn as one small line of text, so a sighted user sees what a
-        // screen reader is told.
-        let mut inner = div()
-            .child(crate::emoji::text(self.text.clone()))
-            .into_any_element();
-        let layout = inner.request_layout(window, cx);
-        (layout, inner)
-    }
-
-    fn prepaint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
-        inner: &mut AnyElement,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        inner.prepaint(window, cx);
-    }
-
-    fn paint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
-        inner: &mut AnyElement,
-        (): &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        inner.paint(window, cx);
-    }
-
-    fn a11y_role(&self) -> Option<Role> {
-        Some(Role::Status)
-    }
-
-    fn write_a11y_info(&self, node: &mut accesskit::Node) {
-        // A `Status` node always has a label (the accessibility contract,
-        // ui-and-keyboard.md): the region's name until it has something to
-        // say. A reader speaks a live region's changes, not its first state.
-        if self.text.is_empty() {
-            node.set_label(EMPTY_LABEL.to_owned());
-        } else {
-            node.set_label(self.text.to_string());
-        }
-        node.set_value(self.text.to_string());
-        node.set_live(if self.assertive {
-            accesskit::Live::Assertive
-        } else {
-            accesskit::Live::Polite
-        });
-        node.set_author_id(ANNOUNCER_ID.to_owned());
-    }
-}
 
 /// The announcer's state in the workspace.
 pub(super) struct AnnouncerUi {
@@ -147,6 +57,11 @@ pub(super) struct AnnouncerUi {
     /// What the region says now.
     text: SharedString,
     assertive: bool,
+    /// Turned over by each announcement: see [`LiveRegion::again`].
+    again: bool,
+    /// Each account's watch over its Tor connection (AN-11), by its place
+    /// in the workspace. An account without one was never connected.
+    tor: HashMap<usize, TorWatch>,
     /// The sender names of the messages heard, by account and sender key,
     /// for the text: the name the row itself shows.
     names: HashMap<(u64, u64), String>,
@@ -162,6 +77,8 @@ impl Default for AnnouncerUi {
             focus: None,
             text: SharedString::default(),
             assertive: false,
+            again: false,
+            tor: HashMap::new(),
             names: HashMap::new(),
             wake: None,
         }
@@ -314,6 +231,28 @@ pub(super) fn added_rows(
     (!heard.is_empty()).then_some((*room, heard))
 }
 
+/// A row as the core's `newly_failed` reads it.
+fn send_row(row: &TimelineRow) -> SendRow {
+    SendRow {
+        key: row.key.0,
+        origin: row_origin(row.send_state),
+    }
+}
+
+/// How many sends failed in one batch of changes to a timeline: the rows
+/// the core's `newly_failed` names (AN-10), from the rows the mirror held
+/// of it before the batch, none where it held no such timeline, and every
+/// row the batch carries, in order.
+fn failed_in(held: Option<&Vector<TimelineRow>>, diffs: &[VectorDiff<TimelineRow>]) -> usize {
+    let held: Vec<SendRow> = held
+        .into_iter()
+        .flat_map(Vector::iter)
+        .map(send_row)
+        .collect();
+    let batch: Vec<SendRow> = diffs.iter().flat_map(carried).map(send_row).collect();
+    newly_failed(&held, &batch).len()
+}
+
 /// The account's number as the core's `Focus` and `Heard` carry it: its
 /// place in the workspace, from 1.
 fn account_number(account: usize) -> u64 {
@@ -321,8 +260,10 @@ fn account_number(account: usize) -> u64 {
 }
 
 impl Workspace {
-    /// The focused panel's context as the core reads it: the account and
-    /// room of a timeline panel, or of a thread panel's room.
+    /// The focused panel's context as the core reads it: its account, and
+    /// its room when it is a timeline or a thread of one. A failed send and
+    /// a lost Tor connection are heard for the account, whatever its panel
+    /// shows (B344); a message only where its room is read.
     pub(super) fn announce_focus(&self) -> Option<Focus> {
         match self.panel_kind(self.layout.focused_panel()) {
             PanelKind::Timeline(account, room) | PanelKind::Thread(account, room, _) => {
@@ -331,7 +272,13 @@ impl Workspace {
                     room: Some(room.0),
                 })
             }
-            _ => None,
+            _ => {
+                let account = self.panel_account(self.layout.focused_panel())?;
+                Some(Focus {
+                    account: account_number(account),
+                    room: None,
+                })
+            }
         }
     }
 
@@ -351,6 +298,7 @@ impl Workspace {
             let account = focus.map_or(0, |f| f.account);
             self.announcer.text = self.announcer.text_of(account, &say).into();
             self.announcer.assertive = politeness(say) == Politeness::Assertive;
+            self.announcer.again = !self.announcer.again;
             cx.notify();
         }
         self.announcer.wake = stepped.wake_in_ms.map(|ms| {
@@ -400,9 +348,70 @@ impl Workspace {
         }
     }
 
+    /// How many sends of the account at `account` failed in `event`, a
+    /// change to a room's timeline or to an open thread's (AN-10), read
+    /// before the event is applied to the mirror.
+    pub(super) fn failed_sends(&self, account: usize, event: &AccountEvent) -> usize {
+        match event {
+            AccountEvent::Timeline { room, diffs, .. } => failed_in(
+                self.accounts
+                    .get(account)
+                    .and_then(|a| a.timelines.get(room)),
+                diffs,
+            ),
+            AccountEvent::Threads(ThreadEvent::Timeline {
+                room,
+                thread,
+                diffs,
+            }) => failed_in(self.threads.rows(account, *room, *thread), diffs),
+            _ => 0,
+        }
+    }
+
+    /// The core's announcer hears each of `failed` failed sends of the
+    /// account.
+    pub(super) fn heard_failed(
+        &mut self,
+        account: usize,
+        failed: usize,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let account = account_number(account);
+        for _ in 0..failed {
+            self.step_announcer(Some(Heard::SendFailed { account }), cx);
+        }
+    }
+
+    /// Steps the account's watch over its Tor connection with a state its
+    /// actor published, and the core's announcer when it was lost (AN-11).
+    pub(super) fn watch_tor_state(
+        &mut self,
+        account: usize,
+        state: AccountState,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(policy) = self.accounts.get(account).map(|a| a.policy) else {
+            return;
+        };
+        let watch = self
+            .announcer
+            .tor
+            .get(&account)
+            .copied()
+            .unwrap_or_else(TorWatch::unconnected);
+        let stepped = watch.step(policy, state);
+        self.announcer.tor.insert(account, stepped.watch);
+        if stepped.lost {
+            let account = account_number(account);
+            self.step_announcer(Some(Heard::TorLost { account }), cx);
+        }
+    }
+
     /// The live region, always in the tree so a screen reader knows it.
     pub(super) fn render_announcer(&self) -> impl IntoElement {
-        LiveRegion::new(self.announcer.text.clone(), self.announcer.assertive)
+        LiveRegion::drawn(ANNOUNCER_ID, EMPTY_LABEL, self.announcer.text.clone())
+            .assertive(self.announcer.assertive)
+            .again(self.announcer.again)
     }
 }
 
@@ -609,5 +618,43 @@ mod tests {
         assert!(added_rows(&pushed(RoomKey(4)), &timelines(&[message(1)])).is_none());
         // The same push into the held room is heard.
         assert!(added_rows(&pushed(ROOM), &timelines(&[message(1)])).is_some());
+    }
+
+    /// The account's own message, being sent.
+    fn sending(key: u64) -> TimelineRow {
+        TimelineRow {
+            send_state: SendState::Sending,
+            ..failed(key)
+        }
+    }
+
+    /// How many sends failed in `diffs` over the mirror's rows `held`.
+    fn failures(held: &[TimelineRow], diffs: &[VectorDiff<TimelineRow>]) -> usize {
+        let held: Vector<TimelineRow> = held.iter().cloned().collect();
+        super::failed_in(Some(&held), diffs)
+    }
+
+    /// AN-10 end to end: a send whose row turns failed is heard, one drawn
+    /// again as failed is not, and neither is one that arrives failed, as a
+    /// timeline's first load brings it.
+    #[test]
+    fn a_send_is_heard_when_it_fails_and_not_again() {
+        let set = |index, value| VectorDiff::Set { index, value };
+        let held = [message(1), sending(2)];
+        assert_eq!(failures(&held, &[set(1, failed(2))]), 1);
+        assert_eq!(failures(&[message(1), failed(2)], &[set(1, failed(2))]), 0);
+        let load = [VectorDiff::Reset {
+            values: [message(1), failed(2)].into_iter().collect(),
+        }];
+        assert_eq!(super::failed_in(None, &load), 0);
+        // Two messages waiting for the same connection fail together.
+        let both = [set(0, failed(2)), set(1, failed(3))];
+        assert_eq!(failures(&[sending(2), sending(3)], &both), 2);
+        // An echo that one batch brings and fails.
+        let echo = [
+            VectorDiff::PushBack { value: sending(4) },
+            set(1, failed(4)),
+        ];
+        assert_eq!(failures(&[message(1)], &echo), 1);
     }
 }

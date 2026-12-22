@@ -1067,8 +1067,18 @@ fn keystroke_for(c: char) -> Keystroke {
     }
 }
 
-/// Display text as the snapshot shows it: in clear only under the core's
-/// permit to show a snapshot's text, otherwise a length marker.
+/// A link's question as the protocol carries it.
+fn link_ask(
+    asked: &kyubi_ui::snapshot::LinkAskSnap,
+    clear: Option<&RevealPermit>,
+) -> LinkAskSnapshot {
+    LinkAskSnapshot {
+        ask: asked.ask.to_owned(),
+        bypasses_proxy: asked.bypasses_proxy,
+        text: shown(&asked.text, clear),
+    }
+}
+
 /// A row's rich-text state as the protocol carries it.
 fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
     RichSnapshot {
@@ -1080,6 +1090,8 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
     }
 }
 
+/// Display text as the snapshot shows it: in clear only under the core's
+/// permit to show a snapshot's text, otherwise a length marker.
 fn shown(text: &str, clear: Option<&RevealPermit>) -> String {
     if text_in_clear(clear) {
         text.to_owned()
@@ -1341,13 +1353,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
             }),
-            link: link.as_ref().map(|l| {
-                Box::new(LinkAskSnapshot {
-                    ask: l.ask.to_owned(),
-                    bypasses_proxy: l.bypasses_proxy,
-                    text: shown(&l.text, clear),
-                })
-            }),
+            link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             pinned: pinned.as_ref().map(|p| PinnedSnapshot {
                 entries: p
                     .entries
@@ -1497,6 +1503,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     account: e.account.map(|n| format!("acct:{n}")),
                     offered: e.offered.iter().map(|n| format!("acct:{n}")).collect(),
                     picking: e.picking,
+                    home: e.home,
                 }),
             preview: preview
                 .as_ref()
@@ -1547,6 +1554,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             count,
             mentions,
             send_as,
+            link,
         } => PanelModel::Thread {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -1585,6 +1593,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             mark: (*mark).to_owned(),
             count: *count,
             mentions: *mentions,
+            link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
@@ -1645,6 +1654,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rows,
             target,
             selected,
+            link,
         } => PanelModel::Event {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -1677,6 +1687,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             target: target.map(|k| format!("msg:{k}")),
             selected: selected.map(|k| format!("msg:{k}")),
+            link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
         },
         ModelSnap::ThreadList {
             account,
@@ -1737,8 +1748,17 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 user_chars: a.user_chars,
                 homeserver_chars: a.homeserver_chars,
                 password: a.password,
+                connection: a.connection.to_owned(),
+                connections: a.connections.iter().map(|c| (*c).to_owned()).collect(),
+                endpoint_chars: a.endpoint_chars,
+                warnings: a.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                signed_in: a.signed_in.map(str::to_owned),
                 sending: a.sending,
+                stopping: a.stopping,
+                page: a.page.map(str::to_owned),
+                not_an_answer: a.not_an_answer,
                 problem: a.problem.map(str::to_owned),
+                left: a.left.map(str::to_owned),
             }),
         },
         ModelSnap::Features { rows } => PanelModel::Features {

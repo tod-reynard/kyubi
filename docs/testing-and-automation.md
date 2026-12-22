@@ -357,27 +357,12 @@ byte-identical to Zed main at ec7624f1
   `dispatch_action`, `run_until_parked`, mouse simulation,
   `debug_bounds(selector)`, and the executor's `advance_clock` for the 1
   s multi-stroke timeout.
-- **Query helpers.** gpui-base 0.11.0 (already in the graph through
-  gpui-component 0.11.0) has `test_support`, compiled only with
-  gpui-base's `test-support` feature (`src/lib.rs`, checked 2026-11-29),
-  so view tests add `gpui-base` with `features = ["test-support"]` as a
-  dev-dependency. Elements opt in with `.test_support()`, and the
-  wrapper records each element's role, label, value, states and bounds
-  from the public `a11y_role` and `write_a11y_info` hooks, so it works
-  without AccessKit activation. gpui-kit 0.11.0's `gpui_kit::test` adds
-  `find(id)`, `within(id)`, `find_by_label`, `find_all_by_role`,
-  `press`, `input` and `wait_for` on top, and its CI runs these tests on
-  windows-latest
-  ([research](research/testing-gpui-internals.md#4-gpui-kit-crateskitsrctest-gpui-kit-0110-verified)).
-  Adopting gpui-kit as a dev-dependency is proposed, pending
-  [Q75](open-questions.md#settled-by-a-test-or-prototype), which asks
-  whether gpui-base's `test_support` and gpui-kit's helpers suit kyubi's
-  accessibility assertions under `gpui-pre`. Its GPUI dependencies are
-  the `=0.3.14` pins of `gpui-pre`, `gpui-pre-macros` and
-  `gpui-pre-platform` that kyubi already uses, and its `gpui-pre-web`
-  dependency is declared only under `cfg(target_family = "wasm")`, so it
-  is not built for kyubi's Windows, macOS and Linux targets (crates.io
-  dependency list of gpui-kit 0.11.0, checked 2026-11-29).
+- **The accessibility tree.** Since gpui 0.3.0 the test window
+  implements `a11y_init`, so `simulate_accessibility_activation` makes
+  GPUI build the tree a screen reader is given, and
+  `Window::debug_a11y_tree_json` dumps it. gpui-base's `test_support`
+  and gpui-kit's query helpers, proposed here before, are not needed
+  ([Q75](open-questions.md#settled-by-a-test-or-prototype)).
 - **The `AccountHandle` fake.** Views talk to accounts only through
   `AccountHandle`
   ([architecture.md](architecture.md#runtimes-and-threads)).
@@ -473,12 +458,33 @@ wiring tests among them, runs under 50 seeds of the test dispatcher
 (locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
 one). Since 2026-12-22 the dev profile optimizes GPUI and its component
 crates, which halves the time these tests take
-([D222](architecture.md#decision-records)). The accessibility contract
-test is not built: gpui-base's query helpers need its `test-support`
-feature, which `cargo deny` refuses, and they see only elements that
-call `.test_support()`, which no kyubi view does ([TODO.md](../TODO.md),
-the in-process contract layer;
+([D222](architecture.md#decision-records)).
+
+**The accessibility contract** (built 2026-12-22, answering
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).
+`workspace/contract_tests.rs` connects a screen reader to a view test's
+window (gpui 0.3.0's `simulate_accessibility_activation`) and judges
+every frame the test draws from there on, by the tree GPUI made for the
+reader (`Window::debug_a11y_tree_json`). Every fixture of the workspace
+does so, and the workspace walk judges the same after each step (its
+rule 9), so a view needs no accessibility test of its own: any test that
+puts it on screen is one. A frame breaks the contract when
+
+1. an element with a role a reader names has no name (a `Label` is named
+   by its value, as AccessKit's adapters read it);
+2. an element with a selected state, or a button, has no Click;
+3. a keyboard shortcut is empty or an action's name;
+4. a masked field publishes its value;
+5. a label, description, tooltip or placeholder holds a Matrix
+   identifier, but for the two made-up ones the forms explain themselves
+   with;
+6. the keys move a selection that a reader is told nothing of: the focus
+   is on an element with a selected entry inside it and none claims to
+   be the active descendant, or it is in a text field beside a list with
+   a selected entry, and no live region names that entry.
+
+What the dump does not carry stays with the `a11y` tier: the
+`accessibility_id`s, and what the platform's own tree makes of ours.
 
 ### 5. Property and model-based tests
 
@@ -4290,7 +4296,8 @@ raised here.
   homeservers; answered 2026-11-30 by the harness allowlist, which D26
   keeps dev-only),
   [Q75](open-questions.md#settled-by-a-test-or-prototype) (gpui-base
-  test support), [Q86](open-questions.md#settled-by-a-test-or-prototype)
+  test support; answered 2026-12-22, not needed),
+  [Q86](open-questions.md#settled-by-a-test-or-prototype)
   (`render_to_image` on live windows),
   [Q87](open-questions.md#settled-by-a-test-or-prototype) (activating
   AccessKit; answered 2026-12-03 by an external client),

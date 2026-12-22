@@ -4438,9 +4438,9 @@ captions included.
   way. Thread panels and the event panel draw a message's rich text read
   only: its links are drawn but take no click, and its spoilers stay
   masked, since `timeline::OpenLink` and `timeline::ToggleSpoilers` act
-  on a timeline panel (**proposed**; making them act there is a
-  [TODO.md](../TODO.md) item). The pinned list and reply previews stay
-  one line of plain text.
+  on a timeline panel (**proposed**; superseded by D382 on 2026-12-22:
+  they act there too). The pinned list and reply previews stay one line
+  of plain text.
 
 Reason: the owner's request. The white-space rule is the one every
 browser applies, so a message reads as its sender's client showed it;
@@ -4592,8 +4592,9 @@ log or answer showed in full.
 - **Other panels.** Thread panels and the event panel, which draw rich
   text read only (D136), draw every `details` open with its chevron
   down, so nothing in them is out of reach while they take no click
-  (**proposed**). Copying a row, its label and its snapshot text keep
-  the whole text, closed blocks included.
+  (**proposed**; superseded by D382 on 2026-12-22: they start closed
+  there too and take the click). Copying a row, its label and its
+  snapshot text keep the whole text, closed blocks included.
 - **Where the rule lives.** Whether a row takes the toggle is decided in
   the shell, as `timeline::ToggleSpoilers`' is: its message's parsed
   body holds a `details`. Both choices belong in `kyubi-core` beside
@@ -6171,6 +6172,133 @@ Reason: an overlay is what a newcomer expects of a click on a picture
 and costs a power user no layout (D200's intent). Fetching only what is
 looked at keeps the request pattern to what the user did.
 
+### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
+
+The form for a new account added `direct` accounts by password alone.
+The design asked for the policy first
+([accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account)),
+and the owner asked on 2026-12-22 for what the design documents promise
+to be built.
+
+- **The connection is in the form, and holds from the first request.**
+  The form offers the policies `policy_check` allows (NP-1 to NP-8) and
+  asks for the proxy's or the user's own Tor's address. Server
+  discovery, the login and everything after it take that route. Nothing
+  is sent before the form is submitted, and a route that fails ends the
+  add (D6).
+- **What is preselected.** `network.default_policy` where it is allowed,
+  and what D6 and NP-5 say where it is not. The setting may be set on a
+  profile, since a profile for one purpose tends to connect one way.
+- **An add can be stopped.** Before a login is sent, a stop ends the add
+  at once. After that the server's answer is waited for, because it may
+  be a new device (AA-1).
+- **An add that fails is undone.** Its device is signed out, its
+  registry entry, stores and store key are removed, and the form says
+  when a device may be left on the server (AA-2, AA-3). Once the account
+  may have published its cross-signing identity, it is kept instead: its
+  store may hold the only private keys of that identity.
+- **One login request is sent, once.** matrix-sdk's `LoginBuilder` tries
+  up to three times and reports the last answer, so a refusal would not
+  say that no device was made (checked in 0.20.1).
+- **A user who is already here is warned about** (**proposed**): the
+  form says so as the user ID is typed, and that another login adds a
+  second device (AA-5, AA-6). The login stays possible.
+- **Warnings beside the address** (**proposed**): that the system
+  resolver learns a proxy's name, and that the hop to a proxy on another
+  machine is not encrypted (AA-9).
+
+Reason: a policy chosen after the login would leave the login itself on
+the wrong route, where the server has already seen the user's address.
+
+### D311. OAuth is a fallback that asks first, and the user chooses the browser (accepted; the choices listed as proposed are proposed)
+
+The Matrix specification asks an OAuth client for a `client_uri`, a page
+about it (v1.19). Whatever kyubi puts there names kyubi, which is what
+D23 avoids. The owner decided on 2026-12-22 to build OAuth logins all
+the same, with a page on GitHub Pages, a warning, and control over the
+browser the login page opens in.
+
+- **How much it reveals.** The `client_uri` goes to the server's
+  operator and stands on its consent page and in its list of clients and
+  sessions, for as long as the session lives. Few people run kyubi, so
+  on most servers it picks out one person, and two accounts of that
+  person on one server are the only two that say it. No proxy and no Tor
+  circuit hides it. It is worse than a User-Agent, which every client on
+  the SDK shares.
+- **The order.** The form's first button is the password. The button for
+  the browser takes the server's single sign-on wherever it is offered,
+  which registers nothing and so does not name kyubi. OAuth is taken
+  only where it is the only browser login the server offers, and only
+  after the user agreed to it (AA-11).
+- **The question** says that the server's operator will learn that the
+  user runs Kyubi, and that a password login, where the server has one,
+  does not tell them. The agreement holds for this server and user as
+  typed, and is dropped when either changes. Until it is given, no
+  registration is sent.
+- **Every login that registers a client falls under this**, QR login and
+  the device grant included, neither of which is built.
+- **What is registered** is the same from every install: the page's
+  address `https://tod-reynard.github.io/kyubi/`, the redirect
+  `http://127.0.0.1/callback`, `application_type` `native`, the two
+  grant types and no client authentication. There is no `client_name`
+  and no `logo_uri`.
+- **The page** (`site/index.html`, published by
+  `.github/workflows/pages.yml`) says what Kyubi is and links to its
+  source. It loads nothing and runs no script. Kyubi never fetches it. A
+  person who follows the link from the consent page is seen by GitHub.
+- **The user chooses the browser.** The address of the login page can be
+  copied into any browser, and the address that browser ends at can be
+  pasted back, so the login also ends where the redirect to this
+  computer does not work, as in Tor Browser (Q36). Under `direct` a
+  button opens the system's browser. Under `proxy` it does so after a
+  warning that the browser does not use the proxy. Under a Tor policy,
+  or with `network.require_tor` on, there is no such button (AA-7,
+  AA-8).
+- **The listener** for the redirect is on `127.0.0.1` only, on a port of
+  its own, and only while the form waits. It is kyubi's own
+  (`kyubi_net::LoopbackListener`) and keeps its port from before the
+  page is asked for until the answer is there. matrix-sdk's gives its
+  port up after one request, which any user of the computer can send,
+  and whoever takes the port then gets the login token. For OAuth it
+  takes an answer only with this login's `state`. Single sign-on has no
+  such value in the specification, so another program on this computer,
+  or a page that knows the port, could hand kyubi a login token of its
+  own choosing. A user ID typed in full guards against that: another
+  user's login adds no account (D96). This is accepted, as in
+  matrix-sdk's own `login_sso`.
+- **The device's name after OAuth** may be made by the server from the
+  browser. D23 asks to clear it where the server allows. That is not
+  built ([Q12](open-questions.md#settled-by-a-test-or-prototype)).
+
+Not chosen: leaving OAuth out, which leaves servers without a password
+login closed to kyubi; and naming another client's page, which would be
+a false statement to the server.
+
+### D312. The app starts one Tor helper when an account needs it (accepted; the choices listed as proposed are proposed)
+
+The supervisor for `kyubi-tor` was built in M4 and nothing in the app
+started it.
+
+- **Started by need.** The first account or login under `tor` starts the
+  helper, once the core admitted that account, so an app without `tor`
+  accounts never starts Tor (RS-9). Under Tails and Whonix the policy is
+  refused before that (NP-5).
+- **It stops a while after the last one** (**proposed**: a minute), so
+  that a login that failed and is tried again finds Tor connected.
+- **A login opens its gate at once.** The user has just asked for it.
+  Accounts restored at start keep their random delays, bounded by
+  `privacy.timing.startup_delay_max_secs` (D11, TM-10).
+- **What it is given.** `network.tor.bridges` (application scope,
+  restricted). `network.tor.transports` is not registered yet, so
+  bridges that need a pluggable transport do not work.
+- **The user sees it.** The form shows how far Tor is, and that it seems
+  blocked where it does. Once Tor has given up, "Restart Tor"
+  (`tor::Restart`) is in the palette; until then it starts again by
+  itself (RS-2, RS-3).
+
+Reason: an app that starts Tor for people who do not use it gives every
+one of them a connection to the Tor network that an observer can see.
+
 ### D340. A room or an account can be muted for a while, on this machine only (proposed)
 
 An agent proposed it on 2026-12-22, when the owner asked for new ideas
@@ -6358,3 +6486,91 @@ made so that they can be changed after the owner has used it.
 Reason: finding a room by name is the fastest way to it for both of
 D200's readers, whichever account it is on. The navigator's filter only
 finds rooms of one tab of one account.
+
+### D380. An unpin removes every entry of the event (accepted)
+
+Chosen on 2026-12-22 under the owner's go-ahead of that day, by which a
+choice that can be reversed is made without asking and undone later if
+the owner dislikes it. It answers
+[Q316](open-questions.md#for-the-user).
+
+- **The rule.** An unpin sends the room's `m.room.pinned_events` list
+  without any entry of the event, however often the list holds it. The
+  entries of other events keep their order and their repeats. An unpin
+  of an event the list does not hold still sends nothing, and a pin is
+  unchanged: it adds the event at the end, once.
+- **Unlike the SDK.** matrix-sdk 0.20.0's `Room::unpin_event` removes
+  the first entry alone (the locked 0.20.1 does the same). For a list
+  that holds the event once, as a client that checks before it pins
+  leaves it, the two send the same list.
+- **Where it lives.** `kyubi-core::pins`, PN-3
+  ([verification.md §40](verification.md#40-pinned-events)).
+
+Reason: a list can hold an event twice through another client's doing,
+and the specification's schema says nothing against it. Removing one
+entry then leaves the event pinned after kyubi has said "Unpinned", and
+the user has to unpin it again to get what they asked for. Nothing is
+lost by removing the repeats, since a second entry of one event says
+nothing the first does not.
+
+It can be reversed: PN-3 goes back to the first entry, whose
+specification and proof are in the history, and no stored data or
+setting depends on the choice.
+
+### D381. The readings of Q285, Q286 and Q320 hold (accepted)
+
+Three questions held calls of the core that were proved and not wired:
+the parent of a room added to a space
+([Q285](open-questions.md#for-the-user)), a poll's back-fill when sync
+returns ([Q286](open-questions.md#for-the-user)) and the move to an
+unread thread that waits for the thread list
+([Q320](open-questions.md#for-the-user)). On 2026-12-22, under the
+owner's go-ahead of that day for choices that can be reversed, the
+specifier's readings are kept as the questions list them, and the shell
+calls the core on them. One detail of the first differs from how
+verification.md §14 had the shell ask:
+
+- **An add asks twice.** The window asks `space_add_permit` for the
+  account shown, with what the accounts reported when the dialog opened
+  and when the room was picked. The account's actor, before it sends
+  anything, asks again with its own reports as they are then. A level
+  that dropped in between sends neither event, and the user is told
+  which of the two the account may no longer send. A removal asks
+  `space_edit_permit` again in the same way.
+- **A pick is asked about once.** What an account's actor says of a room
+  counts for the pick that asked; an answer that comes after the user
+  went on is dropped.
+- **A room added again** to a space that lists it keeps the order and
+  the suggestion the space gives it. The core does not decide this: the
+  shell copies two fields of the event it replaces.
+
+Reason: each reading is the careful one of its question (nothing is sent
+that was not asked for, one wait for each return, at most one move for a
+press), and the proofs stood unused. Any of them can be changed later by
+a change of the specification, and none is stored.
+
+### D382. Links, spoilers and details act wherever a message is drawn (accepted)
+
+Replaces two proposed points: D136's that thread panels and the event
+panel draw rich text read only, and D139's that they draw every
+`details` open. Chosen on 2026-12-22 under the owner's go-ahead of that
+day.
+
+- **The same in three panels.** In a timeline panel, a thread panel and
+  an event panel a click on a link, a masked spoiler or a summary, and
+  `o`, `g h` and `g d` on the selected message, do the same. The actions
+  keep their names, `timeline::OpenLink`, `timeline::ToggleSpoilers` and
+  `timeline::ToggleDetails`.
+- **Each panel for itself.** What is revealed or open, and the link's
+  question, belong to the panel. The question is decided by the network
+  policy of the panel's own account, and the core is asked again when
+  the user confirms.
+- **`details` start closed** in all three.
+- **Forgotten with the rows.** When a thread or an event is loaded
+  again, its rows may be numbered anew, so what the panel had revealed
+  is masked.
+- The pinned list and reply previews stay one line of plain text.
+
+Reason: a message that reads one way in the room and another in its
+thread is a surprise, and a spoiler in a thread could not be read at
+all.

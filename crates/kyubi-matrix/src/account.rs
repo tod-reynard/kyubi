@@ -16,6 +16,8 @@
 //! apply (D23).
 
 pub mod actor;
+pub mod adding;
+pub mod advice;
 pub mod attachments;
 pub mod avatars;
 pub mod crypto;
@@ -27,6 +29,7 @@ pub mod focused;
 pub mod latest;
 pub mod layouts;
 pub mod links;
+pub mod login;
 pub mod manager;
 mod media_rules;
 pub mod members;
@@ -52,6 +55,7 @@ mod space_children;
 pub mod space_edits;
 pub mod spaces;
 pub mod threads;
+pub mod tor_service;
 mod typing;
 pub mod wake;
 
@@ -65,19 +69,16 @@ use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
 use kyubi_net::tor::{TorLease, TorUnavailable};
 use kyubi_net::{ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess};
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
-use matrix_sdk::ruma::api::client::uiaa::{
-    AuthData, MatrixUserIdentifier, Password, UserIdentifier,
-};
 use matrix_sdk::sliding_sync::VersionBuilder;
 use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
 use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
 
 use self::avatars::AuthenticatedMedia;
-use crate::log_events;
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
-/// `network.default_policy`, at its default `direct` until the settings system
-/// exists (M3; [configuration.md](../../docs/configuration.md)).
+/// What the core is told of `network.default_policy` when it admits an
+/// account: the setting only preselects a connection in the form for a new
+/// account ([`advice::Offer`]), and no permit depends on it.
 pub const DEFAULT_POLICY_DEFAULT: kyubi_core::egress::NetworkPolicy =
     kyubi_core::egress::NetworkPolicy::Direct;
 
@@ -489,6 +490,24 @@ fn decide(
     Ok((permit, os_revocation, proxy))
 }
 
+/// Asks the core whether the account may start with the homeserver first
+/// contacted, before anything of it is made or started. [`build_client`]
+/// asks again; a `tor` account's helper is started in between, and must not
+/// start for an account the core refuses (NP-5).
+///
+/// # Errors
+///
+/// As [`build_client`], for what the core refuses and for addresses that
+/// are none.
+pub fn may_start(spec: &ClientSpec<'_>) -> Result<(), BuildError> {
+    let first = if spec.stage == Stage::Onboarding {
+        first_contact(spec.homeserver)?
+    } else {
+        url_parts(spec.homeserver, "homeserver")?
+    };
+    decide(spec, &first).map(|_permits| ())
+}
+
 /// [`decide`] for the homeserver first contacted, then, for a Tor policy,
 /// where its SOCKS server is.
 async fn admit(spec: &ClientSpec<'_>, homeserver: &UrlParts) -> Result<Admitted, BuildError> {
@@ -535,8 +554,9 @@ async fn admit(spec: &ClientSpec<'_>, homeserver: &UrlParts) -> Result<Admitted,
 /// of the host the answer names, and the core judges that host before the
 /// client's first request to it, `/versions`. A refusal there drops the
 /// client unused. The login response's own `well_known` never moves the
-/// homeserver (`respect_login_well_known(false)`), so every host the
-/// client talks to is one the core admitted. The account stage takes the
+/// homeserver (`respect_login_well_known(false)`), so every
+/// homeserver the client talks to is one the core admitted; an OAuth
+/// server's endpoints are judged at the login (`login::browser_page`). The account stage takes the
 /// URL resolved at login as it is.
 ///
 /// # Errors
@@ -590,6 +610,12 @@ async fn build_client_telling(
             tor,
             os_revocation: admitted.os_revocation,
             gate: admitted.gate,
+            // The core read the URL's scheme (NP-3); kyubi-net uses it for a
+            // user-proxy permit alone.
+            proxy: match spec.network {
+                NetworkPolicy::Proxy { url } => Some(url),
+                _ => None,
+            },
         },
     )
     .map_err(BuildError::Http)?;
@@ -689,6 +715,18 @@ pub enum LoginError {
     /// The server refused the login.
     #[error("the server refused the login")]
     Rejected(#[source] Box<matrix_sdk::Error>),
+    /// The server refused what the browser brought back.
+    #[error("the server refused the browser's answer")]
+    GrantRejected(#[source] Box<matrix_sdk::Error>),
+    /// The server had not answered the login in time.
+    #[error("the server did not answer the login")]
+    TimedOut,
+    /// The server did not say which logins it offers.
+    #[error("the server did not say which logins it offers")]
+    Offers,
+    /// The server gave no page for a login through the browser.
+    #[error("the server gave no login page")]
+    Page,
     /// The login returned no session to keep.
     #[error("the login produced no session")]
     NoSession,
@@ -752,61 +790,22 @@ pub async fn login_password(
     password: &str,
     tell: TellHost<'_>,
 ) -> Result<(Client, StoredSession), LoginError> {
-    let typed = ruma::UserId::parse(user).ok();
-    if let Some(typed) = &typed {
+    if let Ok(typed) = ruma::UserId::parse(user) {
         tell(typed.server_name().host());
     }
-    // The onboarding client has no store of its own yet to read versions
-    // from: it discovers them.
-    let onboarding = ClientSpec {
-        stage: Stage::Onboarding,
-        versions: Versions::Discover,
-        ..*spec
-    };
-    let client = build_client_telling(&onboarding, tell)
+    let client = login::onboard(spec, tell)
         .await
         .map_err(LoginError::Build)?;
-    client
-        .matrix_auth()
-        .login_username(user, password)
-        .await
-        .map_err(|e| LoginError::Rejected(Box::new(e)))?;
-    let Some(AuthSession::Matrix(session)) = client.session() else {
+    login::password(&client, user, password).await?;
+    let (Some(session), Some(given)) = (login::stored_session(&client), client.user_id()) else {
         return Err(LoginError::Accepted(Box::new(LoginError::NoSession)));
     };
-    tell(session.meta.user_id.server_name().host());
-    // A name typed in capitals is the same user: server names ignore letter
-    // case, and a localpart made today has no capitals (Matrix appendices,
-    // User identifiers).
-    let given = session.meta.user_id.as_str();
-    if user.starts_with('@') && !user.eq_ignore_ascii_case(given) {
-        // The SDK asks again for as long as the server answers with a
-        // failure of its own, so the wait has an end here.
-        let signed_out = tokio::time::timeout(SIGN_OUT_LIMIT, client.matrix_auth().logout())
-            .await
-            .is_ok_and(|answer| answer.is_ok());
+    tell(given.server_name().host());
+    if user.starts_with('@') && !kyubi_core::add_account::same_user(user, given.as_str()) {
+        let signed_out = sign_out(&client).await;
         return Err(LoginError::OtherUser { signed_out });
     }
-    // The task the SDK spawned at login reads how the account's encryption
-    // stands. It holds its own handle on this client, so it finishes here,
-    // before the account's client opens the same stores; left running, it
-    // would write them beside that client's own machine.
-    let encryption = client.encryption();
-    encryption.wait_for_e2ee_initialization_tasks().await;
-    // The identity is made here, where the password is at hand to answer
-    // the server's challenge with. Without it the account works, with its
-    // device unverified, so a failure ends nothing.
-    let auth = AuthData::Password(Password::new(
-        UserIdentifier::Matrix(MatrixUserIdentifier::new(given.to_owned())),
-        password.to_owned(),
-    ));
-    if encryption
-        .bootstrap_cross_signing_if_needed(Some(auth))
-        .await
-        .is_err()
-    {
-        tracing::warn!(name: log_events::ACCOUNT_IDENTITY_FAILED, "no identity made");
-    }
+    login::publish(&client, Some(password)).await;
     // The homeserver discovery resolved, which the core admitted; the
     // account's client talks to it and the registry records it.
     let homeserver = resolved_homeserver(spec.homeserver, &client);
@@ -824,7 +823,16 @@ pub async fn login_password(
     let client = restore(&account, session.clone())
         .await
         .map_err(|e| LoginError::Accepted(Box::new(e)))?;
-    Ok((client, StoredSession::Matrix(session)))
+    Ok((client, session))
+}
+
+/// Signs a new device out again, and says whether the server confirmed it.
+/// The SDK asks again for as long as the server answers with a failure of
+/// its own, so the wait has an end here.
+async fn sign_out(client: &Client) -> bool {
+    tokio::time::timeout(SIGN_OUT_LIMIT, client.logout())
+        .await
+        .is_ok_and(|answer| answer.is_ok())
 }
 
 /// Builds the account's client on the account stage and restores a stored

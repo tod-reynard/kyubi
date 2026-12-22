@@ -170,8 +170,8 @@ fn a_room_entrys_badge_is_in_its_snapshot_and_label(cx: &mut TestAppContext) {
         labels,
         [
             "general, nothing unread, as Account 1",
-            "random, 3 unread, 1 mentions, as Account 1",
-            "quiet, 0 unread, 0 mentions, as Account 1",
+            "random, 3 unread, 1 mention, as Account 1",
+            "quiet, unread, as Account 1",
         ]
     );
 }

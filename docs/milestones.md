@@ -538,8 +538,8 @@ Each deliverable stands as follows.
   and the a11y tier runs in CI on every landing and nightly
   (`a11y-linux.yml`). Open: every item under *Accessibility* in
   [TODO.md](../TODO.md), among them the split dividers as `Splitter`s,
-  the live-region announcer, masked inputs for login, the in-process
-  contract layer (Q75) and Orca's flat review (Q131).
+  the live-region announcer, masked inputs for login, and Orca's flat
+  review (Q131).
 - **The rest of the verified components: most are verified, the rest and
   the audit's findings are open.**
   [verification.md's summary](verification.md#summary) lists 44

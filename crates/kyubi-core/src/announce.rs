@@ -3,7 +3,7 @@
 //! Announcements: what the live region says to a screen reader, and when.
 //!
 //! Component 34 of [verification.md](../../../docs/verification.md),
-//! properties AN-1 to AN-10. `kyubi-ui` carries one announcer element, a
+//! properties AN-1 to AN-11. `kyubi-ui` carries one announcer element, a
 //! `Status` node whose `live` property is polite or assertive
 //! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#accessibility)).
 //! Which events are announced, how they are put together, how often and at
@@ -30,13 +30,17 @@
 //! batch of timeline changes are new messages to step the announcer with.
 //! The submodule `failed` holds AN-10: [`newly_failed`] says which rows of a
 //! batch are sends that failed in it.
+//! The submodule `tor` holds AN-11: [`TorWatch`] says which of the states an
+//! account publishes is a lost Tor connection.
 use vstd::prelude::*;
 
 mod failed;
 mod rows;
+mod tor;
 
 pub use failed::{SendRow, newly_failed};
 pub use rows::{CarriedRow, HeldRow, KeyMove, RowDivider, RowOrigin, RowShows, new_messages};
+pub use tor::{TorStepped, TorWatch};
 
 verus! {
 

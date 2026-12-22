@@ -422,6 +422,7 @@ async fn shapes(
             tor: Some(TorAccess { endpoint, slots }),
             os_revocation: None,
             gate,
+            proxy: None,
         },
     ) {
         Ok(client) => client.into_reqwest(),

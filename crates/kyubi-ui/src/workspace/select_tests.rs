@@ -51,6 +51,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
         crate::keymap::bind_preset(cx, kyubi_settings::groups::KeymapPreset::VimLike);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
+    super::contract_tests::hold(&workspace, cx);
     workspace.update(cx, |ws, _| {
         let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
             acct: AcctId::new_random(),

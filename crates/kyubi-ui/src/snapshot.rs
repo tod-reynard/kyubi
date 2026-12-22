@@ -360,6 +360,8 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// The question a link asks before it opens, while it waits.
+        link: Option<LinkAskSnap>,
     },
     /// A members view of (account, room): the members of the membership
     /// shown that the filter keeps, by the actor's interned key, in the
@@ -415,6 +417,8 @@ pub enum ModelSnap {
         /// The selected row's key: the one `event::SelectRow` selected, or
         /// else the focused event's.
         selected: Option<u64>,
+        /// The question a link asks before it opens, while it waits.
+        link: Option<LinkAskSnap>,
     },
     /// A room's thread list, seen through one account.
     ThreadList {
@@ -699,6 +703,9 @@ pub struct SpaceEditSnap {
     pub offered: Vec<usize>,
     /// Whether the room picker is open for it.
     pub picking: bool,
+    /// Whether the box that makes the space the home space of the room to
+    /// add is ticked; none while it is not shown.
+    pub home: Option<bool>,
 }
 
 /// A space browser's leave question (`spaces::Leave`).
@@ -864,8 +871,8 @@ pub struct RowSnap {
     pub pool: Option<PoolSnap>,
     /// Its place in a thread, in a room's main timeline.
     pub thread: Option<RowThreadSnap>,
-    /// What a timeline panel draws of its rich text; none in the other
-    /// panels, which draw `body`.
+    /// What its panel draws of its rich text: a timeline, a thread or an
+    /// event panel.
     pub rich: Option<RichSnap>,
     /// How many people have read up to it as its panel draws them (D185);
     /// 0 in an event panel, which draws none.

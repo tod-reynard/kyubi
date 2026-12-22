@@ -123,6 +123,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["log::SelectRange", "log::SelectNext", "log::SelectPrev"],
     ),
     (
+        "log::SelectField",
+        "absolute select",
+        &["log::NextField", "log::PrevField"],
+    ),
+    (
         "timeline::SelectPinned",
         "absolute select",
         &["timeline::NextPinned", "timeline::PrevPinned"],
@@ -183,6 +188,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "create_join::ShowPage",
         "a click on one of the dialog's pages",
         &["create_join::NextPage", "create_join::PrevPage"],
+    ),
+    (
+        "add_account::UseConnection",
+        "a click on one of the form's connections",
+        &["add_account::NextConnection"],
     ),
     (
         "account_manager::AddPassword",

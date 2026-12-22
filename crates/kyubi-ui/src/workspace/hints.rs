@@ -564,7 +564,9 @@ impl Workspace {
                     div()
                         .id(SharedString::from(format!("hint-{at}")))
                         .role(Role::Label)
+                        // The platforms name a `Label` by its value alone.
                         .aria_label(format!("hint {text}"))
+                        .aria_value(format!("hint {text}"))
                         .accessibility_id(format!("kyubi.hint.{text}"))
                         .absolute()
                         .child(crate::paint::overlay_mark())

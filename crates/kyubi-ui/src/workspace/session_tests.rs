@@ -1859,7 +1859,8 @@ fn a_login_goes_into_the_windows_profile(cx: &mut TestAppContext) {
                 user: "synthetic".to_owned(),
                 password: "synthetic".to_owned(),
             };
-            assert!(ws.log_in(&login, None, window_, cx));
+            ws.log_in_with_password(&login, window_, cx);
+            assert_eq!(ws.pending_logins, 1, "the login runs");
         });
         for _ in 0..1000 {
             cx.run_until_parked();
