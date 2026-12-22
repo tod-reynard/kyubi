@@ -182,7 +182,7 @@ attempt, successful or not, is recorded in
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
-| 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again at each step of the account into `Syncing`, and after a send that failed while it syncs, or reports that were missed, after a delay from the sync restarts' window for the failures since a request was last sent (1–2 s to 30–60 s, never at once); over any run, while something is kept either its report is still to come, or the timer is pending, or the account is not `Syncing`, so nothing is forgotten; an account that is not `Syncing` sends nothing again, so no signed-out, paused, stopped, locked or unsupported one and none waiting for its Tor bridge ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
+| 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended the same day after the audit, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -23546,126 +23546,188 @@ and leaves switching it on again to its caller. Kyubi never did, so a
 message sent during an outage stayed unsent for the rest of the run (bug
 B39, [bug-ledger.md](bug-ledger.md)).
 [D320](architecture.md#decision-records) has the account's actor switch
-the account's queues on again at each step of the account into
-`Syncing`, and after a growing delay for a send that failed while sync
-runs. When to do so is a decision over plain data (D15):
-`kyubi-core::send_queue`. The actor keeps one `Resends` and one timer of
-its own, apart from the sync restart's, and only waits, calls and
-converts (D18).
+the account's queues on again after each step of the account into
+`Syncing`, and after a growing delay for a send that failed while the
+server can still take one. When to do so is a decision over plain data
+(D15): `kyubi-core::send_queue`. The actor keeps one `Resends` and one
+timer of its own, apart from the sync restart's, and only waits, calls
+and converts (D18).
 
-**Status.** Specified and frozen on 2026-12-22 (ledger entry "Kept
-sends, not verified"); not proved yet. Its caller, the account's actor,
-is written in the same branch.
+**Status.** Specified and frozen on 2026-12-22, audited (D89), and
+amended and frozen again the same day (ledger entries "Kept sends, not
+verified" and "Kept sends (amended after the audit), not verified"); not
+proved yet. Its caller, the account's actor, is written in the same
+branch.
 
 *Sketch (as frozen):*
 
 ```rust
 pub enum SendReport { Sent, Failed { recoverable: bool }, Missed, Other }
-pub struct Resends { failures: u32 }             // private: failures since a request was sent
+pub struct Resends { failures: u32 }             // private: timers armed since a request was sent
 pub enum ResendPlan { Keep, After { ms: u32 } }
 
 impl Resends {
-    pub fn new() -> Resends;                      // no failure counted
+    pub fn new() -> Resends;                      // no timer armed yet
     pub fn failures(self) -> u32;
 }
-pub fn after_send_report(resends: Resends, report: SendReport, seed: Option<u64>,
-                         bounds: RestartBounds) -> (Resends, ResendPlan);
+pub fn after_send_report(resends: Resends, report: SendReport, pending: bool,
+                         seed: Option<u64>, bounds: RestartBounds) -> (Resends, ResendPlan);
 pub fn switches_on(before: AccountState, after: AccountState) -> bool;
 pub fn switch_due(state: AccountState) -> bool;
 ```
 
-The bounds and the window are component 45's, not a second copy: the
-shell passes `sync_restart::RESTART_BOUNDS`, whose `wake_ms` is not
-read, and the delay is `spec_failure_delay` (SY-2, SY-10).
+`pending` is whether the actor's timer is pending. It is an argument and
+no part of `Resends`: the shell reads it from the timer itself, so the
+core's idea of it can never outlive the real one. The bounds and the
+window are component 45's, not a second copy: the shell passes
+`sync_restart::RESTART_BOUNDS`, whose `wake_ms` is not read, and the
+delay is `spec_failure_delay` (SY-2, SY-10).
 
 **When the actor asks** (D320):
 
-1. At its start: `Resends::new()`, no timer pending. It subscribes to
-   `Client::send_queue().subscribe()` before it starts the sync service.
+1. At its start: `Resends::new()`, no timer pending (an `Option<Sleep>`,
+   `None`). It subscribes to `Client::send_queue().subscribe()` before
+   it starts the sync service.
 2. On each update of that stream it asks `after_send_report` with the
-   update as a `SendReport` and a seed it draws then. `After` replaces
-   the one pending timer, `Keep` leaves it. `RecvError::Lagged` is
-   `Missed`, once, whatever its number; on `RecvError::Closed` the
-   client is gone and the actor stops listening.
+   update as a `SendReport`, whether its timer is pending at that moment
+   (the option is `Some`), and a seed it draws then. It keeps the
+   `Resends` it gets back. `After` starts the timer, which is not
+   pending then; `Keep` leaves it. `RecvError::Lagged` is `Missed`,
+   once, whatever its number; on `RecvError::Closed` the client is gone
+   and the actor stops listening.
 3. On each step of the account's state it asks `switches_on` with the
    state before and after, both read under the lock the step is taken
-   under. The steps of the sync service's reports and of the sync
-   responses are enough: no other step ever leads into `Syncing`
+   under. `true` only asks for a switch, which goes on to 5. The steps
+   of the sync service's reports and of the sync responses are enough:
+   no other step ever leads into `Syncing`
    (`lemma_sq4_the_steps_that_switch_the_queue_on`).
-4. When the timer ends it is cleared, and the actor asks `switch_due`
-   with the state in the cell at that moment.
-5. Where 3 or 4 answers yes, the actor calls
-   `client.send_queue().set_enabled(true)` on the account's own `Client`
-   and waits for it to finish. It never calls `set_enabled(false)`.
+4. When the timer ends the actor clears it (the option is `None` again)
+   before it hears another report, and goes on to 5.
+5. For a step as for the timer, the actor reads the state in the cell
+   when it comes to make the switch and asks `switch_due` with it. On
+   `true` it calls `client.send_queue().set_enabled(true)` on the
+   account's own `Client` and waits for it to finish. On `false` it
+   drops the switch and remembers nothing of it. It never calls
+   `set_enabled(false)`.
 6. At shutdown the loop ends and drops the timer.
 
 **Properties to prove** (proposed, D320).
 
 - SQ-1. What arms the timer. `after_send_report` answers `After` exactly
-  for `Failed { recoverable: true }` and `Missed`. A failure that is not
-  recoverable, `Sent` and `Other` answer `Keep`, which leaves a pending
-  timer pending.
+  for `Failed { recoverable: true }` and `Missed` with no timer pending.
+  While one is pending every report answers `Keep`, which leaves it
+  pending. A failure that is not recoverable, `Sent` and `Other` always
+  answer `Keep`.
+
 - SQ-2. The delay. It is SY-2's for `n` counted failures, `n` the count
   before the report: with `hi(n) = max(min(first_ms · 2^n, cap_ms), 2)`,
   the window's bottom `hi(n) / 2` plus the seed modulo the window's
   width, and `hi(n)` without a seed; so never less than 1 ms (SY-10). No
   count makes it `Keep`: an account never stops trying.
-- SQ-3. The count. A report that arms the timer raises it by one, and it
-  stays at `u32::MAX` once there. `Sent` sets it to 0. Every other
-  report leaves it. `Resends::new()` has none.
+
+- SQ-3. The count is of the timers armed since a request was last sent.
+  It rises by one exactly when the answer is `After`, and stays at
+  `u32::MAX` once there. `Sent` sets it to 0, also while a timer is
+  pending. Every other report leaves it. So between two ends of the
+  timer it rises by at most one, however many rooms fail.
+  `Resends::new()` has none.
+
 - SQ-4. A step into `Syncing`. `switches_on` is true exactly when the
   step leads into `Syncing` from another state: the first of a run,
   which also sends what an earlier run left in the store, and each
   return from `Offline` or `Error`. A step within `Syncing` is none, so
-  a sync that goes on does not cut a pending delay short.
-- SQ-5. The timer's end. `switch_due` is true exactly for `Syncing`.
+  a sync that goes on does not cut a pending delay short. The step only
+  asks: SQ-5 decides when the actor comes to it.
+
+- SQ-5. The moment of the switch. `switch_due` is true exactly for
+  `Syncing` and `Error`, whose server still accepts the token and may
+  take sends while the sync fails. It is asked when the timer ends and
+  when a switch that a step asked for comes up.
+
 - SQ-6. Nothing kept is forgotten. Over any run of failures, reports,
-  steps of the state and ends of the timer, from an account that does
-  not sync yet and may have requests of an earlier run in its store:
-  while something is kept, a report of it is still to come, or the timer
-  is pending, or the account is not `Syncing`. Once the reports are
-  heard, what is kept goes out when the timer ends for an account that
-  is `Syncing`, and at the next step into `Syncing` for any other,
-  whether its timer ended in between or not. And nothing is switched on
-  by any other event, or for an account that is not `Syncing` after it
+  steps of the state, switches that come up and ends of the timer, from
+  an account that does not sync yet and may have requests of an earlier
+  run in its store: while something is kept, a report of it is still to
+  come, or the timer is pending, or a switch that a step asked for is
+  still to come up, or the account is not `Syncing`. Once the reports
+  are heard, what is kept goes out:
+  - for an account that is `Syncing`, when the switch a step asked for
+    comes up, or else when the timer ends;
+  - for one in `Error` with a timer pending, when it ends;
+  - for any that is not `Syncing`, at the latest at the switch of its
+    next step into `Syncing`, whether its timer ended or an earlier
+    switch was dropped in between or not.
+
+  A failure heard while the account is `Syncing` or in `Error` always
+  leaves a timer pending whose end sends what failed, however often it
+  failed before. And nothing is switched on by any other event, or for
+  an account that is neither `Syncing` nor in `Error` at that moment
   (D6).
+
 - SQ-7. D107's bounds. With `RESTART_BOUNDS` the timer ends 1 to 60 s
-  after the report that armed it: 1–2 s for the first failure since a
+  after the report that armed it: 1–2 s for the first timer since a
   request was sent, doubling up to 30–60 s from the sixth on.
+
 - SQ-8. Accounts apart (D11). Each answer is a function of the account's
-  own count, a seed drawn for that delay and the bounds. Of two accounts
-  with the same count, seeds fewer than the window's width apart give
-  different delays.
+  own count and timer, a seed drawn for that delay and the bounds. Of
+  two accounts with the same count, seeds fewer than the window's width
+  apart give different delays.
+
 - SQ-9. Totality. No function has a precondition, panics or overflows,
   for any count and any bounds.
 
 Second statements (D77), each written apart from the spec function its
 contract names:
 
-- SQ-1: the clauses of `after_send_report` that list the reports, and
+- SQ-1: the clauses of `after_send_report` that list the reports with no
+  timer pending, and those that change nothing;
   `lemma_sq7_reports_in_values`.
 - SQ-2: the clause of `after_send_report` that places the delay in the
   window of the count before the report, by TM-9's formula; the clause
   that it is at least 1; `lemma_sq7_reports_in_values`.
-- SQ-3: the clauses of `after_send_report` told by reports and by one
-  more below `u32::MAX`; `lemma_sq7_reports_in_values`, a run that is
-  counted, reset and starts again at 1–2 s.
+- SQ-3: the clauses of `after_send_report` told by reports, by one more
+  below `u32::MAX`, and that a higher count comes with `After` alone;
+  `lemma_sq3_at_most_one_more_between_two_timer_ends`;
+  `lemma_sq7_six_rooms_that_fail_together`, six failures heard at once
+  that start one timer of 1–2 s and count once, with 2–4 s for the next
+  one after its end; and `lemma_sq7_reports_in_values`.
 - SQ-4: the clauses of `switches_on` told by the ten other states;
   `lemma_sq4_the_steps_that_switch_the_queue_on` (in
   `account_state::edges`), which names the only steps of the account's
-  state machine that switch it on: the sync service's `Running` from
+  state machine that ask for a switch: the sync service's `Running` from
   `Starting`, and a sync response from `Starting`, `Offline` or `Error`.
-- SQ-5: the clause of `switch_due` in literal terms, and the one that
-  what is not due now is due at the next step into `Syncing`.
-- SQ-6: `lemma_sq6_nothing_kept_is_forgotten`, by itself a relation
-  between the three functions, over `KeptModel`, in which a failure is
-  heard only by its own report or as missed;
-  `lemma_sq6_what_is_kept_goes_out`; and
-  `lemma_sq6_only_a_syncing_account_sends_again`.
-- SQ-7: `lemma_sq7_reports_in_values` and
+- SQ-5: the clauses of `switch_due` that name the two states and the
+  nine others; the one that it is never due for an account that neither
+  syncs nor sends (AS-2); and the one that what is not due now is asked
+  for by the next step into `Syncing`.
+- SQ-6: over `KeptModel`, which carries the count, the timer and the
+  switch asked for, and in which a failure is heard only by its own
+  report or as missed: `lemma_sq6_nothing_kept_is_forgotten`, by itself
+  a relation between the three functions;
+  `lemma_sq6_what_is_kept_goes_out`;
+  `lemma_sq6_a_failure_is_tried_again`, for any count;
+  `lemma_sq6_a_dropped_switch_is_asked_for_again`, a step into `Syncing`
+  and on to `Offline`, `WaitingForTor` or any other state before the
+  switch comes up;
+  `lemma_sq6_an_error_after_an_outage_waits_for_syncing`, the case D320
+  leaves to the next step into `Syncing`; and
+  `lemma_sq6_only_syncing_or_error_sends_again`.
+- SQ-7: `lemma_sq7_reports_in_values`,
+  `lemma_sq7_six_rooms_that_fail_together` and
   `lemma_sq7_between_one_second_and_a_minute`.
 - SQ-8: `lemma_sq8_near_seeds_send_again_apart`, and the signatures.
 - SQ-9: the signatures, which have no `requires`.
+
+Two consequences of one timer at a time (D320), both bounded:
+
+- A failure heard while a timer is pending is tried again when that
+  timer ends, which may be at once. If it fails again, its report finds
+  no timer pending and starts one, so a room gets at most one such early
+  attempt for each timer.
+- `Sent` sets the count to 0 and leaves a pending timer. So a failure
+  just after it waits for a timer that the failures before it armed, up
+  to 60 s, and not the 1–2 s of a first failure. The next timer is one
+  of 1–2 s again.
 
 What the library delivers, as read in matrix-sdk 0.20.1's
 `send_queue/mod.rs` on 2026-12-22:
@@ -23675,13 +23737,14 @@ What the library delivers, as read in matrix-sdk 0.20.1's
   sends the error on `subscribe_errors` and a `SendError` on
   `subscribe`. So a report is always heard after the queue is off, and a
   switch that came between them is followed by the report, which arms
-  the timer: harmless, and never the other way round.
+  the timer unless one is pending: harmless, and never the other way
+  round.
 - `SendQueue::subscribe` carries every room's updates in the order they
   were sent, `SendError` with its `is_recoverable` among them, so it is
   enough by itself. `subscribe_errors` repeats the errors on a second
-  channel with no order between the two: an actor that heard both would
-  count each failure twice. Both hold 32 values, and a receiver that is
-  late gets `Lagged`.
+  channel with no order between the two: an actor that heard both could
+  start a timer for a failure whose timer has ended. Both hold 32
+  values, and a receiver that is late gets `Lagged`.
 - `SendQueue::set_enabled(true)` switches on every room's queue that is
   open and then opens those of every room with unsent requests in the
   store. A queue opened later starts switched on, since nothing in kyubi
@@ -23698,15 +23761,10 @@ confirm:
 
 - `n` is the count before the failure, so the first failure waits 1–2 s,
   as in component 45.
-- The count is the account's, not a room's: when several rooms fail in
-  one outage, each counts, and the timer then waits longer than after
-  one failure. Six rooms that fail together reach 30–60 s at once. The
-  step into `Syncing` sends their messages sooner where sync stopped
-  too.
-- Each report that arms the timer replaces a pending one, also by a
-  later end. That cannot put the end off for ever: a queue that is off
-  sends nothing and fails no more, so between two switches each room
-  fails at most once.
+- The count is the account's, not a room's, so a request sent in one
+  room starts it again for all. A room whose server limits it is then
+  tried again after 1–2 s for as long as another room's sends go through
+  ([Q621](open-questions.md#for-the-user)).
 - Neither `Sent` nor a step into `Syncing` takes a pending timer away.
   Another room may keep something the first did not cover, and a switch
   that finds nothing to do is harmless. A step into `Syncing` does not
@@ -23714,23 +23772,44 @@ confirm:
 - `Missed` counts as one failure however many updates were skipped, also
   when a `Sent` was among them, so the next delay may be longer than
   D320 asks, never shorter.
+- An account that reaches `Error` from `Offline` with something kept and
+  no timer pending sends nothing for that step: D320 names no step but
+  the one into `Syncing`, and that one covers it.
 - A homeserver that limits the rate says how long to wait. The SDK's own
   retries respect that; once they are used up, this delay does not know
   it, so the first try after it may come sooner than the server asked.
-  The window's growth is the only answer to that here.
+  The window's growth is the only answer to that here, until
+  [Q621](open-questions.md#for-the-user) is answered.
 
 **Not proved.** That the shell converts every update as `SendReport`'s
 documentation says, subscribes before the sync service starts, and asks
-in the order and at the moments above; that it draws a fresh seed for
-each delay; that it keeps this timer apart from the sync restart's; that
-it reads both states of a step under one lock; that the switch it is
-told to make is made, to its end; that the SDK then sends what it kept,
-once (the request keeps its transaction ID). Two failures of the SDK's
-own store leave a queue off without a recoverable report: a request that
-could not be marked as wedged, whose `SendError` says it is not
-recoverable, and a duplicate reaction that could not be dropped, of
-which nothing is reported. Both wait for the next step into `Syncing` or
-the next failure of any room, and SQ-6 does not speak of them.
+in the order and at the moments above; that `pending` is read from the
+timer itself, and that a timer that ended is cleared before the next
+report is heard; that it draws a fresh seed for each delay; that it
+keeps this timer apart from the sync restart's; that it reads both
+states of a step under one lock; that each switch a step asks for comes
+up, and each switch that is due is made, to its end; that the state does
+not change between the moment `switch_due` reads it and the call, which
+then costs one more attempt; that the SDK then sends what it kept, once
+(the request keeps its transaction ID).
+
+Failures of the SDK's own store are outside SQ-6 too:
+
+- Two leave a queue off without a recoverable report: a request that
+  could not be marked as wedged, whose `SendError` says it is not
+  recoverable, and a duplicate reaction that could not be dropped, of
+  which nothing is reported. Both wait for the next switch, whether a
+  step into `Syncing` or the next failure of any room leads to it. In
+  the first case the user's own retry does not help before that: it
+  wakes a queue that is off, which does nothing.
+- `respawn_tasks_for_rooms_with_unsent_requests` (`send_queue/mod.rs`,
+  lines 226–245), the part of `set_enabled(true)` that opens the queues
+  of rooms with unsent requests, logs a warning and opens none when
+  `load_rooms_with_unsent_requests` fails, and skips a room that
+  `get_room` does not know. Nothing is reported of either, so what an
+  earlier run left in such a room waits for the next switch or until the
+  room's queue is opened. Queues that are open already are switched on
+  all the same.
 
 **Effort.** Small: three decisions over two enums and one count, a run
 by induction, and the window by component 45's lemmas. The ledger entry
@@ -23926,7 +24005,7 @@ island lands.
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
-| Kept sends | `kyubi-matrix` | Not built: `kyubi-core::send_queue` is specified and frozen (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D320 without reading `send_queue`'s specification functions: every report, built through a `match` with no wildcard, at counts 0 to 40 and `u32::MAX`, with and without a seed, against a table of D107's windows written out in seconds; `switches_on` over every pair of states and `switch_due` over every state, through a `match` with no wildcard; and random runs of failures, reports, missed reports, steps and timers through the three functions, against a simulated queue that asks at the end of each run whether what is kept still goes out. In `kyubi-e2e`: a message sent while the network is cut goes out once after it is back (B39), and one refused with a server error while sync runs goes out without a step of the state |
+| Kept sends | `kyubi-matrix` | Not built: `kyubi-core::send_queue` is specified and frozen (2026-12-22, amended after its audit). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D320 without reading `send_queue`'s specification functions: every report, built through a `match` with no wildcard, at counts 0 to 40 and `u32::MAX`, with a timer pending and with none, with and without a seed, against a table of D107's windows written out in seconds; `switches_on` over every pair of states and `switch_due` over every state, through a `match` with no wildcard; six rooms that fail together, which start one timer and count once; and random runs of failures, reports, missed reports, steps, timers and switches made some steps after they were asked for, through the three functions, against a simulated queue that asks at the end of each run whether what is kept still goes out and that nothing went out in a state other than `Syncing` and `Error`. In `kyubi-e2e`: a message sent while the network is cut goes out once after it is back (B39), and one refused with a server error while sync runs goes out without a step of the state |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
