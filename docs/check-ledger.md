@@ -3572,7 +3572,8 @@ Backfilled on 2026-12-19 (issue 2).
   test had no route to answer, so the receipt was private.
 - **Bug**: none in the app.
 - **Follow-up**: the first test serves before the login; the second
-  answers that receipts are public, as `receipts.rs` does. The real tier
-  had not been run on the branch, only the mock and gui tiers: a change
-  to the account's start or its receipts needs it before landing.
+  answers that receipts are public. Its first try answered nothing for
+  `composer.confirm_send`, so the test's own reply was refused. The real
+  tier had not been run on the branch, only the mock and gui tiers: a
+  change to the account's start or its receipts needs it before landing.
 - **Model**: `claude-opus-5-6`, in Claude Code.

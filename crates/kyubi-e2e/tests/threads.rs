@@ -33,7 +33,7 @@ use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
 use serde_json::json;
 use tokio::sync::oneshot;
 
-use crate::real::{Kyubi, fixture, public_receipts};
+use crate::real::{Kyubi, fixture, settings_route};
 
 /// The thread list's entries, from every list event kyubi received so far.
 fn entries(kyubi: &Kyubi) -> Vec<ThreadEntry> {
@@ -162,7 +162,11 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
         Threading::On {
             subscriptions: true,
         },
-        Some(public_receipts()),
+        Some(settings_route(vec![
+            ("privacy.receipts.public", json!(true)),
+            ("composer.confirm_send", json!("never")),
+            ("composer.markdown", json!(true)),
+        ])),
     )
     .await;
     // The threads module's hook tells the actor the module is active.

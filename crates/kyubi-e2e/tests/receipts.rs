@@ -23,9 +23,10 @@ use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::RowContent;
 use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
 use matrix_sdk::ruma::{OwnedEventId, RoomId, UserId};
+use serde_json::json;
 use tokio::sync::oneshot;
 
-use crate::real::{Kyubi, fixture, public_receipts};
+use crate::real::{Kyubi, fixture, settings_route};
 
 /// The event kyubi-a's public read receipt in `room` points at, as `peer`
 /// sees it after one sync.
@@ -67,7 +68,10 @@ async fn a_read_receipt_goes_only_from_the_focused_panel_at_its_tail() {
         "kyubi-a",
         "receipts",
         kyubi_matrix::account::Threading::Off,
-        Some(public_receipts()),
+        Some(settings_route(vec![(
+            "privacy.receipts.public",
+            json!(true),
+        )])),
     )
     .await;
     kyubi

@@ -32,20 +32,22 @@ use kyubi_matrix::storage::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-/// A settings route that makes read receipts public in every room, so that
-/// a peer sees kyubi's. Without a route they are private.
-pub(crate) fn public_receipts() -> RoomSettingsLookups {
+/// A settings route that answers each of `values` the same for every room,
+/// and nothing for any other setting.
+pub(crate) fn settings_route(
+    values: Vec<(&'static str, serde_json::Value)>,
+) -> RoomSettingsLookups {
     let (lookups, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
         while let Some(request) = asked.recv().await {
             let Some(lookup) = request.into_lookup() else {
                 continue;
             };
-            let answer = lookup
-                .keys
-                .iter()
-                .map(|k| (k == "privacy.receipts.public").then(|| serde_json::json!(true)))
-                .collect();
+            let value = |key: &String| {
+                let found = values.iter().find(|(k, _)| k == key);
+                found.map(|(_, value)| value.clone())
+            };
+            let answer = lookup.keys.iter().map(value).collect();
             let _answered = lookup.reply.send(answer);
         }
     });
