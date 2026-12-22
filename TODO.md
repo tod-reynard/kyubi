@@ -1882,6 +1882,18 @@ What M6 built is under Done. What is left of the rules in
       with expected values written from D112 and ui-and-keyboard.md's
       row for the edit, and pass on the proved body.
 
+- [ ] Property tests for `jump` as amended for back (LT-35,
+      [D205](docs/architecture.md#decision-records)), in `kyubi-ui`,
+      written by neither Verus role (D77), as the layout row of
+      [verification.md](docs/verification.md#property-tests-in-the-shell)
+      describes: hand-drawn workspaces with the arrangement, the preview
+      marks, the closed list and the position in the jump list written
+      out, and random runs against the test's own jump list. The spec
+      was frozen on 2026-12-22. Done when the tests exist, with expected
+      values written from D205 and ui-and-keyboard.md's row for the
+      edit, fail on the frozen spec's old body and pass on the proved
+      one.
+
 - [ ] Specifications that say the wrong thing, from the one-time audit
   ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md), where
   each finding has its input and the sentence of the design it misses).

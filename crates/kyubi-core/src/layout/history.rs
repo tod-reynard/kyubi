@@ -83,12 +83,16 @@ pub open spec fn reopened(
     }
 }
 
-/// LT-35: the position `jump` moves to, when it is within bounds: one
-/// back while an entry lies before the current one, or one forward while
-/// an entry lies after it.
+/// LT-35: the position `jump` moves to, if there is one. The current entry
+/// is the one just before `jump_at`. Back stays at it while no tab group
+/// has its context in front (D205), and otherwise goes to the entry before
+/// it, if there is one. Forward goes to the entry after it, if there is
+/// one, whatever is in front.
 pub open spec fn jump_to(w: WorkspaceModel, back: bool) -> Option<nat> {
     if back {
-        if w.jump_at >= 2 {
+        if w.jump_at >= 1 && !in_front(w.now, w.jumps[w.jump_at - 1].context) {
+            Some(w.jump_at)
+        } else if w.jump_at >= 2 {
             Some((w.jump_at - 1) as nat)
         } else {
             None
@@ -115,6 +119,26 @@ pub open spec fn jumped(
     } else {
         replaced(w1, now)
     }
+}
+
+/// LT-35: what `jump` does when it returns panel `p`: the entry at the
+/// position [`jump_to`] names is focused or made ([`jump_post`]), the list
+/// is as it was, and the position is at the entry. A panel that was made is
+/// one undo step, and a panel it replaced goes to the closed list.
+pub open spec fn jump_contract(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    back: bool,
+    p: PanelId,
+) -> bool {
+    let at = jump_to(w, back).unwrap();
+    let e = w.jumps[at - 1];
+    let plan = jump_plan(w.now, e);
+    &&& jump_to(w, back) is Some
+    &&& jump_post(w.now, w2.now, e, p, w.next_panel)
+    &&& w2 == jumped(w, w2.now, at, creates(plan), entry_seq(open_closes(w.now, plan)))
+    &&& w2.jumps == w.jumps
+    &&& w2.jump_at == at
 }
 
 /// Pushes `x` onto an undo or redo stack, dropping its oldest entry when it
@@ -382,11 +406,19 @@ impl Layout {
         }
     }
 
-    /// Walks the jump list one step back or forward (LT-35) and focuses the
-    /// entry's panel, or makes it in the centre's most recent group when it
-    /// is closed. At either end of the list nothing changes. The step
-    /// records nothing: the list is as it was, and the position is at the
-    /// entry. Returns the panel that was focused or made.
+    /// Goes back or forward in the jump list (LT-35). Back leads to the
+    /// current entry while no tab group has it in front, as after the
+    /// settings took its place (D205), and otherwise to the entry before it;
+    /// forward leads to the entry after it. When there is no such entry
+    /// nothing changes and the answer is `None`.
+    ///
+    /// A panel that shows the entry's context is focused and keeps its mark.
+    /// When none does, one is made: in the place of the first preview tab of
+    /// the centre group that had focus last among those that hold one, as
+    /// the preview of the same panel (D205), and with no such preview in the
+    /// centre's most recent group. The step records nothing: the list is as
+    /// it was, and the position is at the entry. Returns the panel that was
+    /// focused or made.
     ///
     /// # Errors
     ///
@@ -396,25 +428,16 @@ impl Layout {
         ensures
             match r {
                 Ok(None) => final(self)@ == old(self)@ && jump_to(old(self)@, back) is None,
-                Ok(Some(p)) => {
+                Ok(Some(p)) => jump_contract(old(self)@, final(self)@, back, p),
+                Err(err) => {
                     let w = old(self)@;
                     let at = jump_to(w, back).unwrap();
-                    let e = w.jumps[at - 1];
-                    let plan = summon_plan(w.now, e, None);
+                    &&& final(self)@ == w
                     &&& jump_to(w, back) is Some
-                    &&& summon_post(w.now, final(self)@.now, e, None, p, w.next_panel)
-                    &&& final(self)@ == jumped(
-                        w,
-                        final(self)@.now,
-                        at,
-                        creates(plan),
-                        entry_seq(open_closes(w.now, plan)),
-                    )
-                    &&& final(self)@.jumps == w.jumps
-                    &&& final(self)@.jump_at == at
+                    &&& found(w.now, w.jumps[at - 1].context) is None
+                    &&& err is Exhausted
+                    &&& w.next_panel == u64::MAX
                 },
-                Err(err) => final(self)@ == old(self)@ && jump_to(old(self)@, back) is Some
-                    && err is Exhausted && old(self)@.next_panel == u64::MAX,
             },
     {
         proof {

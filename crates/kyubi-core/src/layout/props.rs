@@ -1042,16 +1042,18 @@ pub proof fn lemma_lt34_reopen_lands_in_recorded_place(
     }
 }
 
-/// LT-35: `jump` moves the position by one within bounds, and at either
-/// end changes nothing: back needs an entry before the current one,
-/// forward an entry after it.
-pub proof fn lemma_lt35_jump_moves_one_step(w: WorkspaceModel, back: bool)
+/// LT-35: where `jump` leaves the position. It is always at an entry of the
+/// list; back moves it by at most one, forward by exactly one. Back finds
+/// nothing only with no entry before the current one, and forward only with
+/// none after it. Amended 2026-12-22 for D205: until then back always moved
+/// the position by one.
+pub proof fn lemma_lt35_jump_moves_at_most_one_step(w: WorkspaceModel, back: bool)
     requires
         w.jump_at <= w.jumps.len(),
     ensures
         match jump_to(w, back) {
             Some(at) => 1 <= at <= w.jumps.len() && (if back {
-                at + 1 == w.jump_at
+                at == w.jump_at || at + 1 == w.jump_at
             } else {
                 at == w.jump_at + 1
             }),
@@ -1061,6 +1063,261 @@ pub proof fn lemma_lt35_jump_moves_one_step(w: WorkspaceModel, back: bool)
                 w.jump_at == w.jumps.len()
             },
         },
+{
+}
+
+/// LT-35 (D205), said over panels: back leads to the room last looked at.
+/// When every panel that shows the current entry's context is behind
+/// another tab of its group, or there is no such panel, back goes to that
+/// entry, also when it is the only one.
+pub proof fn lemma_lt35_back_leads_to_the_room_last_looked_at(w: WorkspaceModel)
+    requires
+        w.wf(),
+        w.jump_at >= 1,
+        forall|q: PanelId| #[trigger]
+            w.now.info.contains_key(q) && w.now.info[q].facts.context == w.jumps[w.jump_at
+                - 1].context ==> w.now.tabs(
+                w.now.info[q].group,
+            )[w.now.nodes[w.now.info[q].group].kind->active as int] != q,
+    ensures
+        jump_to(w, true) == Some(w.jump_at),
+{
+}
+
+/// LT-35 (D205), said over panels: a room that is in front is not gone back
+/// to. When panel `q` shows the current entry's context and is the active
+/// tab of its group, be that group focused or not, back goes to the entry
+/// before it, and nowhere when there is none.
+pub proof fn lemma_lt35_back_passes_the_room_in_front(w: WorkspaceModel, q: PanelId)
+    requires
+        w.wf(),
+        w.jump_at >= 1,
+        w.now.info.contains_key(q),
+        w.now.info[q].facts.context == w.jumps[w.jump_at - 1].context,
+        w.now.tabs(w.now.info[q].group)[w.now.nodes[w.now.info[q].group].kind->active as int] == q,
+    ensures
+        w.jump_at == 1 ==> jump_to(w, true) is None,
+        w.jump_at >= 2 ==> jump_to(w, true) == Some((w.jump_at - 1) as nat),
+{
+}
+
+/// LT-35 (D205): going back twice goes one entry further, so back never
+/// stays where it is. A jump, in either direction, puts the entry it went
+/// to in front; the next back leads to the entry before that one, and
+/// nowhere when it was the first.
+pub proof fn lemma_lt35_back_again_goes_one_further(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    back: bool,
+    p: PanelId,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        jump_contract(w, w2, back, p),
+    ensures
+        w2.now.focused_panel() == p,
+        w2.now.info[p].facts.context == w.jumps[w2.jump_at - 1].context,
+        w2.jump_at == 1 ==> jump_to(w2, true) is None,
+        w2.jump_at >= 2 ==> jump_to(w2, true) == Some((w2.jump_at - 1) as nat),
+{
+}
+
+/// LT-35 (D205), over tabs and the focus history: a closed room comes back
+/// as the preview. `u`, tab `i` of centre group `g`, is `n`'s preview; no
+/// tab before it in `g` is a preview, and no tab of a centre group that had
+/// focus after `g` had. A jump to a context that no panel shows puts the
+/// new panel where `u` stood, active, focused and as `n`'s preview. `g` has
+/// as many tabs as before, `u` is the only panel that left, every other
+/// preview is one still while its opener is there, and every dock is as it
+/// was.
+pub proof fn lemma_lt35_a_closed_room_comes_back_as_the_preview(
+    m: LayoutModel,
+    m2: LayoutModel,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+    k: int,
+    g: NodeId,
+    i: int,
+    u: PanelId,
+    n: PanelId,
+)
+    requires
+        m.wf(),
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) ==> m.info[q].facts.context != facts.context,
+        0 <= k < m.mru.len(),
+        m.mru[k] == g,
+        m.nodes[g].region is Centre,
+        0 <= i < m.tabs(g).len(),
+        m.tabs(g)[i] == u,
+        m.info[u].opened_by == Some((n, OpenedAs::Preview)),
+        n != u,
+        forall|x: int|
+            0 <= x < i ==> !super::describe::is_preview_mark(
+                m.info[#[trigger] m.tabs(g)[x]].opened_by,
+            ),
+        forall|j: int, x: int|
+            #![trigger m.tabs(m.mru[j])[x]]
+            0 <= j < k && m.nodes[m.mru[j]].region is Centre && 0 <= x < m.tabs(m.mru[j]).len()
+                ==> !super::describe::is_preview_mark(m.info[m.tabs(m.mru[j])[x]].opened_by),
+        jump_post(m, m2, facts, p, next),
+    ensures
+        jump_plan(m, facts) == OpenPlan::Replace(u),
+        !m.info.contains_key(p),
+        m2.info.dom() == m.info.dom().remove(u).insert(p),
+        m2.tabs(g) == m.tabs(g).update(i, p),
+        m2.info[p].facts == facts,
+        m2.info[p].group == g,
+        m2.info[p].opened_by == Some((n, OpenedAs::Preview)),
+        m2.focus == g,
+        m2.focused_panel() == p,
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) && q != u ==> m2.info[q].facts == m.info[q].facts
+                && m2.info[q].group == m.info[q].group && (m.info[q].opened_by is Some
+                && m.info[q].opened_by.unwrap().0 != u ==> m2.info[q].opened_by
+                == m.info[q].opened_by),
+        m2.dock_size == m.dock_size,
+        m2.dock_visibility == m.dock_visibility,
+        forall|d: NodeId| #[trigger]
+            m.nodes.contains_key(d) && m.nodes[d].region !is Centre ==> m2.nodes[d] == m.nodes[d],
+{
+}
+
+/// LT-35: without a preview in a centre group that has had focus, a closed
+/// room comes back as it did before D205: no panel but a start panel
+/// leaves, and the new panel has no mark and is focused in the centre's
+/// most recent group, `g`. So a preview in a dock is not replaced, and one
+/// in a group that never had focus is not either.
+pub proof fn lemma_lt35_without_a_preview_a_closed_room_is_a_tab(
+    m: LayoutModel,
+    m2: LayoutModel,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+    k: int,
+    g: NodeId,
+)
+    requires
+        m.wf(),
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) ==> m.info[q].facts.context != facts.context && (m.panel_region(
+                q,
+            ) is Centre && m.mru.contains(m.info[q].group) ==> !super::describe::is_preview_mark(
+                m.info[q].opened_by,
+            )),
+        0 <= k < m.mru.len(),
+        m.mru[k] == g,
+        m.nodes[g].region is Centre,
+        forall|j: int| 0 <= j < k ==> m.nodes[#[trigger] m.mru[j]].region !is Centre,
+        jump_post(m, m2, facts, p, next),
+    ensures
+        !m.info.contains_key(p),
+        m2.info[p].facts == facts,
+        m2.info[p].group == g,
+        m2.info[p].opened_by is None,
+        m2.focused_panel() == p,
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) && m.info[q].facts.role !is Start ==> m2.info.contains_key(q),
+{
+}
+
+/// LT-35: a room that is open is only focused, wherever a preview is. The
+/// panels, their marks and the links are as they were, and the panel that
+/// has focus then showed the context before.
+pub proof fn lemma_lt35_an_open_room_is_only_focused(
+    m: LayoutModel,
+    m2: LayoutModel,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+    q: PanelId,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(q),
+        m.info[q].facts.context == facts.context,
+        jump_post(m, m2, facts, p, next),
+    ensures
+        m.info.contains_key(p),
+        m.info[p].facts.context == facts.context,
+        m2.info == m.info,
+        m2.links == m.links,
+        m2.focused_panel() == p,
+{
+}
+
+/// LT-35 against LT-20: a jump that takes a preview's place is a preview
+/// open from the panel whose preview it is, and then a focus on the group
+/// it landed in. So a room that comes back stands where a click in the
+/// navigator would have put it, and the next click replaces it.
+pub proof fn lemma_lt35_a_jump_is_a_preview_open_and_a_focus(
+    m: LayoutModel,
+    m1: LayoutModel,
+    facts: PanelFacts,
+    u: PanelId,
+    n: PanelId,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        jump_place(m, facts.context) == Some(u),
+        m.info[u].opened_by == Some((n, OpenedAs::Preview)),
+        open_post(m, m1, n, facts, OpenKind::Preview, p, next),
+    ensures
+        open_plan(m, n, facts, OpenKind::Preview) == OpenPlan::Replace(u),
+        m1.info[p].group == m.info[u].group,
+        jump_post(m, refocus(m1, m1.info[p].group), facts, p, next),
+{
+}
+
+/// LT-35, D205's own example: back from the settings leads to the room they
+/// replaced. The dock's one tab is the navigator `n`; the centre's one tab
+/// is the settings, `s`, its preview, with focus. Room `a` and then room
+/// `b` were looked at, and no panel shows either. Back brings `b` to where
+/// the settings were, as the navigator's preview, in one tab still, with
+/// the position where it was; the settings are the panel closed last, and
+/// one undo brings back what was on screen. The next back leads to `a`.
+pub proof fn lemma_lt35_back_from_the_settings(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    a: PanelFacts,
+    b: PanelFacts,
+    c: NodeId,
+    d: NodeId,
+    s: PanelId,
+    n: PanelId,
+    p: PanelId,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        w.jumps == seq![a, b],
+        w.jump_at == 2,
+        w.now.is_group(c) && w.now.is_group(d) && c != d,
+        forall|g: NodeId| #[trigger] w.now.is_group(g) ==> g == c || g == d,
+        w.now.nodes[c].region is Centre && w.now.nodes[d].region is Left,
+        w.now.tabs(c) == seq![s],
+        w.now.tabs(d) == seq![n],
+        w.now.mru == seq![c, d],
+        w.now.info[s].opened_by == Some((n, OpenedAs::Preview)),
+        w.now.info[s].facts.role !is Start,
+        w.now.info[s].facts.context != a.context && w.now.info[s].facts.context != b.context,
+        w.now.info[n].facts.context != a.context && w.now.info[n].facts.context != b.context,
+        jump_contract(w, w2, true, p),
+    ensures
+        w2.now.tabs(c) == seq![p],
+        w2.now.tabs(d) == seq![n],
+        w2.now.info[p].facts == b,
+        w2.now.info[p].opened_by == Some((n, OpenedAs::Preview)),
+        w2.now.focused_panel() == p,
+        w2.jumps == seq![a, b],
+        w2.jump_at == 2,
+        w2.closed.len() >= 1 && w2.closed[0].facts == w.now.info[s].facts,
+        w2.undo.last() == w.now,
+        jump_to(w2, true) == Some(1nat),
 {
 }
 
