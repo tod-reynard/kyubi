@@ -5939,3 +5939,62 @@ asked about, or never end (B220).
 
 Reason: a request that ends a membership may name only the room the user
 saw in the question. Reported upstream: not yet; `TODO.md` has the item.
+
+### D370. The quick switcher: `secondary-k` goes to any room, space, panel or view by name (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the parts of the design that are not
+built, the quick switcher among them (D119 gave it `secondary-k`, D112
+its place as an overlay). The choices below are the building agent's,
+made so that they can be changed after the owner has used it.
+
+- **What it lists** (**proposed**). Every room and top-level space of
+  every account the window shows, a room of two accounts once under each
+  (D38), then the open panels that are not a room's timeline (a thread,
+  a member list, a settings editor), then the views no panel shows. The
+  rooms and the views are the new-tab panel's (D112), from one source
+  and in one order; spaces and open panels are left out there, since
+  they can be gone to and not opened in a tab's place.
+- **Its order is the core's** (**proposed**; component 104 in
+  [verification.md](verification.md)). With nothing typed: the five
+  places focused last in this window, the latest first, so that
+  `secondary-k` `enter` goes back and forth between two rooms; then
+  rooms with a mention; then rooms with something unread; then the rest
+  as given; and last the room the focus is in. The places focused last
+  are read from the layout's jump list, which is kept for the session
+  only, so nothing new is stored. With something typed, the places whose
+  *name* has the query stand before those found by other words (the
+  account's label, the alias without its server, what kind of place it
+  is), each part by the core's `rank` score (KT-11), and equal scores in
+  the order above.
+- **`#` and `@` narrow it** (**proposed**). A query that starts with `#`
+  lists only rooms that are not direct messages, and one that starts
+  with `@` only direct messages, as Discord has it; what follows is the
+  query. The alias's name without its `#` is among a room's words, so an
+  alias typed as it is written finds its room.
+- **`enter` goes there, as a click in the navigator does** (D99, D200).
+  An open room is focused where it is. Any other opens as the
+  navigator's preview, in the most recently focused group of the centre,
+  so that going from room to room by name leaves no row of tabs behind;
+  the keyboard is then in the room's composer. This replaces the older
+  proposal by which each open made a tab. `shift-enter` opens a tab that
+  is kept, as it does in the navigator, `secondary-enter` a new group to
+  the right, as in VS Code's quick open, and `secondary-shift-enter` one
+  below. A click takes the same modifiers. A space is shown in the
+  navigator, which takes the focus; a panel is focused; a view opens.
+- **It opens from the navigator, not from the focused panel.** The core
+  has no kind of open for "the focused group if it is in the centre"
+  ([Q333](open-questions.md#for-the-user) (b)), and needs none: opened
+  as the navigator's, a room lands where a room clicked there would, the
+  navigator's target link included.
+- **In every preset,** in text too: `secondary-k`, and `space space` in
+  the vim-like one. Pressed again it closes. From the command palette it
+  changes to the switcher, and `palette::Open` changes back.
+  `navigator::FindRoom` loses its chord and stays in the palette.
+- **One account acts.** Listing and typing read what the accounts
+  already hold and ask no server anything; opening a room asks that
+  room's account alone (D11). Entries name rooms by position and by
+  name, never by a Matrix identifier.
+
+Reason: finding a room by name is the fastest way to it for both of
+D200's readers, whichever account it is on. The navigator's filter only
+finds rooms of one tab of one account.
