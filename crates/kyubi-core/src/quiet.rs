@@ -27,9 +27,7 @@
 //! [`account_counts`]: crate::notify::account_counts
 #[cfg(verus_only)]
 use crate::notify::{AnswerModel, EventModel, spec_notify};
-use crate::notify::{
-    EventFacts, Notification, NotificationModel, NotifySettings, Shown, Silence,
-};
+use crate::notify::{EventFacts, Notification, NotificationModel, NotifySettings, Shown, Silence};
 use vstd::prelude::*;
 
 verus! {
@@ -340,6 +338,10 @@ pub struct QuietFacts {
 }
 
 /// What makes an (account, room) quiet.
+#[expect(
+    clippy::enum_variant_names,
+    reason = "quiet hours is the design's name for one of them"
+)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Quiet {
     /// The room's timed mute.
@@ -601,8 +603,8 @@ pub fn quiet_hours_hold(hours: &QuietHours, at: LocalTime) -> (holds: bool)
         hours.on && hours.days@[6] && at.day is Monday && at.minute < hours.to && hours.to
             < hours.from ==> holds,
         // Equal times: the whole days alone.
-        hours.from == hours.to && (forall|i: int|
-            0 <= i < 7 ==> !(#[trigger] hours.whole_days@[i])) ==> !holds,
+        hours.from == hours.to && (forall|i: int| 0 <= i < 7 ==> !(#[trigger] hours.whole_days@[i]))
+            ==> !holds,
         // At the end of a span, and on until one starts, nothing holds.
         hours.to <= at.minute < hours.from && (forall|i: int|
             0 <= i < 7 ==> !(#[trigger] hours.whole_days@[i])) ==> !holds,
@@ -723,8 +725,8 @@ pub fn counted_highlights(rooms: &[RoomCount], now: u64) -> (counted: Vec<u64>)
             0 <= i < rooms@.len() && rooms@[i].mute is None ==> #[trigger] counted@[i]
                 == rooms@[i].highlights,
         forall|i: int|
-            0 <= i < rooms@.len() && rooms@[i].mute == Some(Mute::Always)
-                ==> #[trigger] counted@[i] == 0,
+            0 <= i < rooms@.len() && rooms@[i].mute == Some(Mute::Always) ==> #[trigger] counted@[i]
+                == 0,
         forall|i: int|
             0 <= i < rooms@.len() ==> (rooms@[i].mute matches Some(Mute::Until(end))
                 ==> #[trigger] counted@[i] == if end > now {
@@ -1066,9 +1068,8 @@ pub proof fn lemma_qt5_what_is_named_goes_first(
         !(spec_quiet_reason(QuietFacts { account: None, ..facts }) matches Some(
             Quiet::AccountMuted(_),
         )),
-        facts.room matches Some(Mute::Until(end)) ==> (end <= facts.now ==> spec_quiet_reason(
-            facts,
-        ) == spec_quiet_reason(QuietFacts { room: None, ..facts })),
+        facts.room matches Some(Mute::Until(end)) ==> (end <= facts.now ==> spec_quiet_reason(facts)
+            == spec_quiet_reason(QuietFacts { room: None, ..facts })),
         facts.account matches Some(Mute::Until(end)) ==> (end <= facts.now ==> spec_quiet_reason(
             facts,
         ) == spec_quiet_reason(QuietFacts { account: None, ..facts })),
@@ -1138,21 +1139,16 @@ pub proof fn lemma_qt8_what_was_decided_wins(outcome: Outcome, own: bool, rule: 
             Outcome::Shown => Why::Notified,
             Outcome::Silent(reason) => Why::Silent(reason),
         },
-        spec_why_message(
-            MessageFacts { own: true, decided: None, rule: PushRule::Notifies },
-        ) == Why::Own,
-        spec_why_message(
-            MessageFacts { own: true, decided: None, rule: PushRule::Unknown },
-        ) == Why::Own,
-        spec_why_message(
-            MessageFacts { own: false, decided: None, rule: PushRule::Notifies },
-        ) == Why::NotNew,
-        spec_why_message(
-            MessageFacts { own: false, decided: None, rule: PushRule::Unknown },
-        ) == Why::Unknown,
-        spec_why_message(
-            MessageFacts { own: false, decided: None, rule: PushRule::NoRule },
-        ) == Why::Rule(PushRule::NoRule),
+        spec_why_message(MessageFacts { own: true, decided: None, rule: PushRule::Notifies })
+            == Why::Own,
+        spec_why_message(MessageFacts { own: true, decided: None, rule: PushRule::Unknown })
+            == Why::Own,
+        spec_why_message(MessageFacts { own: false, decided: None, rule: PushRule::Notifies })
+            == Why::NotNew,
+        spec_why_message(MessageFacts { own: false, decided: None, rule: PushRule::Unknown })
+            == Why::Unknown,
+        spec_why_message(MessageFacts { own: false, decided: None, rule: PushRule::NoRule })
+            == Why::Rule(PushRule::NoRule),
         spec_why_message(
             MessageFacts { own: false, decided: None, rule: PushRule::RoomMentionsOnly },
         ) == Why::Rule(PushRule::RoomMentionsOnly),
