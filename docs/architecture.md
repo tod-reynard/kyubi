@@ -5043,6 +5043,45 @@ beside the log already show, and made the log useless for telling which
 room or server a failure was about. Keeping the redacted form as the
 default one means a new reader of the ring cannot leak by omission.
 
+### D156. Automation copies nothing from real accounts (accepted)
+
+The owner decided on 2026-12-22 ([Q440](open-questions.md#for-the-user))
+that an agent driving a development build must not be able to copy the
+log or messages out of real accounts. The endpoint shows none of that
+text, but the clipboard is one an agent can read. This amends D155's
+"What an agent can still learn".
+
+It is a second lock. The start gate already keeps the endpoint off every
+root that holds an account outside the harness (AG-1, AG-2), and an
+account outside it cannot be added there. As with each reveal, the copy
+asks again, so a fault in the gate does not by itself give anything
+away.
+
+- **The rule.** Input sent through the endpoint (`do`, `keys`, `type`)
+  copies only where the core would let the endpoint show a snapshot's
+  text in clear (`may_reveal`, AG-5): in a fixture session. Elsewhere
+  each copy is refused with "automation may not copy from real
+  accounts", and `do` answers `Refused`.
+- **Which copies.** All of them: the log's, redacted or not, a message's
+  text and source, a permalink, a link, the recovery key, and a text
+  field's copy and cut, since a field can hold a message being edited.
+  One rule at the clipboard needs no list of actions to keep up to date.
+- **Whose input.** The refusal lasts for the request, a few
+  milliseconds. A key sequence still waiting for its next key when the
+  request ends is dropped, so that nothing of it runs later. The user's
+  own copies at any other time are made as before.
+- **Which accounts.** Those the window holds and those removed from it
+  since it opened, because the log still holds their records. The same
+  now goes for every other reveal of the endpoint. The question is asked
+  as for a snapshot's text; the conditions are the same for every kind
+  (AG-8).
+- **What it does not cover.** The operating system's accessibility tree
+  could press a copy button, but `kyubi-ctl a11y` reads and presses only
+  in a fixture session. An agent with a shell can use any other tool of
+  the user's to press keys in the window; this rule is about kyubi's own
+  endpoint. The snapshot's rows still stand in the order the table is
+  sorted by, which tells little.
+
 ### D160. A dock is not closed or split as the centre's groups are (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-21 that the navigator's sidebar and the
@@ -5598,6 +5637,74 @@ the owner reported on 2026-12-21, such as no right-click menus, dividers
 that the mouse could not drag and buttons that did not name their keys,
 came from designing for one side at a time.
 
+### D206. A message's buttons show under the pointer, and lists have scroll bars (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 that what any chat app does by mouse work
+here too. This record is what shows without a key being pressed.
+
+- **Buttons.** The message the pointer is at shows its buttons, whether
+  it is selected or not, and pointing selects nothing. A press on one
+  acts on its message and selects it. The selected message keeps its
+  buttons as before, each with its key and its name. Those of a message
+  that is only pointed at are icons, with the name and the key in the
+  tooltip (**proposed**): a key drawn on them would be wrong, since keys
+  act on the selected message.
+- **Scroll bars.** Each list that scrolls has a bar down its right edge
+  that a drag moves. It is gpui-component's, so it shows as the system
+  shows its own: always, while the pointer is at the edge, or while
+  scrolling. It lies over the list and takes no width from it. A press
+  on the bar beside its thumb moves the list there.
+- **Keys.** Selecting a message shows its buttons, and each list's own
+  keys scroll it. Hint mode labels the buttons of the message pointed at
+  like any others, and labels no scroll bar.
+- **A list that grows past its panel scrolls.** The thread list and the
+  space browser cut off what did not fit. They scroll, and a selection
+  that a key moves is brought into view.
+
+Reason: until now a message had to be selected before anything could be
+pressed on it, which nothing on the screen said, and a long history
+could be crossed only by the wheel or the keys.
+
+### D207. Dragging over messages selects their text (accepted; the choices listed as proposed are proposed)
+
+The owner asked for it on 2026-12-22, with D206.
+
+- **Where.** The text of a message in a timeline, a thread and an event
+  panel. A double click selects a word, a triple click a line, and a
+  click with `shift` extends, as everywhere else. A selection stays in
+  the list it began in and may take in several messages (**proposed**).
+  It ends when the message at one of its ends is scrolled so far that it
+  is no longer drawn.
+- **What is copied is what is shown.** A masked spoiler is copied as
+  "(spoiler)", as the whole message's copy has it, whichever part of it
+  the drag took in, and none of its text. Once revealed it is copied as
+  text. A pill is copied without the space around its name. Each block
+  and each message starts a line. The core decides which parts of a
+  selected stretch are text and which are masked (component 86 of
+  [verification.md](verification.md)).
+- **What copies it.** `ctrl-c` (`cmd-c`) copies the selection from
+  anywhere, the composer included when nothing is selected in it. With
+  no selection and the keys on a timeline's messages it copies the
+  selected message (**proposed**). `timeline::CopyText` (`y`, and
+  *Copy text* in the menu) copies the selection when it takes in some of
+  the selected message, and the whole message otherwise; the menu says
+  which.
+- **A drag presses nothing.** A drag that selected text and ends on the
+  link, the spoiler or the summary it began on does not press it. A
+  click still selects its message, and the keys act on the messages
+  (D99).
+- **Keys.** `timeline::SelectText` (`shift-v`) opens the selected
+  message's text read-only under the messages, with its spoilers masked.
+  The text field's own keys select in it, `y` or `enter` copies the
+  part, or all of it when none is selected, and closes it, and `escape`
+  closes it.
+
+The selected text is kept in memory for as long as it is drawn. It is in
+no log and no snapshot. A copy is a plain one, as a message's is.
+
+Reason: copying a phone number or an address out of a message meant
+copying all of it and cutting it down elsewhere.
+
 ### D211. The bundled emoji fonts are fitted to the text around them and to DirectWrite (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-22 that emoji stand too close together in
@@ -5685,3 +5792,49 @@ Reason: the owner's report. A list that holds everything, most of it
 inert where it is read, teaches the reader that the palette does not
 work. The table costs a line for each new action, and buys a title
 written for a reader rather than cut from a doc comment.
+
+### D212. Noto Color Emoji and Blobmoji2 are bundled too, in COLRv0 (accepted)
+
+The owner asked on 2026-12-22 which other freely licensed sets have the
+newest emoji, compared Noto and Blobmoji2 in COLRv0 beside their
+originals and Twemoji, and chose to add both: "noto" with its gradients
+flattened with care, and Blobmoji2 as its project publishes it. This
+adds to D133's setting and faces; the rest of D133 and D211 stands.
+
+- **The setting.** `appearance.emoji` also takes `noto` and `blobmoji`.
+  Each draws every emoji cluster, flags too, in its bundled face, and as
+  `system` where bundled colour faces are not drawn, exactly as
+  `twemoji` and `openmoji` do. Under `system`, a flag the platform's
+  face lacks is still drawn in Twemoji. The default stays `system`.
+- **Noto** is built by `scripts/build-noto-font.sh` from Google's
+  drawings. They are shaded with gradients, which COLRv0 lacks, so each
+  gradient becomes one colour: its mean over the part of the shape that
+  shows it. The middle of the gradient, the simpler choice, gives
+  colours the drawing never shows (grey eyes on `U+1FAEA`). So does the
+  mean where a gradient joins very different colours (a khaki face on
+  `U+1F628`, which goes from blue to yellow), so such a shape is cut
+  into two to four bands, each in its own mean, if it covers a tenth of
+  the drawing or more. COLRv0 also holds at most 65,535 layers in a
+  font, and the drawings have 110,166 shapes before any is cut. Shapes
+  whose colours differ by at most 8 of 255 share a colour, and shapes of
+  one colour are joined where nothing between them touches the one that
+  moves, which leaves 61,964 layers with every drawing kept.
+- **Blobmoji2** is the project's own COLRv0 font, its drawings
+  unchanged. Its flags of the United States and India lack the stars and
+  the wheel, as published.
+- **Their names.** Both fonts call themselves "Noto Color Emoji", which
+  is also the system's face on Linux, so the bundled files are renamed
+  to "Kyubi Noto Emoji" and "Blobmoji2". Both are under OFL-1.1 and
+  reserve no font name.
+- **The newest emoji.** `unicode-properties` is held at Unicode 16 by
+  gpui (D137), so the 16 characters new in Emoji 17.0 and 18.0 were read
+  as text and drawn in no emoji face, whatever the setting. The shell
+  adds them (`kyubi_ui::emoji::NEWER`). Twemoji and OpenMoji have those
+  of 17.0 only. The list goes when gpui lets the crate move on.
+- **Both are fitted as D211 fits Twemoji**: the spacing, the private
+  code points of the three flags spelled in tags, and the test that no
+  emoji is cut in a reaction.
+
+Reason: the owner's choice, made from pictures at the sizes kyubi draws.
+COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
+neither on Windows.

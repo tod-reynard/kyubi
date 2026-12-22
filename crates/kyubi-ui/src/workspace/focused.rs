@@ -63,6 +63,7 @@ use gpui::{
     ListState, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, list, px,
 };
+use gpui_base::ElementExt as _;
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
@@ -76,9 +77,10 @@ use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 
 use super::timeline_list::{Ask, OnScreen, Record, screen_of, waits};
-use super::timeline_view::RowFrame;
+use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, row_actions};
 use crate::accounts::Reader;
+use crate::scroll::list_scroll_bar;
 use crate::snapshot::{ModelSnap, RowSnap};
 
 /// The view name of the event panel, for its accessibility IDs and key
@@ -734,11 +736,15 @@ impl Workspace {
                     .role(Role::List)
                     .aria_label("The event and its context")
                     .accessibility_id(format!("kyubi.panel.{EVENT_VIEW}.{p}.rows"))
+                    .relative()
                     .flex()
                     .flex_col()
                     .flex_grow(1.)
                     .min_h_0()
-                    .child(rows),
+                    .child(rows)
+                    .child(list_scroll_bar(&focused.list, px(ROW_ABOUT)))
+                    // A selection stays in its list (D207).
+                    .contain_text_selection("text"),
             )
             .into_any_element()
     }
@@ -796,7 +802,7 @@ impl Workspace {
         // A message's formatted body is drawn as the timeline draws it, read
         // only (D136).
         let body = if matches!(row.content, RowContent::Message { .. }) {
-            self.render_read_only_body(p, (focused.account, focused.room), row, text, cx)
+            self.render_read_only_body((p, ix), (focused.account, focused.room), row, text, cx)
         } else {
             div().child(crate::emoji::text(text)).into_any_element()
         };

@@ -13,13 +13,12 @@ use std::time::Duration;
 
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command, SendError, SendOutcome};
-use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::send_as::{SendAs, SendRefusal};
 use kyubi_matrix::storage::AcctId;
 use serde_json::json;
 use tokio::sync::oneshot;
 
-use crate::real::{Kyubi, fixture};
+use crate::real::{Kyubi, fixture, settings_route};
 
 async fn send(
     kyubi: &Kyubi,
@@ -46,24 +45,10 @@ async fn a_send_goes_only_as_its_own_account_and_after_the_confirmation() {
     let fixture = fixture();
     // `composer.confirm_send = always` and `composer.markdown = true` in
     // every room.
-    let (lookups, mut asked) = RoomSettingsLookups::channel();
-    tokio::spawn(async move {
-        while let Some(request) = asked.recv().await {
-            let Some(lookup) = request.into_lookup() else {
-                continue;
-            };
-            let answer = lookup
-                .keys
-                .iter()
-                .map(|k| match k.as_str() {
-                    "composer.confirm_send" => Some(json!("always")),
-                    "composer.markdown" => Some(json!(true)),
-                    _ => None,
-                })
-                .collect();
-            let _answered = lookup.reply.send(answer);
-        }
-    });
+    let lookups = settings_route(vec![
+        ("composer.confirm_send", json!("always")),
+        ("composer.markdown", json!(true)),
+    ]);
     let mut kyubi = Kyubi::login_full(
         &fixture,
         "kyubi-a",

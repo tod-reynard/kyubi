@@ -33,7 +33,7 @@ use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
 use serde_json::json;
 use tokio::sync::oneshot;
 
-use crate::real::{Kyubi, fixture};
+use crate::real::{Kyubi, fixture, settings_route};
 
 /// The thread list's entries, from every list event kyubi received so far.
 fn entries(kyubi: &Kyubi) -> Vec<ThreadEntry> {
@@ -155,13 +155,18 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
         .send_text(&room_id, &root_body)
         .await
         .expect("peer-a starts the thread");
-    let mut kyubi = Kyubi::login_with(
+    let mut kyubi = Kyubi::login_full(
         &fixture,
         "kyubi-a",
         "threads",
         Threading::On {
             subscriptions: true,
         },
+        Some(settings_route(vec![
+            ("privacy.receipts.public", json!(true)),
+            ("composer.confirm_send", json!("never")),
+            ("composer.markdown", json!(true)),
+        ])),
     )
     .await;
     // The threads module's hook tells the actor the module is active.
@@ -362,7 +367,8 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
     assert_eq!(relates["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(relates["m.relates_to"]["event_id"], root.as_str());
 
-    // MSC3771: a public threaded receipt, which peer-a sees with its thread.
+    // MSC3771: a threaded receipt, public by the account's settings here, so
+    // peer-a sees it with its thread.
     let (done, marked) = oneshot::channel();
     kyubi
         .handle
