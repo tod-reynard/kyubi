@@ -481,6 +481,24 @@ def test_batch_of_others() -> None:
                (2, True, "", ["t3/two"]))
 
 
+def test_leases() -> None:
+    """What is taken back is this landing's own, not what replaced it."""
+    with sandbox() as box:
+        subprocess.run(["git", "config", "receive.denyDeletes", "true"], cwd=box.origin, check=True)
+        old = land_together.Request(f"{land_together.REQUESTS}t3/two", box.ask("two", c="c\n"))
+        new = box.ask("three", d="d\n")
+        box.git("push", "-q", "-f", "origin", f"{new}:{old.ref}", f"{new}:{land.LOCK}")
+        box.git("fetch", "-q", "origin")
+        land_together.withdraw(old)
+        land_together.let_go(old.sha)
+        expect("a request and a lock that others replaced stay", (box.remote(old.ref), box.remote(land.LOCK)), (new, new))
+        land_together.withdraw(land_together.Request(old.ref, new))
+        land_together.let_go(new)
+        master = box.remote("refs/heads/master")
+        expect("and its own move to master where they cannot be deleted", (
+            box.remote(old.ref), box.remote(land.LOCK)), (master, master))
+
+
 def test_last_day() -> None:
     """From TOGETHER_UNTIL on, a feature lands alone (D220)."""
     global together
@@ -781,7 +799,7 @@ def test_local_master() -> None:
 
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
-TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_batch_of_others, test_last_day,
+TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_batch_of_others, test_leases, test_last_day,
                                    test_install, test_urls)] + [(test, False) for test in BOTH]
 
 

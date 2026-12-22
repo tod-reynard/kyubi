@@ -150,10 +150,11 @@ def request(args: argparse.Namespace, branch: str, head: str) -> Request:
 
 def withdraw(asked: Request) -> None:
     """Take a request back. Where branches cannot be deleted from here it is
-    moved to master, where landing-lock.yml finds nothing left to land."""
+    moved to master, where landing-lock.yml finds nothing left to land. No
+    push here names its commit with a `+`, which would overrule the lease."""
     if land.git("push", f"--force-with-lease={asked.ref}:{asked.sha}", "origin", f":{asked.ref}",
            check=False).returncode != 0:
-        land.git("push", f"--force-with-lease={asked.ref}:{asked.sha}", "origin", f"+{land.MASTER}:{asked.ref}", check=False)
+        land.git("push", f"--force-with-lease={asked.ref}:{asked.sha}", "origin", f"{land.MASTER}:{asked.ref}", check=False)
 
 
 def let_go(sha: str) -> None:
@@ -161,7 +162,7 @@ def let_go(sha: str) -> None:
     be deleted from here it is moved to master, which ends the run, and
     landing-lock.yml deletes it."""
     if not land.release(sha):
-        land.git("push", f"--force-with-lease={land.LOCK}:{sha}", "origin", f"+{land.MASTER}:{land.LOCK}", check=False)
+        land.git("push", f"--force-with-lease={land.LOCK}:{sha}", "origin", f"{land.MASTER}:{land.LOCK}", check=False)
 
 
 def give_up(asked: Request) -> None:
