@@ -106,6 +106,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [86. Copied text](#86-copied-text)
   - [95. Joining and leaving a room](#95-joining-and-leaving-a-room)
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
+  - [99. Kept sends](#99-kept-sends)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -138,7 +139,7 @@ attempt, successful or not, is recorded in
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-17 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)); a room no panel of its account shows is dropped, with its watch, its hooks and its timeline (GT-14, specified and proved 2026-12-14); a status word a module's service reported counts only while the module's account-level resolution is active (GT-15, specified and proved 2026-12-15); a space browser installs an action only under its module's active account-level resolution (GT-16, specified and proved 2026-12-15); an actor's answer for a room is kept only while the account watches the room (GT-17, specified and proved 2026-12-15) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-15 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
-| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-25 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive in one room; a title names an account's user ID only when it names that account alone; a thread reply is put to the thread rules first |
+| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-26 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive in one room; a title names an account's user ID only when it names that account alone; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
@@ -189,6 +190,7 @@ attempt, successful or not, is recorded in
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended the same day after the audit, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -507,6 +509,7 @@ existing one:
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
+| When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -8184,6 +8187,12 @@ decision (the text of an encrypted room and the room's name are
 settings), verified"). The shell does not pass the two settings yet
 ([TODO.md](../TODO.md)).
 
+On 2026-12-22 NT-26 was specified and frozen for
+[D321](architecture.md#decision-records) (ledger entry "Notification
+decision (a body as markup), not verified"): the body as a desktop that
+reads markup must be given it. Its caller, the window's notifier, is
+written in the same branch.
+
 *Sketch (as verified):*
 
 ```rust
@@ -8273,6 +8282,10 @@ pub struct NotifySettings { /* .. */ pub encrypted_text: bool, pub show_room: bo
 pub struct Shown { /* .. */ pub encrypted_text: bool, pub show_room: bool }
 pub struct Notification<'a> { /* .. */ pub room: Option<&'a str> }
 pub struct NotifyReads { /* .. */ pub encrypted_text: Read<bool>, pub show_room: Read<bool> }
+
+// Added 2026-12-22 (NT-26).
+pub fn body_as_markup(body: &str) -> (markup: String)
+    ensures markup@ == spec_as_markup(body@), /* and the clauses below */;
 ```
 
 `EventFacts` holds the event as one account received it: the account, as
@@ -8534,6 +8547,15 @@ shown for the event.
   `lemma_nt25_titles_in_values`, ten titles. What a series of titles
   under one tag tells an observer is
   [Q384](open-questions.md#for-the-user) (a) and is not settled here.
+- NT-26. A body as markup (added 2026-12-22,
+  [D321](architecture.md#decision-records); specified, not proved yet).
+  `body_as_markup` takes `posted_text`'s finished body, the sender's
+  name included, and writes it so that a reader of markup shows the text
+  it was: `&`, `<` and `>` become `&amp;`, `&lt;` and `&gt;`, and every
+  other character stays as and where it is. So the answer holds no tag,
+  and with it no link and no image reference. `posted_text` is
+  unchanged, since its body also goes to a snapshot and to desktops that
+  take plain text.
 
 Each of the four is stated twice
 ([D77](architecture.md#decision-records)). `decide_notification` holds
@@ -8565,6 +8587,32 @@ the title of a room alone. In another form:
   `lemma_nt12_a_setting_as_read`, restated, and NT-11's lemma, renamed
   `lemma_nt11_an_unknown_room_counts_as_encrypted` and restated for a
   context with the setting off.
+
+NT-26 is stated twice too. `body_as_markup` holds its mirror,
+`spec_as_markup`, and beside it, without naming it: no `<` and no `>` is
+in the answer; at every `&` stands one of the three entities; read by
+`spec_read_as_markup`, a reader from the left that turns the three back,
+the answer is the body; and a body with none of the three characters is
+unchanged. `lemma_nt26_the_escape_is_the_only_one` says that the first
+three of these leave one answer, and `lemma_nt26_bodies_in_values` holds
+a link, an image, a body that spells an entity already, a name with `&`
+and a body with quotes and a line break.
+
+Readings made on 2026-12-22 where D321 is silent, for the owner to
+confirm:
+
+- **The two quotes stay.** `"` and `'` need an entity only inside a
+  tag's attribute, and the answer has no tag.
+- **A body that spells an entity is escaped like any other.** `&lt;`
+  that somebody typed becomes `&amp;lt;` and is shown as typed.
+- **Control characters stay.** XML 1.0 allows most of them in no form,
+  so a server with a strict parser may show such a body in its own
+  fallback, or not at all. The body still holds no tag, so nothing can
+  be forged with one; nothing is dropped from it either.
+- **An address in the text is no markup.** A server that turns a bare
+  `https://` address into a link by itself still does. The address it
+  opens is then the one shown, which is not the forged label D321 is
+  about.
 
 Readings made on 2026-12-12 where the answer was silent, for the owner
 to confirm ([Q265](open-questions.md#for-the-user)):
@@ -8716,7 +8764,12 @@ what each read gave, where today it passes both as nothing to read; that
 it passes the room's name as its client holds it, where the notifier
 passes an empty one today; that the shell keeps each returned record
 whole, the two new flags with it; and that the window posts the title as
-`posted_text` gives it.
+`posted_text` gives it. For NT-26: that the notifier passes the finished
+body, once, on every system whose desktop speaks the freedesktop.org
+notifications protocol, and the body as it is elsewhere and to the
+snapshot; that gpui hands it on unchanged; that a notification server
+reads the summary as plain text, as the specification has it; and that
+it reads no more than tags and entities as markup.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -24715,6 +24768,283 @@ begins with the name, which nothing here relies on.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 99. Kept sends
+
+**Purpose.** When a request fails with an error it calls recoverable,
+matrix-sdk 0.20.1 switches the room's send queue off, keeps the request
+and leaves switching it on again to its caller. Kyubi never did, so a
+message sent during an outage stayed unsent for the rest of the run (bug
+B39, [bug-ledger.md](bug-ledger.md)).
+[D320](architecture.md#decision-records) has the account's actor switch
+the account's queues on again after each step of the account into
+`Syncing`, and after a growing delay for a send that failed while the
+server can still take one. When to do so is a decision over plain data
+(D15): `kyubi-core::send_queue`. The actor keeps one `Resends` and one
+timer of its own, apart from the sync restart's, and only waits, calls
+and converts (D18).
+
+**Status.** Specified and frozen on 2026-12-22, audited (D89), and
+amended and frozen again the same day (ledger entries "Kept sends, not
+verified" and "Kept sends (amended after the audit), not verified"); not
+proved yet. Its caller, the account's actor, is written in the same
+branch.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum SendReport { Sent, Failed { recoverable: bool }, Missed, Other }
+pub struct Resends { failures: u32 }             // private: timers armed since a request was sent
+pub enum ResendPlan { Keep, After { ms: u32 } }
+
+impl Resends {
+    pub fn new() -> Resends;                      // no timer armed yet
+    pub fn failures(self) -> u32;
+}
+pub fn after_send_report(resends: Resends, report: SendReport, pending: bool,
+                         seed: Option<u64>, bounds: RestartBounds) -> (Resends, ResendPlan);
+pub fn switches_on(before: AccountState, after: AccountState) -> bool;
+pub fn switch_due(state: AccountState) -> bool;
+```
+
+`pending` is whether the actor's timer is pending. It is an argument and
+no part of `Resends`: the shell reads it from the timer itself, so the
+core's idea of it can never outlive the real one. The bounds and the
+window are component 45's, not a second copy: the shell passes
+`sync_restart::RESTART_BOUNDS`, whose `wake_ms` is not read, and the
+delay is `spec_failure_delay` (SY-2, SY-10).
+
+**When the actor asks** (D320):
+
+1. At its start: `Resends::new()`, no timer pending (an `Option<Sleep>`,
+   `None`). It subscribes to `Client::send_queue().subscribe()` before
+   it starts the sync service.
+2. On each update of that stream it asks `after_send_report` with the
+   update as a `SendReport`, whether its timer is pending at that moment
+   (the option is `Some`), and a seed it draws then. It keeps the
+   `Resends` it gets back. `After` starts the timer, which is not
+   pending then; `Keep` leaves it. `RecvError::Lagged` is `Missed`,
+   once, whatever its number; on `RecvError::Closed` the client is gone
+   and the actor stops listening.
+3. On each step of the account's state it asks `switches_on` with the
+   state before and after, both read under the lock the step is taken
+   under. `true` only asks for a switch, which goes on to 5. The steps
+   of the sync service's reports and of the sync responses are enough:
+   no other step ever leads into `Syncing`
+   (`lemma_sq4_the_steps_that_switch_the_queue_on`).
+4. When the timer ends the actor clears it (the option is `None` again)
+   before it hears another report, and goes on to 5.
+5. For a step as for the timer, the actor reads the state in the cell
+   when it comes to make the switch and asks `switch_due` with it. On
+   `true` it calls `client.send_queue().set_enabled(true)` on the
+   account's own `Client` and waits for it to finish. On `false` it
+   drops the switch and remembers nothing of it. It never calls
+   `set_enabled(false)`.
+6. At shutdown the loop ends and drops the timer.
+
+**Properties to prove** (proposed, D320).
+
+- SQ-1. What arms the timer. `after_send_report` answers `After` exactly
+  for `Failed { recoverable: true }` and `Missed` with no timer pending.
+  While one is pending every report answers `Keep`, which leaves it
+  pending. A failure that is not recoverable, `Sent` and `Other` always
+  answer `Keep`.
+
+- SQ-2. The delay. It is SY-2's for `n` counted failures, `n` the count
+  before the report: with `hi(n) = max(min(first_ms · 2^n, cap_ms), 2)`,
+  the window's bottom `hi(n) / 2` plus the seed modulo the window's
+  width, and `hi(n)` without a seed; so never less than 1 ms (SY-10). No
+  count makes it `Keep`: an account never stops trying.
+
+- SQ-3. The count is of the timers armed since a request was last sent.
+  It rises by one exactly when the answer is `After`, and stays at
+  `u32::MAX` once there. `Sent` sets it to 0, also while a timer is
+  pending. Every other report leaves it. So between two ends of the
+  timer it rises by at most one, however many rooms fail.
+  `Resends::new()` has none.
+
+- SQ-4. A step into `Syncing`. `switches_on` is true exactly when the
+  step leads into `Syncing` from another state: the first of a run,
+  which also sends what an earlier run left in the store, and each
+  return from `Offline` or `Error`. A step within `Syncing` is none, so
+  a sync that goes on does not cut a pending delay short. The step only
+  asks: SQ-5 decides when the actor comes to it.
+
+- SQ-5. The moment of the switch. `switch_due` is true exactly for
+  `Syncing` and `Error`, whose server still accepts the token and may
+  take sends while the sync fails. It is asked when the timer ends and
+  when a switch that a step asked for comes up.
+
+- SQ-6. Nothing kept is forgotten. Over any run of failures, reports,
+  steps of the state, switches that come up and ends of the timer, from
+  an account that does not sync yet and may have requests of an earlier
+  run in its store: while something is kept, a report of it is still to
+  come, or the timer is pending, or a switch that a step asked for is
+  still to come up, or the account is not `Syncing`. Once the reports
+  are heard, what is kept goes out:
+  - for an account that is `Syncing`, when the switch a step asked for
+    comes up, or else when the timer ends;
+  - for one in `Error` with a timer pending, when it ends;
+  - for any that is not `Syncing`, at the latest at the switch of its
+    next step into `Syncing`, whether its timer ended or an earlier
+    switch was dropped in between or not.
+
+  A failure heard while the account is `Syncing` or in `Error` always
+  leaves a timer pending whose end sends what failed, however often it
+  failed before. And nothing is switched on by any other event, or for
+  an account that is neither `Syncing` nor in `Error` at that moment
+  (D6).
+
+- SQ-7. D107's bounds. With `RESTART_BOUNDS` the timer ends 1 to 60 s
+  after the report that armed it: 1–2 s for the first timer since a
+  request was sent, doubling up to 30–60 s from the sixth on.
+
+- SQ-8. Accounts apart (D11). Each answer is a function of the account's
+  own count and timer, a seed drawn for that delay and the bounds. Of
+  two accounts with the same count, seeds fewer than the window's width
+  apart give different delays.
+
+- SQ-9. Totality. No function has a precondition, panics or overflows,
+  for any count and any bounds.
+
+Second statements (D77), each written apart from the spec function its
+contract names:
+
+- SQ-1: the clauses of `after_send_report` that list the reports with no
+  timer pending, and those that change nothing;
+  `lemma_sq7_reports_in_values`.
+- SQ-2: the clause of `after_send_report` that places the delay in the
+  window of the count before the report, by TM-9's formula; the clause
+  that it is at least 1; `lemma_sq7_reports_in_values`.
+- SQ-3: the clauses of `after_send_report` told by reports, by one more
+  below `u32::MAX`, and that a higher count comes with `After` alone;
+  `lemma_sq3_at_most_one_more_between_two_timer_ends`;
+  `lemma_sq7_six_rooms_that_fail_together`, six failures heard at once
+  that start one timer of 1–2 s and count once, with 2–4 s for the next
+  one after its end; and `lemma_sq7_reports_in_values`.
+- SQ-4: the clauses of `switches_on` told by the ten other states;
+  `lemma_sq4_the_steps_that_switch_the_queue_on` (in
+  `account_state::edges`), which names the only steps of the account's
+  state machine that ask for a switch: the sync service's `Running` from
+  `Starting`, and a sync response from `Starting`, `Offline` or `Error`.
+- SQ-5: the clauses of `switch_due` that name the two states and the
+  nine others; the one that it is never due for an account that neither
+  syncs nor sends (AS-2); and the one that what is not due now is asked
+  for by the next step into `Syncing`.
+- SQ-6: over `KeptModel`, which carries the count, the timer and the
+  switch asked for, and in which a failure is heard only by its own
+  report or as missed: `lemma_sq6_nothing_kept_is_forgotten`, by itself
+  a relation between the three functions;
+  `lemma_sq6_what_is_kept_goes_out`;
+  `lemma_sq6_a_failure_is_tried_again`, for any count;
+  `lemma_sq6_a_dropped_switch_is_asked_for_again`, a step into `Syncing`
+  and on to `Offline`, `WaitingForTor` or any other state before the
+  switch comes up;
+  `lemma_sq6_an_error_after_an_outage_waits_for_syncing`, the case D320
+  leaves to the next step into `Syncing`; and
+  `lemma_sq6_only_syncing_or_error_sends_again`.
+- SQ-7: `lemma_sq7_reports_in_values`,
+  `lemma_sq7_six_rooms_that_fail_together` and
+  `lemma_sq7_between_one_second_and_a_minute`.
+- SQ-8: `lemma_sq8_near_seeds_send_again_apart`, and the signatures.
+- SQ-9: the signatures, which have no `requires`.
+
+Two consequences of one timer at a time (D320), both bounded:
+
+- A failure heard while a timer is pending is tried again when that
+  timer ends, which may be at once. If it fails again, its report finds
+  no timer pending and starts one, so a room gets at most one such early
+  attempt for each timer.
+- `Sent` sets the count to 0 and leaves a pending timer. So a failure
+  just after it waits for a timer that the failures before it armed, up
+  to 60 s, and not the 1–2 s of a first failure. The next timer is one
+  of 1–2 s again.
+
+What the library delivers, as read in matrix-sdk 0.20.1's
+`send_queue/mod.rs` on 2026-12-22:
+
+- On a recoverable error the sending task stores the room's
+  `locally_enabled = false`, unmarks the request as being sent, and then
+  sends the error on `subscribe_errors` and a `SendError` on
+  `subscribe`. So a report is always heard after the queue is off, and a
+  switch that came between them is followed by the report, which arms
+  the timer unless one is pending: harmless, and never the other way
+  round.
+- `SendQueue::subscribe` carries every room's updates in the order they
+  were sent, `SendError` with its `is_recoverable` among them, so it is
+  enough by itself. `subscribe_errors` repeats the errors on a second
+  channel with no order between the two: an actor that heard both could
+  start a timer for a failure whose timer has ended. Both hold 32
+  values, and a receiver that is late gets `Lagged`.
+- `SendQueue::set_enabled(true)` switches on every room's queue that is
+  open and then opens those of every room with unsent requests in the
+  store. A queue opened later starts switched on, since nothing in kyubi
+  switches the whole off. Calling it while the queues are on does
+  nothing but wake them.
+- A request that failed with an error that is not recoverable is marked
+  as wedged, and blocks its room until the user sends it again or drops
+  it. Switching the queue on does not send it.
+- A finished media upload is told on its room's channel alone; the
+  client's hears of the message that names it.
+
+Readings made where D320 is silent (2026-12-22), for the owner to
+confirm:
+
+- `n` is the count before the failure, so the first failure waits 1–2 s,
+  as in component 45.
+- The count is the account's, not a room's, so a request sent in one
+  room starts it again for all. A room whose server limits it is then
+  tried again after 1–2 s for as long as another room's sends go through
+  ([Q621](open-questions.md#for-the-user)).
+- Neither `Sent` nor a step into `Syncing` takes a pending timer away.
+  Another room may keep something the first did not cover, and a switch
+  that finds nothing to do is harmless. A step into `Syncing` does not
+  reset the count either: only a request that was sent does.
+- `Missed` counts as one failure however many updates were skipped, also
+  when a `Sent` was among them, so the next delay may be longer than
+  D320 asks, never shorter.
+- An account that reaches `Error` from `Offline` with something kept and
+  no timer pending sends nothing for that step: D320 names no step but
+  the one into `Syncing`, and that one covers it.
+- A homeserver that limits the rate says how long to wait. The SDK's own
+  retries respect that; once they are used up, this delay does not know
+  it, so the first try after it may come sooner than the server asked.
+  The window's growth is the only answer to that here, until
+  [Q621](open-questions.md#for-the-user) is answered.
+
+**Not proved.** That the shell converts every update as `SendReport`'s
+documentation says, subscribes before the sync service starts, and asks
+in the order and at the moments above; that `pending` is read from the
+timer itself, and that a timer that ended is cleared before the next
+report is heard; that it draws a fresh seed for each delay; that it
+keeps this timer apart from the sync restart's; that it reads both
+states of a step under one lock; that each switch a step asks for comes
+up, and each switch that is due is made, to its end; that the state does
+not change between the moment `switch_due` reads it and the call, which
+then costs one more attempt; that the SDK then sends what it kept, once
+(the request keeps its transaction ID).
+
+Failures of the SDK's own store are outside SQ-6 too:
+
+- Two leave a queue off without a recoverable report: a request that
+  could not be marked as wedged, whose `SendError` says it is not
+  recoverable, and a duplicate reaction that could not be dropped, of
+  which nothing is reported. Both wait for the next switch, whether a
+  step into `Syncing` or the next failure of any room leads to it. In
+  the first case the user's own retry does not help before that: it
+  wakes a queue that is off, which does nothing.
+- `respawn_tasks_for_rooms_with_unsent_requests` (`send_queue/mod.rs`,
+  lines 226–245), the part of `set_enabled(true)` that opens the queues
+  of rooms with unsent requests, logs a warning and opens none when
+  `load_rooms_with_unsent_requests` fails, and skips a room that
+  `get_room` does not know. Nothing is reported of either, so what an
+  earlier run left in such a room waits for the next switch or until the
+  room's queue is opened. Queues that are open already are switched on
+  all the same.
+
+**Effort.** Small: three decisions over two enums and one count, a run
+by induction, and the window by component 45's lemmas. The ledger entry
+gives what was measured.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -24848,7 +25178,7 @@ island lands.
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md. For GT-14 (which rooms are dropped; 2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)), in `kyubi-ui`'s `features::tests::the_rooms_no_panel_shows_are_dropped`: every choice of shown (account, room) pairs over two accounts and three rooms, given reversed and with a pair twice, against every choice of what the first account holds of those rooms, compared with a rule over sets (the commands sent, the hooks heard by each account and what each account keeps); asked again, nothing is dropped; an account whose handle is gone forgets its rooms and sends nothing |
 | Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken; for SA-15 (2026-12-06, changed 2026-12-07 for D70), a run of sends that arrive in turn with none answered, where the first one waits throughout and every later one was refused once, and a send after the answer is held. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
-| Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-13, by neither Verus role, D77): the NT-2 table with `notifications.show_encrypted_text` on and off, the room named or not under `notifications.show_room` with an empty name among them, two accounts that agree on both settings, each setting read as a value and failed, and the room's name in what is posted, against the answer to Q136 written as code, failing on the frozen spec's bodies and passing on the proved ones; the cases that rest on a reading of [Q265](open-questions.md#for-the-user) wait ([TODO.md](../TODO.md)); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for |
+| Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-13, by neither Verus role, D77): the NT-2 table with `notifications.show_encrypted_text` on and off, the room named or not under `notifications.show_room` with an empty name among them, two accounts that agree on both settings, each setting read as a value and failed, and the room's name in what is posted, against the answer to Q136 written as code, failing on the frozen spec's bodies and passing on the proved ones; the cases that rest on a reading of [Q265](open-questions.md#for-the-user) wait ([TODO.md](../TODO.md)); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for; for NT-26 (2026-12-22) not built: owed by neither Verus role, from D321's text, in `kyubi-ui`: random texts over an alphabet of `&`, `<`, `>`, `;`, quotes and the letters of the entities, against `str::replace` of `&` first and then of the two brackets, and read back by an XML parser the workspace already has, where one is |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
@@ -24909,6 +25239,7 @@ island lands.
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
+| Kept sends | `kyubi-matrix` | Not built: `kyubi-core::send_queue` is specified and frozen (2026-12-22, amended after its audit). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D320 without reading `send_queue`'s specification functions: every report, built through a `match` with no wildcard, at counts 0 to 40 and `u32::MAX`, with a timer pending and with none, with and without a seed, against a table of D107's windows written out in seconds; `switches_on` over every pair of states and `switch_due` over every state, through a `match` with no wildcard; six rooms that fail together, which start one timer and count once; and random runs of failures, reports, missed reports, steps, timers and switches made some steps after they were asked for, through the three functions, against a simulated queue that asks at the end of each run whether what is kept still goes out and that nothing went out in a state other than `Syncing` and `Error`. In `kyubi-e2e`: a message sent while the network is cut goes out once after it is back (B39), and one refused with a server error while sync runs goes out without a step of the state |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
