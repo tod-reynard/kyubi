@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 
-use gpui::{App, Context, FocusHandle, Focusable as _, SharedString, Window};
+use gpui::{App, Context, Focusable as _, SharedString, Window};
 use kyubi_core::layout::NodeView;
 
 use super::status_bar::Lead;
@@ -42,10 +42,9 @@ pub(super) struct FrameKeys {
     rail: HashMap<(u64, usize), SharedString>,
     /// A source panel's copy button: `timeline::CopySource`'s.
     copy_source: HashMap<u64, SharedString>,
-    /// A start panel's accounts button: `workspace::OpenAccountManager`'s.
-    start_accounts: HashMap<u64, SharedString>,
-    /// The keys a start panel names, each with what it leads to.
-    start_leads: HashMap<u64, Vec<(SharedString, &'static str)>>,
+    /// A start panel's buttons, by name: the keys of each one's action
+    /// (`start::StartStep`).
+    start_steps: HashMap<(u64, &'static str), SharedString>,
     /// A navigator panel's filter field: `navigator::FocusFilter`'s.
     nav_filter: HashMap<u64, SharedString>,
     /// A settings editor's search field: `settings_editor::FocusSearch`'s.
@@ -64,63 +63,6 @@ pub(super) struct FrameKeys {
     hints: Vec<(SharedString, Lead)>,
 }
 
-/// The keys a start panel names, as the keymap in force binds them where
-/// the panel's `handle` is; an action no key reaches is left out.
-fn start_leads(
-    handle: &FocusHandle,
-    window: &Window,
-    cx: &App,
-) -> Vec<(SharedString, &'static str)> {
-    use crate::actions;
-    let one = |action: &dyn gpui::Action| shortcut(action, handle, window, cx);
-    let around = [
-        one(&actions::FocusLeft),
-        one(&actions::FocusDown),
-        one(&actions::FocusUp),
-        one(&actions::FocusRight),
-    ];
-    [
-        (one(&actions::palette::Open), "run a command"),
-        (one(&actions::NewTab), "open a room or a view here"),
-        (one(&actions::switcher::Open), "go to a room by name"),
-        (one(&actions::OpenNavigator), "go to the rooms"),
-        (one(&actions::OpenAccountManager), "open the accounts"),
-        (one(&actions::SplitRight), "split to the right"),
-        (together(&around), "move between panels"),
-        (
-            one(&super::hints::actions::Start),
-            "point at anything with a key",
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(keys, what)| Some((keys?, what)))
-    .collect()
-}
-
-/// Several keys as one text: the first in full and the last character of
-/// each other, `ctrl-h j k l`, when that is all they differ in, and the
-/// first alone otherwise.
-fn together(keys: &[Option<SharedString>]) -> Option<SharedString> {
-    let first = keys.first()?.clone()?;
-    let stem = |keys: &str| {
-        let mut chars = keys.chars();
-        let last = chars.next_back()?;
-        Some((chars.as_str().to_owned(), last))
-    };
-    let (head, _) = stem(&first)?;
-    let mut text = first.to_string();
-    for other in &keys[1..] {
-        match other.as_deref().and_then(stem) {
-            Some((same, last)) if same == head => {
-                text.push(' ');
-                text.push(last);
-            }
-            _ => return Some(first),
-        }
-    }
-    Some(text.into())
-}
-
 impl FrameKeys {
     /// The shortcut of rail marker `n` of navigator panel `panel`.
     pub(super) fn rail(&self, panel: u64, n: usize) -> Option<SharedString> {
@@ -132,14 +74,9 @@ impl FrameKeys {
         self.copy_source.get(&panel).cloned()
     }
 
-    /// The shortcut of start panel `panel`'s accounts button.
-    pub(super) fn start_accounts(&self, panel: u64) -> Option<SharedString> {
-        self.start_accounts.get(&panel).cloned()
-    }
-
-    /// The keys start panel `panel` names, each with what it leads to.
-    pub(super) fn start_leads(&self, panel: u64) -> &[(SharedString, &'static str)] {
-        self.start_leads.get(&panel).map_or(&[], Vec::as_slice)
+    /// The shortcut of start panel `panel`'s button `name`.
+    pub(super) fn start_step(&self, panel: u64, name: &'static str) -> Option<SharedString> {
+        self.start_steps.get(&(panel, name)).cloned()
     }
 
     /// The shortcut of navigator panel `panel`'s filter field.
@@ -229,11 +166,11 @@ impl Workspace {
                     }
                 }
                 PanelKind::View(ViewKind::Start) => {
-                    let action = crate::actions::OpenAccountManager;
-                    if let Some(text) = shortcut(&action, handle, window, cx) {
-                        keys.start_accounts.insert(p, text);
+                    for step in super::start::StartStep::ALL {
+                        if let Some(text) = shortcut(&*step.action(), handle, window, cx) {
+                            keys.start_steps.insert((p, step.name()), text);
+                        }
                     }
-                    keys.start_leads.insert(p, start_leads(handle, window, cx));
                 }
                 _ => {}
             }
@@ -316,7 +253,7 @@ impl Workspace {
         entry: u64,
         under: Option<u64>,
         cx: &mut Context<'_, Self>,
-    ) {
+    ) -> bool {
         let account = self.nav.account;
         let key = |room| self.interned_context(account, room);
         let at = self.nav_rows().iter().position(|row| {
@@ -330,5 +267,6 @@ impl Workspace {
             None => self.status = Some("Refused: the navigator lists no such entry".into()),
         }
         cx.notify();
+        at.is_some()
     }
 }

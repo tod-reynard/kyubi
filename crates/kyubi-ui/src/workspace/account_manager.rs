@@ -154,8 +154,13 @@ struct RenameDialog {
 /// The account manager panels' state.
 #[derive(Default)]
 pub(super) struct ManagerUi {
-    /// Each panel's selected account, by `PanelId`.
-    selected: HashMap<u64, usize>,
+    /// Each panel's selected account, by `PanelId`. A new panel begins with
+    /// `last`.
+    selected: HashMap<u64, Option<usize>>,
+    /// The account last selected in the window. The settings take the
+    /// account manager's place and the other way round (D205), so the
+    /// selection outlives the panel it was made in.
+    last: Option<usize>,
     /// Each panel's open rename dialog, by `PanelId`.
     dialogs: HashMap<u64, RenameDialog>,
     /// Renames in flight, for the idle signal.
@@ -199,6 +204,14 @@ pub struct RenameSnap {
     pub flagged: Option<&'static str>,
 }
 
+impl ManagerUi {
+    /// Selects `account` in `panel`.
+    fn select(&mut self, panel: u64, account: Option<usize>) {
+        self.selected.insert(panel, account);
+        self.last = account;
+    }
+}
+
 impl Workspace {
     /// The focused panel, when it is an account manager.
     pub(super) fn focused_manager(&self) -> Option<u64> {
@@ -223,7 +236,7 @@ impl Workspace {
             .manager
             .selected
             .get(&panel)
-            .and_then(|i| live.iter().position(|l| l == i));
+            .and_then(|i| live.iter().position(|l| Some(*l) == *i));
         let step = match step {
             Step::To(index) => {
                 let Some(place) = usize::try_from(index)
@@ -239,14 +252,8 @@ impl Workspace {
             }
             other => other,
         };
-        match move_in(at, live.len(), step).and_then(|place| live.get(place).copied()) {
-            Some(i) => {
-                self.manager.selected.insert(panel, i);
-            }
-            None => {
-                self.manager.selected.remove(&panel);
-            }
-        }
+        let to = move_in(at, live.len(), step).and_then(|place| live.get(place).copied());
+        self.manager.select(panel, to);
         self.data_revision += 1;
         cx.notify();
     }
@@ -258,19 +265,23 @@ impl Workspace {
             .selected
             .get(&panel)
             .copied()
+            .flatten()
             .filter(|&i| self.accounts.get(i).is_some_and(|a| !a.removed))
     }
 
     /// Selects account `index`, just added from account manager `panel`,
     /// there.
     pub(super) fn select_in_manager(&mut self, panel: u64, index: usize) {
-        self.manager.selected.insert(panel, index);
+        self.manager.select(panel, Some(index));
     }
 
     /// Account `index` was removed: no account manager selects it, and its
     /// rename dialogs close.
     pub(super) fn forget_manager_account(&mut self, index: usize) {
-        self.manager.selected.retain(|_, i| *i != index);
+        let ManagerUi { selected, last, .. } = &mut self.manager;
+        for selection in selected.values_mut().chain([last]) {
+            selection.take_if(|i| *i == index);
+        }
         self.manager.dialogs.retain(|_, d| d.account != index);
     }
 
@@ -466,11 +477,18 @@ impl Workspace {
         self.manager.dialogs.get(&panel)?.name.clone()
     }
 
-    /// Forgets the selections and dialogs of panels that are gone. `live`
-    /// lists the open panels' raw IDs.
+    /// Forgets the selections and dialogs of panels that are gone, and has a
+    /// new account manager begin at the account last selected. `live` lists
+    /// the open panels' raw IDs.
     pub(super) fn keep_manager(&mut self, live: &[u64]) {
         self.manager.selected.retain(|raw, _| live.contains(raw));
         self.manager.dialogs.retain(|raw, _| live.contains(raw));
+        for panel in self.layout.panels() {
+            if self.panel_kind(panel) == PanelKind::View(ViewKind::AccountManager) {
+                let last = self.manager.last;
+                self.manager.selected.entry(panel.raw()).or_insert(last);
+            }
+        }
     }
 
     /// The panel's rename dialog, while it is open.

@@ -36,7 +36,8 @@ use kyubi_core::layout::{
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::thread_rules::{
-    self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadMark, UnreadCounts, UnreadMove,
+    self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadListFacts, ThreadMark,
+    UnreadCounts, UnreadDrop, UnreadLook, UnreadMove, UnreadPress, UnreadWait,
 };
 use kyubi_core::timeline_list::{ListCall, ListRow, list_call, selection_place};
 use kyubi_feature_api::actions::ActionCx;
@@ -54,6 +55,7 @@ use kyubi_matrix::account::threads::{
 };
 
 use super::composer_marks::new_composer;
+use super::focused_row::Shows;
 use super::row_actions::Act;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::status::StatusLine;
@@ -122,6 +124,12 @@ struct AccountThreads {
 struct ListData {
     entries: Vector<ThreadEntry>,
     paging: Paging,
+    /// Whether its first page has ended, loaded or not: the actor sent an
+    /// `Idle` for it since the list was asked for. A list asked for again
+    /// is a new one, with this unset ([`ThreadsUi::list_asked`],
+    /// `ListUpdate::Opened`).
+    first_page_ended: bool,
+    /// Whether the page loaded last could not be loaded.
     failed: bool,
     /// The room's main-timeline counts: the room badge's other input.
     main: UnreadCounts,
@@ -132,6 +140,7 @@ impl Default for ListData {
         Self {
             entries: Vector::new(),
             paging: Paging::Loading,
+            first_page_ended: false,
             failed: false,
             main: UnreadCounts {
                 messages: 0,
@@ -180,6 +189,9 @@ pub(super) const POOLED_THREAD_REPLY: &str = "pooled_thread_reply";
 /// thread panel's composer holds a draft, which the move would drop.
 pub(super) const KEPT_FOR_DRAFT: &str = "Stayed in this thread: its reply has a draft";
 
+/// The notice of a move to an unread thread that finds none.
+const NO_UNREAD_THREAD: &str = "No other unread thread";
+
 /// A thread panel's or thread list's own state.
 struct PanelUi {
     /// A thread panel's selected row.
@@ -195,9 +207,8 @@ struct PanelUi {
     /// A thread list's filter.
     filter: ThreadFilter,
     /// A thread panel's `threads::NextUnread` or `PrevUnread` that waits
-    /// for its room's thread list: the thread the panel showed when it was
-    /// asked, and the move.
-    unread: Option<(ThreadKey, UnreadMove)>,
+    /// for its room's thread list: the core's (TH-14 to TH-16).
+    unread: UnreadWait,
 }
 
 impl Default for PanelUi {
@@ -208,7 +219,7 @@ impl Default for PanelUi {
             send_confirm: None,
             thread: None,
             filter: ThreadFilter::All,
-            unread: None,
+            unread: UnreadWait::none(),
         }
     }
 }
@@ -286,9 +297,18 @@ impl ThreadsUi {
     /// for its room's thread list.
     #[cfg(test)]
     pub(super) fn unread_waits(&self, panel: u64) -> bool {
-        self.panels
-            .get(&panel)
-            .is_some_and(|ui| ui.unread.is_some())
+        self.panels.get(&panel).is_some_and(|ui| ui.unread.waits())
+    }
+
+    /// The row selected in thread panel `panel`.
+    pub(super) fn selected_row(&self, panel: u64) -> Option<RowKey> {
+        self.panels.get(&panel)?.row
+    }
+
+    /// Selects a row of thread panel `panel`, for the view tests.
+    #[cfg(test)]
+    pub(super) fn select(&mut self, panel: u64, row: RowKey) {
+        self.panels.entry(panel).or_default().row = Some(row);
     }
 
     /// The list of thread panel `panel`, once it was reconciled.
@@ -389,6 +409,9 @@ impl ThreadsUi {
             ThreadEvent::List { room, update } => {
                 let list = data.lists.entry(room).or_default();
                 match update {
+                    // An `Idle` of the list before may have come after the
+                    // new one was asked for.
+                    ListUpdate::Opened => *list = ListData::default(),
                     ListUpdate::Entries(diffs) => {
                         for diff in diffs {
                             diff.apply(&mut list.entries);
@@ -396,8 +419,9 @@ impl ThreadsUi {
                     }
                     ListUpdate::Paging(paging) => {
                         list.paging = paging;
-                        if paging == Paging::Loading {
-                            list.failed = false;
+                        match paging {
+                            Paging::Loading => list.failed = false,
+                            Paging::Idle { .. } => list.first_page_ended = true,
                         }
                     }
                     ListUpdate::Main(counts) => list.main = counts,
@@ -405,6 +429,18 @@ impl ThreadsUi {
                 }
             }
         }
+    }
+
+    /// Notes that the room's list was asked for, the first time or again:
+    /// no page of it has ended, so no waiting move is made from a page of
+    /// the list before it (TH-15). What that list held is shown until the
+    /// actor says that the new one is open.
+    pub(super) fn list_asked(&mut self, account: usize, room: RoomKey) {
+        let lists = &mut self.data.entry(account).or_default().lists;
+        let list = lists.entry(room).or_default();
+        list.paging = Paging::Loading;
+        list.first_page_ended = false;
+        list.failed = false;
     }
 
     fn list(&self, account: usize, room: RoomKey) -> Option<&ListData> {
@@ -420,57 +456,55 @@ impl ThreadsUi {
         self.data.get(&account)?.timelines.get(&(room, thread))
     }
 
-    /// The row selected in thread panel `panel`.
-    pub(super) fn selected_row(&self, panel: u64) -> Option<RowKey> {
-        self.panels.get(&panel)?.row
-    }
-
     fn info(&self, account: usize, room: RoomKey, thread: ThreadKey) -> Option<&Header> {
         self.data.get(&account)?.info.get(&(room, thread))
     }
 
-    /// The thread `threads::NextUnread` or `PrevUnread` goes to from a
-    /// panel that shows `thread`: the core's `next_unread` (TH-13) over the
-    /// room's loaded thread list, in its order, with each thread's mark. A
-    /// thread panel has no filter, so every listed thread counts.
-    fn unread_from(
+    /// Forgets a list the actor could not open at all (it did not know the
+    /// room): no page of it will ever end, so the next press asks again.
+    fn drop_refused_list(&mut self, account: usize, room: RoomKey) {
+        if let Some(data) = self.data.get_mut(&account) {
+            let refused = |l: &ListData| l.failed && !l.first_page_ended;
+            data.lists.retain(|key, l| *key != room || !refused(l));
+        }
+    }
+
+    /// How the room's thread list stands, for a move to an unread thread
+    /// (TH-14, TH-15).
+    fn list_facts(&self, account: usize, room: RoomKey) -> ThreadListFacts {
+        let list = self.list(account, room);
+        ThreadListFacts {
+            held: list.is_some(),
+            first_page_ended: list.is_some_and(|l| l.first_page_ended),
+            failed: list.is_some_and(|l| l.failed),
+        }
+    }
+
+    /// The marks of the threads the room's list holds, in its order, and
+    /// the place of `thread` among them. A thread panel has no filter, so
+    /// every listed thread counts.
+    fn list_marks(
         &self,
         account: usize,
         room: RoomKey,
         thread: ThreadKey,
-        step: UnreadMove,
-    ) -> UnreadFrom {
+    ) -> (Vec<ThreadMark>, Option<usize>) {
         let Some(list) = self.list(account, room) else {
-            return UnreadFrom::NotLoaded;
+            return (Vec::new(), None);
         };
-        if list.entries.is_empty() && list.paging == Paging::Loading {
-            return UnreadFrom::Loading;
-        }
-        let marks: Vec<ThreadMark> = list
+        let marks = list
             .entries
             .iter()
             .map(|e| thread_rules::thread_badge(e.info.facts()).mark)
             .collect();
-        let at = list.entries.iter().position(|e| e.thread == thread);
-        thread_rules::next_unread(&marks, at, step)
-            .and_then(|i| list.entries.get(i))
-            .map_or(UnreadFrom::Nothing, |entry| {
-                UnreadFrom::Thread(entry.thread)
-            })
+        (marks, list.entries.iter().position(|e| e.thread == thread))
     }
-}
 
-/// What a move to the next unread thread finds from a thread panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum UnreadFrom {
-    /// The room's thread list is not open.
-    NotLoaded,
-    /// Its first page has not arrived.
-    Loading,
-    /// No other listed thread has something unread.
-    Nothing,
-    /// The thread to show.
-    Thread(ThreadKey),
+    /// The thread at `place` of the room's list, as an answer over
+    /// [`Self::list_marks`] names it.
+    fn listed(&self, account: usize, room: RoomKey, place: usize) -> Option<ThreadKey> {
+        Some(self.list(account, room)?.entries.get(place)?.thread)
+    }
 }
 
 /// The written-out name of a mark, for labels and snapshots.
@@ -502,10 +536,11 @@ pub(super) fn room_badge_text(badge: RoomBadge) -> String {
     }
 }
 
-/// The row's text, for the rows a thread panel draws.
-fn row_text(row: &TimelineRow) -> Option<String> {
+/// The row's text, for the rows thread panel `p` draws, with the spoilers
+/// it has not revealed masked.
+fn row_text(ws: &Workspace, p: u64, row: &TimelineRow) -> Option<String> {
     match &row.content {
-        RowContent::Message { body } => Some(super::rich_rows::plain_body(row, body)),
+        RowContent::Message { body } => Some(ws.shown_body(p, row, body)),
         RowContent::Undecryptable => Some(super::row_actions::undecryptable_text(row)),
         _ => None,
     }
@@ -797,85 +832,67 @@ impl Workspace {
             self.status = Some(
                 "A change to the thread did not fit its rows; the thread is opened again".into(),
             );
+            self.forget_revealed(account, room, Shows::Thread(thread));
             if let Some(model) = self.accounts.get(account) {
                 let _sent = model
                     .handle
                     .command(Command::Threads(ThreadCommand::Open { room, thread }));
             }
         }
-        self.carry_out_unread(window, cx);
+        // Looked at once the frame has ended, when the layout may change.
+        if self.threads.panels.values().any(|ui| ui.unread.waits()) {
+            cx.defer_in(window, Self::look_at_unread);
+        }
     }
 
-    /// Carries out each thread panel's `threads::NextUnread` or
-    /// `PrevUnread` that waited for its room's thread list, once the list's
-    /// first page has ended (`Idle`): the core's `next_unread` (TH-13) over
-    /// it, as when the list was loaded at the move. The actor sends a
-    /// page's entries before the `Idle` that ends it, so the wait ends
-    /// there: a list still empty then has no other thread, which the
-    /// notice says. A move is dropped without being carried out when its
-    /// panel no longer has focus or shows another thread, since focus
-    /// moves only on the user's action and the user has moved on; when the
-    /// list failed to load, which the notice says; and when the panel's
-    /// composer holds a draft, which the move would drop with the panel,
-    /// checked again when the move is made after the frame. The layout is
-    /// edited after the frame, not while it is drawn.
-    fn carry_out_unread(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let focused = self.layout.focused_panel();
-        let waiting: Vec<(PanelId, ThreadKey, UnreadMove)> = self
-            .layout
-            .panels()
-            .into_iter()
-            .filter_map(|p| {
-                let (thread, step) = self.threads.panels.get(&p.raw())?.unread?;
-                Some((p, thread, step))
-            })
-            .collect();
-        for (panel, asked, step) in waiting {
+    /// Asks the core what becomes of each thread panel's
+    /// `threads::NextUnread` or `PrevUnread` that waits for its room's
+    /// thread list (TH-15), and carries the answer out: the thread shown in
+    /// the panel's place, or the move dropped, with a notice where the user
+    /// has not simply moved on. Asked after every frame in which a move
+    /// waits, so after each change of the focus, of the thread shown and of
+    /// the list, as each of them draws one.
+    fn look_at_unread(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        for panel in self.layout.panels() {
+            if !self
+                .threads
+                .panels
+                .get(&panel.raw())
+                .is_some_and(|ui| ui.unread.waits())
+            {
+                continue;
+            }
             let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
                 continue;
             };
-            if panel != focused || thread != asked {
-                self.drop_unread(panel);
-                continue;
-            }
-            let Some(list) = self.threads.list(account, room) else {
-                self.drop_unread(panel);
+            let focused = self.layout.focused_panel() == panel;
+            let list = self.threads.list_facts(account, room);
+            let draft = self.thread_draft_held(panel, cx);
+            let (marks, at) = self.threads.list_marks(account, room, thread);
+            let Some(ui) = self.threads.panels.get_mut(&panel.raw()) else {
                 continue;
             };
-            if list.failed {
-                self.drop_unread(panel);
-                self.notice = Some("The room's threads could not be loaded".into());
-                continue;
-            }
-            if list.paging == Paging::Loading {
-                continue;
-            }
-            if self.thread_draft_held(panel, cx) {
-                self.drop_unread(panel);
-                self.notice = Some(KEPT_FOR_DRAFT.into());
-                continue;
-            }
-            match self.threads.unread_from(account, room, thread, step) {
-                UnreadFrom::Loading => {}
-                UnreadFrom::NotLoaded => self.drop_unread(panel),
-                UnreadFrom::Nothing => {
-                    self.drop_unread(panel);
-                    self.notice = Some("No other unread thread".into());
+            let look = ui.unread.looked(focused, thread.0, list, draft, &marks, at);
+            let notice = match look {
+                UnreadLook::Idle | UnreadLook::Waits => continue,
+                UnreadLook::Show(place) => {
+                    if let Some(next) = self.threads.listed(account, room, place) {
+                        self.show_thread_in_place(panel, account, room, next, window, cx);
+                    }
+                    None
                 }
-                UnreadFrom::Thread(next) => {
-                    self.drop_unread(panel);
-                    cx.defer_in(window, move |this, window, cx| {
-                        // Still the focused panel and its thread when the
-                        // frame has ended, and still no draft to drop.
-                        if this.layout.focused_panel() == panel
-                            && this.panel_kind(panel) == PanelKind::Thread(account, room, thread)
-                            && !this.thread_draft_held(panel, cx)
-                        {
-                            this.show_thread_in_place(panel, account, room, next, window, cx);
-                        }
-                    });
+                UnreadLook::Dropped(UnreadDrop::Left | UnreadDrop::NoList) => None,
+                UnreadLook::Dropped(UnreadDrop::Failed) => {
+                    Some("The room's threads could not be loaded")
                 }
+                UnreadLook::Dropped(UnreadDrop::Draft) => Some(KEPT_FOR_DRAFT),
+                UnreadLook::Dropped(UnreadDrop::NoneUnread) => Some(NO_UNREAD_THREAD),
+            };
+            if let Some(notice) = notice {
+                self.notice = Some(notice.into());
             }
+            self.data_revision += 1;
+            cx.notify();
         }
     }
 
@@ -883,13 +900,6 @@ impl Workspace {
     fn thread_draft_held(&self, panel: PanelId, cx: &App) -> bool {
         self.thread_composer(panel)
             .is_some_and(|composer| !composer.read(cx).value().is_empty())
-    }
-
-    /// Forgets thread panel `panel`'s waiting move to an unread thread.
-    fn drop_unread(&mut self, panel: PanelId) {
-        if let Some(ui) = self.threads.panels.get_mut(&panel.raw()) {
-            ui.unread = None;
-        }
     }
 
     /// Makes thread panel `panel`'s list, at the length of its thread's
@@ -1204,7 +1214,7 @@ impl Workspace {
                     .and_then(|t| entries.iter().position(|e| e.thread == t));
                 match thread_rules::next_unread(&marks, at, step).and_then(|i| entries.get(i)) {
                     Some(entry) => ui.thread = Some(entry.thread),
-                    None => self.notice = Some("No other unread thread".into()),
+                    None => self.notice = Some(NO_UNREAD_THREAD.into()),
                 }
                 Ok(())
             }
@@ -1219,32 +1229,26 @@ impl Workspace {
                 } else {
                     UnreadMove::Prev
                 };
-                match self.threads.unread_from(account, room, thread, step) {
-                    // Answered at once: an earlier move still waiting is
-                    // this one's, and is not carried out later as well.
-                    UnreadFrom::Thread(next) => {
-                        self.drop_unread(panel);
-                        self.show_thread_in_place(panel, account, room, next, window, cx);
+                self.threads.drop_refused_list(account, room);
+                let list = self.threads.list_facts(account, room);
+                let (marks, at) = self.threads.list_marks(account, room, thread);
+                let ui = self.threads.panels.entry(panel.raw()).or_default();
+                match ui.unread.pressed(thread.0, step, list, &marks, at) {
+                    UnreadPress::Show(place) => {
+                        if let Some(next) = self.threads.listed(account, room, place) {
+                            self.show_thread_in_place(panel, account, room, next, window, cx);
+                        }
                     }
-                    UnreadFrom::Nothing => {
-                        self.drop_unread(panel);
-                        self.notice = Some("No other unread thread".into());
-                    }
-                    // The move waits for the list's first page and is
-                    // carried out when it arrives (`carry_out_unread`).
-                    UnreadFrom::Loading => {
-                        self.threads.panels.entry(panel.raw()).or_default().unread =
-                            Some((thread, step));
-                        self.notice = Some("The room's threads are still loading".into());
-                    }
-                    // No list of the room is loaded: it is asked for now,
-                    // on the user's move and through the panel's own
-                    // account, and the move waits for it.
-                    UnreadFrom::NotLoaded => {
+                    UnreadPress::Nothing => self.notice = Some(NO_UNREAD_THREAD.into()),
+                    // No list of the room is held: it is asked for now, on
+                    // the user's move and through the panel's own account,
+                    // and the move waits for it (`look_at_unread`).
+                    UnreadPress::Ask => {
                         self.keep_thread_list(account, room);
-                        self.threads.panels.entry(panel.raw()).or_default().unread =
-                            Some((thread, step));
                         self.notice = Some("Loading the room's threads".into());
+                    }
+                    UnreadPress::Wait => {
+                        self.notice = Some("The room's threads are still loading".into());
                     }
                 }
                 Ok(())
@@ -1366,9 +1370,8 @@ impl Workspace {
         // thread, as the room's timeline panel has it parsed, whether or
         // not that panel has drawn the row.
         self.parse_fallback((account, room), row, cx);
-        // A thread panel reveals no spoiler, as it reveals none of a
-        // message's.
-        let formatted = |html: &std::sync::Arc<str>| self.fallback_formatted(html, false);
+        let revealed = self.spoilers_revealed(p, row.key);
+        let formatted = |html: &std::sync::Arc<str>| self.fallback_formatted(html, revealed);
         crate::module_rows::prepare_in(
             THREAD_VIEW,
             row,
@@ -1564,9 +1567,14 @@ impl Workspace {
     /// for it the first time it is used in a thread panel of a room whose
     /// list is not loaded; opening a thread asks for none.
     fn keep_thread_list(&mut self, account: usize, room: RoomKey) {
-        if self.threads.list(account, room).is_some() {
-            return;
+        if self.threads.list(account, room).is_none() {
+            self.ask_thread_list(account, room);
         }
+    }
+
+    /// Asks the account's actor for the room's thread list from its first
+    /// page.
+    pub(super) fn ask_thread_list(&mut self, account: usize, room: RoomKey) {
         let Some(model) = self.accounts.get(account) else {
             return;
         };
@@ -1575,13 +1583,7 @@ impl Workspace {
             .command(Command::Threads(ThreadCommand::OpenList { room }))
             .is_ok()
         {
-            self.threads
-                .data
-                .entry(account)
-                .or_default()
-                .lists
-                .entry(room)
-                .or_default();
+            self.threads.list_asked(account, room);
         }
     }
 
@@ -1620,7 +1622,7 @@ impl Workspace {
 
     /// Opens the room's thread list in the default target and asks the
     /// account's actor to page it.
-    fn open_thread_list(
+    pub(super) fn open_thread_list(
         &mut self,
         from: PanelId,
         account: usize,
@@ -1632,11 +1634,7 @@ impl Workspace {
             return;
         };
         self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
-        if let Some(model) = self.accounts.get(account) {
-            let _sent = model
-                .handle
-                .command(Command::Threads(ThreadCommand::OpenList { room }));
-        }
+        self.ask_thread_list(account, room);
     }
 
     /// Focuses the room's timeline panel through the same account, or opens
@@ -2301,6 +2299,7 @@ impl Workspace {
                     .contain_text_selection("text"),
             )
             .children(send_confirm)
+            .children(self.render_link_ask(p))
             .children(composer)
             .into_any_element()
     }
@@ -2382,7 +2381,7 @@ impl Workspace {
             };
             return self.row_frame(frame, vec![drawn.body]).into_any_element();
         }
-        let Some(text) = row_text(r) else {
+        let Some(text) = row_text(self, p, r) else {
             return empty();
         };
         // A row the key pool shows from another account's keys carries the
@@ -2421,10 +2420,10 @@ impl Workspace {
             readers: Some(row_readers::at_row(rows, places, ix)),
             select: Box::new(actions::SelectRow { row: r.key.0 }),
         };
-        // A message's formatted body is drawn as the timeline draws it, read
-        // only (D136).
+        // A message's formatted body is drawn as the timeline draws it, and
+        // its links and spoilers act (D382).
         let body = if matches!(r.content, RowContent::Message { .. }) {
-            self.render_read_only_body((p, ix), (account, room), r, text, cx)
+            self.render_panel_body(THREAD_VIEW, (p, ix), (account, room), r, text, cx)
         } else {
             div().child(crate::emoji::text(text)).into_any_element()
         };
@@ -2608,7 +2607,7 @@ impl Workspace {
                                 },
                                 text: match (&r.content, dispatched) {
                                     (RowContent::Message { body }, _) => {
-                                        Some(super::rich_rows::plain_body(r, body))
+                                        Some(self.shown_body(panel.raw(), r, body))
                                     }
                                     // The renderer's label, or what the
                                     // fallback shows, as the panel draws it.
@@ -2621,7 +2620,9 @@ impl Workspace {
                                         },
                                     ) if content.is_dispatched() => {
                                         let formatted = |html: &std::sync::Arc<str>| {
-                                            self.fallback_formatted(html, false)
+                                            let revealed =
+                                                self.spoilers_revealed(panel.raw(), r.key);
+                                            self.fallback_formatted(html, revealed)
                                         };
                                         modules.choose(r, resolutions, setting).and_then(|c| {
                                             crate::module_rows::row_text(r, c, &formatted)
@@ -2633,7 +2634,7 @@ impl Workspace {
                                 pinned: false,
                                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                                 thread: None,
-                                rich: None,
+                                rich: Some(self.rich_snap(panel.raw(), (account, room), r, cx)),
                                 readers: row_readers::at_row(rows, &places, at).len(),
                                 time: r.time,
                             })
@@ -2664,6 +2665,7 @@ impl Workspace {
                     mark: badge.map_or("none", |b| mark_name(b.mark)),
                     count: badge.map_or(0, |b| b.count),
                     mentions: badge.map_or(0, |b| b.mentions),
+                    link: self.link_snap(panel.raw()),
                     send_as: self
                         .thread_send_waiting(Reader::Tree, panel)
                         .map(|(send, text)| SendAsSnap { send, text }),
@@ -2778,13 +2780,15 @@ impl ThreadsUi {
 #[cfg(test)]
 mod tests {
     use eyeball_im::VectorDiff;
-    use kyubi_core::thread_rules::{Subscription, ThreadMark, UnreadCounts, UnreadMove};
+    use kyubi_core::thread_rules::{
+        Subscription, ThreadMark, UnreadCounts, UnreadMove, UnreadPress, UnreadWait,
+    };
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_matrix::account::threads::{
         ListUpdate, Paging, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
     };
 
-    use super::{ThreadsUi, UnreadFrom, mark_name, paging_name};
+    use super::{ThreadsUi, mark_name, paging_name};
     use crate::workspace::PanelKind;
 
     fn counts(messages: u64, notifications: u64, mentions: u64) -> UnreadCounts {
@@ -2918,9 +2922,20 @@ mod tests {
             counts: counts(0, 0, 0),
             ..quiet
         };
-        let from =
-            |ui: &ThreadsUi, thread: u64, step| ui.unread_from(0, room, ThreadKey(thread), step);
-        assert_eq!(from(&ui, 2, UnreadMove::Next), UnreadFrom::NotLoaded);
+        // What a press in a panel that shows `thread` answers, with the
+        // thread it names.
+        let press = |ui: &ThreadsUi, account: usize, thread: u64, step| {
+            let (marks, at) = ui.list_marks(account, room, ThreadKey(thread));
+            let list = ui.list_facts(account, room);
+            let press = UnreadWait::none().pressed(thread, step, list, &marks, at);
+            let shown = match press {
+                UnreadPress::Show(place) => ui.listed(account, room, place).map(|t| t.0),
+                _ => None,
+            };
+            (press, shown)
+        };
+        let from = |ui: &ThreadsUi, thread: u64, step| press(ui, 0, thread, step);
+        assert_eq!(from(&ui, 2, UnreadMove::Next), (UnreadPress::Ask, None));
         ui.apply(
             0,
             ThreadEvent::List {
@@ -2928,7 +2943,7 @@ mod tests {
                 update: ListUpdate::Paging(Paging::Loading),
             },
         );
-        assert_eq!(from(&ui, 2, UnreadMove::Next), UnreadFrom::Loading);
+        assert_eq!(from(&ui, 2, UnreadMove::Next), (UnreadPress::Wait, None));
         ui.apply(
             0,
             ThreadEvent::List {
@@ -2945,19 +2960,24 @@ mod tests {
                 }]),
             },
         );
-        let found = |thread| UnreadFrom::Thread(ThreadKey(thread));
-        assert_eq!(from(&ui, 2, UnreadMove::Next), found(4));
-        assert_eq!(from(&ui, 4, UnreadMove::Next), found(2));
-        assert_eq!(from(&ui, 3, UnreadMove::Prev), found(2));
-        assert_eq!(from(&ui, 1, UnreadMove::Prev), found(4));
-        // A thread the list has not loaded: the first or the last unread one.
-        assert_eq!(from(&ui, 9, UnreadMove::Next), found(2));
-        assert_eq!(from(&ui, 9, UnreadMove::Prev), found(4));
-        // Another account's list is not this panel's.
-        assert_eq!(
-            ui.unread_from(1, room, ThreadKey(2), UnreadMove::Next),
-            UnreadFrom::NotLoaded
+        // The threads are there, and their page has not ended.
+        assert_eq!(from(&ui, 2, UnreadMove::Next), (UnreadPress::Wait, None));
+        ui.apply(
+            0,
+            ThreadEvent::List {
+                room,
+                update: ListUpdate::Paging(Paging::Idle { end: false }),
+            },
         );
+        assert_eq!(from(&ui, 2, UnreadMove::Next).1, Some(4));
+        assert_eq!(from(&ui, 4, UnreadMove::Next).1, Some(2));
+        assert_eq!(from(&ui, 3, UnreadMove::Prev).1, Some(2));
+        assert_eq!(from(&ui, 1, UnreadMove::Prev).1, Some(4));
+        // A thread the list has not loaded: the first or the last unread one.
+        assert_eq!(from(&ui, 9, UnreadMove::Next).1, Some(2));
+        assert_eq!(from(&ui, 9, UnreadMove::Prev).1, Some(4));
+        // Another account's list is not this panel's.
+        assert_eq!(press(&ui, 1, 2, UnreadMove::Next), (UnreadPress::Ask, None));
         ui.apply(
             0,
             ThreadEvent::List {
@@ -2969,8 +2989,8 @@ mod tests {
                 }]),
             },
         );
-        assert_eq!(from(&ui, 2, UnreadMove::Next), UnreadFrom::Nothing);
-        assert_eq!(from(&ui, 3, UnreadMove::Prev), found(2));
+        assert_eq!(from(&ui, 2, UnreadMove::Next), (UnreadPress::Nothing, None));
+        assert_eq!(from(&ui, 3, UnreadMove::Prev).1, Some(2));
     }
 
     /// Interned contexts name their views; others name none.

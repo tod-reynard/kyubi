@@ -16,9 +16,11 @@
 //! (`kyubi_matrix::account::focused`). The panel names its event by what
 //! the timeline held, a pinned entry or a thread, never by an event ID.
 //!
-//! The panel is read-only: it draws the rows the actor sends with the
+//! The panel writes nothing: it draws the rows the actor sends with the
 //! focused event selected, and has no composer, no row actions and no
 //! read receipts (`receipts.rs` reports only timeline and thread panels).
+//! A message's links, spoilers and `details` act as on a timeline panel
+//! (D382).
 //! A row the key pool decrypted carries the shared-key badge, and one it
 //! hides the trust notice, as on a timeline panel (D46). Closing it closes
 //! the actor's timeline at the next reconcile.
@@ -59,7 +61,7 @@ use std::rc::{Rc, Weak};
 use eyeball_im::Vector;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ListAlignment, ListOffset,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ListAlignment, ListOffset,
     ListState, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, list, px,
 };
@@ -76,6 +78,7 @@ use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 
+use super::focused_row::Shows;
 use super::timeline_list::{Ask, OnScreen, Record, screen_of, waits};
 use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, row_actions};
@@ -361,20 +364,27 @@ impl FocusedUi {
         }
     }
 
-    /// The list of event panel `focus`, for the view tests.
+    /// The rows of event panel `focus`, oldest first.
+    pub(super) fn rows(&self, focus: u64) -> Option<&Vector<TimelineRow>> {
+        self.contexts.get(&focus).map(|f| &f.rows)
+    }
+
+    /// The row selected in event panel `focus`.
+    pub(super) fn selected(&self, focus: u64) -> Option<RowKey> {
+        self.contexts.get(&focus)?.chosen()
+    }
+
+    /// Selects a row of event panel `focus`, for the view tests.
     #[cfg(test)]
+    pub(super) fn select(&mut self, focus: u64, row: RowKey) {
+        if let Some(panel) = self.contexts.get_mut(&focus) {
+            panel.selected = Some(row);
+        }
+    }
+
+    /// The list of event panel `focus`.
     pub(super) fn list_of(&self, focus: u64) -> Option<&ListState> {
         self.contexts.get(&focus).map(|f| &f.list)
-    }
-
-    /// The rows event panel `focus` shows.
-    pub(super) fn rows(&self, focus: u64) -> Option<&Vector<TimelineRow>> {
-        self.contexts.get(&focus).map(|panel| &panel.rows)
-    }
-
-    /// The selected row of event panel `focus`.
-    pub(super) fn chosen(&self, focus: u64) -> Option<RowKey> {
-        self.contexts.get(&focus)?.chosen()
     }
 
     /// Row `place`'s element of event panel `focus`'s list, with the canvas
@@ -406,11 +416,11 @@ impl FocusedUi {
     }
 }
 
-/// What a row says in the event panel, with the key pool's notice for a
-/// row it hides (D46).
-fn row_text(ws: &Workspace, reader: Reader, row: &TimelineRow) -> Option<String> {
+/// What a row says in event panel `p`, with the spoilers it has not
+/// revealed masked, and the key pool's notice for a row it hides (D46).
+fn row_text(ws: &Workspace, p: u64, reader: Reader, row: &TimelineRow) -> Option<String> {
     match (&row.content, row.pool) {
-        (RowContent::Message { body }, _) => Some(super::rich_rows::plain_body(row, body)),
+        (RowContent::Message { body }, _) => Some(ws.shown_body(p, row, body)),
         (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
             Some(row_actions::hidden_text(&ws.decrypter(reader, by).1))
         }
@@ -526,6 +536,7 @@ impl Workspace {
     /// Asks `account`'s actor for focused timeline `key` on `target` of
     /// `room`, and marks the panel as waiting for it.
     fn ask_focused(&mut self, key: u64, account: usize, room: RoomKey, target: FocusTarget) {
+        self.forget_revealed(account, room, Shows::Event(key));
         let Some(model) = self.accounts.get(account) else {
             return;
         };
@@ -756,6 +767,7 @@ impl Workspace {
                     // A selection stays in its list (D207).
                     .contain_text_selection("text"),
             )
+            .children(self.render_link_ask(p))
             .into_any_element()
     }
 
@@ -776,8 +788,8 @@ impl Workspace {
             return div().into_any_element();
         };
         let (Some(text), Some(said)) = (
-            row_text(self, Reader::Eye, row),
-            row_text(self, Reader::Tree, row),
+            row_text(self, p, Reader::Eye, row),
+            row_text(self, p, Reader::Tree, row),
         ) else {
             return div().into_any_element();
         };
@@ -809,10 +821,17 @@ impl Workspace {
             readers: None,
             select: Box::new(actions::SelectRow { row: key }),
         };
-        // A message's formatted body is drawn as the timeline draws it, read
-        // only (D136).
+        // A message's formatted body is drawn as the timeline draws it, and
+        // its links and spoilers act (D382).
         let body = if matches!(row.content, RowContent::Message { .. }) {
-            self.render_read_only_body((p, ix), (focused.account, focused.room), row, text, cx)
+            self.render_panel_body(
+                EVENT_VIEW,
+                (p, ix),
+                (focused.account, focused.room),
+                row,
+                text,
+                cx,
+            )
         } else {
             div().child(crate::emoji::text(text)).into_any_element()
         };
@@ -821,7 +840,7 @@ impl Workspace {
 
     /// An event panel's view model: its event rows, each with how it
     /// stands in the key pool.
-    pub(super) fn focused_model(&self, focus: u64) -> Option<ModelSnap> {
+    pub(super) fn focused_model(&self, panel: u64, focus: u64, cx: &App) -> Option<ModelSnap> {
         let focused = self.focused.contexts.get(&focus)?;
         let model = self.accounts.get(focused.account)?;
         let rows = focused
@@ -843,14 +862,14 @@ impl Workspace {
                     _ => None,
                 },
                 text: match &r.content {
-                    RowContent::Message { body } => Some(super::rich_rows::plain_body(r, body)),
+                    RowContent::Message { body } => Some(self.shown_body(panel, r, body)),
                     _ => None,
                 },
                 undecryptable: r.content == RowContent::Undecryptable,
                 pinned: r.pinned,
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
-                rich: None,
+                rich: Some(self.rich_snap(panel, (focused.account, focused.room), r, cx)),
                 readers: 0,
                 time: r.time,
             })
@@ -869,6 +888,7 @@ impl Workspace {
             rows,
             target: focused.at.map(|k| k.0),
             selected: focused.chosen().map(|k| k.0),
+            link: self.link_snap(panel),
         })
     }
 
