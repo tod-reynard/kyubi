@@ -1,0 +1,848 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Timed mutes, quiet hours and "Does this notify?" in the window
+//! (D340 to D342;
+//! [ui-and-keyboard.md, Quiet](../../../../docs/ui-and-keyboard.md#quiet)).
+//!
+//! The account's actor keeps its mutes and tells them
+//! ([`AccountEvent::Mutes`]); the window mirrors them here. Whether one
+//! holds, what quiet does to a notification and to the total in the window
+//! title, and which reason a message or a room is silent for are
+//! `kyubi_core::quiet`'s. This file reads the clock, asks, and carries the
+//! answers out. `quiet/dialog.rs` draws the one dialog, which offers the
+//! lengths of a mute or gives an answer, and `quiet/words.rs` puts the
+//! core's reasons into words.
+//!
+//! The window notes the core's decision on every event the notifier is
+//! handed ([`Workspace::decided`]), by the account and the event's number
+//! in the profile, for as long as the window lives, as the notifier keeps
+//! its records. "Does this notify?" gives that decision, even if a setting
+//! changed since (D342).
+//!
+//! A mute ends by the wall clock. A timer looks again when the next one
+//! ends and at least once every [`LOOK`], since a timer does not run while
+//! the machine sleeps and the clock can be set.
+//!
+//! [`AccountEvent::Mutes`]: kyubi_matrix::account::actor::AccountEvent::Mutes
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use gpui::{App, AppContext as _, Context, Entity, SharedString, Task, Window};
+use kyubi_core::notify::{AccountCounts, NotifySettings};
+use kyubi_core::quiet::{
+    Length, LocalTime, MessageFacts, Mute, Outcome, QuietFacts, QuietHours, RoomCount, Weekday,
+    account_is_muted, counted_highlights, keep_outcome, mute_for, mute_holds, next_end,
+    room_outlook, why_message,
+};
+use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::quiet::{
+    MessageNotifies, Mutes, QuietCommand, RoomNotifies, wall_clock,
+};
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use tokio::sync::oneshot::{self, error::RecvError};
+
+use self::dialog::{Choice, Dialog, Run};
+use super::{PanelKind, Workspace, labels, notifier};
+use crate::snapshot::QuietSnap;
+use crate::views::ViewKind;
+
+pub(super) mod dialog;
+mod words;
+
+#[cfg(test)]
+#[path = "quiet_tests.rs"]
+mod quiet_tests;
+
+/// The actions about mutes and about what notifies (D340, D342).
+pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the arguments are plain integers and words"
+    )]
+
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    /// How long a mute lasts.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum For {
+        /// This many minutes.
+        Minutes(u64),
+        /// Until the next 08:00 by this computer's clock.
+        Morning,
+        /// Until it is taken off.
+        Always,
+    }
+
+    /// Mute the room of the focused panel, or the one selected in the
+    /// navigator, on this computer only: no desktop notification, and
+    /// nothing in the window title's total. Without `length` it asks how
+    /// long.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct Mute {
+        /// The account to mute in place of a room, by its position on the
+        /// rail from 1.
+        #[serde(default)]
+        pub account: Option<usize>,
+        /// How long; none opens a dialog that asks.
+        #[serde(default)]
+        pub length: Option<For>,
+    }
+
+    /// Take a mute off before it ends.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct Unmute {
+        /// The account, by its position on the rail from 1, in place of a
+        /// room.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
+    /// Say whether the selected message notified and why, or whether a new
+    /// message in the room would notify now.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct Why {
+        /// Ask about the room, also where a message is selected.
+        #[serde(default)]
+        pub room: bool,
+    }
+
+    gpui::actions!(
+        quiet_dialog,
+        [
+            /// Go to the dialog's next button.
+            SelectNext,
+            /// Go to the dialog's previous button.
+            SelectPrev,
+            /// Do what the dialog's selected button says.
+            Confirm,
+            /// Close the dialog and change nothing.
+            Close,
+        ]
+    );
+}
+
+use actions::For;
+
+/// How long the window goes without looking whether a mute has ended.
+const LOOK: Duration = Duration::from_secs(60);
+
+/// Said where the account's actor no longer answers.
+const STOPPED: &str = "Refused: the account has stopped";
+
+/// The hour that "until morning" means, 08:00 (D340).
+const MORNING: i8 = 8;
+
+/// What the window keeps of mutes and decisions.
+#[derive(Default)]
+pub(super) struct QuietUi {
+    /// Each account's mutes, by its index, as its actor told them last.
+    mutes: HashMap<usize, Mutes>,
+    /// When the window last looked at them. Until the core's `next_end`
+    /// after this time, no mute stops holding (QT-3).
+    looked: u64,
+    /// Looks again when the next mute ends.
+    timer: Option<Task<()>>,
+    /// What was decided about each event handed to the notifier, by the
+    /// account's index and the event's number.
+    outcomes: HashMap<(usize, u64), Outcome>,
+    /// The open dialog.
+    pub(super) dialog: Option<Entity<Dialog>>,
+}
+
+/// What a mute or a question is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Subject {
+    /// The account's index.
+    account: usize,
+    /// The room, or none for the account itself.
+    room: Option<RoomKey>,
+}
+
+/// A clock a test sets: the wall clock's time when the executor's was at
+/// its origin, so that the two go on together.
+#[cfg(test)]
+pub(super) struct TestClock {
+    pub(super) wall: u64,
+    pub(super) origin: std::time::Instant,
+    pub(super) zone: jiff::tz::TimeZone,
+}
+
+#[cfg(test)]
+impl gpui::Global for TestClock {}
+
+/// Now by the wall clock, in milliseconds since the Unix epoch.
+#[cfg_attr(
+    not(test),
+    expect(unused_variables, reason = "a test's clock is in it")
+)]
+fn now(cx: &App) -> u64 {
+    #[cfg(test)]
+    if let Some(clock) = cx.try_global::<TestClock>() {
+        let passed = cx
+            .background_executor()
+            .now()
+            .saturating_duration_since(clock.origin);
+        return clock.wall + u64::try_from(passed.as_millis()).unwrap_or(u64::MAX);
+    }
+    wall_clock()
+}
+
+/// This machine's time zone, for the clock's local time.
+#[cfg_attr(not(test), expect(unused_variables, reason = "a test's zone is in it"))]
+fn zone(cx: &App) -> jiff::tz::TimeZone {
+    #[cfg(test)]
+    if let Some(clock) = cx.try_global::<TestClock>() {
+        return clock.zone.clone();
+    }
+    labels::system_zone()
+}
+
+/// The day and the minute `ms` is in `zone`; `None` where the zone is not
+/// known (D341) or the time is outside jiff's calendar.
+fn local_time(ms: u64, zone: &jiff::tz::TimeZone) -> Option<LocalTime> {
+    if zone.is_unknown() {
+        return None;
+    }
+    let at = jiff::Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok()?;
+    let t = zone.to_datetime(at);
+    let minute = u16::try_from(t.hour()).ok()? * 60 + u16::try_from(t.minute()).ok()?;
+    let day = match t.weekday() {
+        jiff::civil::Weekday::Monday => Weekday::Monday,
+        jiff::civil::Weekday::Tuesday => Weekday::Tuesday,
+        jiff::civil::Weekday::Wednesday => Weekday::Wednesday,
+        jiff::civil::Weekday::Thursday => Weekday::Thursday,
+        jiff::civil::Weekday::Friday => Weekday::Friday,
+        jiff::civil::Weekday::Saturday => Weekday::Saturday,
+        jiff::civil::Weekday::Sunday => Weekday::Sunday,
+    };
+    Some(LocalTime { day, minute })
+}
+
+/// The next 08:00 after `ms` in `zone`, in milliseconds since the epoch:
+/// today's before 08:00, else tomorrow's.
+fn next_morning(ms: u64, zone: &jiff::tz::TimeZone) -> Option<u64> {
+    let at = jiff::Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok()?;
+    let local = zone.to_datetime(at);
+    let date = if local.hour() < MORNING {
+        local.date()
+    } else {
+        local.date().tomorrow().ok()?
+    };
+    let morning = zone.to_timestamp(date.at(MORNING, 0, 0, 0)).ok()?;
+    u64::try_from(morning.as_millisecond()).ok()
+}
+
+/// How long `mute` lasts, in words.
+fn until(mute: Mute, cx: &App) -> String {
+    words::until(mute, now(cx), &zone(cx))
+}
+
+/// Quiet hours that are off: also those of a room whose settings could not
+/// be read, for which the core answers "unknown" whatever they are.
+pub(super) const NO_HOURS: QuietHours = QuietHours {
+    on: false,
+    from: 0,
+    to: 0,
+    days: [false; 7],
+    whole_days: [false; 7],
+};
+
+impl Workspace {
+    /// The account's mutes, as its actor told them.
+    pub(super) fn mutes_told(&mut self, account: usize, mutes: Mutes, cx: &mut Context<'_, Self>) {
+        self.quiet.mutes.insert(account, mutes);
+        self.look_at_mutes(cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Looks at the clock for the mutes, and again when the next one ends.
+    fn look_at_mutes(&mut self, cx: &mut Context<'_, Self>) {
+        let now = now(cx);
+        self.quiet.looked = now;
+        let all: Vec<Mute> = self
+            .quiet
+            .mutes
+            .values()
+            .flat_map(|m| m.account.into_iter().chain(m.rooms.iter().map(|r| r.1)))
+            .collect();
+        self.quiet.timer = next_end(&all, now).map(|end| {
+            let wait = Duration::from_millis(end.saturating_sub(now)).min(LOOK);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _gone = this.update(cx, |this, cx| {
+                    if self::now(cx) >= end {
+                        this.data_revision += 1;
+                        cx.notify();
+                    }
+                    this.look_at_mutes(cx);
+                });
+            })
+        });
+    }
+
+    /// The mute set for `subject`, held or ended.
+    fn mute_of(&self, subject: Subject) -> Option<Mute> {
+        let mutes = self.quiet.mutes.get(&subject.account)?;
+        match subject.room {
+            None => mutes.account,
+            Some(room) => mutes.rooms.iter().find(|r| r.0 == room).map(|r| r.1),
+        }
+    }
+
+    /// Whether `subject`'s own timed mute held when the window last looked.
+    fn is_muted(&self, subject: Subject) -> bool {
+        mute_holds(self.mute_of(subject), self.quiet.looked)
+    }
+
+    /// Whether the navigator marks room `room` of account `account` as
+    /// muted.
+    pub(super) fn room_is_muted(&self, account: usize, room: RoomKey) -> bool {
+        self.is_muted(Subject {
+            account,
+            room: Some(room),
+        })
+    }
+
+    /// Whether account `account`'s own timed mute holds.
+    pub(super) fn account_mute_holds(&self, account: usize) -> bool {
+        self.is_muted(Subject {
+            account,
+            room: None,
+        })
+    }
+
+    /// Account `account`'s part of the window title's total: the highlights
+    /// of its rooms without the muted ones (QT-7), and whether the account
+    /// is muted, by its setting (D66) or for a while.
+    pub(super) fn quiet_counts(&self, account: usize) -> AccountCounts {
+        let looked = self.quiet.looked;
+        let Some(model) = self.accounts.get(account) else {
+            return notifier::account_counts(std::iter::empty(), false);
+        };
+        let rooms: Vec<RoomCount> = model
+            .rooms
+            .iter()
+            .map(|entry| RoomCount {
+                highlights: entry.highlights,
+                mute: self.mute_of(Subject {
+                    account,
+                    room: Some(entry.room),
+                }),
+            })
+            .collect();
+        let own = self.mute_of(Subject {
+            account,
+            room: None,
+        });
+        notifier::account_counts(
+            counted_highlights(&rooms, looked).into_iter(),
+            account_is_muted(model.muted, own, looked),
+        )
+    }
+
+    /// What may be quiet about room `room` of account `account` now, under
+    /// the quiet hours `hours`.
+    pub(super) fn quiet_facts(
+        &self,
+        account: usize,
+        room: RoomKey,
+        hours: QuietHours,
+        cx: &App,
+    ) -> QuietFacts {
+        let now = now(cx);
+        QuietFacts {
+            room: self.mute_of(Subject {
+                account,
+                room: Some(room),
+            }),
+            account: self.mute_of(Subject {
+                account,
+                room: None,
+            }),
+            hours,
+            now,
+            at: local_time(now, &zone(cx)),
+        }
+    }
+
+    /// Notes what was decided about event `event` for account `account`.
+    /// Of two decisions the core says which stays (QT-11).
+    pub(super) fn decided(&mut self, account: usize, event: u64, outcome: Outcome) {
+        let at = (account, event);
+        let kept = self.quiet.outcomes.get(&at).copied();
+        self.quiet.outcomes.insert(at, keep_outcome(kept, outcome));
+    }
+
+    /// What a mute is about: account `account`, from 1, or else the room of
+    /// the focused panel, or the one selected in the navigator. None, with
+    /// the reason in the status line, where there is none.
+    fn quiet_subject(&mut self, account: Option<usize>) -> Option<Subject> {
+        if let Some(account) = account {
+            let index = account.checked_sub(1).filter(|i| {
+                self.accounts
+                    .get(*i)
+                    .is_some_and(|account| !account.removed)
+            });
+            if index.is_none() {
+                self.status = Some("Refused: no such account".into());
+            }
+            return index.map(|account| Subject {
+                account,
+                room: None,
+            });
+        }
+        let found = self.quiet_room();
+        if found.is_none() {
+            self.status = Some("Refused: no room is selected".into());
+        }
+        found
+    }
+
+    /// The room of the focused panel, or the one selected in the navigator.
+    /// A space has no messages of its own, so it is none.
+    fn quiet_room(&self) -> Option<Subject> {
+        let (account, room) = match self.panel_kind(self.layout.focused_panel()) {
+            PanelKind::Timeline(account, room)
+            | PanelKind::Thread(account, room, _)
+            | PanelKind::ThreadList(account, room)
+            | PanelKind::Event(account, room, _)
+            | PanelKind::Members(account, room) => (account, room),
+            PanelKind::View(ViewKind::Navigator) => {
+                let row = self.nav_selected().filter(|row| !row.space)?;
+                (self.nav.account, row.room)
+            }
+            _ => return None,
+        };
+        Some(Subject {
+            account,
+            room: Some(room),
+        })
+    }
+
+    /// Whether there is a room to mute, and whether its mute holds: what
+    /// the palette offers.
+    pub(super) fn quiet_offer(&self) -> (bool, bool) {
+        let room = self.quiet_room();
+        (
+            room.is_some(),
+            room.is_some_and(|subject| self.is_muted(subject)),
+        )
+    }
+
+    /// `notifications::Mute`.
+    pub(super) fn mute(
+        &mut self,
+        action: &actions::Mute,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.status = None;
+        let Some(subject) = self.quiet_subject(action.account) else {
+            cx.notify();
+            return;
+        };
+        match action.length {
+            Some(length) => self.start_mute(subject, length, cx),
+            None => self.ask_length(subject, window, cx),
+        }
+    }
+
+    /// `notifications::Unmute`.
+    pub(super) fn unmute(&mut self, action: &actions::Unmute, cx: &mut Context<'_, Self>) {
+        self.status = None;
+        if let Some(subject) = self.quiet_subject(action.account) {
+            if mute_holds(self.mute_of(subject), now(cx)) {
+                self.send_mute(subject, None, cx);
+            } else {
+                self.status = Some("Refused: it is not muted for a while".into());
+            }
+        }
+        cx.notify();
+    }
+
+    /// Mutes `subject` for `length`. A length that would not hold even now
+    /// is refused, and a mute that is there stays (QT-2).
+    fn start_mute(&mut self, subject: Subject, length: For, cx: &mut Context<'_, Self>) {
+        let now = now(cx);
+        let length = match length {
+            For::Minutes(minutes) => Some(Length::Minutes(minutes)),
+            For::Morning => next_morning(now, &zone(cx)).map(Length::At),
+            For::Always => Some(Length::Always),
+        };
+        if let Some(mute) = length.and_then(|length| mute_for(length, now)) {
+            self.send_mute(subject, Some(mute), cx);
+        } else {
+            self.status = Some("Refused: a mute needs at least one minute".into());
+            cx.notify();
+        }
+    }
+
+    /// Has the account's actor keep `mute`, or none, for `subject`, and says
+    /// in the status line what came of it. The window's mirror follows what
+    /// the actor tells.
+    fn send_mute(&mut self, subject: Subject, mute: Option<Mute>, cx: &mut Context<'_, Self>) {
+        let (done, kept) = oneshot::channel();
+        let command = QuietCommand::Mute {
+            room: subject.room,
+            mute,
+            done,
+        };
+        if !self.ask_actor(subject.account, command) {
+            cx.notify();
+            return;
+        }
+        let what = if subject.room.is_some() {
+            "Room"
+        } else {
+            "Account"
+        };
+        let said = match mute {
+            Some(mute) => format!("{what} muted {}", until(mute, cx)),
+            None => format!("{what} no longer muted"),
+        };
+        cx.spawn(async move |this, cx| {
+            let kept = kept.await.unwrap_or(false);
+            let _gone = this.update(cx, |this, cx| {
+                if kept {
+                    this.notice = Some(said.into());
+                } else {
+                    this.status = Some("Refused: the mute could not be kept".into());
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Sends `command` to an account's actor; false, with the reason in the
+    /// status line, when it has stopped.
+    fn ask_actor(&mut self, account: usize, command: QuietCommand) -> bool {
+        let sent = self
+            .accounts
+            .get(account)
+            .is_some_and(|model| model.handle.command(Command::Quiet(command)).is_ok());
+        if !sent {
+            self.status = Some(STOPPED.into());
+        }
+        sent
+    }
+
+    /// What the actor answered; none, with the reason in the status line,
+    /// `unknown` where it answered that it knows nothing of what was asked.
+    fn answered<T>(
+        &mut self,
+        answer: Result<Option<T>, RecvError>,
+        unknown: &'static str,
+    ) -> Option<T> {
+        match answer {
+            Ok(Some(answer)) => return Some(answer),
+            Ok(None) => self.status = Some(unknown.into()),
+            Err(_) => self.status = Some(STOPPED.into()),
+        }
+        None
+    }
+
+    /// Opens the dialog that asks how long to mute `subject` for.
+    fn ask_length(&mut self, subject: Subject, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let name = match subject.room {
+            Some(room) => self
+                .accounts
+                .get(subject.account)
+                .map(|model| model.room_name(room)),
+            None => self
+                .accounts
+                .get(subject.account)
+                .map(|model| model.label.clone()),
+        }
+        .unwrap_or_default();
+        let now = now(cx);
+        let mut text = Vec::new();
+        let mut choices: Vec<Choice> = words::LENGTHS
+            .iter()
+            .map(|(id, label, length)| Choice::new(id, label, Run::Mute(*length)))
+            .collect();
+        if let Some(mute) = self.mute_of(subject).filter(|m| mute_holds(Some(*m), now)) {
+            text.push(format!("It is muted {}.", until(mute, cx)));
+            choices.insert(0, Choice::new("unmute", "Take the mute off", Run::Unmute));
+        }
+        text.push(words::MUTE.to_owned());
+        self.open_dialog(subject, format!("Mute {name}"), text, choices, window, cx);
+    }
+
+    /// Opens the dialog with `text` and `choices`, in place of one that is
+    /// open.
+    fn open_dialog(
+        &mut self,
+        subject: Subject,
+        title: String,
+        text: Vec<String>,
+        choices: Vec<Choice>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(back) = self.quiet.dialog.take().and_then(|d| d.read(cx).back()) {
+            window.focus(&back, cx);
+        }
+        self.menu = None;
+        let workspace = cx.entity().downgrade();
+        let tokens = self.tokens.clone();
+        let dialog = cx.new(|cx| {
+            Dialog::new(
+                workspace,
+                subject,
+                (title.into(), text, choices),
+                tokens,
+                window,
+                cx,
+            )
+        });
+        self.quiet.dialog = Some(dialog);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Does what the dialog's button says, once the dialog is closed.
+    fn run_choice(
+        &mut self,
+        subject: Subject,
+        run: Run,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match run {
+            Run::Mute(length) => self.start_mute(subject, length, cx),
+            Run::Unmute => self.send_mute(subject, None, cx),
+            Run::UnmuteAccount => {
+                let account = Subject {
+                    room: None,
+                    ..subject
+                };
+                self.send_mute(account, None, cx);
+            }
+            Run::EndDoNotDisturb => {
+                if notifier::do_not_disturb(cx) {
+                    self.toggle_do_not_disturb(None, cx);
+                }
+            }
+            Run::OpenSettings => self.open_settings(window, cx),
+            Run::Close => {}
+        }
+    }
+
+    /// `notifications::Why`: asks the account's actor what the push rules
+    /// say about the selected message or the room, and opens the dialog with
+    /// the core's answer. Nothing is sent to the homeserver.
+    pub(super) fn why(
+        &mut self,
+        action: &actions::Why,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.status = None;
+        cx.notify();
+        let Some(subject) = self.quiet_subject(None) else {
+            return;
+        };
+        let Some(room) = subject.room else {
+            return;
+        };
+        let panel = self.layout.focused_panel().raw();
+        let row = self
+            .timeline_ui
+            .get(&panel)
+            .and_then(|ui| ui.selected)
+            .filter(|_| !action.room);
+        match row {
+            Some(row) => self.why_message(subject, room, row, window, cx),
+            None => self.why_room(subject, room, window, cx),
+        }
+    }
+
+    fn why_message(
+        &mut self,
+        subject: Subject,
+        room: RoomKey,
+        row: RowKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (done, facts) = oneshot::channel();
+        if !self.ask_actor(subject.account, QuietCommand::Message { room, row, done }) {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let facts = facts.await;
+            let _gone = this.update_in(cx, |this, window, cx| {
+                this.answer_message(subject, facts, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn answer_message(
+        &mut self,
+        subject: Subject,
+        facts: Result<Option<MessageNotifies>, RecvError>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(facts) = self.answered(facts, "Refused: that is no message the homeserver holds")
+        else {
+            cx.notify();
+            return;
+        };
+        let why = why_message(&MessageFacts {
+            own: facts.own,
+            decided: facts
+                .event
+                .and_then(|event| self.quiet.outcomes.get(&(subject.account, event)))
+                .copied(),
+            rule: facts.rule,
+        });
+        let lasts = |mute| until(mute, cx);
+        let (text, fix) = words::message(why, &lasts);
+        let title = "Does this message notify?".to_owned();
+        self.open_answer(subject, title, text, fix, window, cx);
+    }
+
+    fn why_room(
+        &mut self,
+        subject: Subject,
+        room: RoomKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (done, facts) = oneshot::channel();
+        if !self.ask_actor(subject.account, QuietCommand::Room { room, done }) {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let facts = facts.await;
+            let _gone = this.update_in(cx, |this, window, cx| {
+                this.answer_room(subject, room, facts, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn answer_room(
+        &mut self,
+        subject: Subject,
+        room: RoomKey,
+        facts: Result<Option<RoomNotifies>, RecvError>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(facts) = self.answered(facts, "Refused: the account does not know that room")
+        else {
+            cx.notify();
+            return;
+        };
+        // The window's "do not disturb", as the notifier passes it (NT-17).
+        let settings = facts.settings.map(|(settings, _)| NotifySettings {
+            do_not_disturb: notifier::do_not_disturb(cx),
+            ..settings
+        });
+        let hours = facts.settings.map_or(NO_HOURS, |(_, hours)| hours);
+        let quiet = self.quiet_facts(subject.account, room, hours, cx);
+        let outlook = room_outlook(facts.push, settings, &quiet);
+        let lasts = |mute| until(mute, cx);
+        let (text, fix) = words::room(outlook, &lasts);
+        let title = "Does this room notify?".to_owned();
+        self.open_answer(subject, title, text, fix, window, cx);
+    }
+
+    /// Opens the dialog with an answer, and a button for what decided it
+    /// where that still stands.
+    fn open_answer(
+        &mut self,
+        subject: Subject,
+        title: String,
+        text: Vec<String>,
+        fix: Option<Run>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        // The palette or a menu opened while the actor answered: that is
+        // what the user does now.
+        if self.palette.is_some() || self.menu.is_some() {
+            return;
+        }
+        let now = now(cx);
+        let account = Subject {
+            room: None,
+            ..subject
+        };
+        let stands = |fix: &Run| match fix {
+            Run::Unmute => mute_holds(self.mute_of(subject), now),
+            Run::UnmuteAccount => mute_holds(self.mute_of(account), now),
+            Run::EndDoNotDisturb => notifier::do_not_disturb(cx),
+            Run::Mute(_) | Run::OpenSettings | Run::Close => true,
+        };
+        let mut choices = Vec::new();
+        if let Some(fix) = fix.filter(stands) {
+            let (id, label) = words::fix(&fix);
+            choices.push(Choice::new(id, label, fix));
+        }
+        choices.push(Choice::new("close", "Close", Run::Close));
+        self.open_dialog(subject, title, text, choices, window, cx);
+    }
+
+    /// Closes the dialog, if it is `dialog`, and gives the focus back.
+    fn close_quiet(
+        &mut self,
+        dialog: gpui::EntityId,
+        back: Option<&gpui::FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self
+            .quiet
+            .dialog
+            .as_ref()
+            .is_none_or(|open| open.entity_id() != dialog)
+        {
+            return;
+        }
+        self.quiet.dialog = None;
+        match back {
+            Some(back) => window.focus(back, cx),
+            None => self.sync_focus(window, cx),
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The mutes that hold and the open dialog, for the snapshot.
+    pub(super) fn quiet_snap(&self, cx: &App) -> QuietSnap {
+        let looked = self.quiet.looked;
+        let all = || self.quiet.mutes.values();
+        QuietSnap {
+            accounts: all().filter(|m| mute_holds(m.account, looked)).count(),
+            rooms: all()
+                .flat_map(|m| &m.rooms)
+                .filter(|room| mute_holds(Some(room.1), looked))
+                .count(),
+            dialog: self.quiet.dialog.as_ref().map(|d| d.read(cx).snap()),
+        }
+    }
+
+    /// A room entry's label with whether the room is muted.
+    pub(super) fn label_with_mute(label: String, muted: bool) -> SharedString {
+        if muted {
+            format!("{label}, muted").into()
+        } else {
+            label.into()
+        }
+    }
+}

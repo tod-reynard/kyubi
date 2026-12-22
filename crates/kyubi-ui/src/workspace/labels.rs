@@ -60,7 +60,7 @@ pub(super) fn row_head_in(sender: &str, time: Option<u64>, text: &str, zone: &Ti
     clippy::disallowed_methods,
     reason = "kyubi-ui's display formatter, the sanctioned reader of the OS time zone"
 )]
-fn system_zone() -> TimeZone {
+pub(super) fn system_zone() -> TimeZone {
     TimeZone::system()
 }
 
@@ -153,6 +153,7 @@ impl Workspace {
             unread: badge.unread,
             count: badge.count,
             mentions: badge.mentions,
+            muted: self.room_is_muted(self.nav.account, row.room),
             latest: self.nav_latest(row.room),
         }
     }

@@ -80,6 +80,7 @@ expression: regions
                                         unread: false,
                                         count: 0,
                                         mentions: 0,
+                                        muted: false,
                                         latest: None,
                                     },
                                     EntrySnap {
@@ -93,6 +94,7 @@ expression: regions
                                         unread: true,
                                         count: 1,
                                         mentions: 1,
+                                        muted: false,
                                         latest: None,
                                     },
                                 ],

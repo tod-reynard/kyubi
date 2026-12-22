@@ -24,7 +24,7 @@ use super::{
     account_removal_actions as removal, attachment_review_actions as review,
     context_menu_actions as menu, device_rename_actions as rename, invite_actions as invite,
     link_actions as link, members_actions as members, poll_dialog_actions as poll,
-    report_dialog_actions as report, verification_actions as verification,
+    quiet_actions as quiet, report_dialog_actions as report, verification_actions as verification,
 };
 use crate::accounts::{self, composer, pooled_row, send_as};
 use crate::actions::palette;
@@ -84,6 +84,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             palette::Confirm::name_for_type(),
             menu::Confirm::name_for_type(),
             menu::Open::name_for_type(),
+            quiet::Confirm::name_for_type(),
             link::Confirm::name_for_type(),
             report::Send::name_for_type(),
             invite::Send::name_for_type(),

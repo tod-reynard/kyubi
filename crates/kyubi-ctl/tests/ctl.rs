@@ -90,6 +90,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     unread: true,
                     count: 3,
                     mentions: 1,
+                    muted: true,
                     latest: Some(text("You: hello")),
                 },
                 EntrySnapshot {
@@ -103,6 +104,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     unread: false,
                     count: 0,
                     mentions: 0,
+                    muted: false,
                     latest: None,
                 },
             ],

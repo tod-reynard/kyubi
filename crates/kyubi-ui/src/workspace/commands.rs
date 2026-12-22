@@ -82,6 +82,7 @@ impl Workspace {
         };
         let row = self.selected_row();
         let browsing = self.browses_an_account();
+        let (mutable, muted) = self.quiet_offer();
         Offer {
             mode: self.mode,
             query: query.map(str::to_owned),
@@ -103,6 +104,12 @@ impl Workspace {
             idle: self.idle(cx),
             room: self.room_in_view().is_some(),
             message: row.is_some(),
+            mutable,
+            muted,
+            muted_accounts: (0..self.accounts.len())
+                .filter(|account| self.account_mute_holds(*account))
+                .map(|account| account + 1)
+                .collect(),
             reactions: row.map_or_else(Vec::new, |row| {
                 row.reactions.iter().map(|r| r.key.clone()).collect()
             }),

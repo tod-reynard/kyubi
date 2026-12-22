@@ -232,6 +232,13 @@ pub struct Offer {
     pub room: bool,
     /// Whether a message is selected in the focused timeline.
     pub message: bool,
+    /// Whether the focused panel or the navigator's selection is of a room,
+    /// which can be muted (D340).
+    pub mutable: bool,
+    /// Whether that room is muted for a while.
+    pub muted: bool,
+    /// The accounts that are muted for a while, by their position from 1.
+    pub muted_accounts: Vec<usize>,
     /// The reactions the focused timeline's selected message has.
     pub reactions: Vec<String>,
     /// Whether an invite of the focused timeline's room failed and waits

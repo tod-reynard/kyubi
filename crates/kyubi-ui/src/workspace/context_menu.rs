@@ -31,6 +31,7 @@ use kyubi_matrix::account::rows::{RowContent, RowKey};
 
 use self::actions::{At, Subject};
 use super::navigator::tab_key;
+use super::quiet::actions as quiet_actions;
 use super::{PanelKind, Workspace, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
 use crate::accounts::{self, navigator};
@@ -546,6 +547,7 @@ impl Workspace {
             super::link_opener::actions::CopyPermalink,
         );
         items.on_chosen("source", "View source", accounts::ViewSource);
+        items.on_chosen("why", "Did this notify?", quiet_actions::Why::default());
         items.line();
         if row.pinned {
             items.module("unpin", "Unpin", UNPIN, window, cx);
@@ -583,6 +585,21 @@ impl Workspace {
         items.on_chosen("open_tab", "Open in new tab", navigator::OpenTab);
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
+        items.line();
+        if self.room_is_muted(account, row.room) {
+            items.on_chosen(
+                "unmute",
+                "Take the mute off",
+                quiet_actions::Unmute::default(),
+            );
+        } else {
+            items.on_chosen("mute", "Mute…", quiet_actions::Mute::default());
+        }
+        items.on_chosen(
+            "why",
+            "Does this room notify?",
+            quiet_actions::Why { room: true },
+        );
         false
     }
 
@@ -604,6 +621,17 @@ impl Workspace {
             navigator::BrowseAccount { account },
         );
         items.named("verify", "Verification and recovery", verify);
+        let of = Some(account);
+        if self.account_mute_holds(account - 1) {
+            let unmute = quiet_actions::Unmute { account: of };
+            items.named("unmute", "Take the mute off", unmute);
+        } else {
+            let mute = quiet_actions::Mute {
+                account: of,
+                length: None,
+            };
+            items.named("mute", "Mute…", mute);
+        }
         items.line();
         items.named(
             "manage",

@@ -116,6 +116,8 @@ icons! {
     Search => "search",
     /// A closed padlock: encrypted.
     Lock => "lock",
+    /// A bell struck through: muted.
+    BellOff => "bell-off",
     /// An open padlock: not encrypted.
     Unlock => "unlock",
     /// A plain shield.

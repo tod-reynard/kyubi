@@ -32,9 +32,9 @@ use kyubi_automation_proto::{
     InviteDialogSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, MemberSnapshot,
     NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
     PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request,
-    Response, RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
-    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
+    ReportSnapshot, Request, Response, RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
     SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
@@ -1116,6 +1116,19 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 .latest
                 .as_ref()
                 .map(|(_, body)| shown(body, clear)),
+            muted_accounts: snap.notifications.quiet.accounts,
+            muted_rooms: snap.notifications.quiet.rooms,
+            dialog: snap
+                .notifications
+                .quiet
+                .dialog
+                .as_ref()
+                .map(|d| QuietDialogSnapshot {
+                    title: shown(&d.title, clear),
+                    text: d.text.clone(),
+                    choices: d.choices.iter().map(|&id| id.to_owned()).collect(),
+                    selected: d.selected,
+                }),
         },
     }
 }
@@ -1183,6 +1196,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     unread: e.unread,
                     count: e.count,
                     mentions: e.mentions,
+                    muted: e.muted,
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
                 .collect(),
@@ -2555,6 +2569,7 @@ mod reveal {
                 unread: false,
                 count: 0,
                 mentions: 0,
+                muted: false,
                 latest: Some("hello".to_owned()),
             }],
             report: None,

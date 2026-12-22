@@ -131,6 +131,7 @@ pub use poll_dialog::PollDraftSnap;
 mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
+mod quiet;
 #[cfg(test)]
 mod removal_tests;
 mod reporting;
@@ -196,6 +197,7 @@ use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use previews::actions as preview_actions;
+pub use quiet::actions as quiet_actions;
 pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
@@ -323,6 +325,8 @@ pub struct Workspace {
     palette: Option<Entity<Palette>>,
     /// The open context menu (D161).
     menu: Option<Entity<context_menu::ContextMenu>>,
+    /// Timed mutes, and why something notified (`quiet.rs`).
+    quiet: quiet::QuietUi,
     which_key: Entity<WhichKey>,
     /// Every account, in the order they were added; a panel's account is
     /// its index here plus one, as an `AcctRef`.
@@ -509,6 +513,7 @@ impl Workspace {
             revision: 0,
             palette: None,
             menu: None,
+            quiet: quiet::QuietUi::default(),
             which_key,
             accounts: Vec::new(),
             timeline_contexts: HashMap::new(),
@@ -1712,7 +1717,7 @@ impl Workspace {
         // A new-tab panel that an edit made or brought back (undo, redo,
         // `ReopenClosed`, a layout) gets its filter before focus is given.
         self.reconcile_new_tabs(window, cx);
-        if self.palette.is_some() || self.menu.is_some() {
+        if self.palette.is_some() || self.menu.is_some() || self.quiet.dialog.is_some() {
             return;
         }
         let panel = self.layout.focused_panel();
@@ -2028,6 +2033,7 @@ impl Workspace {
             return;
         }
         self.menu = None;
+        self.quiet.dialog = None;
         let workspace = cx.entity().downgrade();
         let offer = self.palette_offer(query, listing, cx);
         let palette = cx.new(|cx| Palette::new(workspace, &offer, window, cx));
@@ -2119,6 +2125,7 @@ impl Workspace {
                     withheld,
                     do_not_disturb: notifier::do_not_disturb(cx),
                     badge: self.badge(),
+                    quiet: self.quiet_snap(cx),
                     latest: self.notifier.latest_text(),
                 }
             },
@@ -3787,6 +3794,15 @@ impl Render for Workspace {
                     this.toggle_do_not_disturb(a.minutes, cx);
                 }),
             )
+            .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
+                this.mute(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &quiet::actions::Unmute, _, cx| {
+                this.unmute(a, cx);
+            }))
+            .on_action(cx.listener(|this, a: &quiet::actions::Why, w, cx| {
+                this.why(a, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))
@@ -4262,6 +4278,7 @@ impl Render for Workspace {
             .child(self.which_key.clone())
             .children(self.palette.clone())
             .children(self.menu.clone())
+            .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
     }
 }
@@ -4349,6 +4366,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
                 this.notified(index, &facts, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Mutes(mutes) => {
+                this.mutes_told(index, mutes, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::TorRequired => {
