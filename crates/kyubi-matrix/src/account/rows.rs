@@ -38,6 +38,7 @@ use matrix_sdk_ui::timeline::{
 };
 
 use super::avatars::{AvatarKey, Face, seed};
+use super::latest::{Latest, latest};
 use super::polls::PollRelations;
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
@@ -92,6 +93,10 @@ pub struct RoomEntry {
     /// sorted, from its `m.direct` account data; empty for any other room.
     /// Text to draw only, as `address` is (D92, D104).
     pub direct_with: Vec<String>,
+    /// The room's latest message the account can read, if it has one
+    /// (D175). Message content: it is in no log or `Debug` output, and a
+    /// snapshot redacts it.
+    pub latest: Option<Latest>,
 }
 
 /// One space tab of the navigator: a top-level joined space.
@@ -961,6 +966,7 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
             .canonical_alias()
             .map_or_else(|| item.room_id().to_string(), |alias| alias.to_string()),
         direct_with: direct_with(item),
+        latest: latest(item),
     }
 }
 

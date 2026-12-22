@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The scan: at each position the leftmost, longest match, grown over every
-//! match that starts inside it, then on after it (LR-1, LR-8, LR-10).
+//! match that starts inside it, then on after it (LR-1, LR-8, LR-10); and
+//! whether the value holds a secret, whatever span it lies in (LR-13).
 use super::pattern::{Kind, KnownServers, Runs, longest_free, longest_server};
 #[cfg(verus_only)]
 use super::pattern::{
-    all_admissible, auth_value_at, authorization_title, bearer_secret, free_at, is_span_end,
-    is_token_byte, kind_longest, lemma_a_span_of, lemma_auth_value,
+    access_token_key, all_admissible, ascii_lower, auth_colon_at, auth_name_at, auth_value_at,
+    authorization_title, bearer_secret, colon_example_org, free_at, is_auth_byte, is_name_close,
+    is_ows, is_span_end, is_token_byte, kind_longest, lemma_a_span_of, lemma_auth_value,
     lemma_lr8_no_names_no_server_match, match_at, server_at, token_key_at, token_ok,
 };
 #[cfg(verus_only)]
@@ -224,6 +226,12 @@ pub open spec fn in_a_match(
         i <= p < e && #[trigger] match_at(s, known, i, e, kind, ends_at(spans, i))
 }
 
+/// LR-13. Some text of `s` is a match of kind `Secret`, wherever it starts
+/// and whichever span it lies in.
+pub open spec fn secret_in(s: Seq<u8>) -> bool {
+    exists|i: int, e: int| #[trigger] free_at(s, i, e, Kind::Secret)
+}
+
 /// LR-1, LR-10. What holds of the spans found from `from` on: they lie in the
 /// input, in order and apart; each starts with the leftmost, longest match
 /// where it starts and is grown over every match that starts inside it; and
@@ -432,6 +440,80 @@ impl Found {
         }
     }
 
+    /// Whether the value holds a credential the redactor finds: an
+    /// `Authorization` header's value or an `access_token=` value. The
+    /// logging layer keeps no clear form of a value that does (D155).
+    ///
+    /// LR-13: it does when some text of it is a match of kind `secret`,
+    /// wherever that match starts. The kinds of the spans do not say so by
+    /// themselves: a span keeps the kind of the match it starts with (LR-10),
+    /// so a secret that starts inside another match lies in a span of that
+    /// match's kind.
+    pub fn holds_secret(&self) -> (r: bool)
+        ensures
+            r == secret_in(self.input()),
+            // A span of kind `secret` is enough, and a secret needs a span.
+            forall|k: int|
+                0 <= k < self.spans().len() && (#[trigger] self.spans()[k]).kind is Secret ==> r,
+            self.spans().len() == 0 ==> !r,
+    {
+        // A secret lies in a span, so only the spans are read again, and a
+        // value without one is answered at once.
+        let b = self.input.as_slice();
+        let ghost s = self.input@;
+        let ghost spans = self.spans();
+        proof {
+            use_type_invariant(self);
+            lemma_find_in_order(s, self._known@);
+            assert forall|k: int|
+                0 <= k < spans.len() && (#[trigger] spans[k]).kind is Secret implies secret_in(
+                s,
+            ) by {
+                lemma_a_secret_span_holds_one(s, self._known@, k);
+            }
+        }
+        let mut runs = Runs::new(b);
+        let mut k: usize = 0;
+        while k < self.spans.len()
+            invariant
+                k <= self.spans@.len(),
+                s == self.input(),
+                b@ == s,
+                runs.ok(s),
+                spans == models(self.spans@),
+                spans_in_order(s, spans),
+                forall|j: int|
+                    0 <= j < spans.len() && (#[trigger] spans[j]).kind is Secret ==> secret_in(s),
+                forall|j: int, i: int, e: int|
+                    0 <= j < k && (#[trigger] spans[j]).start <= i < spans[j].end
+                        ==> !#[trigger] free_at(s, i, e, Kind::Secret),
+            decreases self.spans@.len() - k,
+        {
+            let span = self.spans.as_slice()[k];
+            proof {
+                assert(spans[k as int] == span.model());
+            }
+            if matches!(span.kind, Kind::Secret) || secret_starts_in(
+                b,
+                span.start,
+                span.end,
+                &mut runs,
+            ) {
+                return true;
+            }
+            k += 1;
+        }
+        proof {
+            if secret_in(s) {
+                let (i, e) = choose|i: int, e: int| #[trigger] free_at(s, i, e, Kind::Secret);
+                lemma_lr13_a_secret_lies_in_one_span(s, self._known@, i, e);
+                let j = choose|j: int|
+                    0 <= j < spans.len() && (#[trigger] spans[j]).start <= i && e <= spans[j].end;
+            }
+        }
+        false
+    }
+
     /// The value, for `apply`.
     pub(crate) fn value(&self) -> (r: &[u8])
         ensures
@@ -449,6 +531,35 @@ impl Found {
     {
         self.spans.as_slice()[k]
     }
+}
+
+/// Whether a secret starts at `from` or after it and before `to`. `runs`
+/// keeps the last run read, so that a run is not read again under each secret
+/// that starts inside it.
+fn secret_starts_in(b: &[u8], from: usize, to: usize, runs: &mut Runs) -> (r: bool)
+    requires
+        from <= to <= b@.len(),
+        old(runs).ok(b@),
+    ensures
+        final(runs).ok(b@),
+        r ==> secret_in(b@),
+        !r ==> forall|i: int, e: int|
+            from <= i < to ==> !#[trigger] free_at(b@, i, e, Kind::Secret),
+{
+    let mut at = from;
+    while at < to
+        invariant
+            from <= at <= to <= b@.len(),
+            runs.ok(b@),
+            forall|i: int, e: int| from <= i < at ==> !#[trigger] free_at(b@, i, e, Kind::Secret),
+        decreases to - at,
+    {
+        if longest_free(b, at, Kind::Secret, runs).is_some() {
+            return true;
+        }
+        at += 1;
+    }
+    false
 }
 
 /// Takes `cand`, the longest match of `kind`, if it is longer than the best
@@ -1356,6 +1467,38 @@ pub proof fn lemma_lr8_other_kinds_ignore_names(
 {
 }
 
+/// LR-10. A match that starts inside a span of a value ends at the span's end
+/// or before it.
+proof fn lemma_a_match_ends_in_its_span(
+    s: Seq<u8>,
+    known: Seq<Seq<u8>>,
+    k: int,
+    i: int,
+    e: int,
+    kind: Kind,
+)
+    requires
+        0 <= k < spec_find(s, known).len(),
+        spec_find(s, known)[k].start <= i < spec_find(s, known)[k].end,
+        match_at(s, known, i, e, kind, ends_at(spec_find(s, known), i)),
+    ensures
+        e <= spec_find(s, known)[k].end,
+{
+    let spans = spec_find(s, known);
+    lemma_scan_spans(s, known, 0, false);
+    let span = spans[k];
+    let fresh = ends_at(spans, span.start);
+    lemma_next_match_some(s, known, span.start, fresh);
+    let m = next_match(s, known, span.start, fresh)->0;
+    lemma_span_end(s, known, span.start, m.end);
+    if i == span.start {
+        assert(any_match(s, known, i, e, fresh));
+    } else {
+        lemma_no_end_inside(spans, s, k, i);
+        lemma_end_inside(s, known, i);
+    }
+}
+
 /// LR-10, stated apart from `scan` and `span_end`: a byte of a value lies in
 /// one of its spans exactly when it lies in a match of any kind, wherever
 /// that match starts. So no byte of an identifier, a secret or a known name
@@ -1408,22 +1551,7 @@ pub proof fn lemma_lr10_a_byte_is_in_a_span_exactly_when_it_is_in_a_match(
             let k = choose|k: int|
                 #![trigger spans[k]]
                 0 <= k < spans.len() && spans[k].start <= i < spans[k].end;
-            let span = spans[k];
-            let fresh = ends_at(spans, span.start);
-            assert(fresh_at(spans, 0, false, span.start) == fresh);
-            assert(grown(s, known, span, fresh));
-            lemma_next_match_some(s, known, span.start, fresh);
-            let m = next_match(s, known, span.start, fresh)->0;
-            lemma_span_end(s, known, span.start, m.end);
-            if i == span.start {
-                assert(any_match(s, known, i, e, fresh));
-                assert(e <= m.end);
-            } else {
-                lemma_no_end_inside(spans, s, k, i);
-                lemma_end_inside(s, known, i);
-                assert(e <= end_inside(s, known, i));
-                assert(end_inside(s, known, i) <= span.end);
-            }
+            lemma_a_match_ends_in_its_span(s, known, k, i, e, kind);
             assert(spans[k].start <= p < spans[k].end);
         }
     }
@@ -1836,6 +1964,263 @@ pub proof fn lemma_lr10_no_match_is_cut_in_values()
         SpanModel { start: 0, end: 6, kind: Kind::User },
         SpanModel { start: 6, end: 8, kind: Kind::Event },
     ]);
+}
+
+/// LR-13. A span of kind `secret` starts with a secret.
+proof fn lemma_a_secret_span_holds_one(s: Seq<u8>, known: Seq<Seq<u8>>, k: int)
+    requires
+        0 <= k < spec_find(s, known).len(),
+        spec_find(s, known)[k].kind is Secret,
+    ensures
+        secret_in(s),
+{
+    let spans = spec_find(s, known);
+    lemma_lr1_spans_are_leftmost_longest(s, known);
+    let span = spans[k];
+    let fresh = ends_at(spans, span.start);
+    let e = choose|e: int| #[trigger] first_match_ends(s, known, span, fresh, e);
+}
+
+/// LR-13, as a relation to the spans: a secret lies whole in one span,
+/// whatever that span's kind, so where the redacted form shows no tag the
+/// value holds none.
+pub proof fn lemma_lr13_a_secret_lies_in_one_span(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, e: int)
+    requires
+        free_at(s, i, e, Kind::Secret),
+    ensures
+        ({
+            let spans = spec_find(s, known);
+            exists|k: int|
+                0 <= k < spans.len() && (#[trigger] spans[k]).start <= i && e <= spans[k].end
+        }),
+{
+    let spans = spec_find(s, known);
+    assert(match_at(s, known, i, e, Kind::Secret, ends_at(spans, i)));
+    lemma_lr10_a_byte_is_in_a_span_exactly_when_it_is_in_a_match(s, known, i);
+    reveal(covered);
+    let k = choose|k: int|
+        #![trigger spans[k]]
+        0 <= k < spans.len() && spans[k].start <= i < spans[k].end;
+    lemma_a_match_ends_in_its_span(s, known, k, i, e, Kind::Secret);
+}
+
+/// LR-13, stated apart from `secret_ok`, in the bytes that make a secret: a
+/// value holds one exactly when `access_token=` stands in it before a token
+/// byte; or the name `authorization`, bytes that close a name, a `:` and
+/// optional whitespace stand in it before a header byte that is no
+/// whitespace. How far the secret runs on does not matter.
+pub proof fn lemma_lr13_the_bytes_that_make_a_secret(s: Seq<u8>)
+    ensures
+        secret_in(s) <==> {
+            ||| exists|i: int|
+                0 <= i && i + 13 < s.len() && #[trigger] token_key_at(s.subrange(i, s.len() as int))
+                    && is_token_byte(s[i + 13])
+            ||| exists|i: int, c: int, v: int|
+                0 <= i && i + v < s.len() && auth_name_at(s.subrange(i, s.len() as int))
+                    && #[trigger] auth_colon_at(s.subrange(i, s.len() as int), c, v) && !is_ows(
+                    s[i + v],
+                ) && is_auth_byte(s[i + v])
+        },
+{
+    let n = s.len() as int;
+    if secret_in(s) {
+        let (i, e) = choose|i: int, e: int| #[trigger] free_at(s, i, e, Kind::Secret);
+        let x = s.subrange(i, e);
+        let y = s.subrange(i, n);
+        assert forall|t: int| 0 <= t < x.len() implies #[trigger] y[t] == x[t] by {}
+        if token_ok(x) {
+            assert(token_key_at(y));
+            assert(x[13] == s[i + 13]);
+        } else {
+            let v = choose|v: int| auth_value_at(x, v);
+            let c = choose|c: int| #[trigger] auth_colon_at(x, c, v);
+            assert(auth_colon_at(y, c, v));
+        }
+    }
+    if exists|i: int|
+        0 <= i && i + 13 < n && #[trigger] token_key_at(s.subrange(i, n)) && is_token_byte(
+            s[i + 13],
+        ) {
+        let i = choose|i: int|
+            0 <= i && i + 13 < n && #[trigger] token_key_at(s.subrange(i, n)) && is_token_byte(
+                s[i + 13],
+            );
+        let x = s.subrange(i, i + 14);
+        let y = s.subrange(i, n);
+        assert forall|t: int| 0 <= t < x.len() implies #[trigger] x[t] == y[t] by {}
+        assert(free_at(s, i, i + 14, Kind::Secret));
+    }
+    if exists|i: int, c: int, v: int|
+        0 <= i && i + v < n && auth_name_at(s.subrange(i, n)) && #[trigger] auth_colon_at(
+            s.subrange(i, n),
+            c,
+            v,
+        ) && !is_ows(s[i + v]) && is_auth_byte(s[i + v]) {
+        let (i, c, v) = choose|i: int, c: int, v: int|
+            0 <= i && i + v < n && auth_name_at(s.subrange(i, n)) && #[trigger] auth_colon_at(
+                s.subrange(i, n),
+                c,
+                v,
+            ) && !is_ows(s[i + v]) && is_auth_byte(s[i + v]);
+        let x = s.subrange(i, i + v + 1);
+        let y = s.subrange(i, n);
+        assert forall|t: int| 0 <= t < x.len() implies #[trigger] x[t] == y[t] by {}
+        assert(auth_colon_at(x, c, v));
+        assert(auth_value_at(x, v));
+        assert(free_at(s, i, i + v + 1, Kind::Secret));
+    }
+}
+
+/// LR-13. A value holds no secret when `ac` stands nowhere in it 13 bytes
+/// before a token byte, and `au`, in any ASCII case, stands 14 bytes or more
+/// before its end only at its start, where after the 13 bytes of the name
+/// comes a byte that closes no name and is no `:`, or a `:`, a space and a
+/// byte that is no header byte.
+proof fn lemma_no_secret(s: Seq<u8>)
+    requires
+        forall|i: int, j: int|
+            0 <= i && i + 13 < s.len() && j == i + 1 && #[trigger] s[i] == b'a' && #[trigger] s[j]
+                == b'c' ==> !is_token_byte(s[i + 13]),
+        forall|i: int, j: int|
+            0 <= i && i + 14 < s.len() && j == i + 1 && ascii_lower(#[trigger] s[i]) == b'a'
+                && ascii_lower(#[trigger] s[j]) == b'u' ==> i == 0 && {
+                ||| s[13] != b':' && !is_name_close(s[13])
+                ||| s[13] == b':' && s[14] == b' ' && s.len() > 15 && !is_ows(s[15])
+                    && !is_auth_byte(s[15])
+            },
+    ensures
+        !secret_in(s),
+{
+    lemma_lr13_the_bytes_that_make_a_secret(s);
+    let n = s.len() as int;
+    assert forall|i: int|
+        0 <= i && i + 13 < n && #[trigger] token_key_at(s.subrange(i, n)) implies !is_token_byte(
+        s[i + 13],
+    ) by {}
+    assert forall|i: int, c: int, v: int|
+        0 <= i && i + v < n && auth_name_at(s.subrange(i, n)) && #[trigger] auth_colon_at(
+            s.subrange(i, n),
+            c,
+            v,
+        ) implies is_ows(s[i + v]) || !is_auth_byte(s[i + v]) by {
+        let y = s.subrange(i, n);
+        assert(y[13] == s[13] && y[14] == s[14]);
+        if v > 15 {
+            assert(y[15] == s[15]);
+        }
+    }
+}
+
+/// LR-13 in values, with no known server name. These hold a secret:
+/// `#3:Authorization: Bearer syt_secret`, whose one span is a room alias;
+/// `!`, 200 times `a`, `&access_token=` and 100 times `x`, whose one span is a
+/// room ID; `Authorization: Bearer syt_secret`; and `access_token=x`. These
+/// hold none: the empty value; `access_token=`, and the same with `&x` after
+/// it, which give no token; `authorizations: x`, another name;
+/// `Authorization: <secret::ab12>`, the redacted form; and
+/// `@alice:example.org`, a span of another kind.
+pub proof fn lemma_lr13_secrets_in_values()
+    ensures
+        ({
+            let s = seq![b'#', b'3', b':'] + authorization_title() + seq![b':', b' ']
+                + bearer_secret();
+            &&& secret_in(s)
+            &&& spec_find(s, Seq::<Seq<u8>>::empty()) == seq![
+                SpanModel { start: 0, end: s.len() as int, kind: Kind::Alias },
+            ]
+        }),
+        ({
+            let s = seq![b'!'] + Seq::new(200, |_k: int| b'a') + seq![b'&'] + access_token_key()
+                + Seq::new(100, |_k: int| b'x');
+            &&& secret_in(s)
+            &&& spec_find(s, Seq::<Seq<u8>>::empty()) == seq![
+                SpanModel { start: 0, end: 315, kind: Kind::Room },
+            ]
+        }),
+        secret_in(authorization_title() + seq![b':', b' '] + bearer_secret()),
+        secret_in(access_token_key() + seq![b'x']),
+        !secret_in(Seq::<u8>::empty()),
+        !secret_in(access_token_key()),
+        !secret_in(access_token_key() + seq![b'&', b'x']),
+        !secret_in(authorization_title() + seq![b's', b':', b' ', b'x']),
+        !secret_in(
+            authorization_title() + seq![
+                b':',
+                b' ',
+                b'<',
+                b's',
+                b'e',
+                b'c',
+                b'r',
+                b'e',
+                b't',
+                b':',
+                b':',
+                b'a',
+                b'b',
+                b'1',
+                b'2',
+                b'>',
+            ],
+        ),
+        !secret_in(seq![b'@', b'a', b'l', b'i', b'c', b'e'] + colon_example_org()),
+{
+    lemma_lr10_no_match_is_cut_in_values();
+    // The two that lie in a span of another kind.
+    let s = seq![b'#', b'3', b':'] + authorization_title() + seq![b':', b' '] + bearer_secret();
+    lemma_auth_value(s, 3, 13, 15);
+    let s = seq![b'!'] + Seq::new(200, |_k: int| b'a') + seq![b'&'] + access_token_key() + Seq::new(
+        100,
+        |_k: int| b'x',
+    );
+    let as_lr10 = seq![b'!'] + Seq::new(200, |_k: int| b'a') + seq![
+        b'&',
+        b'a',
+        b'c',
+        b'c',
+        b'e',
+        b's',
+        b's',
+        b'_',
+        b't',
+        b'o',
+        b'k',
+        b'e',
+        b'n',
+        b'=',
+    ] + Seq::new(100, |_k: int| b'x');
+    assert(s =~= as_lr10);
+    assert forall|t: int| 202 + 13 <= t < s.len() implies is_token_byte(#[trigger] s[t]) by {}
+    lemma_token_value(s, 202);
+    // The two that stand alone.
+    lemma_auth_value(authorization_title() + seq![b':', b' '] + bearer_secret(), 0, 13, 15);
+    lemma_token_value(access_token_key() + seq![b'x'], 0);
+    // The rest hold none: nowhere do the bytes that make a secret stand.
+    lemma_no_secret(Seq::<u8>::empty());
+    lemma_no_secret(access_token_key());
+    lemma_no_secret(access_token_key() + seq![b'&', b'x']);
+    let s = authorization_title() + seq![b's', b':', b' ', b'x'];
+    lemma_no_secret(s);
+    let s = authorization_title() + seq![
+        b':',
+        b' ',
+        b'<',
+        b's',
+        b'e',
+        b'c',
+        b'r',
+        b'e',
+        b't',
+        b':',
+        b':',
+        b'a',
+        b'b',
+        b'1',
+        b'2',
+        b'>',
+    ];
+    lemma_no_secret(s);
+    lemma_no_secret(seq![b'@', b'a', b'l', b'i', b'c', b'e'] + colon_example_org());
 }
 
 } // verus!

@@ -815,6 +815,9 @@ fn every_view_meets_the_accessibility_contract() {
         problems.extend(check(action));
     }
     problems.extend(the_password_field_is_masked(&ctl));
+    // The log gives the bottom dock 16 lines (D155), which in a runner's
+    // small window leaves few settings drawn, and the next checks press them.
+    ctl.run(&["do", "workspace::ToggleDock", r#"{"side":"bottom"}"#]);
     // Before the split and the collapse, while the settings panel is
     // drawn in full.
     let (found, report) = active_descendant_is_the_selected_setting(&ctl);

@@ -13,13 +13,12 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, ClickEvent, Entity, Focusable as _, FontWeight,
+    Action, AnyElement, AnyView, App, ClickEvent, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement as _, ListOffset, MouseButton, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement, Styled as _, Toggled, Window, anchored,
     container_query, deferred, div, list, point, px,
 };
 use gpui_base::input::{Input, InputState};
-use gpui_component::tooltip::Tooltip;
 use kyubi_settings::shape::{Choice, Shape};
 use serde_json::Value;
 
@@ -64,6 +63,7 @@ pub struct Drawing {
     mode: Mode,
     message: Option<Message>,
     input: Entity<InputState>,
+    reset_tip: Tip,
     t: Tokens,
 }
 
@@ -101,13 +101,18 @@ fn readable(shape: &Shape, value: &str) -> String {
     }
 }
 
-/// What the window says of the search field, which the editor's drawing
-/// has no window to ask.
-pub struct SearchField {
-    /// The key that reaches it.
-    pub key: Option<SharedString>,
-    /// Whether it has the keyboard focus.
-    pub focused: bool,
+/// Builds a button's tooltip.
+type Tip = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
+
+/// What the window says of the search field and the keys, which the
+/// editor's drawing has no window to ask.
+pub struct Asked {
+    /// The key that reaches the search field.
+    pub search_key: Option<SharedString>,
+    /// Whether the search field has the keyboard focus.
+    pub searching: bool,
+    /// The tooltip of a setting's reset, with its key (D170).
+    pub reset_tip: Tip,
 }
 
 /// Draws the editor of `state`'s panel.
@@ -116,7 +121,7 @@ pub fn render(
     state: &EditorState,
     panel: u64,
     name: &Text,
-    search: SearchField,
+    asked: Asked,
     t: &Tokens,
     cx: &App,
 ) -> AnyElement {
@@ -127,14 +132,14 @@ pub fn render(
         items.push(Item::Heading(s));
         items.extend((section.first..section.first + section.count).map(Item::Row));
     }
-    let header = header(&view, state, p, name, search, t, cx);
+    let header = header(&view, state, p, name, &asked, t, cx);
     let empty = view.rows.is_empty().then(|| {
         div()
             .id(SharedString::from(format!("settings-empty-{p}")))
             .role(Role::Status)
             .aria_label("No setting matches the search")
             .accessibility_id(format!("kyubi.panel.settings.{p}.empty"))
-            .p(px(16.))
+            .p(scaled(16.))
             .text_color(t.text_muted)
             .child("No setting matches the search")
     });
@@ -144,6 +149,7 @@ pub fn render(
         mode: state.mode,
         message: state.message.clone().filter(|m| m.error),
         input: state.input.clone(),
+        reset_tip: asked.reset_tip,
         t: t.clone(),
         view,
         sections,
@@ -201,7 +207,7 @@ fn header(
     state: &EditorState,
     p: u64,
     name: &Text,
-    search: SearchField,
+    asked: &Asked,
     t: &Tokens,
     cx: &App,
 ) -> AnyElement {
@@ -216,7 +222,7 @@ fn header(
         .flex_row()
         .items_baseline()
         .justify_between()
-        .gap(px(12.))
+        .gap(scaled(12.))
         .child(
             div()
                 .id(SharedString::from(format!("settings-heading-{p}")))
@@ -248,14 +254,14 @@ fn header(
             focus,
         ))
         .h(scaled(29.))
-        .px(px(8.))
+        .px(scaled(8.))
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(7.))
+        .gap(scaled(7.))
         .rounded(RADIUS_CONTROL)
         .border_1()
-        .border_color(if search.focused { t.accent } else { t.border })
+        .border_color(if asked.searching { t.accent } else { t.border })
         .bg(t.background)
         .child(icon(Icon::Search, 13.).text_color(t.text_muted))
         .child(
@@ -265,19 +271,19 @@ fn header(
                 .overflow_hidden()
                 .child(Input::new(&state.search)),
         )
-        .children(search.key.map(|keys| {
+        .children(asked.search_key.as_ref().map(|keys| {
             div()
                 .flex_none()
-                .px(px(5.))
-                .py(px(1.))
-                .rounded(px(3.))
+                .px(scaled(5.))
+                .py(scaled(1.))
+                .rounded(scaled(3.))
                 .border_1()
                 .border_color(t.divider)
                 .bg(t.surface_raised)
                 .font_family(MONO)
                 .text_size(scaled(10.5))
                 .text_color(t.text_muted)
-                .child(keys)
+                .child(keys.clone())
         }));
     let notice = view.notice.map(|text| {
         div()
@@ -300,9 +306,9 @@ fn header(
         .flex_none()
         .flex()
         .flex_col()
-        .gap(px(9.))
-        .px(px(16.))
-        .pt(px(12.))
+        .gap(scaled(9.))
+        .px(scaled(16.))
+        .pt(scaled(12.))
         .border_b_1()
         .border_color(t.divider)
         .child(heading)
@@ -315,7 +321,7 @@ fn header(
                 .flex_wrap()
                 .items_center()
                 .justify_between()
-                .gap_x(px(12.))
+                .gap_x(scaled(12.))
                 .child(tabs(view, p, t))
                 .children(message),
         )
@@ -355,9 +361,9 @@ fn tabs(view: &EditorView, p: u64, t: &Tokens) -> AnyElement {
                 d.selectable(id, Some(p), Box::new(SetTarget { scope }))
             })
             .cursor_pointer()
-            .px(px(9.))
-            .pt(px(3.))
-            .pb(px(6.))
+            .px(scaled(9.))
+            .pt(scaled(3.))
+            .pb(scaled(6.))
             .border_b_2()
             .map(|d| {
                 if target.selected {
@@ -505,8 +511,8 @@ impl Drawing {
                 )
                 .cursor_pointer()
                 .flex_none()
-                .px(px(9.))
-                .py(px(3.))
+                .px(scaled(9.))
+                .py(scaled(3.))
                 .rounded(RADIUS_CONTROL)
                 .map(|d| {
                     if selected {
@@ -530,8 +536,8 @@ impl Drawing {
             .track_scroll(&state.sections)
             .flex()
             .flex_col()
-            .gap(px(1.))
-            .p(px(8.))
+            .gap(scaled(1.))
+            .p(scaled(8.))
             .text_size(scaled(12.5))
             .children(entries)
     }
@@ -558,9 +564,9 @@ impl Drawing {
             .role(Role::Heading)
             .aria_label(section.title)
             .accessibility_id(format!("kyubi.panel.settings.{p}.heading.{}", section.name))
-            .px(px(16.))
-            .pt(px(if s == 0 { 14. } else { 24. }))
-            .pb(px(4.))
+            .px(scaled(16.))
+            .pt(scaled(if s == 0 { 14. } else { 24. }))
+            .pb(scaled(4.))
             .text_size(scaled(16.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(t.text)
@@ -601,11 +607,14 @@ impl Drawing {
                     format!("{id}.reset"),
                     press(p, vec![self.select(row), Box::new(Reset)]),
                 )
-                .tooltip(|window, cx| Tooltip::new("Reset").build(window, cx))
+                .tooltip({
+                    let tip = Rc::clone(&self.reset_tip);
+                    move |window, cx| tip(window, cx)
+                })
                 .cursor_pointer()
                 .flex_none()
-                .p(px(3.))
-                .rounded(px(3.))
+                .p(scaled(3.))
+                .rounded(scaled(3.))
                 .hover(|d| d.bg(t.hover))
                 .child(icon(Icon::Reset, 13.).text_color(t.text_muted))
         });
@@ -626,9 +635,9 @@ impl Drawing {
             } else {
                 gpui::transparent_black()
             })
-            .pl(px(14.))
-            .pr(px(16.))
-            .py(px(9.))
+            .pl(scaled(14.))
+            .pr(scaled(16.))
+            .py(scaled(9.))
             .map(|d| {
                 if selected {
                     d.bg(t.selection)
@@ -641,13 +650,13 @@ impl Drawing {
                     .max_w(scaled(LINE))
                     .flex()
                     .flex_col()
-                    .gap(px(5.))
+                    .gap(scaled(5.))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(6.))
+                            .gap(scaled(6.))
                             .min_h(scaled(20.))
                             .child(
                                 div()
@@ -665,7 +674,7 @@ impl Drawing {
                             .flex()
                             .flex_row()
                             .flex_wrap()
-                            .gap_x(px(10.))
+                            .gap_x(scaled(10.))
                             .text_size(scaled(11.5))
                             .text_color(t.text_muted)
                             .child(
@@ -702,7 +711,7 @@ impl Drawing {
                     .flex()
                     .flex_row()
                     .items_start()
-                    .gap(px(9.))
+                    .gap(scaled(9.))
                     .child(self.checkbox(row))
                     .child(description.flex_1()),
             ),
@@ -734,12 +743,12 @@ impl Drawing {
             )
             .cursor_pointer()
             .flex_none()
-            .mt(px(1.))
+            .mt(scaled(1.))
             .size(scaled(17.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
+            .rounded(scaled(4.))
             .border_1()
             .map(|d| match (on, locked) {
                 (true, false) => d.border_color(t.link).bg(t.link),
@@ -763,11 +772,11 @@ impl Drawing {
             .w(scaled(FIELD))
             .max_w_full()
             .h(scaled(27.))
-            .px(px(8.))
+            .px(scaled(8.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(6.))
+            .gap(scaled(6.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(t.border)
@@ -840,13 +849,13 @@ impl Drawing {
                     ),
                 )
                 .cursor_pointer()
-                .px(px(8.))
-                .py(px(5.))
+                .px(scaled(8.))
+                .py(scaled(5.))
                 .rounded(RADIUS_CONTROL)
                 .flex()
                 .flex_row()
                 .items_start()
-                .gap(px(7.))
+                .gap(scaled(7.))
                 .map(|d| {
                     if selected {
                         d.bg(t.selection)
@@ -854,7 +863,7 @@ impl Drawing {
                         d.hover(|d| d.bg(t.hover))
                     }
                 })
-                .child(div().flex_none().w(scaled(13.)).pt(px(3.)).children(
+                .child(div().flex_none().w(scaled(13.)).pt(scaled(3.)).children(
                     (choice.value == current).then(|| icon(Icon::Check, 12.).text_color(t.link)),
                 ))
                 .child(
@@ -894,7 +903,7 @@ impl Drawing {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .p(px(4.))
+            .p(scaled(4.))
             .rounded(RADIUS_OVERLAY)
             .border_1()
             .border_color(t.border)
@@ -949,8 +958,8 @@ impl Drawing {
                 )
                 .cursor_pointer()
                 .flex_none()
-                .px(px(9.))
-                .py(px(3.))
+                .px(scaled(9.))
+                .py(scaled(3.))
                 .rounded(RADIUS_CONTROL)
                 .border_1()
                 .border_color(t.border)
@@ -962,14 +971,14 @@ impl Drawing {
             .key_context("SettingsValue")
             .flex()
             .flex_col()
-            .gap(px(4.))
+            .gap(scaled(4.))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(scaled(6.))
                     .child(
                         div()
                             .id(SharedString::from(format!("settings-value-{p}")))
@@ -980,7 +989,7 @@ impl Drawing {
                             .w(scaled(FIELD))
                             .max_w_full()
                             .h(scaled(27.))
-                            .px(px(8.))
+                            .px(scaled(8.))
                             .flex()
                             .items_center()
                             .rounded(RADIUS_CONTROL)

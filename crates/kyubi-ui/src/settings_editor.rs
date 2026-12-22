@@ -63,7 +63,7 @@ use crate::workspace::move_in;
 
 mod render;
 
-pub use render::{Drawing, SearchField, render};
+pub use render::{Asked, Drawing, render};
 
 gpui::actions!(
     settings_editor,
@@ -1003,6 +1003,12 @@ impl EditorState {
             sections: ScrollHandle::new(),
             _searching: searching,
         }
+    }
+
+    /// Measures the rows again: every height changed with the interface zoom
+    /// (D170).
+    pub fn remeasure(&self) {
+        self.list.remeasure();
     }
 
     /// Whether the value field is open.

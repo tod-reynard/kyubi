@@ -1229,8 +1229,8 @@ mod tests {
             };
             let logins = profile_settings(&settings, &["strict".to_owned()])
                 .expect("the profiles resolve")
-                .into_iter()
-                .map(|(_, own)| own.require_tor)
+                .values()
+                .map(|own| own.require_tor)
                 .collect::<Vec<_>>();
             (own(&strict), own(&plain), logins)
         };

@@ -30,8 +30,9 @@ const BOOLS: [bool; 2] = [false, true];
 
 /// One account's lists. Space 100 is top-level and holds room 1, room 2 and
 /// subspace 110; space 200 is top-level and holds room 3 and, again, room
-/// 2; subspace 110's list holds everything under it, room 4. Rooms 5 and 6
-/// are in no space, and the account has left room 6 and room 3.
+/// 2; subspace 110's list holds everything under it, room 4. Rooms 5 to 8
+/// are in no space, and the account has left rooms 3, 6 and 8. Rooms 2, 7
+/// and 8 are direct chats.
 fn lists() -> Vec<SpaceList> {
     vec![
         SpaceList {
@@ -57,6 +58,7 @@ fn rooms() -> Vec<RoomFacts> {
         room,
         left,
         is_space,
+        direct: [2, 7, 8].contains(&room),
     };
     vec![
         room(5, false, false),
@@ -67,6 +69,8 @@ fn rooms() -> Vec<RoomFacts> {
         room(3, true, false),
         room(4, false, false),
         room(6, true, false),
+        room(7, false, false),
+        room(8, true, false),
         room(200, false, true),
     ]
 }
@@ -81,19 +85,48 @@ fn listed(tab: Tab) -> Vec<u64> {
 }
 
 #[test]
-fn rl10_the_pinned_tab_comes_first_then_the_spaces_in_order() {
-    assert_eq!(nav_tabs(&[]), [Tab::Outside]);
+fn rl10_the_pinned_tabs_come_first_then_the_spaces_in_order() {
+    assert_eq!(nav_tabs(&[]), [Tab::Outside, Tab::Direct]);
     assert_eq!(
         nav_tabs(&[200, 100]),
-        [Tab::Outside, Tab::Space(200), Tab::Space(100)]
+        [Tab::Outside, Tab::Direct, Tab::Space(200), Tab::Space(100)]
     );
 }
 
 #[test]
 fn rl11_the_pinned_tab_lists_rooms_outside_every_space() {
-    // Room 5 alone: 6 was left, 4 is under a subspace, and no space is
-    // listed there.
+    // Room 5 alone: 6 was left, 4 is under a subspace, 7 is a direct chat,
+    // and no space is listed there.
     assert_eq!(listed(Tab::Outside), [5]);
+}
+
+#[test]
+fn rl23_the_direct_tab_lists_every_direct_chat() {
+    // Room 2 is in two spaces and still there; room 8 was left.
+    assert_eq!(listed(Tab::Direct), [2, 7]);
+    // A space that the account data names is no chat.
+    let space = room_facts(100, Membership::Joined, true, true);
+    assert!(!tab_lists(Tab::Direct, space, &lists()));
+}
+
+/// RL-23: every room the account has not left is on some tab, unless only a
+/// subspace holds it, whose rows the tree draws.
+#[test]
+fn rl23_no_room_is_on_no_tab() {
+    let lists = lists();
+    for room in rooms() {
+        let below = lists
+            .iter()
+            .any(|l| !l.top_level && l.rooms.contains(&room.room));
+        if room.left || room.is_space || below {
+            continue;
+        }
+        let tabs = nav_tabs(&[100, 200]);
+        assert!(
+            tabs.into_iter().any(|tab| tab_lists(tab, room, &lists)),
+            "{room:?}"
+        );
+    }
 }
 
 #[test]
@@ -115,13 +148,15 @@ fn rl11_rl12_rl13_entries_are_the_rooms_the_tab_lists() {
     let lists = lists();
     for tab in [
         Tab::Outside,
+        Tab::Direct,
         Tab::Space(100),
         Tab::Space(200),
         Tab::Space(110),
         Tab::Space(999),
     ] {
         // The actor's filter, read from `tab_filter`: not left, and for the
-        // pinned tab no space and in no list, for a space's tab in the
+        // Rooms tab no space, not direct and in no list, for the direct
+        // tab no space and direct, for a space's tab in the
         // space's level-0 list.
         let naive: Vec<usize> = rooms
             .iter()
@@ -130,8 +165,11 @@ fn rl11_rl12_rl13_entries_are_the_rooms_the_tab_lists() {
                 !room.left
                     && match tab {
                         Tab::Outside => {
-                            !room.is_space && !lists.iter().any(|l| l.rooms.contains(&room.room))
+                            !room.is_space
+                                && !room.direct
+                                && !lists.iter().any(|l| l.rooms.contains(&room.room))
                         }
+                        Tab::Direct => !room.is_space && room.direct,
                         Tab::Space(space) => lists.iter().any(|l| {
                             l.space == space && l.top_level && l.rooms.contains(&room.room)
                         }),
@@ -156,9 +194,10 @@ fn rl14_the_tab_of_a_space_that_is_gone_falls_back_to_the_pinned_tab() {
     assert_eq!(kept_tab(Tab::Space(100), &[200]), Tab::Outside);
     assert_eq!(kept_tab(Tab::Space(100), &[]), Tab::Outside);
     assert_eq!(kept_tab(Tab::Outside, &[200]), Tab::Outside);
+    assert_eq!(kept_tab(Tab::Direct, &[]), Tab::Direct);
     // The answer is always one of the account's tabs.
     for spaces in [vec![], vec![200], vec![200, 100]] {
-        for current in [Tab::Outside, Tab::Space(100), Tab::Space(200)] {
+        for current in [Tab::Outside, Tab::Direct, Tab::Space(100), Tab::Space(200)] {
             assert!(nav_tabs(&spaces).contains(&kept_tab(current, &spaces)));
         }
     }
@@ -186,7 +225,7 @@ const DIFFS: [DiffKind; 11] = [
 #[test]
 fn rl16_the_navigator_waits_while_the_spaces_are_being_replaced() {
     let lists = [vec![], vec![200], vec![200, 100]];
-    let tabs = [Tab::Outside, Tab::Space(100), Tab::Space(200)];
+    let tabs = [Tab::Outside, Tab::Direct, Tab::Space(100), Tab::Space(200)];
     for spaces in &lists {
         for current in tabs {
             assert_eq!(kept_tab_after(current, &[], spaces), TabStep::Wait);
@@ -209,7 +248,7 @@ fn rl16_the_navigator_waits_while_the_spaces_are_being_replaced() {
             for spaces in &lists {
                 for current in tabs {
                     let listed = match current {
-                        Tab::Outside => true,
+                        Tab::Outside | Tab::Direct => true,
                         Tab::Space(space) => spaces.contains(&space),
                     };
                     let want = if listed {
@@ -378,11 +417,11 @@ fn rl20_the_tab_browsed_is_always_on_the_strip() {
 
 /// RL-20: the SDK's clear and append in two batches leave the strip as it
 /// was between them, where the account's list is empty and `nav_tabs` of it
-/// is the pinned tab alone, and show the new spaces after the append.
+/// is the two pinned tabs alone, and show the new spaces after the append.
 #[test]
 fn rl20_the_strip_holds_through_a_replacement_in_two_batches() {
     let shown = vec![200_u64, 100];
-    assert_eq!(nav_tabs(&[]), [Tab::Outside]);
+    assert_eq!(nav_tabs(&[]), [Tab::Outside, Tab::Direct]);
     assert_eq!(strip_after(&[DiffKind::Clear]), StripStep::Hold);
     assert!(nav_tabs(&shown).contains(&Tab::Space(100)));
     assert_eq!(strip_after(&[DiffKind::Append]), StripStep::Show);
@@ -392,7 +431,7 @@ fn rl20_the_strip_holds_through_a_replacement_in_two_batches() {
     );
     // The account's last space: the SDK's append is empty, and it shows.
     assert_eq!(strip_after(&[DiffKind::Append]), StripStep::Show);
-    assert_eq!(nav_tabs(&[]).len(), 1);
+    assert_eq!(nav_tabs(&[]).len(), 2);
 }
 
 /// RL-17: a room counts as left when the account left it or is banned
@@ -412,7 +451,7 @@ fn rl17_a_left_or_banned_room_is_on_no_tab() {
         for is_space in BOOLS {
             // Room 1 is a child of space 100, room 5 is in no space.
             for room in [1, 5] {
-                let facts = room_facts(room, membership, is_space);
+                let facts = room_facts(room, membership, is_space, false);
                 assert_eq!(
                     (facts.room, facts.left, facts.is_space),
                     (room, left, is_space),
@@ -421,15 +460,25 @@ fn rl17_a_left_or_banned_room_is_on_no_tab() {
                 if left {
                     assert!(!tab_lists(Tab::Outside, facts, &lists));
                     assert!(!tab_lists(Tab::Space(100), facts, &lists));
+                    let direct = room_facts(room, membership, is_space, true);
+                    assert!(!tab_lists(Tab::Direct, direct, &lists));
                 }
             }
         }
         assert_eq!(
-            tab_lists(Tab::Space(100), room_facts(1, membership, false), &lists),
+            tab_lists(
+                Tab::Space(100),
+                room_facts(1, membership, false, false),
+                &lists
+            ),
             !left
         );
         assert_eq!(
-            tab_lists(Tab::Outside, room_facts(5, membership, false), &lists),
+            tab_lists(
+                Tab::Outside,
+                room_facts(5, membership, false, false),
+                &lists
+            ),
             !left
         );
     }

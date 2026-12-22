@@ -3184,7 +3184,9 @@ document in brackets at the end of an entry is the one that raised it.
   `kyubi logs --show` does (the plan's proposal)? A log on screen shows
   in screenshots and shared screens. *Answered by the user, 2026-12-18:*
   the outline, with the redacted value of a named field revealed on
-  request, for that panel only (D108). [plans/log-viewer.md]
+  request, for that panel only (D108).
+  *Changed by the user, 2026-12-21:* unredacted, always shown (D155).
+  [plans/log-viewer.md]
 
 - **Q359. Where the log viewer opens.** In the bottom dock by default
   (the plan's proposal, beside the work it explains), or in the centre?
@@ -3199,7 +3201,8 @@ document in brackets at the end of an entry is the one that raised it.
   always be the full redacted records?
   *Answered by the user, 2026-12-18:* the outline lines, with values of
   the revealed fields, and a copy carrying any value is marked as a
-  secret (D108). [plans/log-viewer.md]
+  secret (D108). *Changed by the user, 2026-12-21:* unredacted, or
+  redacted, as whole records (D155). [plans/log-viewer.md]
 
 - **Q361. Changing the log level from the viewer.** Should the viewer
   set `log.filter` for the running session (a session-scope write and a
@@ -4319,6 +4322,39 @@ document in brackets at the end of an entry is the one that raised it.
   which a room's table may not set; none is registered, and a registry
   test keeps it so. Being built as recommended since 2026-12-22.
   [configuration.md, verification.md]
+
+- **Q440. An agent and the unredacted log copy.** Since
+  [D155](architecture.md#decision-records) the ring holds the log's
+  values in the clear. In a development build on real accounts,
+  `kyubi-ctl` never prints one, but `kyubi-ctl do log::CopySelected`
+  puts them on the clipboard, which an agent can read, as
+  `accounts::CopyText` already does with messages; and a snapshot of a
+  table sorted by details or account shows the order of values it does
+  not show. Should copies of the user's data be refused to `do` and
+  `keys` outside a fixture session, and the order kept back there?
+  Recommended: refuse both kinds of copy, and leave the order, which
+  tells little. [privacy-and-security.md, testing-and-automation.md]
+
+- **Q460. Does the navigator's Rooms tab still list direct messages?**
+  (Raised 2026-12-21, [D176](architecture.md#decision-records).) Since
+  direct messages have a tab of their own, the tab of rooms outside
+  spaces leaves them out, so no room outside a space is on both pinned
+  tabs. The other way would keep that tab complete, and show such a room
+  twice. [verification.md §14](verification.md#14-room-list), RL-11.
+
+- **Q461. Which settings file do the navigator's buttons write?**
+  (Raised 2026-12-21, [D175](architecture.md#decision-records).) The
+  buttons for the order and the rows write the setting where it is set
+  now, the account's file first, and otherwise the file of the account's
+  profile, so a change shows for every account of the profile. The
+  alternative is always the account's file, so each account keeps its
+  own. [verification.md §70](verification.md#70-room-order), RO-8. A
+  profile may extend another. As built, a value the base profile sets
+  counts as not set: the change goes to the account's own profile and
+  stands over the base's there, and the base's file is never written.
+  Recommended, since writing the base would change every profile that
+  extends it. The price is that a later change of the base no longer
+  shows in that profile until the setting is reset there.
 
 ## Settled by a test or prototype
 

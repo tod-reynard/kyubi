@@ -294,6 +294,14 @@ impl ThreadsUi {
         self.shown.get(&panel).map(|shown| &shown.list)
     }
 
+    /// Measures every row of every thread panel's list again, as
+    /// `TimelineLists::remeasure` does (D170).
+    pub(super) fn remeasure(&self) {
+        for shown in self.shown.values() {
+            shown.list.remeasure();
+        }
+    }
+
     /// Measures row `key` again in each thread panel of (`account`,
     /// `room`) whose thread's mirror holds it: a fallback row's formatted
     /// text, parsed off the UI thread, changes its height.

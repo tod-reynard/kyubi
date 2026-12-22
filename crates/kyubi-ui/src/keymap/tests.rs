@@ -157,6 +157,8 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             ("secondary-shift-m", "notifications::Open"),
             ("secondary-shift-o", "workspace::OpenLayout"),
             ("secondary-shift-h", "navigator::ShowOutside"),
+            ("secondary-shift-d", "navigator::ShowDirect"),
+            ("secondary-n", "navigator::OpenCreateJoin"),
             ("secondary-t", "workspace::NewTab"),
             ("secondary-shift-t", "workspace::ReopenClosed"),
         ] {
@@ -204,7 +206,6 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             "ctrl-shift-l",
             "secondary-\\",
             "secondary-|",
-            "secondary-0",
         ];
         let replaced: Vec<&str> = rows
             .iter()
@@ -249,7 +250,8 @@ fn only_the_vim_like_preset_has_the_space_sequences() {
 /// `secondary` with `1` to `8` for that space and `9` for the last, the
 /// panel modifier for a room of the shown space, and `secondary-shift` for
 /// a tab of the focused group, also as a US layout types it except on
-/// Windows. `secondary-0` is free. The vim-like and `standard` presets keep
+/// Windows. `secondary-0` is no space's: it resets the interface zoom
+/// (D170). The vim-like and `standard` presets keep
 /// `secondary` and a digit for the groups and have none of the others.
 #[test]
 fn the_kyubi_preset_has_the_digit_chords_of_d119() {
@@ -295,16 +297,36 @@ fn the_kyubi_preset_has_the_digit_chords_of_d119() {
                 assert!(bound(preset, &classic, &group), "{os:?} {preset:?}");
             }
         }
-        let zero = defaults_for(KeymapPreset::Kyubi, os)
-            .iter()
-            .any(|d| d.keystrokes == "secondary-0");
-        assert!(!zero, "{os:?}: secondary-0 is free");
     }
     for preset in PRESETS {
         let palette = defaults(preset)
             .iter()
             .any(|d| d.keystrokes == "secondary-p" && d.action.name() == "palette::Open");
         assert_eq!(palette, preset == KeymapPreset::Kyubi, "{preset:?}");
+    }
+}
+
+/// The interface zoom's keys (D170) are the same in every preset and on
+/// every system, bound in the whole workspace, and no preset gives any of
+/// them to another action, in any context.
+#[test]
+fn every_preset_has_the_zoom_keys_and_nothing_else_takes_them() {
+    for os in SYSTEMS {
+        for preset in PRESETS {
+            for (keys, action) in [
+                ("secondary-=", "app::ZoomIn"),
+                ("secondary-+", "app::ZoomIn"),
+                ("secondary--", "app::ZoomOut"),
+                ("secondary-0", "app::ResetZoom"),
+            ] {
+                let bound: Vec<(&str, &str)> = defaults_for(preset, os)
+                    .iter()
+                    .filter(|d| d.keystrokes == keys)
+                    .map(|d| (d.action.name(), d.context))
+                    .collect();
+                assert_eq!(bound, [(action, "Workspace")], "{os:?} {preset:?}: {keys}");
+            }
+        }
     }
 }
 

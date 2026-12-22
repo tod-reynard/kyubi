@@ -232,6 +232,7 @@ const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
 
 /// Every row of every preset on `os`, in the order they are bound.
 fn rows(os: OperatingSystem) -> Vec<Row> {
+    use crate::workspace::create_join_actions as create_join;
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
@@ -255,6 +256,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("f1", actions::palette::Open, "Workspace"),
         bare(":", actions::palette::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
+        // The interface zoom (D170), in text too. `+` is a key of its own on
+        // some layouts and the shifted `=` on others, so both are bound, as
+        // browsers do; the last one bound is the one a tooltip shows.
+        all("secondary-=", actions::ZoomIn, "Workspace"),
+        all("secondary-+", actions::ZoomIn, "Workspace"),
+        all("secondary--", actions::ZoomOut, "Workspace"),
+        all("secondary-0", actions::ResetZoom, "Workspace"),
         vim("space o r", actions::OpenNavigator, WS),
         vim("space o a", actions::OpenAccountManager, WS),
         vim("space o s", actions::OpenSettings, WS),
@@ -474,6 +482,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("enter", navigator::Open, NAV_FILTER),
         all("escape", navigator::ClearFilter, NAV_FILTER),
         vim("space n r", navigator::RevealFocused, WS),
+        vim("space n m", navigator::ShowDirect, WS),
+        vim("space n s", navigator::NextSort, WS),
+        vim("space n v", navigator::ToggleRows, WS),
+        vim("space n c", create_join::OpenCreateJoin, WS),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),
         bare("i", accounts::FocusComposer, TL),
@@ -490,6 +502,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         ),
         all("escape", accounts::composer::Leave, "Composer > Input"),
     ]);
+    // The navigator's dialog that creates or joins (D177), whose field
+    // pushes `Input` inside `CreateJoinField`.
+    rows.extend(
+        ["NavigatorDialog && !Input", "CreateJoinField > Input"]
+            .into_iter()
+            .flat_map(|dialog| {
+                [
+                    all("tab", create_join::NextPage, dialog),
+                    all("shift-tab", create_join::PrevPage, dialog),
+                    all("secondary-e", create_join::ToggleEncryption, dialog),
+                    all("enter", create_join::Submit, dialog),
+                    all("escape", create_join::Cancel, dialog),
+                ]
+            }),
+    );
     // The timeline's rows (ui-and-keyboard.md, Default keymap: Timeline and
     // TimelineEvent), and the confirmation before acting on a row decrypted
     // with another account's keys (D46), which the panel's context names
@@ -666,11 +693,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     }
     // The log viewer (`workspace/log_view.rs`, D108): its query line
     // pushes `Input` inside `LogFilter`, and the session filter's field
-    // inside `LogSessionFilter`. `f` and `shift-f` stay hint mode's, so a
-    // field is revealed with `r` and the values hidden with `shift-r`. In
+    // inside `LogSessionFilter`. `f` and `shift-f` stay hint mode's. In
     // `standard`, the arrows, `home`, `end`, `enter` and `escape` are the
-    // same, the filter and the copy have chords, and the palette reaches
-    // the rest.
+    // same, the filter and the copies have chords, and the palette and the
+    // column headers reach the rest.
     {
         use crate::workspace::log_actions as log;
         const LOG: &str = "LogViewer && !Input";
@@ -731,12 +757,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("right", log::NextField, LOG),
             bare("h", log::PrevField, LOG),
             all("left", log::PrevField, LOG),
-            bare("r", log::RevealField::default(), LOG),
-            bare("shift-r", log::HideValues, LOG),
+            bare("s", log::SortNextColumn, LOG),
+            bare("shift-s", log::ReverseSort, LOG),
             bare("v", log::SelectRange, LOG),
+            all("secondary-a", log::SelectAll, LOG),
             bare("y", log::CopySelected, LOG),
             standard("secondary-c", log::CopySelected, LOG),
-            bare("shift-y", log::CopyShown, LOG),
+            bare("shift-y", log::CopySelectedRedacted, LOG),
+            standard("secondary-shift-c", log::CopySelectedRedacted, LOG),
             bare("shift-l", log::EditSessionFilter, LOG),
             bare("shift-x", log::ResetSessionFilter, LOG),
             all("enter", log::ApplySessionFilter::default(), SESSION),
@@ -1152,14 +1180,20 @@ fn app_rows() -> Vec<Row> {
         ),
         kyubi("secondary-shift-o", actions::OpenLayout { name: None }, WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
+        kyubi("secondary-shift-d", navigator::ShowDirect, WS),
+        kyubi(
+            "secondary-n",
+            crate::workspace::create_join::actions::OpenCreateJoin,
+            WS,
+        ),
     ]
 }
 
 /// D119's digit chords, each holding in text too: `secondary` with `1` to
 /// `8` the first to eighth space of the strip and with `9` the last, and
 /// `secondary-shift` with a digit the n-th tab of the focused group. The
-/// panel modifier's digits are [`panel_rows`]'. `secondary-0` is left free
-/// for resetting the zoom.
+/// panel modifier's digits are [`panel_rows`]'. `secondary-0` resets the
+/// interface zoom in every preset (D170).
 ///
 /// A chord with `shift` and a digit is bound as written and, except on
 /// Windows, again with the character a US layout types for the shifted

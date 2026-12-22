@@ -453,6 +453,17 @@ links one, so its threads open in the default centre target, keeping
 opened content out of docks; `open_thread_tab` does the same for a
 docked timeline (LT-16).
 
+### Button tooltips
+
+*Built 2026-12-21* ([D170](architecture.md#decision-records)). A
+button's tooltip says what it does and ends with its key as a small cap.
+The key is read when the tooltip opens, from the keymap in force where
+the button acts: its own panel, the composer for a composer's button, or
+the focused panel for a button of the window. A button whose action has
+no key shows its words alone, and a button with its word drawn on it has
+a tooltip only when there is a key to name. An account on the rail and a
+space's tab show the key of their place.
+
 ### Panel chrome and empty states
 
 **Proposed.** Every panel, in any region, has the same chrome:
@@ -1118,18 +1129,19 @@ differs from the above:
   per account of the window that has something to keep: `"account"` (its
   `acct-id`), `"folded"` (the room IDs of the spaces folded in its
   tree), and for the account the navigator browses, `"browsed": true`
-  and `"space"` (the room ID of the space tab it browses, left out for
-  the rooms outside any space). A panel holds `"view"` (its snapshot
-  name), `"role"` (`start`, `navigation`, `timeline` or `other`),
-  `"account"` (an `acct-id`), `"room"`, `"thread"` (the root's event
-  ID), its mark as `"opened_by"` or `"preview_of"`, and for a timeline
-  whose member list is shown at its side, `"members": true`. The member
-  list and the navigator are view state, not the layout tree's, so they
-  stay out of the core's description and the file carries them beside
-  the panel or account they belong to. The role lets a build that lacks
-  the view still load the panel with the role its marks and links need;
-  a file without it takes the role from the marks and links that name
-  the panel. A navigation panel's account set is not written: the built
+  and `"space"` (the room ID of the space tab it browses) or
+  `"direct": true` (the tab of direct messages), both left out for the
+  rooms outside any space. A panel holds `"view"` (its snapshot name),
+  `"role"` (`start`, `navigation`, `timeline` or `other`), `"account"`
+  (an `acct-id`), `"room"`, `"thread"` (the root's event ID), its mark
+  as `"opened_by"` or `"preview_of"`, and for a timeline whose member
+  list is shown at its side, `"members": true`. The member list and the
+  navigator are view state, not the layout tree's, so they stay out of
+  the core's description and the file carries them beside the panel or
+  account they belong to. The role lets a build that lacks the view
+  still load the panel with the role its marks and links need; a file
+  without it takes the role from the marks and links that name the
+  panel. A navigation panel's account set is not written: the built
   navigator spans every account, and `"accounts": "all"` is not read.
   The fields this build does not read of every panel it restores,
   whether made as it is, kept as a placeholder or shown again after its
@@ -1401,7 +1413,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
-| Log viewer | `LogViewer` | none; optional filter by `acct-id` | the redacted in-memory log (`kyubi-core` redactor) | `kyubi-ui` | |
+| Log viewer | `LogViewer` | none; optional filter by `acct-id` | the in-memory log, unredacted (D155) | `kyubi-ui` | |
 | Account manager | `AccountManager` | none | account registry, login and logout, network policy, device names | `kyubi-ui` | |
 | Features | `Features` | none; one section per account | each account's account-level gate resolutions and its module services' last statuses, as `kyubi-ui`'s `FeatureState` keeps them ([features-and-mscs.md](features-and-mscs.md#the-gate)) | `kyubi-ui` (built 2026-12-13) | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
@@ -1768,7 +1780,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
 | `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
 | `secondary-shift-n` | `workspace::NewWindow` | |
-| `secondary-=` / `secondary--` / `secondary-0` | UI scale up / down / reset | |
+| `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | `app::ZoomIn` / `app::ZoomOut` / `app::ResetZoom`: draw everything larger / smaller / at its usual size, in every preset (built 2026-12-21; [Interface zoom](#interface-zoom)) | |
 | `secondary-q` | `app::Quit` | |
 
 #### TabGroup
@@ -1863,29 +1875,30 @@ Context `Navigator`, inside `Navigation`
 *Built, 2026-12-01 (M3), minimal:* the navigator replaces M2's room list
 in the left dock of the default layout. Its context is the set of the
 window's accounts, and it browses one of them at a time; the
-all-accounts item and the pinned tabs other than the first are proposed
-in D38 and not built. The account rail shows one marker per account of
-the window's profile, in the order the accounts were added, which is
-registry order. The space tabs are a pinned tab, "Rooms", for the
-browsed account's rooms that are not spaces and that no space's list
-holds, then one tab per top-level space it has joined, in the SDK's
-order. Which tabs there are, which rooms a tab lists and which tab stays
-when the account's spaces change are `kyubi-core` decisions
-(`kyubi_core::room_list`, RL-10 to RL-14, RL-16 and RL-17 in
-[verification.md §14](verification.md#14-room-list)), which the actor
-and the navigator call since 2026-12-05 (TODO.md, "The navigator's lists
-from the core"). Each tab's rooms come from one SDK room-list filter
-that the account's actor sets on the account's room list, a closure that
-converts each room into the core's `RoomFacts` (its key, whether the
-account has left it, by `room_facts`, and whether it is a space) and
-asks `tab_lists` whether the tab lists it. The actor converts the SDK's
-`SpaceFilter`s into the core's `SpaceList`s for it, a level-0 filter
-being a top-level space's list, and sets the filter again when the tab
-or the space graph changes. The navigator asks `nav_tabs` for its tabs
-over the spaces its tab strip shows, which the core's `strip_after`
-holds while the SDK replaces the list (RL-20). Nothing is requested from
-the server to browse. The core's rule lists a room unless the account
-has left it or is banned from it, so an invited room is listed
+all-accounts item is proposed in D38 and not built. The account rail
+shows one marker per account of the window's profile, in the order the
+accounts were added, which is registry order. The space tabs are a
+pinned tab, "Rooms", for the browsed account's rooms that are not spaces
+or direct chats and that no space's list holds, a pinned tab for its
+direct messages (D176, built 2026-12-21), then one tab per top-level
+space it has joined, in the SDK's order. Which tabs there are, which
+rooms a tab lists and which tab stays when the account's spaces change
+are `kyubi-core` decisions (`kyubi_core::room_list`, RL-10 to RL-14,
+RL-16 and RL-17 in [verification.md §14](verification.md#14-room-list)),
+which the actor and the navigator call since 2026-12-05 (TODO.md, "The
+navigator's lists from the core"). Each tab's rooms come from one SDK
+room-list filter that the account's actor sets on the account's room
+list, a closure that converts each room into the core's `RoomFacts` (its
+key, whether the account has left it, by `room_facts`, whether it is a
+space and whether it is a direct chat) and asks `tab_lists` whether the
+tab lists it. The actor converts the SDK's `SpaceFilter`s into the
+core's `SpaceList`s for it, a level-0 filter being a top-level space's
+list, and sets the filter again when the tab or the space graph changes.
+The navigator asks `nav_tabs` for its tabs over the spaces its tab strip
+shows, which the core's `strip_after` holds while the SDK replaces the
+list (RL-20). Nothing is requested from the server to browse. The core's
+rule lists a room unless the account has left it or is banned from it,
+so an invited room is listed
 ([Q137](open-questions.md#for-the-user)).
 Every entry carries the browsed account's marker and opens through that
 account alone. When a space browser leaves the space whose tab the
@@ -1909,17 +1922,25 @@ step `space_left_elsewhere` checks a space left from another device
 ([D91, D98](architecture.md#decision-records), living spec in
 [design/README.md](design/README.md#navigator-left-dock-d94)):* the
 accounts are a row of avatars along the top, the space tabs a column of
-avatars down the left (followed in D98 by a `+` button for creating or
-joining spaces and rooms, not yet built), and beside them the chosen
-tab's rooms are a tree.
+avatars down the left, the two pinned ones before them and a `+` that
+creates or joins after them (D177), and beside them the chosen tab's
+rooms are a tree.
 
 - **The tree** has the tab's plain rooms first, then its subspaces, each
   with its own rooms under it. A room stands under every unfolded
   subspace that holds it (D38), and a subspace in one place, so spaces
   that hold each other end. The rows are the core's
-  `kyubi_core::room_tree::tree_rows`, over the account's rooms and the
-  direct children of its spaces, which the actor sends from the store
-  (`AccountEvent::SpaceChildren`): nothing is asked of the server.
+  `kyubi_core::room_order::ordered_rows`, over the account's rooms and
+  the direct children of its spaces, which the actor sends from the
+  store (`AccountEvent::SpaceChildren`): nothing is asked of the server.
+- **The order** of the rooms is `navigator.sort`: by latest activity, by
+  name, or as each space orders them (D175, built 2026-12-21). The
+  button in the tree's head goes on to the next one.
+- **The rows** are `navigator.rows` (D175, built 2026-12-21): one line
+  for each room, or a larger picture with the room's latest message, cut
+  to fit, under its name. The button beside the last one changes them.
+  The snapshot's entries carry the line as `latest`, redacted like any
+  message.
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **The filter** field above the tree lists the tab's matching rooms
   flat, each once and from folded subspaces too, in the palette's order
@@ -1955,15 +1976,42 @@ tab's rooms are a tree.
 
 `space o r` opens or focuses the navigator (`workspace::OpenNavigator`),
 and `space n r` reveals the room in view in it, from any panel
-(`navigator::RevealFocused`). `navigator::Select {entry, under}` selects
-a row by its room's key, and by the subspace it stands under where it
-has several rows. Every selection move, on the rail, the space tabs and
-the room tree, is the core's `kyubi_core::navigator::move_selection`
-(NV-1 to NV-5, 2026-12-01): it stops at the ends without wrapping. The
-rail shows each account's avatar, the browsed one underlined and with no
-ring (D127; [Account identity markers](#account-identity-markers)); the
-tree's heading names the browsed account, so its entries carry no
-marker.
+(`navigator::RevealFocused`). From any panel too, `space n m` shows the
+direct messages (`navigator::ShowDirect`), `space n s` lists the rooms
+in the next order (`navigator::NextSort`), `space n v` changes the rows
+(`navigator::ToggleRows`) and `space n c` creates or joins
+(`navigator::OpenCreateJoin`). `navigator::SetSort {sort}` and
+`navigator::SetRows {rows}` name an order and the rows for a keymap.
+`navigator::Select {entry, under}` selects a row by its room's key, and
+by the subspace it stands under where it has several rows. Every
+selection move, on the rail, the space tabs and the room tree, is the
+core's `kyubi_core::navigator::move_selection` (NV-1 to NV-5,
+2026-12-01): it stops at the ends without wrapping. The rail shows each
+account's avatar, the browsed one underlined and with no ring (D127;
+[Account identity markers](#account-identity-markers)); the tree's
+heading names the browsed account, so its entries carry no marker.
+
+**Creating and joining** (D177, built 2026-12-21). The `+` after the
+last space opens a dialog in place of the tree, for the browsed account,
+which it names. It has three pages, each with one field: a new room, a
+new space, and an address, which is a room's, a space's or a user's, or
+a Matrix link. A new room is encrypted unless that is turned off; the
+dialog says that the name is not. An address goes the way of a link in a
+message (LA-8 to LA-10), and the button says whether it joins or starts
+a chat. Nothing is sent before the button is pressed. What was made or
+joined opens, if the dialog still has the keys, and the navigator shows
+it once the account lists it; otherwise the status line says that it is
+there. A failure is told in the dialog, which keeps what was typed.
+Browsing another account or space closes the dialog. Context
+`NavigatorDialog` in place of `Navigator`, and `CreateJoinField` around
+the field:
+
+| Keys in the dialog | Action | Not in text |
+|---|---|---|
+| `tab` / `shift-tab` | next / previous page (`create_join::NextPage`, `PrevPage`; `create_join::ShowPage {page}` names one) | |
+| `secondary-e` | turn a new room's encryption off, or on again (`create_join::ToggleEncryption`) | |
+| `enter` | create, join or start the chat (`create_join::Submit`) | |
+| `escape` | close the dialog; what was sent goes on (`create_join::Cancel`) | |
 
 #### SpaceBrowser
 
@@ -2108,21 +2156,51 @@ resolutions.
 
 #### LogViewer
 
-Context `LogViewer`. *Built, 2026-12-18 (D108):* `workspace::OpenLog`
-(`space o l`) opens the log viewer in the bottom dock, or focuses it
-where it is. Its keys and actions are listed in the
-[plan](plans/log-viewer.md#actions-and-keys-d25): `/` edits the query
-(`LogFilter > Input`, where `escape` clears it and `enter` keeps it),
-`1` to `5` set its level, `a` keeps the account of the panel focused
-before, `j`/`k` select, `v` starts a range, `y` and `shift-y` copy,
-`enter` shows the fields, `h`/`l` move among them, `r` reveals the
-values of the one under the cursor and `shift-r` hides them all, and
-`shift-l` opens the session's `log.filter` (`LogSessionFilter > Input`),
-`shift-x` resetting it. In the vim-like preset `f` and `shift-f` stay
-hint mode's. The rows are a `uniform_list` (`kyubi.panel.log.<p>.list`)
-whose items are labelled with the outline alone; a revealed value is
-drawn as text with no role, so neither the accessibility tree nor the
-snapshot's `log` model (protocol 29) holds it.
+Context `LogViewer`. `workspace::OpenLog` (`space o l`) opens the log
+viewer in the bottom dock, or focuses it where it is, and gives a dock
+that nobody has sized 16 lines
+([D108, D155](architecture.md#decision-records)). It is a table: one row
+a record, under a header of six columns, each a button that sorts by its
+column and reverses the sort on a second press.
+
+| Column | Shows | First press sorts |
+|---|---|---|
+| Time | local time to the millisecond | oldest first, by the order recorded |
+| Level | `error` to `trace`, coloured | most severe first |
+| Account | the account's user ID, or its `acct-id` tag once it is gone | A to Z, records of no account first |
+| Event | the event's name | A to Z |
+| Source | the module that emitted it | A to Z |
+| Details | the event's message, then its other fields and its spans' as `name=value`, in the clear; escaped as an identifier is where a value holds one | A to Z |
+
+Two rows a column does not tell apart stand in the order recorded. The
+opposite direction is the exact reverse of the first. The table opens
+sorted by time, oldest first, following the newest record. Only an order
+by time follows it: sorting by another column stops that, and
+`log::ToggleFollow` then goes back to time, oldest first. A selected
+record stays selected when the order changes, and a range ends there.
+
+| Keys | Action | Not in text |
+|---|---|---|
+| `j` / `down`, `k` / `up` | select the next / previous row | yes |
+| `g g`, `home` | select the first row | yes |
+| `shift-g`, `end` | follow the newest record, sorted by time, or stop | yes |
+| `v` | start or end a range (a `shift`-click takes in the rows up to it) | yes |
+| `secondary-a` | select every record shown | yes |
+| `s` / `shift-s` | sort by the next column / reverse the sort | yes |
+| `y` (`secondary-c` in `standard`) | copy the selected records as JSON Lines, unredacted | yes |
+| `shift-y` (`secondary-shift-c` in `standard`) | copy the selected records as JSON Lines, redacted | yes |
+| `enter` | show or hide the selected record's fields, one a line | yes |
+| `l` / `right`, `h` / `left` | the next / previous of those fields | yes |
+| `/` | edit the query; there `escape` clears it and `enter` keeps it | yes |
+| `1` … `5` | keep `error` … `trace` and above | yes |
+| `a` | keep the account of the panel focused before | yes |
+| `shift-l`, `shift-x` | set / reset the session's `log.filter` | yes |
+
+In the vim-like preset `f` and `shift-f` stay hint mode's. The rows are
+a `uniform_list` (`kyubi.panel.log.<p>.list`) whose items are labelled
+with the record's names and types alone; a value and an account's user
+ID are drawn as text with no role, so neither the accessibility tree nor
+the snapshot's `log` model holds one.
 
 #### RoomList
 
@@ -2708,11 +2786,14 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-shift-m` | everywhere, text too | open the room of the latest desktop notification (`notifications::Open`), until a notifications view is built |
 | `secondary-shift-o` | everywhere, text too | list the layouts in the palette (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
+| `secondary-shift-d` | everywhere, text too | show the direct messages, the strip's second tab (`navigator::ShowDirect`, D176) |
+| `secondary-n` | everywhere, text too | create or join a room or a space, or start a chat (`navigator::OpenCreateJoin`, D177) |
 | `secondary-1` … `secondary-8` | everywhere, text too | show the first to eighth space of the strip, the tab of rooms outside spaces not counted (`navigator::ShowNthSpace {space}`) |
 | `secondary-9` | everywhere, text too | show the strip's last space (`navigator::ShowLastSpace`) |
 | `secondary-shift-1` … `secondary-shift-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`) |
 | `secondary-t` | everywhere, text too | open a new-tab panel after the focused group's active tab (`workspace::NewTab`, D104, D112) |
 | `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`) |
+| `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | everywhere, text too | draw everything larger / smaller / at its usual size (`app::ZoomIn`, `ZoomOut`, `ResetZoom`; [Interface zoom](#interface-zoom)) |
 | `secondary-j` | everywhere, text too, and in hint mode, which starts again | hint mode over every element that can be pressed (`hint::Start`, [D122](architecture.md#decision-records)); a label finished with `shift` opens its target in a split where it can be |
 | `ctrl-tab` / `ctrl-shift-tab` | in a group | the next / previous tab |
 | `alt-left` / `alt-right` | outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
@@ -2722,16 +2803,16 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 
 *Built 2026-12-20* (`keymap.rs`, `kyubi_rows`;
 [D119](architecture.md#decision-records)). `secondary-f` waits for a
-search action, as D101 binds a key once its action exists, and
-`secondary-0` is kept free for resetting the zoom. `ctrl-tab` stays
-`ctrl` on macOS too, as browsers there have it, since `cmd-tab` is the
-system's application switcher. The dialogs' own `alt` keys (the
-attachment review's `alt-n`, the account form's `alt-h`, the removal
-dialog's `alt-r` and `alt-k`) are bound deeper and win inside their
-dialogs. `alt-left` and `alt-right` are kept outside text, where they do
-not move by word; D119 does not name them. The composer's planned
-`secondary-shift-a` for send as collides with the account manager's
-chord here ([Q395](open-questions.md#for-the-user)).
+search action, as D101 binds a key once its action exists. `secondary-0`
+was kept free for resetting the zoom, which it does since 2026-12-21
+(D170). `ctrl-tab` stays `ctrl` on macOS too, as browsers there have it,
+since `cmd-tab` is the system's application switcher. The dialogs' own
+`alt` keys (the attachment review's `alt-n`, the account form's `alt-h`,
+the removal dialog's `alt-r` and `alt-k`) are bound deeper and win
+inside their dialogs. `alt-left` and `alt-right` are kept outside text,
+where they do not move by word; D119 does not name them. The composer's
+planned `secondary-shift-a` for send as collides with the account
+manager's chord here ([Q395](open-questions.md#for-the-user)).
 
 Never `ctrl` with `alt` on Windows or Linux, where `AltGr` is `ctrl-alt`
 (Windows) and such a chord takes a character (`@`, `{`, `ł`) from the
@@ -3948,6 +4029,28 @@ window under a light native title bar.
   decorations, which follow the desktop theme, where the compositor does
   not support them.
 
+### Interface zoom
+
+*Built 2026-12-21* ([D170](architecture.md#decision-records)).
+`appearance.zoom` is a percentage from 50 to 300. The window's text size
+is 16 logical pixels times it, and text, icons, avatars, spacing, rows,
+docks and the frame are measured in that text size, so they grow and
+shrink together. One-pixel lines stay one pixel. The display's own scale
+factor applies on top.
+
+- `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
+  70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
+  to the next smaller, and `secondary-0` to 100. The status line names
+  the new zoom, or says that it is the largest or smallest already.
+- A press is written to the window's profile, so it lasts, and holds
+  over a zoom in the application's settings. While a policy or a command
+  line flag holds the zoom, a press changes and writes nothing, and the
+  status line says what holds it.
+- Pictures are resized for the exact device pixels they cover at each
+  zoom, window size and display scale (D143), so they stay smooth.
+- The timeline keeps its place: its rows are measured again at the new
+  size.
+
 ### Theme files and tokens
 
 **Proposed.** A kyubi theme is a set of semantic tokens for one mode.
@@ -4319,8 +4422,13 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   context, so the same room through two accounts gets two IDs; its rail
   markers are `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the
   account's place on the rail, and its tabs
-  `kyubi.panel.navigator.<p>.tab.outside` and `.tab.<k>`, with `<k>` the
-  space's interned key. The space browser (built M6, 2026-12-03) is
+  `kyubi.panel.navigator.<p>.tab.outside`, `.tab.direct` and `.tab.<k>`,
+  with `<k>` the space's interned key. The buttons of its tree's head
+  are `.sort` and `.rows`, and the dialog that creates or joins is
+  `.create_join`, with `.open` (the `+`), `.page.room`, `.page.space`
+  and `.page.address`, its fields `.name` and `.address`, and
+  `.encrypted`, `.submit`, `.cancel`, `.sending` and `.problem`
+  (2026-12-21). The space browser (built M6, 2026-12-03) is
   `kyubi.panel.space_browser.<p>`; its children are `.entry.<k>`, with
   `<k>` the interned (account, room) context as in the navigator, its
   join question `.confirm` and its paging state `.paging`; since
@@ -4455,8 +4563,9 @@ above, with the gaps listed below. The roles in use:
   `tab_group::ActivatePanel { panel }`, which focuses the panel's group
   and makes it the active tab, and then the action that selects the
   element: `navigator::BrowseAccount`, `navigator::ShowTab { tab }`
-  (`outside` or the space's key), `navigator::Select { entry }`,
-  `timeline::SelectRow { row }`, `settings_editor::Select { key }` or
+  (`outside`, `direct` or the space's key),
+  `navigator::Select { entry }`, `timeline::SelectRow { row }`,
+  `settings_editor::Select { key }` or
   `settings_editor::SetTarget { scope }`. Their arguments are the keys
   the elements' IDs carry. The new ones have no default binding, as
   `settings_editor::Select` has none; `kyubi-ctl do` and the OS tree
