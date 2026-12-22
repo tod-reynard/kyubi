@@ -794,21 +794,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       colour face and one with text presentation from the text face.
       Done when it runs in every `kyubi-ui` run on each OS.
 
-- [ ] Emoji in text drawn as plain strings
-      ([D133](docs/architecture.md#decision-records)). Since 2026-12-21
-      message bodies (rich and plain, B94), quoted replies, pinned
-      entries, reaction keys (also the feature API's
-      `RowKit::reaction_row`), the reaction picker, sender names and the
-      names drawn through `id_draw::styled` (the navigator's rows and
-      tooltips among them) take the emoji face. Text handed to a `div`
-      as a plain string does not: room and space names in tabs and
-      headers, the status line, notices, the member list's names where
-      they are not drawn through `id_draw`, and row heads' marks. A
-      sender name's measured width (`head_line::Shaped`) is shaped in
-      the text face, so a name with emoji may be cut a little early.
-      Done when every site that draws text a user or a server wrote goes
-      through `kyubi_ui::emoji`, and a view test per kind of site shows
-      an emoji run.
+- [ ] Emoji where text is measured or typed
+      ([D133](docs/architecture.md#decision-records)). Since 2026-12-22
+      every site found that draws text a user or a server wrote takes
+      the chosen emoji face (B94, B165), and a view test covers a room's
+      timeline, header and replies. Two places remain. A composer and
+      the other input fields draw emoji in the system's face while they
+      are typed. A sender name's measured width (`head_line::Shaped`) is
+      shaped in the text face, so a name with emoji may be cut a little
+      early. Done when both use the chosen face, and a view test shows
+      an emoji run in each other kind of site: tabs, the member list,
+      the thread list, the pickers and invites.
 
 - [ ] The rest of Suzuri's window
   ([design-language.md](docs/design-language.md#what-the-spec-shows-and-the-app-does-not),

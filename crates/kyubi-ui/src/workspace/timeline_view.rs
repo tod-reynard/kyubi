@@ -46,6 +46,7 @@ use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
 use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
+use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_TEXT};
 use crate::module_rows;
 use crate::theme::{RADIUS_CONTROL, scaled};
 
@@ -429,7 +430,7 @@ impl Workspace {
                         entry.and(self.identity(Element::TitleBarName, face.seed)),
                         gpui::Styled::text_color,
                     )
-                    .child(room_name.to_owned()),
+                    .child(crate::emoji::text(room_name.to_owned())),
             )
             .children(self.crypto_marks(account, format!("timeline-header-{p}-crypto")));
         // One line high: a topic with no room for a few words wraps out of
@@ -446,7 +447,13 @@ impl Workspace {
             .line_height(scaled(18.))
             .text_color(t.text_muted)
             .child(div().h_full().w(px(1.)))
-            .children(topic.map(|topic| div().flex_1().min_w(scaled(90.)).truncate().child(topic)));
+            .children(topic.map(|topic| {
+                div()
+                    .flex_1()
+                    .min_w(scaled(90.))
+                    .truncate()
+                    .child(crate::emoji::text(topic))
+            }));
         div()
             .relative()
             .flex_none()
@@ -1519,7 +1526,7 @@ impl Workspace {
                             self.identity(Element::TimelineNames, reply.face.seed)
                                 .unwrap_or(t.text),
                         )
-                        .child(reply.sender_name.clone()),
+                        .child(crate::emoji::text(reply.sender_name.clone())),
                 )
             })
             .child(
@@ -1566,15 +1573,15 @@ impl Workspace {
                 )
                 .cursor_pointer()
                 .h(scaled(21.))
-                .px(scaled(8.))
+                .px(scaled(8. - REACTION_PAD))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(scaled(5.))
+                .gap(scaled(5. - REACTION_PAD))
                 .rounded_full()
                 .border_1()
-                .text_size(scaled(11.))
-                .line_height(relative(1.))
+                .text_size(scaled(REACTION_TEXT))
+                .line_height(relative(REACTION_LINE))
                 .map(|d| {
                     if own {
                         d.border_color(t.accent).bg(t.mention_highlight)
@@ -1588,6 +1595,7 @@ impl Workspace {
                 .child(
                     div()
                         .max_w(scaled(160.))
+                        .px(scaled(REACTION_PAD))
                         .truncate()
                         .child(crate::emoji::reaction_key(key.clone())),
                 )

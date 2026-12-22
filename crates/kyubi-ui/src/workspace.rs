@@ -167,8 +167,8 @@ mod verification_tests;
 mod view_tests;
 #[cfg(test)]
 mod walk_tests;
-pub(crate) mod window_geometry;
 mod window_buttons;
+pub(crate) mod window_geometry;
 mod window_place;
 mod zoom;
 #[cfg(test)]

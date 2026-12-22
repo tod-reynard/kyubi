@@ -80,7 +80,7 @@ found is answered under I or V, which would have come before it.
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 5: B82, B83, B85, B86, B121 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
-| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one; a sequence with text presentation is drawn in the text face | 2: B89, B94 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 5: B89, B94, B165, B166, B168 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 1: B95 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 
@@ -3035,3 +3035,74 @@ found is answered under I or V, which would have come before it.
   and `nothing_defines_a_link_by_reference`.
 - **Fixed by**: this entry's commit: the places come from the parser's
   tree, and the colours ask whether the message goes out formatted.
+
+### B165. 2026-12-22, names over quoted replies and other plain text ignore the emoji setting
+
+- **Found by**: the owner using the app, for the names over replies;
+  reading every site that draws text, for the rest.
+- **Where**: `kyubi-ui`, unverified shell: about forty sites that hand a
+  `div` a text as a plain string, among them the name over a reply's
+  quote, room and space names in tabs and headers, topics, thread rows,
+  the member list, pickers, invites, polls and the log view.
+- **What goes wrong**: an emoji in such a text is drawn in the text
+  face's own symbol or the system's emoji face, whatever
+  `appearance.emoji` says.
+- **Since**: 6778612 (D133), which left them as a `TODO.md` item.
+- **Would have caught it first**: the Unicode corpus
+  ([V](#checks-the-entries-call-for)) through every kind of site that
+  draws text a user or a server wrote. It does not exist.
+- **Regression test**:
+  `view_tests::timeline_look::every_written_text_of_a_room_is_drawn_with_the_chosen_emoji`,
+  for a room's timeline, header and replies; none for the other sites.
+- **Fixed by**: this entry's commit.
+
+### B166. 2026-12-22, some flags and keycaps are drawn as other emoji on Windows
+
+- **Found by**: an agent looking at a black flag in the owner's picture
+  of reactions, then a probe of DirectWrite on CI.
+- **Where**: `kyubi-ui`'s bundled fonts and `emoji`, unverified shell,
+  with gpui's Windows text system.
+- **What goes wrong**: DirectWrite drops tag characters and `U+FE0F`
+  before it applies a font's ligatures. The flags of England, Scotland
+  and Wales are drawn as a black flag in every setting, and in OpenMoji
+  the rainbow and pirate flags, keycaps and other sequences spelled with
+  `U+FE0F` come apart into their parts.
+- **Since**: 6778612 (D133).
+- **Would have caught it first**: the Unicode corpus
+  ([V](#checks-the-entries-call-for)) on Windows, judged by one glyph a
+  sequence. It does not exist.
+- **Regression test**: `an_emoji_sequence_is_drawn_as_one_glyph` in
+  `crates/kyubi/tests/faces.rs`, on Windows, and
+  `emoji::tests::a_flag_spelled_in_tags_keeps_its_place`.
+- **Fixed by**: this entry's commit (D211).
+
+### B167. 2026-12-22, emoji nearly touch in Twemoji
+
+- **Found by**: the owner using the app.
+- **Where**: `Twemoji.ttf`, as `scripts/build-twemoji-font.sh` built it.
+- **What goes wrong**: 0.07 em stands between two emoji, about a pixel
+  in a message, and as little between an emoji and a word.
+- **Since**: 6778612 (D133).
+- **Would have caught it first**: none; how much room looks right is
+  judged by eye.
+- **Regression test**: none for the look.
+  `assets::tests::no_emoji_is_cut_in_a_reaction` keeps every glyph's ink
+  inside its advance and a pixel.
+- **Fixed by**: this entry's commit (D211).
+
+### B168. 2026-12-22, reactions cut off the top and bottom of an emoji
+
+- **Found by**: the owner using the app.
+- **Where**: `kyubi-ui::workspace::timeline_view`, unverified shell.
+- **What goes wrong**: a reaction's key stands in a box that cuts what
+  is too long, as high as its text size, 11 px. An emoji of that size is
+  taller in Twemoji and in Segoe UI Emoji, and loses its top and bottom
+  edge. OpenMoji's tallest glyphs are cut too, though most have room.
+- **Since**: not looked up.
+- **Would have caught it first**: a pixel comparison of every emoji
+  drawn in each box that clips with the same emoji drawn freely, the
+  Unicode corpus ([V](#checks-the-entries-call-for)) judged by "no ink
+  is lost". It does not exist.
+- **Regression test**: `assets::tests::no_emoji_is_cut_in_a_reaction`,
+  over every glyph of both bundled faces.
+- **Fixed by**: this entry's commit (D211).
