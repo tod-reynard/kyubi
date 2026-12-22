@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Merge the project's records when both sides only added to them (D221, D223, D224; `just merge-records`).
+"""Merge the project's records when both sides only added to them (D221 to D225; `just merge-records`).
 
     git merge origin/master    (stops on a conflict)
     just merge-records         (settles what it can, and stages it)
@@ -18,7 +18,9 @@ conflict alone. In the documents of RECORDS:
 - both sides added rows to a table or items to a list, one line each: both are
   kept, by their numbers where each has one;
 - each side took out whole entries that the other left as they were, such as
-  the open items of TODO.md that each finished: all of them go (D224).
+  the open items of TODO.md that each finished: all of them go (D224);
+- each side changed other rows of a table, whose first cells stay: each row is
+  as the side that changed it has it (D225).
 
 In LISTS, documents that list the verified components or the actions in
 sentences and tables, in rows of a record's table, and in the comments of Rust
@@ -74,7 +76,7 @@ BUGS = re.compile(r"\| (\d+): (B\d+(?:, B\d+)*) \|")
 # number if it has one.
 LINE = re.compile(r"(\| |\s*- )(?:\[?(\d+)[. ])?")
 # What starts each line of a comment in Rust, or of a paragraph in Markdown.
-PROSE = {".rs": re.compile(r"\s*//[/!]? "), ".md": re.compile(r" *(?![ |#>+*-]|```|\d+\. )")}
+PROSE = {".rs": re.compile(r"\s*//[/!]? "), ".md": re.compile(r" *(?![ |#>]|[+*-] |```|\d+\. )")}
 # A line that is nothing but an import, or a part of one.
 IMPORT = re.compile(r"\s*(?:pub(?:\([a-z]+\))? )?use [\w:{}*, ]+;?|\s+(?:\w[\w{}*, ]*(?:::)?)+,?|\};")
 WIDTH = {".rs": 80, ".md": 72}
@@ -179,6 +181,13 @@ def listed(hunk: re.Match[str]) -> str:
     """Words both sides added to a sentence at one place. It may have ended
     there, or its list with "and"."""
     mine, before, other = (hunk[n].split() for n in (1, 2, 3))
+    if len(before) == 2 and before[1] == "and" and mine and other:
+        # "x and z" became "x, y and z" on one side. On the other, whose list
+        # got a new end, it became "x, z".
+        short, long = sorted((mine, other), key=len)
+        if short != [f"{before[0]},"] or long[0] != short[0] or long[-1] != "and" or len(long) < 3:
+            raise Unsettled("words both sides changed")
+        mine, before, other = [*long[:-2], f"{long[-2]},"], [], []
     if before:
         # "x." became "x, y." or "x and y." on both sides.
         last = before[-1]
@@ -231,7 +240,13 @@ def words(ours: str, base: str, theirs: str, kind: str) -> str:
 
 
 def cells(ours: str, base: str, theirs: str) -> str:
-    """Rows of a table to which both sides added words, or rows beside them."""
+    """Rows of a table of which each side changed others, or to which both
+    added words, or rows beside them."""
+    sides = [text.splitlines(keepends=True) for text in (ours, base, theirs)]
+    if len(sides[1]) > 1 and all([row.split("|")[1] for row in side] == [row.split("|")[1] for row in sides[1]]
+                                 for side in sides):
+        return "".join(other if mine == before else mine if other == before else cells(mine, before, other)
+                       for mine, before, other in zip(*sides))
     adds(base, ours, theirs)
     sides = ["".join(f"{json.dumps(part)}\n" for part in re.findall(r"\S+|\s+", text)).encode()
              for text in (ours, base, theirs)]
