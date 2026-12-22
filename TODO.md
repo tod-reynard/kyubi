@@ -1415,6 +1415,71 @@ What M6 built is under Done. What is left of the rules in
       misreadings and slips the ledger entry plans. Done when the
       mutation pass has run with each survivor fixed or explained.
 
+- [ ] Image previews, component 82 (PI-1 to PI-9;
+      [verification.md §82](docs/verification.md#82-image-previews)).
+      `kyubi-core::egress`'s `preview_fetch`, `preview_limit` and
+      `preview_over` were specified on 2026-12-21, audited twice by the
+      verus-auditor ([D89](docs/architecture.md#decision-records)), and
+      proved on 2026-12-22 (ledger entry "Image previews, verified").
+      The rule for a sender's thumbnail over 8 MiB was changed and
+      frozen again, audited and proved the same day (ledger entry "Image
+      previews, a large thumbnail comes first on a click, verified").
+      The actor asks the three functions beside `media_loads` since
+      2026-12-22 (`kyubi-matrix`'s `account/previews.rs`,
+      [D190](docs/architecture.md#decision-records)). Left: the
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The limits wait
+      for [Q355](docs/open-questions.md#for-the-user). Done when the
+      mutation pass has run with each survivor fixed or explained.
+
+- [ ] Declare the size and dimensions of the images kyubi sends.
+      `kyubi-matrix`'s `account/attachments.rs` passes no
+      `AttachmentConfig::info`, so matrix-sdk 0.20.1 writes an
+      `ImageInfo` with the MIME type alone (read 2026-12-21): the
+      receiver reserves no box for the image, and cannot tell a small
+      image from one too large to load unasked
+      ([verification.md §82](docs/verification.md#82-image-previews),
+      PI-3). Set `info.size`, `info.w` and `info.h` from the bytes that
+      are sent, after stripping and re-encoding; all three are ordinary
+      fields of the specification, so none names kyubi
+      ([D23](docs/architecture.md#decision-records)). Done when a test
+      reads the three from a sent image's event and they are those of
+      the uploaded file.
+
+- [ ] What the review of the image previews left (`shell-reviewer`,
+      2026-12-22; [D190](docs/architecture.md#decision-records)). The
+      tile of an image that was fetched and found too large still says
+      the size its sender declared, not the measured one: hand the
+      measured one to the window with the answer. And `kyubi-ui`'s
+      `workspace/previews.rs` decides over plain data which answer
+      replaces which, what a new sync asks again and what a click may
+      ask for (`answered`, `ask_again`, `insist`), as `avatars.rs` does:
+      D15 puts such rules in `kyubi-core`. Done when the tile says the
+      measured size, and both windows' rules are a verified step or an
+      exception class covers them.
+
+- [ ] The image preview's property test (PI-1 to PI-6, PI-8 and PI-9;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-matrix`, written from
+      plans/media.md and section 82's properties in prose without
+      reading `egress::preview`'s specification functions: every
+      combination of a pending upload or not, an encrypted image or not,
+      each kind of thumbnail, a click or not, and each size (undeclared,
+      0, 1, each limit and one byte either side of it, the largest
+      `u64`) for the image and for the thumbnail, the inputs built
+      through a `match` with no wildcard; and for each answer, the limit
+      of its body and what a body of each of those lengths over it
+      leaves, with a clicked preview never waiting for a click, and no
+      preview waiting for a click that would refuse the same body.
+      `tests/preview_rules.rs` holds such a test since 2026-12-22, which
+      fails on the frozen spec's stubs and passes on the proved bodies,
+      but the verus-prover wrote it, having read the specification
+      functions. Its expected values are of the rule before the second
+      freeze of 2026-12-22. Left: a second check by neither Verus role,
+      of the rule as it is now: that test rewritten, or checked against
+      the plan and section 82's prose. Done when that is recorded in the
+      test's header, its row in verification.md and the ledger.
+
 - [ ] The emoji presentation's property test (EP-1 to EP-6 and EP-8;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), in `kyubi-ui`, written from D133 and
@@ -10491,14 +10556,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       lock teardown, and opaque SQLite files on disk.
 
 - [ ] Images in the timeline, at least as previews (the owner,
-      2026-12-18). No media but avatars is fetched yet; the item
-      "Previews and media ask the core first" gates every fetch on
-      `media_loads`. Intended outcome: an image message shows a
-      thumbnail (decoded off the UI thread, passed to `img()` as bytes,
-      never a URL), held back as `privacy.media.autoload` and Q160 say,
-      opening in the media viewer (`timeline::OpenPrimary`). Done when a
-      view test shows a test image's thumbnail, and its placeholder when
-      loads are off.
+      2026-12-18). *Previews built 2026-12-22*
+      ([D190](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#image-previews)): an
+      image message shows its thumbnail, or a tile that says why not,
+      with `privacy.media.autoload` and Q160 asked through
+      `media_loads`; tested by `kyubi-ui`'s `view_tests/previews.rs` and
+      `kyubi-matrix`'s `tests/previews.rs`. Left: opening an image in
+      the media viewer (`timeline::OpenPrimary`), images in rows only
+      the key pool could decrypt (their rows carry no source), a click
+      on the tile in thread and event panels, and animation. Done when
+      the viewer opens a test image and each of the others is built or
+      ruled out.
 
 - [ ] Write the media design (the owner, 2026-12-18) as a design
       document, raising Q-numbers for what it cannot settle (first step

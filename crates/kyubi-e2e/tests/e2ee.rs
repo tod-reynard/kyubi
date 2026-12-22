@@ -265,6 +265,7 @@ impl Account {
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)
             | AccountEvent::Avatar { .. }
+            | AccountEvent::Preview { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Focused(_)

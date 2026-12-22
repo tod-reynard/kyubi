@@ -23042,10 +23042,10 @@ makes it: `kyubi-core::egress::preview_fetch`, `preview_limit` and
 twice by the verus-auditor and frozen the same day (ledger entry "Image
 previews, not verified"), and proved on 2026-12-22 (ledger entry "Image
 previews, verified"). The rule for a sender's thumbnail over the auto
-limit was changed and frozen again later that day, after two more
-audits, and is **not proved yet** (ledger entry "Image previews, a large
-thumbnail comes first on a click, not verified"). The missing numbers
-below 82 belong to other branches.
+limit was changed after two more audits, frozen again, audited and
+proved later that day (ledger entry "Image previews, a large thumbnail
+comes first on a click, verified"). The missing numbers below 82 belong
+to other branches.
 
 It does not decide whether a preview loads without a click. That stays
 `media_loads`'s decision ([Previews and media](#previews-and-media),
@@ -23116,9 +23116,9 @@ lemmas in values, and no rule.
   passes it from then on in place of what the event declares, so that
   nothing is downloaded again only to be refused again. The
   *declared size* of an image in the properties below is the value
-  passed. A thumbnail's body is not remembered this way: `size` is the
-  image's alone, and a thumbnail's own `size` stays what the event
-  declares.
+  passed. The length of a sender's thumbnail that was refused for its
+  size is remembered in the same way, and passed as the thumbnail's own
+  `size`, never as the image's.
 - The body `preview_limit` is compared with is what
   `Media::get_media_content` returns, decrypted. The actor calls it with
   the very source the answer names: the image's for the homeserver's
@@ -23300,12 +23300,13 @@ about one that is.
   the measured length, `NeedsClick`, and fetches the thumbnail on a
   click. Only a sender who states a false size gets this, so
   `preview_over` keeps its arguments.
-- The length of a refused thumbnail is not remembered, so the shell
-  downloads that thumbnail again each time it asks anew without a click.
-  A shell that passed it as the thumbnail's `size` would spare that
-  download, except that beside an image known to be within the auto
-  limit, or for a thumbnail over the click limit, the answer would
-  become the image itself, against the last reading below.
+- The measured length of a refused thumbnail counts over the declared
+  one too, so the next ask is answered as if it had been declared: a
+  thumbnail within the click limit waits for a click with no fetch, or
+  gives way to an image known to be within the auto limit; and one over
+  the click limit counts as none, so that the image itself is considered
+  next, one of undeclared size also without a click. `preview_over`,
+  which is told of neither, answers for the body at hand only.
 - A pending upload's own thumbnail is not used, since the image itself
   is as near. A body over the click limit is too large, though it is
   already in the store, so that the decoder is held to one bound.
@@ -23324,11 +23325,10 @@ about one that is.
   thumbnail, since only the image itself is too large.
 - A size of exactly a limit is within it, and a declared size of 0 is a
   known size.
-- When a fetch fails, or its body is over the limit, no other file takes
-  its place: `preview_fetch` is not told of it. An image whose encrypted
-  thumbnail is broken or larger than it was declared has no preview,
-  also on a click. The media viewer, which fetches the image itself, is
-  the way to see it.
+- When a fetch fails, no other file takes its place: `preview_fetch` is
+  not told of it. An image whose encrypted thumbnail is broken has no
+  preview, also on a click. The media viewer, which fetches the image
+  itself, is the way to see it.
 
 **Not proved.** That the shell asks `media_loads` too, about the right
 server and with the same `clicked`, refuses a body over the limit, and
@@ -23336,10 +23336,11 @@ calls `preview_limit` and `preview_over` with the answer, the click and
 the body of the same preview. That a fetch succeeds: on a slow route it
 times out. That it sets `pending` for nothing but the account's own
 local echo. That it passes as `size` the length it measured of a refused
-image body in place of `info.size`, and never a thumbnail's or another
-image's. That the declared sizes are true. That the download stops at
-the limit: it does not, see *What the shell supplies*. What the decoder
-does with a body within the limit (`image::Limits`, Q355).
+image body in place of `info.size`, as the thumbnail's `size` that of a
+refused thumbnail, and never the one for the other or another image's.
+That the declared sizes are true. That the download stops at the limit:
+it does not, see *What the shell supplies*. What the decoder does with a
+body within the limit (`image::Limits`, Q355).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

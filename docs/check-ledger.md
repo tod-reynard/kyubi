@@ -3162,6 +3162,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: this entry's commit counts two pinned tabs and looks
   for the direct room on its own.
+
+### 2026-12-22, two tests after the image previews, wrong check
+
+- **Check**: `cargo nextest` over the seven crates the change touches,
+  through `on-ci.yml` on Linux, run 50936797286: 1,192 of 1,194 passed.
+- **Change under test**: the image previews (D190) merged with the image
+  branch (D143).
+- **What failed**: `golden_tests::a_timeline_panel_is_pinned`, whose
+  snapshot lacked the new field `image`; and
+  `sized::tests::a_large_photo_is_shrunk_to_its_side`, which asked for
+  one even tone of lines averaged five columns at a time, where a square
+  holds two or three dark ones.
+- **Cause**: the snapshot had not been written again, and the test's
+  numbers were wrong. Neither had been run before the push.
+- **Bug**: none.
+- **Follow-up**: the snapshot holds the field; the shrink now averages
+  whole squares down to less than twice the target, and the test's photo
+  is averaged over an even count of lines.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, clippy of the log table's sort, slip
@@ -3284,4 +3302,56 @@ Backfilled on 2026-12-19 (issue 2).
   lines, which made the lint apply; it was not run again after.
 - **Bug**: none.
 - **Follow-up**: the semicolon, in the next commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a preview test and two layouts of the image previews
+
+- **Check**: `cargo test -p kyubi-matrix --test it preview` in a cloud
+  session; and `just lint` in `check.yml`, runs 51011023056 on
+  `878f1dc1` and 51013564774 on `9aab3e03`.
+- **Change under test**: a large thumbnail comes first on a click (PI-2
+  to PI-6 and PI-9).
+- **What failed**: the new test
+  `a_thumbnail_that_proves_large_is_not_fetched_again_unasked` got no
+  answer to its second ask in 20 s; and verusfmt's layout of
+  `preview.rs`, twice.
+- **Cause**: an ask made just as the one before was answered was taken
+  for that one; and verusfmt is not in the cloud container, so its
+  layout was guessed.
+- **Bug**: B141.
+- **Follow-up**: fixed in the commit that adds this entry, and the
+  layout in `ba97ed87` and `e666f51f`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a walk test when two run in one process
+
+- **Check**: `cargo test -p kyubi-ui --lib` in a cloud session, on the
+  image previews merged with the zoom branch.
+- **Change under test**: none of the walk's.
+- **What failed**: `walk_tests::a_press_outside_the_palette_closes_it`
+  could not make its settings directory. It passed three times alone.
+- **Cause**: the directory is named by the process and the case, so two
+  walk tests with one case number share it when `cargo test` runs them
+  in one process, and one removes it while the other makes it.
+  `nextest`, which CI and `just test` run, gives each test a process.
+- **Bug**: none.
+- **Follow-up**: none; run these tests through `nextest`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the inventory of sanctioned sites, slip
+
+- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site` and
+  `inventory::no_upload_path_lacks_the_attachment_permit`, tests of
+  `kyubi-e2e`; CI run 51038299955, job 157579896640, on the landing
+  commit `a6cf3951`.
+- **Change under test**: the image previews (D190).
+- **What failed**: `crates/kyubi-matrix/tests/previews.rs` sent an
+  attachment with the SDK's own method under a lint exception that is no
+  sanctioned site.
+- **Cause**: the test queued its image past the one upload that takes an
+  `AttachmentPermit`. The branch's test runs left `kyubi-e2e` out, so
+  the landing was the first to look.
+- **Bug**: none; the shipped code has the one upload.
+- **Follow-up**: the test sends through `attachments::upload` under both
+  permits, in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
