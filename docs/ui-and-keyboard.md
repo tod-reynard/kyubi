@@ -43,6 +43,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 - [Keymap files, feature bindings and conflicts](#keymap-files-feature-bindings-and-conflicts)
 - [The timeline](#the-timeline)
 - [The composer](#the-composer)
+- [The status bar](#the-status-bar)
 - [Themes and appearance](#themes-and-appearance)
 - [Accessibility](#accessibility)
 - [Testing](#testing)
@@ -3271,6 +3272,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
+| The status bar | hide or show the keys, the accounts; keep messages; hide the bar |
 | A member | open direct chat, verify |
 
 - **An entry is a named action** with its key beside it, which a key or
@@ -4261,6 +4263,49 @@ handling, and stable accessibility IDs.
   composer has changed the draft, and a write into a composing input
   drops its composition.
 
+## The status bar
+
+**Decided** ([D420](architecture.md#decision-records)); the timings, the
+count of accounts and what is said when are **proposed** there. Drawn by
+`kyubi-ui`'s `workspace/status_bar.rs`; its rules are
+`kyubi_core::status_bar`
+([verification.md §109](verification.md#109-the-status-bar)).
+
+The bar is the strip at the window's foot. "The status line" in these
+documents is the message in it, the text an action leaves.
+
+| Part | Shows | A click | Key |
+|---|---|---|---|
+| View | the focused view's name in the accent | opens the panel's menu | `context_menu::Open` |
+| Place | the room and the account that acts in it | shows the room in the room list | `navigator::RevealFocused` |
+| Message, in the place's and the keys' stead | what the last action said, with an icon when it was refused or failed | dismisses it | `status_bar::Dismiss`, in the palette |
+| Keys | up to three keys that lead on from where the keyboard is, and the word for each | does what the key does | the key |
+| Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
+| Accounts | each account's avatar; its route once one account's is not direct; its state while it does not sync | opens the account's menu | `workspace::OpenAccountManager` |
+
+- **How long a message stays.** 60 ms for each character, at least 6 s
+  and at most 20 s. The time runs while the window is active and starts
+  again when it becomes active. A failure has no time limit, and neither
+  has any message with `appearance.status_bar.keep_messages`. A message
+  that leaves uncovers the notice it stood before, whose own time then
+  starts. The next action that succeeds still clears it at once, as
+  before.
+- **Which keys.** Those of the place the keyboard is in: `write` and
+  `reply` (with a message selected) on a timeline's rows, `send` and
+  `messages` in a composer, `open` and `filter` in the navigator, and
+  `hints` everywhere. An action no key reaches there is left out.
+- **An account's words.** Connecting, waiting for Tor and paused are
+  muted. Offline, sync error, locked, unsupported server, sign in again,
+  signed out and stopped are in the warning colour. Nobody needs a
+  colour to tell: a syncing account has no word but its route.
+- **A right click** on the bar offers to hide the keys, the accounts or
+  the bar, and to keep messages until they are dismissed. The same are
+  palette entries (`status_bar::Toggle`) and settings
+  (`appearance.status_bar.{shown,keys,accounts,keep_messages}`).
+- **In a narrow window** the keys go first, whole ones at a time, then
+  the user ID is cut, then the room's name. The view, "Do not disturb"
+  and the accounts stay.
+
 ## Themes and appearance
 
 R3: light and dark themes, following the system by default.
@@ -5046,9 +5091,10 @@ and the time, which answers what to say and when to ask again
 ([verification.md §34](verification.md#34-announcements), AN-1 to AN-8).
 The element is built (2026-12-05, `kyubi-ui`'s
 `workspace/announcer.rs`): a `Status` node with `accessibility_id`
-`kyubi.announcer` in the status line, stepped on each new message from
-someone else in a loaded timeline, on every focus move and at the wake
-time the core names.
+`kyubi.announcer` in the status bar, where it takes no room and draws
+nothing (D420), stepped on each new message from someone else in a
+loaded timeline, on every focus move and at the wake time the core
+names.
 
 ## Testing
 

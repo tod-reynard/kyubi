@@ -5829,3 +5829,67 @@ adds to D133's setting and faces; the rest of D133 and D211 stands.
 Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
+
+### D420. The status bar says where you are, what just happened and how each account is, and every part of it can be clicked (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for work on the status bar, by the design
+mockup ([design/mockups/workspace.html](design/mockups/workspace.html))
+and by what the status bars of VS Code and Zed do. Until then a message
+stayed until the next successful edit, a refusal long after its cause
+was gone; the bar was text that took no click; it named the region and
+the account's whole user ID in one string; and it said `direct` for
+every account and drew internal names such as `soft_logged_out`.
+
+- **Two ends**, as in both editors. At the left what belongs to the
+  focused panel: its view's name in the accent, then the room and the
+  account that acts there, then up to three keys that lead on. At the
+  right what belongs to the whole window: "Do not disturb" while it is
+  on, and the accounts.
+- **A message takes the room and the keys' place, then leaves**
+  (**proposed**). How long it stays grows with its length, from 6 to 20
+  seconds, counted while the window is the active one, so that nobody
+  misses what was said while they were elsewhere. What failed stays
+  until it is dismissed or something else is said. A press on a message
+  dismisses it, and so does `status_bar::Dismiss`. A refusal and a
+  failure carry an icon, so that colour is not all that tells them
+  apart. `appearance.status_bar.keep_messages` turns the time limit off
+  (WCAG 2.2, SC 2.2.1).
+- **Quiet when all is well.** An account that syncs is its avatar alone.
+  How accounts reach their homeservers is said for all of them once one
+  of them goes another way than directly (**proposed**): "direct" under
+  each of three direct accounts tells nobody anything, and beside one on
+  Tor it matters. An account that does not sync says so in plain words,
+  in the warning colour when it needs the user. At most six are drawn,
+  and those that do not sync are never the ones left out (**proposed**);
+  a count stands for the rest and opens the accounts.
+- **Everything in it is a button** (D25, D200). The view's name opens
+  its panel's menu, the room is shown in the room list, a key does what
+  it names, "Do not disturb" ends, an account opens its menu. Each has a
+  tooltip with its key, and hint mode labels it.
+- **A right click hides parts**, as in VS Code and Zed: the keys, the
+  accounts, or the whole bar, each a setting under
+  `appearance.status_bar` and an entry of the palette. A hidden bar is
+  drawn while it has a message (**proposed**), since the refusals are
+  said nowhere else.
+- **The core decides** how long a message stays, whether the bar is
+  drawn, how an account's state counts, whether routes are said and
+  which accounts are drawn (`kyubi_core::status_bar`,
+  [verification.md §109](verification.md#109-the-status-bar)).
+- **Left out of the mockup**: the theme's name, which is no state anyone
+  watches and which the settings show. Its pills for tasks and privacy
+  come with those views ([plans](plans/README.md)), at the left, after
+  the keys. The buttons for the docks, which Zed has here, stay in the
+  window bar.
+- **The announcer is heard and not drawn.** It printed "New message from
+  ..." into the bar for every message of the room on screen, where the
+  message itself was already to be seen.
+
+Reason: VS Code's guidelines for the bar
+([status-bar.md](https://github.com/microsoft/vscode-docs/blob/main/api/ux-guidelines/status-bar.md),
+approved 2026-12-15) ask for global items apart from contextual ones,
+short labels, few items and no colours of one's own but for warnings,
+and Zed lets every item be hidden from its own menu
+([status_bar.rs](https://github.com/zed-industries/zed/blob/main/crates/workspace/src/status_bar.rs),
+read 2026-12-22). VS Code puts the global items at the left; kyubi
+follows the mockup and keeps them at the right, since the panel's name
+at the left is what the keys depend on.

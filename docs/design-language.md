@@ -87,9 +87,13 @@ panel draw.
 - A **tab bar** is drawn only over a group with more than one panel, so
   a single room, or two side by side, has no bar to read past. The
   active tab of the focused group carries the accent along its top.
-- The **status line** names the focused view in the accent, then what
-  the last action said or else what is focused, two keys that lead on,
-  and at the right each account with the network it uses.
+- The **status bar** names the focused view in the accent, then the room
+  and the account that acts there, or for some seconds what the last
+  action said, and up to three keys that lead on; at the right stand "Do
+  not disturb" while it is on and each account, its avatar alone while
+  all is well ([D420](architecture.md#decision-records),
+  [the status bar](ui-and-keyboard.md#the-status-bar)). Its parts are
+  buttons without a frame, which show under the pointer.
 - **Key caps** show the binding in force, in the key map's own spelling
   (`ctrl-w shift-s`).
 
