@@ -128,11 +128,9 @@ pub closed spec fn spec_same_user(typed: Seq<u8>, given: Seq<u8>) -> bool {
 
 /// AA-6. The first place from `from` on in `held` that is known to hold the
 /// user `typed`.
-pub closed spec fn spec_held_from(
-    typed: Seq<u8>,
-    held: Seq<Option<Seq<u8>>>,
-    from: int,
-) -> Option<int>
+pub closed spec fn spec_held_from(typed: Seq<u8>, held: Seq<Option<Seq<u8>>>, from: int) -> Option<
+    int,
+>
     decreases held.len() - from,
 {
     if from < 0 || from >= held.len() {
@@ -724,8 +722,8 @@ fn number_and_dot(h: &[u8], start: usize) -> (found: Option<usize>)
     let found = number_end(h, start);
     proof {
         if let Some(end) = found {
-            assert forall|other: int| #[trigger]
-                number_ends(h@, start as int, other) implies other == end by {
+            assert forall|other: int| #[trigger] number_ends(h@, start as int, other) implies other
+                == end by {
                 lemma_one_end(h@, start as int, end as int, other);
             }
         }
@@ -823,8 +821,9 @@ fn on_machine(h: &[u8], quad: bool) -> (r: bool)
     ensures
         r == spec_on_machine(h@),
 {
-    let v6: [u8; 5] = [b'[', b':', b':', b'1', b']'];
-    let name: [u8; 9] = [b'l', b'o', b'c', b'a', b'l', b'h', b'o', b's', b't'];
+    // `[::1]` and `localhost`.
+    let v6: [u8; 5] = [0x5b, 0x3a, 0x3a, 0x31, 0x5d];
+    let name: [u8; 9] = [0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x68, 0x6f, 0x73, 0x74];
     proof {
         lemma_aa9_hosts_by_their_bytes(h@);
     }
@@ -957,11 +956,36 @@ pub proof fn lemma_aa5_user_ids_in_values()
         !spec_same_user(seq![0xc3u8, 0x89u8], seq![0xc3u8, 0xa9u8]),
 {
     let ann = seq![0x40u8, 0x41u8, 0x6eu8, 0x6eu8, 0x3au8, 0x78u8, 0x2eu8, 0x6fu8, 0x72u8, 0x67u8];
-    let upper = seq![0x40u8, 0x61u8, 0x6eu8, 0x6eu8, 0x3au8, 0x58u8, 0x2eu8, 0x4fu8, 0x52u8, 0x47u8];
-    let other = seq![0x40u8, 0x41u8, 0x6eu8, 0x6eu8, 0x3au8, 0x79u8, 0x2eu8, 0x6fu8, 0x72u8, 0x67u8];
+    let upper = seq![
+        0x40u8,
+        0x61u8,
+        0x6eu8,
+        0x6eu8,
+        0x3au8,
+        0x58u8,
+        0x2eu8,
+        0x4fu8,
+        0x52u8,
+        0x47u8,
+    ];
+    let other = seq![
+        0x40u8,
+        0x41u8,
+        0x6eu8,
+        0x6eu8,
+        0x3au8,
+        0x79u8,
+        0x2eu8,
+        0x6fu8,
+        0x72u8,
+        0x67u8,
+    ];
     lemma_same_user_by_bytes(ann, upper);
     lemma_same_user_by_bytes(ann, other);
-    lemma_same_user_by_bytes(ann, seq![0x40u8, 0x41u8, 0x6eu8, 0x6eu8, 0x3au8, 0x78u8, 0x2eu8, 0x6fu8, 0x72u8]);
+    lemma_same_user_by_bytes(
+        ann,
+        seq![0x40u8, 0x41u8, 0x6eu8, 0x6eu8, 0x3au8, 0x78u8, 0x2eu8, 0x6fu8, 0x72u8],
+    );
     lemma_same_user_by_bytes(ann, seq![0x41u8, 0x6eu8, 0x6eu8]);
     lemma_same_user_by_bytes(ann, Seq::<u8>::empty());
     let at = seq![0x40u8];
@@ -1147,7 +1171,8 @@ pub open spec fn host_is(h: Seq<u8>, address: bool, on_machine: bool) -> bool {
 /// order.
 pub proof fn lemma_aa9_hosts_in_values()
     ensures
-        // Dotted quads that are this machine.
+// Dotted quads that are this machine.
+
         host_is(seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'1'], true, true),
         host_is(seq![b'1', b'2', b'7', b'.', b'2', b'5', b'5', b'.', b'0', b'.', b'9'], true, true),
         // Dotted quads that are not.
@@ -1158,24 +1183,105 @@ pub proof fn lemma_aa9_hosts_in_values()
         // No dotted quad: a zero too many, a number too great, one too few, a dot
         // at the end.
         host_is(seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'0', b'1'], false, false),
-        host_is(seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'2', b'5', b'6'], false, false),
+        host_is(
+            seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'2', b'5', b'6'],
+            false,
+            false,
+        ),
         host_is(seq![b'1', b'2', b'7', b'.', b'0', b'.', b'1'], false, false),
         host_is(seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'1', b'.'], false, false),
         // IPv6 literals.
         host_is(seq![b'[', b':', b':', b'1', b']'], true, true),
         host_is(seq![b'[', b':', b':', b']'], true, false),
-        host_is(seq![b'[', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'1', b']'], true, false),
+        host_is(
+            seq![
+                b'[',
+                b'0',
+                b':',
+                b'0',
+                b':',
+                b'0',
+                b':',
+                b'0',
+                b':',
+                b'0',
+                b':',
+                b'0',
+                b':',
+                b'0',
+                b':',
+                b'1',
+                b']',
+            ],
+            true,
+            false,
+        ),
         // `localhost`, which is a name.
         host_is(seq![b'l', b'o', b'c', b'a', b'l', b'h', b'o', b's', b't'], false, true),
         host_is(seq![b'L', b'o', b'c', b'a', b'l', b'H', b'o', b's', b't', b'.'], false, true),
         // Names.
-        host_is(seq![b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'], false, false),
-        host_is(seq![b'1', b'2', b'7', b'.', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'], false, false),
-        host_is(seq![b'l', b'o', b'c', b'a', b'l', b'h', b'o', b's', b't', b'.', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'], false, false),
+        host_is(
+            seq![b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'],
+            false,
+            false,
+        ),
+        host_is(
+            seq![
+                b'1',
+                b'2',
+                b'7',
+                b'.',
+                b'e',
+                b'x',
+                b'a',
+                b'm',
+                b'p',
+                b'l',
+                b'e',
+                b'.',
+                b'o',
+                b'r',
+                b'g',
+            ],
+            false,
+            false,
+        ),
+        host_is(
+            seq![
+                b'l',
+                b'o',
+                b'c',
+                b'a',
+                b'l',
+                b'h',
+                b'o',
+                b's',
+                b't',
+                b'.',
+                b'e',
+                b'x',
+                b'a',
+                b'm',
+                b'p',
+                b'l',
+                b'e',
+                b'.',
+                b'o',
+                b'r',
+                b'g',
+            ],
+            false,
+            false,
+        ),
         host_is(Seq::<u8>::empty(), false, false),
 {
     lemma_quad_from_its_bytes(seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'1'], 3, 5, 7);
-    lemma_quad_from_its_bytes(seq![b'1', b'2', b'7', b'.', b'2', b'5', b'5', b'.', b'0', b'.', b'9'], 3, 7, 9);
+    lemma_quad_from_its_bytes(
+        seq![b'1', b'2', b'7', b'.', b'2', b'5', b'5', b'.', b'0', b'.', b'9'],
+        3,
+        7,
+        9,
+    );
     lemma_quad_from_its_bytes(seq![b'1', b'0', b'.', b'0', b'.', b'0', b'.', b'1'], 2, 4, 6);
     lemma_quad_from_its_bytes(seq![b'1', b'2', b'8', b'.', b'0', b'.', b'0', b'.', b'1'], 3, 5, 7);
     lemma_quad_from_its_bytes(seq![b'1', b'2', b'.', b'7', b'.', b'0', b'.', b'1'], 2, 4, 6);
@@ -1193,7 +1299,25 @@ pub proof fn lemma_aa9_hosts_in_values()
     // IPv6 literals.
     let v6_here = seq![b'[', b':', b':', b'1', b']'];
     let v6_any = seq![b'[', b':', b':', b']'];
-    let v6_long = seq![b'[', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'1', b']'];
+    let v6_long = seq![
+        b'[',
+        b'0',
+        b':',
+        b'0',
+        b':',
+        b'0',
+        b':',
+        b'0',
+        b':',
+        b'0',
+        b':',
+        b'0',
+        b':',
+        b'0',
+        b':',
+        b'1',
+        b']',
+    ];
     lemma_aa9_hosts_by_their_bytes(v6_here);
     lemma_aa9_hosts_by_their_bytes(v6_any);
     lemma_aa9_hosts_by_their_bytes(v6_long);
@@ -1209,8 +1333,46 @@ pub proof fn lemma_aa9_hosts_in_values()
     lemma_np1_comparison_is_ascii_case_insensitive(mixed, localhost());
     // Names.
     let name = seq![b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'];
-    let digits_first = seq![b'1', b'2', b'7', b'.', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'];
-    let below = seq![b'l', b'o', b'c', b'a', b'l', b'h', b'o', b's', b't', b'.', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'];
+    let digits_first = seq![
+        b'1',
+        b'2',
+        b'7',
+        b'.',
+        b'e',
+        b'x',
+        b'a',
+        b'm',
+        b'p',
+        b'l',
+        b'e',
+        b'.',
+        b'o',
+        b'r',
+        b'g',
+    ];
+    let below = seq![
+        b'l',
+        b'o',
+        b'c',
+        b'a',
+        b'l',
+        b'h',
+        b'o',
+        b's',
+        b't',
+        b'.',
+        b'e',
+        b'x',
+        b'a',
+        b'm',
+        b'p',
+        b'l',
+        b'e',
+        b'.',
+        b'o',
+        b'r',
+        b'g',
+    ];
     lemma_other_name(name);
     lemma_other_name(digits_first);
     lemma_other_name(below);
@@ -1268,17 +1430,7 @@ pub proof fn lemma_aa9_hops_in_values()
             // `tor.lan`, `10.0.0.1`, `127.0.0.1` and `localhost`
             let name = seq![0x74u8, 0x6fu8, 0x72u8, 0x2eu8, 0x6cu8, 0x61u8, 0x6eu8];
             let address = seq![0x31u8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x31u8];
-            let here = seq![
-                0x31u8,
-                0x32u8,
-                0x37u8,
-                0x2eu8,
-                0x30u8,
-                0x2eu8,
-                0x30u8,
-                0x2eu8,
-                0x31u8,
-            ];
+            let here = seq![0x31u8, 0x32u8, 0x37u8, 0x2eu8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x31u8];
             let host_here = seq![
                 0x6cu8,
                 0x6fu8,
@@ -1321,8 +1473,18 @@ pub proof fn lemma_aa9_hops_in_values()
     lemma_scheme(socks5h);
     lemma_scheme(https_upper);
     lemma_scheme(http_lower);
-    lemma_quad_from_its_bytes(seq![0x31u8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x31u8], 2, 4, 6);
-    lemma_quad_from_its_bytes(seq![0x31u8, 0x32u8, 0x37u8, 0x2eu8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x31u8], 3, 5, 7);
+    lemma_quad_from_its_bytes(
+        seq![0x31u8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x31u8],
+        2,
+        4,
+        6,
+    );
+    lemma_quad_from_its_bytes(
+        seq![0x31u8, 0x32u8, 0x37u8, 0x2eu8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x31u8],
+        3,
+        5,
+        7,
+    );
     lemma_other_name(name);
     lemma_aa9_hosts_in_values();
 }
@@ -1387,8 +1549,7 @@ proof fn lemma_quad_bytes(h: Seq<u8>, a: int, b: int, c: int)
         b + 1 < c <= b + 4,
         c + 1 < h.len() <= c + 4,
         h[a] == 0x2eu8 && h[b] == 0x2eu8 && h[c] == 0x2eu8,
-        forall|k: int|
-            0 <= k < h.len() && k != a && k != b && k != c ==> is_digit(#[trigger] h[k]),
+        forall|k: int| 0 <= k < h.len() && k != a && k != b && k != c ==> is_digit(#[trigger] h[k]),
 {
     lemma_digits_of(h, 0, a);
     lemma_digits_of(h, a + 1, b);
@@ -1404,8 +1565,7 @@ proof fn lemma_quad_from_its_bytes(h: Seq<u8>, a: int, b: int, c: int)
         b + 1 < c <= b + 4,
         c + 1 < h.len() <= c + 4,
         h[a] == 0x2eu8 && h[b] == 0x2eu8 && h[c] == 0x2eu8,
-        forall|k: int|
-            0 <= k < h.len() && k != a && k != b && k != c ==> is_digit(#[trigger] h[k]),
+        forall|k: int| 0 <= k < h.len() && k != a && k != b && k != c ==> is_digit(#[trigger] h[k]),
         number_value(h, 0, a) <= 255 && (a == 1 || h[0] != 0x30u8),
         number_value(h, a + 1, b) <= 255 && (b == a + 2 || h[a + 1] != 0x30u8),
         number_value(h, b + 1, c) <= 255 && (c == b + 2 || h[b + 1] != 0x30u8),
@@ -1493,8 +1653,16 @@ proof fn lemma_held_from_agrees(
 proof fn lemma_one_letter_ids(x: u8, y: u8)
     ensures
         spec_same_user(seq![0x40u8, x], seq![0x40u8, y]) <==> fold(x) == fold(y),
-        fold(x) == if 0x41 <= x <= 0x5a { (x + 0x20) as u8 } else { x },
-        fold(y) == if 0x41 <= y <= 0x5a { (y + 0x20) as u8 } else { y },
+        fold(x) == if 0x41 <= x <= 0x5a {
+            (x + 0x20) as u8
+        } else {
+            x
+        },
+        fold(y) == if 0x41 <= y <= 0x5a {
+            (y + 0x20) as u8
+        } else {
+            y
+        },
 {
     let a = seq![0x40u8, x];
     let b = seq![0x40u8, y];

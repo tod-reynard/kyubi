@@ -475,13 +475,8 @@ pub(crate) fn media_char(b: u8) -> (r: bool)
 
 /// The number `b[start..end]` writes, if that range is one to `max_len` digits
 /// that write a number of at most `max`.
-pub(crate) fn decimal_at(
-    b: &[u8],
-    start: usize,
-    end: usize,
-    max_len: usize,
-    max: u32,
-) -> (r: Option<u32>)
+pub(crate) fn decimal_at(b: &[u8], start: usize, end: usize, max_len: usize, max: u32) -> (r:
+    Option<u32>)
     requires
         start <= end <= b@.len(),
         max_len <= 5,
