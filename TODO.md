@@ -1239,10 +1239,9 @@ What M6 built is under Done. What is left of the rules in
       call is held on the owner's answer to
       [Q317](docs/open-questions.md#for-the-user) (Verified core, "Which
       timeline rows are newly failed sends"; held by M6 task 20A); when
-      a Tor connection is lost has no rule, because the design does not
-      say what a loss is, and waits on the owner's answer to
-      [Q315](docs/open-questions.md#for-the-user) (the same item, which
-      says what `AccountEvent::State` carries). The text names a sender
+      a Tor connection is lost is its AN-11, specified 2026-12-22 on a
+      reading of [Q315](docs/open-questions.md#for-the-user) and neither
+      proved nor called yet (the same item). The text names a sender
       without a display name by what the row shows, the user ID, which
       the owner should confirm; the test runs in the T1b tier, which has
       a peer, not the `a11y` tier; and the owner's word on the readings
@@ -4533,29 +4532,33 @@ What M6 built is under Done. What is left of the rules in
       echo, a rebuilt timeline's new keys, an echo that arrives and
       fails in one batch).
 
-      A lost Tor connection: not specified. The verus-specifier stopped
-      on it on 2026-12-14 (M6 task 18B) because no design document says
-      what a loss is, and every way to say it is a choice a user would
-      hear; it waits on the owner's answer to
-      [Q315](docs/open-questions.md#for-the-user), filed 2026-12-14, and
-      nothing about it was built by M6 task 20A. What was found
-      is in
-      [verification.md §34](docs/verification.md#34-announcements) ("A
-      lost Tor connection has no rule"). In short: `AccountEvent::State`
-      carries the new state alone, but the actor publishes every step in
-      order and the window keeps the state it heard last, so a rule over
-      the account's policy and its state before and after needs no new
-      event, and tells a restored or resumed account (`Starting` to
-      `WaitingForTor`) from a syncing one. Not decided: whether a change
-      from `Offline` or `Error` is a loss (the sync service may report
-      its network error before the bridge reports, and a waiting account can read
-      `Offline`, Q192); what a `tor-external` account's loss is, since
-      it never waits for Tor (AS-11) and kyubi does not supervise the
-      user's Tor, which is the one case that may need a new source in
-      the actor; and whether a loss is said once for an outage. Nothing
-      reports a bridge down at run time today: the restore is the one
-      caller of `after_bridge`, and the app does not start the
-      `kyubi-tor` helper.
+      A lost Tor connection, specified 2026-12-22 by the verus-specifier
+      and frozen, not proved: `kyubi_core::announce::TorWatch`
+      ([verification.md §34](docs/verification.md#34-announcements),
+      AN-11; ledger entry "Announcements (a lost Tor connection)"). One
+      watch for each account, stepped with the account's policy and every
+      state its actor publishes, says when a state is a loss: a `tor`
+      account that synced now waits for Tor, once for an outage. It is a
+      reading of [Q315](docs/open-questions.md#for-the-user), which stays
+      open for the owner to change it. Left:
+
+      - the proof, the verus-prover's;
+      - the window's call: a watch for each account in `kyubi-ui`'s
+        announcer, and `Heard::TorLost` for each loss, under the
+        conditions section 34 lists as not proved;
+      - a source: nothing reports a bridge down at run time, since the
+        restore is the one caller of `after_bridge` and the app does not
+        start the `kyubi-tor` helper, so no loss can be heard yet;
+      - by neither Verus role
+        ([D77](docs/architecture.md#decision-records)), the independent
+        test in `kyubi-ui`, its expected values written from Q315's
+        answer and not from the specification functions: for every
+        network policy and every run of up to four account states, both
+        listed through a `match` with no wildcard, the places heard
+        against a search back from each `WaitingForTor`; and by name the
+        runs of a sync that reports its error first, a restore into
+        waiting, a pause and a resume, a state told twice, and two
+        outages with a sync between them.
 
 - [ ] The size and format of a re-encoded image, for the verus-specifier
       (from "The privacy-and-security batch", now under Done). Two

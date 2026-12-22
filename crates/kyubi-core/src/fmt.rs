@@ -5031,6 +5031,22 @@ impl fmt::Debug for crate::announce::SendRow {
     }
 }
 
+// When an account lost its Tor connection (AN-11).
+impl fmt::Debug for crate::announce::TorWatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TorWatch").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::announce::TorStepped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TorStepped")
+            .field("watch", &self.watch)
+            .field("lost", &self.lost)
+            .finish()
+    }
+}
+
 debug_variants!(crate::pins::PinEdit { Pin, Unpin });
 
 impl fmt::Debug for crate::room_tree::TreeRoom {

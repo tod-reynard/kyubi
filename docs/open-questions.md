@@ -2499,6 +2499,12 @@ document in brackets at the end of an entry is the one that raised it.
      silent?
   4. Is anything said when the connection returns?
 
+  *Built meanwhile, 2026-12-22, for the owner to change* (AN-11,
+  specified and not proved): (1) for a `tor` account, the change into
+  `WaitingForTor` once it has synced, also through `Offline` or `Error`,
+  and once per outage; a pause, a stop, a lock, a sign-out or a new
+  start in between makes it silent. (2) No. (3) Yes. (4) No.
+
   [TODO.md, the announcer item; verification.md §34]
 
 - **Q316. An unpin of an event pinned twice.** The homeserver's
