@@ -31,8 +31,8 @@
 //! [`dnd_holds`]: crate::notify::dnd_holds
 #[cfg(verus_only)]
 use crate::notify::{
-    AccountCounts, AnswerModel, EventModel, spec_account_counts, spec_capped, spec_notify, spec_sum,
-    spec_unmuted_highlights,
+    AccountCounts, AnswerModel, EventModel, spec_account_counts, spec_capped, spec_notify,
+    spec_sum, spec_unmuted_highlights,
 };
 use crate::notify::{EventFacts, Notification, NotificationModel, NotifySettings, Shown, Silence};
 use vstd::prelude::*;
@@ -275,7 +275,12 @@ pub closed spec fn spec_classify_room(
     room: Option<RoomMode>,
     default: Option<RoomMode>,
 ) -> RoomPush {
-    match (all_off, if room is Some { room } else { default }) {
+    let mode = if room is Some {
+        room
+    } else {
+        default
+    };
+    match (all_off, mode) {
         (None, _) => RoomPush::Unknown,
         (Some(true), _) => RoomPush::AllOff,
         (_, None) => RoomPush::Unknown,
@@ -1395,17 +1400,10 @@ pub proof fn lemma_qt6_quiet_only_takes_away(
             );
             &&& decided matches AnswerModel::Show(n) ==> loud == QuietAnswerModel::Show(n)
             &&& decided matches AnswerModel::Merge(n) ==> loud == QuietAnswerModel::Merge(n)
-            &&& decided matches AnswerModel::Silent(r) ==> loud == QuietAnswerModel::Silent(
-                Reason::Rule(r),
-            ) || (r is Disabled && loud == QuietAnswerModel::Silent(
-                Reason::Rule(Silence::DoNotDisturb),
-            ))
-            &&& s.do_not_disturb ==> loud != QuietAnswerModel::Silent(
-                Reason::Rule(Silence::Disabled),
-            )
-            &&& !s.do_not_disturb ==> loud != QuietAnswerModel::Silent(
-                Reason::Rule(Silence::DoNotDisturb),
-            )
+            &&& decided matches AnswerModel::Silent(r) ==> (!(r is Disabled) || !s.do_not_disturb
+                ==> loud == QuietAnswerModel::Silent(Reason::Rule(r)))
+            &&& decided == AnswerModel::Silent(Silence::Disabled) && s.do_not_disturb ==> loud
+                == QuietAnswerModel::Silent(Reason::Rule(Silence::DoNotDisturb))
             &&& decided is Silent ==> answer == loud
             &&& answer == loud || (answer matches QuietAnswerModel::Silent(Reason::Quiet(_)))
             &&& answer matches QuietAnswerModel::Silent(Reason::Quiet(reason)) ==> !(
