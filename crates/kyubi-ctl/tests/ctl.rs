@@ -128,6 +128,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     failure: None,
                     text: Some(text("hello there")),
                     undecryptable: false,
+                    readers: 1,
                     pinned: true,
                     pool: None,
                     thread: None,
@@ -147,6 +148,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     failure: None,
                     text: Some(text("a question")),
                     undecryptable: false,
+                    readers: 1,
                     pinned: false,
                     pool: None,
                     time: None,
@@ -163,6 +165,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     }),
                 },
             ],
+            typing: 0,
             draft_chars: 0,
             selected: None,
             selection_shown: false,
@@ -495,7 +498,7 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     );
     assert!(
         aria.contains(
-            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] [shortened] [spoilers=masked] [image=held] text=\"hello there\""
+            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] [readers=1] [shortened] [spoilers=masked] [image=held] text=\"hello there\""
         ),
         "{aria}"
     );
@@ -503,7 +506,7 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     // mark (features-and-mscs.md, Threads).
     assert!(
         aria.contains(
-            "- article \"msg:2\" [ref=msg:2] [from=user:2] [state=remote] [thread=thread:7] [thread-role=root] [replies=2] [thread-mark=unread] text=\"a question\""
+            "- article \"msg:2\" [ref=msg:2] [from=user:2] [state=remote] [readers=1] [thread=thread:7] [thread-role=root] [replies=2] [thread-mark=unread] text=\"a question\""
         ),
         "{aria}"
     );

@@ -3584,7 +3584,9 @@ through the `AccountHandle`
 sender, timestamp, a content enum, shield state, and access to the raw
 JSON for feature renderers (for an encrypted item it is the decrypted
 event: [Q48](open-questions.md#settled-by-a-test-or-prototype), answered
-2026-12-06). The renderer registry
+2026-12-06). Since 2026-12-21 also the people who have read up to the
+event, each with their name, avatar and the receipt's time
+([D185](architecture.md#decision-records)). The renderer registry
 ([features-and-mscs.md](features-and-mscs.md)) matches on `TimelineRow`
 content.
 
@@ -3791,6 +3793,30 @@ who have read up to a message stand at its right edge, under its time
 Where each reader stands, the order and the number of avatars are
 `kyubi-core::readers`
 ([verification.md](verification.md#78-row-readers), section 78).
+
+*Built (2026-12-21):* `workspace/row_readers.rs`, over the rows'
+`readers`, which `kyubi-matrix`'s `account/readers.rs` fills from the
+SDK's receipts and the account's stored member list. A name or avatar
+that changes is drawn at once. The snapshot's rows have the number as
+`readers` (automation protocol 38).
+
+### Who is typing
+
+Between a timeline panel's rows and its composer, a line names the other
+people typing in the room ([D186](architecture.md#decision-records)):
+"Mara is typing…", "Mara and Tove are typing…", and of more than three
+people the first two and a count.
+
+- The line keeps its height with nobody in it, so nothing moves.
+- It empties when the account stops syncing.
+- Its `accessibility_id` is `kyubi.panel.timeline.<p>.typing`, a
+  `Status` that is not announced, with display names alone in its label.
+  The snapshot has the number as `typing`.
+- Showing it sends nothing. The user's own notices follow
+  `privacy.typing.send` and the [focus rules](#focus-rules).
+
+*Built (2026-12-21):* `workspace/typing.rs`, from the account's
+`AccountEvent::Typing`.
 
 ### Rich text: formatted_body to kyubi's span model
 

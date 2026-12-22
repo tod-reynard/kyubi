@@ -270,6 +270,7 @@ impl Account {
             | AccountEvent::Pins(_)
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
+            | AccountEvent::Typing { .. }
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

@@ -5320,7 +5320,8 @@ message, at the right beside it, under its time.
   (**proposed**).
 - **How many.** The newest receipt comes first, at the right edge. Up to
   three readers are three avatars, overlapping; of more, two are drawn
-  and the rest are a count, `+n` (**proposed**).
+  and the rest are a count, `+n`, or `99+` where they are more than 99
+  (**proposed**).
 - **A row nothing draws**, such as a redacted message or a change of
   membership, has no place for avatars: its readers stand at the nearest
   drawn row before it, since they have read that one too.
@@ -5364,3 +5365,37 @@ Reason: the owner's request. The fixed column costs some 40 px of a
 message's width and buys a timeline that stands still while people read:
 receipts move all the time, and a row that rewrapped with each would
 move everything above it.
+
+### D186. A line above the composer names the people typing (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 that kyubi show when others are typing.
+
+- **Where.** A timeline panel has a line of its own between the rows and
+  the composer, as tall with nobody typing, so neither the rows nor the
+  composer move when somebody starts or stops (**proposed**). Thread and
+  event panels have none: a typing notice names a room, not a thread.
+- **Who.** Up to three people are named. Of more, two are named and the
+  rest counted (**proposed**). Somebody without a display name is drawn
+  by their user ID in the monospace face (D123), escaped (D130). The
+  account itself is never among them; the SDK leaves it out. How many
+  are named is one comparison with a literal, which stays in the shell
+  and is pinned by a test (D88).
+- **Until when.** Until the homeserver's next list, which it sends when
+  somebody stops or their notice runs out. The line empties when the
+  account stops syncing or leaves the room, since no list would come
+  then, and when the room's timeline closes or is built again. A list
+  still on its way at that moment is dropped.
+- **Ignored users.** Kyubi has no ignore list yet. When it gets one
+  (`m.ignored_user_list`), an ignored person is to be left out here and
+  among a row's readers, which the SDK does for neither.
+- **What says it.** The line is a `Status` node labelled with display
+  names alone (D92), and the snapshot has the number (automation
+  protocol 38). It is not announced: a screen reader would be talked
+  over by people who start and stop.
+- **Nothing is sent.** The notices already arrive with the sync, and
+  showing them does not send the user's own, which stay off by default
+  (`privacy.typing.send`, D11). So the user can see others type while
+  they do not see the user type, as with receipts.
+
+Reason: the owner's request. The empty line costs 18 px of height and
+buys a composer that does not jump under the user's hands.

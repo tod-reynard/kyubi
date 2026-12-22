@@ -57,7 +57,7 @@ use super::row_actions::Act;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::status::StatusLine;
 use super::timeline_view::RowFrame;
-use super::{PanelKind, Workspace, move_in};
+use super::{PanelKind, Workspace, move_in, row_readers};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
@@ -2345,11 +2345,10 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let empty = || div().into_any_element();
-        let Some(r) = self
-            .threads
-            .rows(account, room, thread)
-            .and_then(|rows| rows.get(ix))
-        else {
+        let Some(rows) = self.threads.rows(account, room, thread) else {
+            return empty();
+        };
+        let Some(r) = rows.get(ix) else {
             return empty();
         };
         let Some(at) = places.get(ix).copied().flatten() else {
@@ -2374,6 +2373,7 @@ impl Workspace {
                 selected: is_selected,
                 shown: self.selection_shown(p),
                 label: drawn.label,
+                readers: Some(row_readers::at_row(rows, places, ix)),
                 select: Box::new(actions::SelectRow { row: r.key.0 }),
             };
             return self.row_frame(frame, vec![drawn.body]).into_any_element();
@@ -2414,6 +2414,7 @@ impl Workspace {
             selected: is_selected,
             shown: self.selection_shown(p),
             label,
+            readers: Some(row_readers::at_row(rows, places, ix)),
             select: Box::new(actions::SelectRow { row: r.key.0 }),
         };
         // A message's formatted body is drawn as the timeline draws it, read
@@ -2576,13 +2577,15 @@ impl Workspace {
                 let badge = facts.map(|i| thread_rules::thread_badge(i.facts()));
                 let modules = super::row_actions::modules_or_none(cx);
                 let dispatched = self.thread_dispatched(&modules, account, room, cx);
+                let (places, _) = self.thread_positions(account, room, thread, &modules, cx);
                 let rows = self
                     .threads
                     .rows(account, room, thread)
                     .map_or_else(Vec::new, |rows| {
-                        super::row_actions::listed(rows, dispatched)
-                            .into_iter()
-                            .map(|r| RowSnap {
+                        rows.iter()
+                            .enumerate()
+                            .filter(|(at, _)| places.get(*at).is_some_and(Option::is_some))
+                            .map(|(at, r)| RowSnap {
                                 key: r.key.0,
                                 sender: r.sender.map(|s| s.0),
                                 own: r.own,
@@ -2624,6 +2627,7 @@ impl Workspace {
                                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                                 thread: None,
                                 rich: None,
+                                readers: row_readers::at_row(rows, &places, at).len(),
                                 time: r.time,
                             })
                             .collect()

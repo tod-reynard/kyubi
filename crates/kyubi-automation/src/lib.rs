@@ -1132,6 +1132,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             room,
             room_name,
             rows,
+            typing,
             draft_chars,
             selected,
             selection_shown,
@@ -1163,6 +1164,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     failure: r.failure.map(str::to_owned),
                     text: r.text.as_deref().map(|t| shown(t, clear)),
                     undecryptable: r.undecryptable,
+                    readers: r.readers,
                     pinned: r.pinned,
                     pool: r.pool.as_ref().map(|p| PoolRowSnapshot {
                         state: p.state.to_owned(),
@@ -1182,6 +1184,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     }),
                 })
                 .collect(),
+            typing: *typing,
             draft_chars: *draft_chars,
             selected: selected.map(|k| format!("msg:{k}")),
             selection_shown: *selection_shown,
@@ -1423,6 +1426,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     failure: r.failure.map(str::to_owned),
                     text: r.text.as_deref().map(|t| shown(t, clear)),
                     undecryptable: r.undecryptable,
+                    readers: r.readers,
                     pinned: r.pinned,
                     pool: r.pool.as_ref().map(|p| PoolRowSnapshot {
                         state: p.state.to_owned(),
@@ -1519,6 +1523,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     failure: r.failure.map(str::to_owned),
                     text: r.text.as_deref().map(|t| shown(t, clear)),
                     undecryptable: r.undecryptable,
+                    readers: r.readers,
                     pinned: r.pinned,
                     pool: r.pool.as_ref().map(|p| PoolRowSnapshot {
                         state: p.state.to_owned(),
