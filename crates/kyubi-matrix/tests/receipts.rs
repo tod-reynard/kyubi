@@ -437,7 +437,8 @@ async fn a_thread_panels_settings_are_looked_up_for_a_thread() {
             let _answered = lookup.reply.send(answer);
         }
     });
-    let mut receipts = Receipts::new(r.client.clone(), AcctId::new_random(), Some(route));
+    let acct = AcctId::from_u128(u128::from(PANEL_ACCOUNT));
+    let mut receipts = Receipts::new(r.client.clone(), acct, Some(route));
     let main = r
         .timeline(TimelineFocus::Live {
             hide_threaded_events: true,
