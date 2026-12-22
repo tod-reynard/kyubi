@@ -187,6 +187,7 @@ mod view_place;
 mod view_tests;
 #[cfg(test)]
 mod walk_tests;
+mod who_reacted;
 mod window_buttons;
 pub(crate) mod window_geometry;
 mod window_place;
@@ -226,6 +227,7 @@ use status::StatusLine;
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use verification::actions as verification_actions;
+pub use who_reacted::actions as reactions_actions;
 
 const RESIZE_STEP: u32 = 500;
 
@@ -2644,6 +2646,9 @@ impl Workspace {
                 }
                 PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
+                PanelKind::Timeline(..) if self.reactions_open(panel.raw()) => {
+                    "Timeline reactions_open"
+                }
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) if self.choosing_setting(panel.raw()) => {
                     "SettingsEditor choosing"
@@ -3837,6 +3842,20 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::ShowRowNotes, _, cx| {
                 this.show_row_notes(cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
+                this.show_reactions(cx);
+            }))
+            .on_action(cx.listener(|this, _: &reactions_actions::Close, _, cx| {
+                this.close_reactions(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &reactions_actions::ScrollDown, _, cx| {
+                    this.scroll_reactions(true, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &reactions_actions::ScrollUp, _, cx| {
+                this.scroll_reactions(false, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::PickReaction, w, cx| {
                 this.pick_reaction(w, cx);

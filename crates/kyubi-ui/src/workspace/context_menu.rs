@@ -551,6 +551,9 @@ impl Workspace {
         items.on_chosen("reply", "Reply", accounts::Reply);
         items.module("thread", "Reply in thread", THREAD, window, cx);
         items.on_chosen("react", "React", accounts::PickReaction);
+        if !row.reactions.is_empty() {
+            items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
+        }
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {
             items.on_chosen("quote", "Quote", accounts::Quote);

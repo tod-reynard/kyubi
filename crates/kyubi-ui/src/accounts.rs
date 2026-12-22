@@ -116,6 +116,9 @@ actions!(
         /// edited, pinned, the key pool's and its send state, as the icons
         /// before its time show them.
         ShowRowNotes,
+        /// Show who reacted to the selected row, and each reaction large,
+        /// or close that again.
+        ShowReactions,
         /// Pick a reaction to the selected row from a list.
         PickReaction,
     ]

@@ -2412,6 +2412,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `u` | show the sender in the members view | yes |
 | `g s` | view the event source (JSON) | yes |
 | `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
+| `g +` | show who reacted to the event, or close that: a card with every reaction large, the people who sent it and its digit, which follows the selection; `pagedown` and `pageup` scroll it and `escape` closes it (`timeline::ShowReactions`, D267) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
@@ -3347,7 +3348,8 @@ mouse must reach by itself, is in
 | Point at a message for its buttons | Select it with `j` and `k`: the selected message shows them, each with its key |
 | Drag a scroll bar, or press beside its thumb | The list's own keys: `ctrl-d`/`ctrl-u`, `g g`, `shift-g` |
 | Right-click a message, a room, a space's tab, an account, a panel's tab, a member or a dock | `.`, `shift-f10` or the `menu` key for what is selected ([Context menus](#context-menus)) |
-| Hover to see a timestamp, read receipts or a reaction's senders | Shown on the selected event: selection reveals everything hover reveals |
+| Hover to see a timestamp or read receipts | Shown on the selected event: selection reveals everything hover reveals |
+| Hover a reaction to see it large and who sent it | `g +` on the selected event, for all its reactions (D267) |
 | Click a link, mention or avatar | `o` on the event, hint mode (`secondary-j`), `u` for the sender |
 | Click an image, or *Save* on a file (built 2026-12-22, D300, D301) | `o` (or `enter`, by preset); `s` |
 | In the media viewer: click the image, drag it, turn the wheel, click a side or beside the image | `enter`; `shift` and an arrow; `+` and `-`; the arrows; `escape` |
@@ -3371,7 +3373,7 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | open image and save file, where it holds one; reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; pin or unpin, report message, report sender |
+| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote; copy text (or the selected text), select text, copy link, view source; pin or unpin, report message, report sender |
 | A room | open, open in a new tab, to the right, below; leave |
 | An invitation or a request to join | open and its places; accept and decline, or withdraw |
 | A subspace | fold or unfold |
@@ -4114,6 +4116,25 @@ Where each reader stands, the order and the number of avatars are
 SDK's receipts and the account's stored member list. A name or avatar
 that changes is drawn at once. The snapshot's rows have the number as
 `readers` (automation protocol 38).
+
+### Who reacted
+
+Pointing at a reaction under a message shows its emoji large and the
+people who sent it ([D267](architecture.md#decision-records)); `g +`
+(`timeline::ShowReactions`) shows the same of every reaction to the
+selected message, in a card between the rows and the composer.
+
+- The names come from the account's stored member list, as those of the
+  readers do, and a name that changes is drawn at once.
+- A reaction's label is its key, its count and the display names, such
+  as "👍 3: you, Mika and Ren". The card is
+  `kyubi.panel.timeline.<p>.reacted`, a `Group`, with a `List` of the
+  same labels.
+- While the card is open the panel's key context has `reactions_open`,
+  and the rows keep their keys.
+
+*Built (2026-12-22):* `workspace/who_reacted.rs`, over the reactions'
+`others`, which `kyubi-matrix`'s `account/readers.rs` fills.
 
 ### Who is typing
 

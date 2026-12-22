@@ -40,6 +40,7 @@ use crate::actions::{self, RegionArg, Side, Towards, panel};
 use crate::settings_editor;
 use crate::workspace::event_panel_actions as event;
 use crate::workspace::message_text_actions as message_text;
+use crate::workspace::reactions_actions as reactions;
 use crate::workspace::source_actions as source;
 
 /// One binding of the default keymap, as the table writes it.
@@ -247,6 +248,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_VALUE: &str = "SettingsValue > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
+    // While the card of who reacted is open and no dialog is.
+    const REACTED: &str = "Timeline && reactions_open && !Input";
     const EVENT: &str = "EventPanel && !Input";
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
@@ -559,6 +562,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("g c", accounts::CopySource, TL),
         // The selected row's notes in the status line (D138).
         bare("g n", accounts::ShowRowNotes, TL),
+        // Who reacted to it, in a card that stays while the selection moves
+        // (D267).
+        bare("g +", accounts::ShowReactions, TL),
+        all("escape", reactions::Close, REACTED),
+        all("pagedown", reactions::ScrollDown, REACTED),
+        all("pageup", reactions::ScrollUp, REACTED),
         // The source panel's copy and its scrolling (`source.rs`); its
         // paging keys wait on Q272, as the timeline's do.
         bare("g c", accounts::CopySource, SOURCE),

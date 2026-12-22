@@ -296,6 +296,10 @@ pub(crate) const ROWS: &[Row] = &[
         "Say what the selected message's icons mean",
     ),
     on_message(
+        "timeline::ShowReactions",
+        "Show who reacted to the selected message",
+    ),
+    on_message(
         "timeline::ViewSource",
         "Show or hide the selected message's source",
     ),

@@ -12,10 +12,11 @@ use gpui::{
 };
 use gpui_component::Root;
 use kyubi_core::layout::OpenKind;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, TimelineRow};
 use kyubi_settings::groups::KeymapPreset;
 
 use super::Workspace;
+use super::people::tests::person;
 use super::preset_tests::account_one;
 use super::view_tests::message_row;
 use super::view_tests::rich::html_row;
@@ -351,4 +352,120 @@ fn the_keys_select_a_part_of_a_message(cx: &mut TestAppContext) {
     settle(cx);
     assert!(!open(cx));
     assert_eq!(selected_row(&ws, p, cx), Some(RowKey(6)));
+}
+
+/// Message `key` with reactions: a thumb by the account, Mika and one
+/// person more than the store named, and a word by Ren.
+fn reacted_row(key: u64) -> TimelineRow {
+    let mut row = message_row(key, false);
+    let one = |key: &str, count, own, person| Reaction {
+        key: key.to_owned(),
+        count,
+        own,
+        others: vec![person],
+    };
+    row.reactions = vec![
+        one(
+            "\u{1f44d}",
+            3,
+            true,
+            person(1, Some("Mika"), "@mika:example.org"),
+        ),
+        one(
+            "well said",
+            1,
+            false,
+            person(2, Some("Ren"), "@ren:example.org"),
+        ),
+    ];
+    row
+}
+
+/// Rests the pointer on the pressable part whose ID ends in `end` until its
+/// tooltip opens.
+fn rest_on(cx: &mut VisualTestContext, end: &str) {
+    let at = cx
+        .update(|window, cx| {
+            Pressables::drawn(window, cx)
+                .into_iter()
+                .find(|p| p.id.ends_with(end))
+                .map(|p| p.bounds.center())
+        })
+        .unwrap_or_else(|| panic!("{end} is drawn"));
+    point_at(cx, at);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    let _before = crate::emoji::drawn::take();
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+}
+
+/// D267: pointing at a reaction shows its emoji large, and by name who sent
+/// it; on the selected message it shows the key that does what a click does
+/// too.
+#[gpui::test]
+fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
+    let (ws, cx, p) = room(cx, vec![reacted_row(1), reacted_row(2)]);
+    assert!(found(cx, "reaction-tip").is_none(), "no tooltip yet");
+    rest_on(cx, ".row.1.reaction.1");
+    let drawn = crate::emoji::drawn::take();
+    let who = "You\nMika @mika:example.org\nand 1 more";
+    assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    let pill = cx.update(|window, _| window.rem_size()) * (21. / 16.);
+    let emoji = bounds(cx, "reaction-tip-key");
+    assert!(emoji.size.height > pill * 2., "large: {emoji:?}");
+    assert!(found(cx, "tip-key-1").is_none(), "the keys act elsewhere");
+    ws.update(cx, |ws, cx| {
+        ws.timeline_ui.entry(p).or_default().selected = Some(RowKey(1));
+        ws.list_keys = Some(p);
+        cx.notify();
+    });
+    settle(cx);
+    point_at(cx, point(px(1.), px(1.)));
+    rest_on(cx, ".row.1.reaction.2");
+    let drawn = crate::emoji::drawn::take();
+    assert!(drawn.contains("Ren @ren:example.org"), "{drawn:?}");
+    assert!(found(cx, "tip-key-2").is_some(), "its own key");
+}
+
+/// D267, D200: the keys show the same in a card, which follows the
+/// selection, leaves the rows their keys and closes with `escape`.
+#[gpui::test]
+fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
+    let rows = vec![message_row(1, false), reacted_row(2), reacted_row(3)];
+    let (ws, cx, p) = room(cx, rows);
+    let card = format!("who-reacted-{p}");
+    let entry = |i: usize| format!("reacted-{p}-{i}");
+    let status = |cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, _| ws.status.as_ref().map(ToString::to_string))
+    };
+    cx.simulate_keystrokes("g g g +");
+    settle(cx);
+    assert!(found(cx, &card).is_none(), "the first has no reactions");
+    assert_eq!(
+        status(cx).as_deref(),
+        Some("Nobody has reacted to the selected message")
+    );
+    cx.simulate_keystrokes("j g +");
+    let _before = crate::emoji::drawn::take();
+    settle(cx);
+    assert!(found(cx, &card).is_some(), "the card opens");
+    assert!(found(cx, &entry(1)).is_some() && found(cx, &entry(2)).is_none());
+    let drawn = crate::emoji::drawn::take();
+    let who = "You, Mika @mika:example.org, and 1 more";
+    assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    let selected = |cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, _| ws.timeline_ui.get(&p).and_then(|u| u.selected))
+    };
+    cx.simulate_keystrokes("k");
+    settle(cx);
+    assert_eq!(selected(cx), Some(RowKey(1)), "the rows keep their keys");
+    assert!(found(cx, &card).is_some() && found(cx, &entry(0)).is_none());
+    cx.simulate_keystrokes("j j");
+    settle(cx);
+    assert!(found(cx, &entry(0)).is_some(), "it follows the selection");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(found(cx, &card).is_none());
+    assert_eq!(selected(cx), Some(RowKey(3)), "the selection stays");
 }
