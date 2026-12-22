@@ -539,6 +539,20 @@ impl Workspace {
         self.carry_out_drop(plan, room, window, cx);
     }
 
+    /// Whether `tab_group::MovePanel` moves the focused panel that way.
+    pub(super) fn can_move(&self, to: Towards) -> bool {
+        let plan = self.layout.move_plan(ViewKind::Navigator.key(), toward(to));
+        !matches!(plan, DropPlan::Refused | DropPlan::Nothing)
+    }
+
+    /// Whether `tab_group::MoveGroup` moves the focused group that way.
+    pub(super) fn can_move_group(&self, to: Towards) -> bool {
+        let plan = self
+            .layout
+            .move_group_plan(ViewKind::Navigator.key(), toward(to));
+        !matches!(plan, DropPlan::Refused | DropPlan::Nothing)
+    }
+
     /// `tab_group::MovePanel`: moves the focused panel as the core says.
     pub(super) fn move_toward(
         &mut self,

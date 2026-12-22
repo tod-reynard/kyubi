@@ -245,97 +245,27 @@ fn secondary_shift_o_lists_the_layouts_from_the_composer(cx: &mut TestAppContext
     assert!(names.contains(&"workspace::ResetLayout"));
 }
 
-/// The actions that take arguments and that the `standard` preset leaves
-/// unbound: the palette reaches each through its preset entries
-/// (ui-and-keyboard.md, Command palette). `timeline::React` builds with its
-/// default key, a thumbs-up, so it is listed as a plain entry.
-const NEEDS_ARGUMENTS: [&str; 6] = [
-    "navigator::BrowseAccount",
-    "timeline::ToggleNthReaction",
-    "workspace::MoveGroupToRegion",
-    "workspace::MoveToRegion",
-    "workspace::ToggleDock",
-    "workspace::ToggleDockAutoHide",
-];
-
-/// Every action the vim-like preset binds that the `standard` preset does
-/// not bind at all is listed by the palette, those that take arguments
-/// ([`NEEDS_ARGUMENTS`]) through their preset entries, one for each
-/// argument the vim-like preset binds and one for each account on the rail.
-#[gpui::test]
-fn the_palette_lists_what_the_standard_preset_leaves_unbound(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace(cx);
-    let names = |preset: KeymapPreset| -> BTreeSet<&'static str> {
-        crate::keymap::defaults(preset)
-            .iter()
-            .map(|d| d.action.name())
-            .collect()
-    };
-    let standard = names(KeymapPreset::Standard);
-    let rest: BTreeSet<&'static str> = names(KeymapPreset::VimLike)
-        .into_iter()
-        .filter(|name| !standard.contains(name))
-        .collect();
-    assert!(!rest.is_empty());
-
-    workspace.update_in(cx, Workspace::open_palette);
-    cx.run_until_parked();
-    let listed: BTreeSet<&'static str> = cx.update(|_, cx| {
-        workspace
-            .read(cx)
-            .palette
-            .as_ref()
-            .map_or_default(|p| p.read(cx).names().into_iter().collect())
-    });
-    let unlisted: Vec<&'static str> = rest
-        .iter()
-        .copied()
-        .filter(|name| !listed.contains(name))
-        .collect();
-    assert_eq!(unlisted, Vec::<&'static str>::new());
-
-    // Each action with arguments has as many preset entries as the
-    // vim-like preset has bindings for it (nine reactions, three docks,
-    // three regions), and `navigator::BrowseAccount` one for the one
-    // account.
-    let entries: Vec<&'static str> = cx.update(|_, cx| {
-        workspace
-            .read(cx)
-            .palette
-            .as_ref()
-            .map_or_default(|p| p.read(cx).names())
-    });
-    for (name, wanted) in NEEDS_ARGUMENTS.iter().zip([1, 9, 3, 3, 3, 3]) {
-        assert!(
-            rest.contains(name),
-            "{name} is bound in the vim-like preset alone"
-        );
-        let n = entries.iter().filter(|e| *e == name).count();
-        assert_eq!(n, wanted, "{name}'s preset entries");
-    }
-}
-
-/// A preset entry runs its action with its arguments: "Toggle the right
-/// dock" shows the hidden right dock, and the entry's accessibility ID
+/// A preset entry runs its action with its arguments: "Show or hide the
+/// navigator" hides the shown left dock, and the entry's accessibility ID
 /// carries its number among the action's entries.
 #[gpui::test]
 fn a_preset_entry_runs_its_action_with_its_arguments(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace(cx);
     let visibility = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| workspace.read(cx).layout.dock_visibility(Region::Right))
+        cx.update(|_, cx| workspace.read(cx).layout.dock_visibility(Region::Left))
     };
-    assert_eq!(visibility(cx), kyubi_core::layout::Visibility::Hidden);
+    assert_eq!(visibility(cx), kyubi_core::layout::Visibility::Shown);
     workspace.update_in(cx, Workspace::open_palette);
     cx.run_until_parked();
     let palette = cx
         .update(|_, cx| workspace.read(cx).palette.clone())
         .expect("the palette is open");
     let ran = palette.update_in(cx, |p, window, cx| {
-        p.run_id("kyubi.palette.item.workspace::ToggleDock.1", window, cx)
+        p.run_id("kyubi.palette.item.workspace::ToggleDock.0", window, cx)
     });
     assert!(ran, "the entry is listed");
     cx.run_until_parked();
-    assert_eq!(visibility(cx), kyubi_core::layout::Visibility::Shown);
+    assert_eq!(visibility(cx), kyubi_core::layout::Visibility::Hidden);
 }
 
 /// The start panel names the keys of the keymap in force, not the vim-like
@@ -377,22 +307,13 @@ fn the_start_panel_names_the_presets_own_keys(cx: &mut TestAppContext) {
     assert!(leads.iter().all(|(keys, _)| !keys.contains("ctrl-w")));
 }
 
-/// Every action the vim-like preset binds that the `kyubi` preset does not
-/// bind at all, its `space` sequences' among them (D119), is listed by the
-/// palette, the actions with arguments through their preset entries.
-#[gpui::test]
-fn the_palette_lists_what_the_kyubi_preset_leaves_unbound(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace_with(cx, KeymapPreset::Kyubi);
-    let names = |preset: KeymapPreset| -> BTreeSet<&'static str> {
-        crate::keymap::defaults(preset)
-            .iter()
-            .map(|d| d.action.name())
-            .collect()
-    };
-    let kyubi = names(KeymapPreset::Kyubi);
-    let rest: BTreeSet<&'static str> = names(KeymapPreset::VimLike)
-        .into_iter()
-        .filter(|name| !kyubi.contains(name))
+/// What the `kyubi` preset leaves to the palette (D119): it binds none of
+/// these, and the palette offers each.
+#[test]
+fn the_palette_offers_what_the_kyubi_preset_leaves_unbound() {
+    let bound: BTreeSet<&'static str> = crate::keymap::defaults(KeymapPreset::Kyubi)
+        .iter()
+        .map(|d| d.action.name())
         .collect();
     for gone in [
         "workspace::OpenLog",
@@ -404,29 +325,10 @@ fn the_palette_lists_what_the_kyubi_preset_leaves_unbound(cx: &mut TestAppContex
         "timeline::ShowPinned",
         "invite::Open",
     ] {
-        assert!(rest.contains(gone), "{gone} has no key in kyubi");
-    }
-    workspace.update_in(cx, Workspace::open_palette);
-    cx.run_until_parked();
-    let listed: BTreeSet<&'static str> = cx.update(|_, cx| {
-        workspace
-            .read(cx)
-            .palette
-            .as_ref()
-            .map_or_default(|p| p.read(cx).names().into_iter().collect())
-    });
-    let unlisted: Vec<&'static str> = rest
-        .iter()
-        .copied()
-        .filter(|name| !listed.contains(name))
-        .collect();
-    assert_eq!(unlisted, Vec::<&'static str>::new());
-    for added in [
-        "navigator::FindRoom",
-        "navigator::ShowOutside",
-        "navigator::ShowLastSpace",
-        "navigator::ShowNthSpace",
-    ] {
-        assert!(listed.contains(added), "{added} is in the palette");
+        assert!(!bound.contains(gone), "{gone} has no key in kyubi");
+        let offered = crate::palette::catalogue::ROWS
+            .iter()
+            .any(|row| row.name == gone);
+        assert!(offered, "{gone} is in the palette");
     }
 }

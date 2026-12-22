@@ -3180,6 +3180,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the snapshot holds the field; the shrink now averages
   whole squares down to less than twice the target, and the test's photo
   is averaged over an even count of lines.
+
+### 2026-12-21, the spaces module's test of where its actions are meant for, on narrower predicates
+
+- **Check**: `cargo test -p kyubi-feature-spaces --test it`,
+  `app::only_the_opening_action_is_meant_for_the_navigator`, in a cloud
+  checkout.
+- **Change under test**: D165, which narrows the `when` of the nine
+  actions that answer a question of the space browser to the browser
+  while it asks.
+- **What failed**: the assertion that every action of the module is
+  meant for an idle browser.
+- **Cause**: the test stated the old rule. The browser installs its own
+  module's handlers whatever their `when` says (`browser_keeps`), so
+  only the palette changes.
+- **Bug**: none.
+- **Follow-up**: the test names the nine and checks that they are meant
+  for a browser that asks.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, clippy of the log table's sort, slip

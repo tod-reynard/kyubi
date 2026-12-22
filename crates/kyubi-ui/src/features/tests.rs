@@ -608,7 +608,8 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
         offer,
         PaletteOffer::Module {
             title: "Ping",
-            description: "Count a ping"
+            description: "Count a ping",
+            category: "Test",
         }
     );
     let before = PINGS.load(Ordering::SeqCst);

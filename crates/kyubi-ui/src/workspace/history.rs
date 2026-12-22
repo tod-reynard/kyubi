@@ -22,8 +22,20 @@ impl Workspace {
     /// `panel::KeepOpen`: keeps the preview numbered `raw`, or else the
     /// focused one, or from the navigator the preview it shows.
     pub(super) fn keep_open(&mut self, raw: Option<u64>, cx: &mut Context<'_, Self>) {
+        match self.preview_to_keep(raw) {
+            Some(panel) => {
+                self.status = None;
+                self.keep_preview(panel.raw(), cx);
+            }
+            None => self.status = Some("Refused: there is no preview to keep".into()),
+        }
+        cx.notify();
+    }
+
+    /// The panel [`Self::keep_open`] keeps.
+    pub(super) fn preview_to_keep(&self, raw: Option<u64>) -> Option<PanelId> {
         let focused = self.layout.focused_panel();
-        let panel = match raw {
+        match raw {
             Some(raw) => self.panel_numbered(raw),
             None if self.layout.is_preview(focused) => Some(focused),
             None if self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator) => self
@@ -32,15 +44,7 @@ impl Workspace {
                 .into_iter()
                 .find(|p| self.layout.is_preview(*p)),
             None => None,
-        };
-        match panel {
-            Some(panel) => {
-                self.status = None;
-                self.keep_preview(panel.raw(), cx);
-            }
-            None => self.status = Some("Refused: there is no preview to keep".into()),
         }
-        cx.notify();
     }
 
     /// Makes the preview numbered `raw` an ordinary tab. Any other panel

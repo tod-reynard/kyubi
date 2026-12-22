@@ -127,6 +127,12 @@ fn state(
     rich(workspace, cx, key).and_then(|snap| snap.image)
 }
 
+/// Whether the palette offers `timeline::ShowImage` for the selected
+/// message.
+fn offered(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| workspace.read(cx).image_waits())
+}
+
 /// Runs `timeline::ShowImage` as given.
 fn show(cx: &mut VisualTestContext, action: ShowImage) {
     cx.dispatch_action(action);
@@ -160,6 +166,7 @@ fn an_image_is_asked_for_once_and_shown(cx: &mut TestAppContext) {
     );
 
     // Nothing is left to ask for, and the action says so.
+    assert!(!offered(&workspace, cx));
     show(cx, ShowImage::default());
     assert_eq!(
         status(&workspace, cx).as_deref(),
@@ -179,12 +186,15 @@ fn a_held_image_loads_when_asked_for(cx: &mut TestAppContext) {
     answer(&workspace, cx, 1, PreviewAnswer::Held);
     assert_eq!(state(&workspace, cx, 5), Some("held"));
     assert_eq!(asked(&heard), [], "held is an answer, not a reason to ask");
+    assert!(offered(&workspace, cx));
     show(cx, ShowImage::default());
     assert_eq!(asked(&heard), [(7, 1, true)]);
     assert_eq!(state(&workspace, cx, 5), Some("loading"));
+    assert!(!offered(&workspace, cx));
 
     answer(&workspace, cx, 1, PreviewAnswer::Failed);
     assert_eq!(state(&workspace, cx, 5), Some("failed"));
+    assert!(offered(&workspace, cx));
     let named = ShowImage {
         panel: None,
         row: Some(5),
@@ -194,6 +204,7 @@ fn a_held_image_loads_when_asked_for(cx: &mut TestAppContext) {
 
     answer(&workspace, cx, 1, PreviewAnswer::TooLarge);
     assert_eq!(state(&workspace, cx, 5), Some("too_large"));
+    assert!(!offered(&workspace, cx));
     show(cx, ShowImage::default());
     assert_eq!(asked(&heard), []);
 

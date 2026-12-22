@@ -1131,16 +1131,20 @@ impl Workspace {
         );
     }
 
-    /// `log::FilterFocusedAccount`: keeps the records of the account of the
-    /// panel that last had focus and was bound to one.
-    pub(super) fn filter_log_account(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(tag) = self
-            .log
+    /// The tag of the account of the panel that last had focus and was bound
+    /// to one.
+    pub(super) fn log_account(&self) -> Option<String> {
+        self.log
             .account_focus
             .and_then(|a| self.accounts.get(a))
             .filter(|model| !model.removed)
             .map(|model| account_tag(&model.acct.to_string()))
-        else {
+    }
+
+    /// `log::FilterFocusedAccount`: keeps the records of the account of the
+    /// panel that last had focus and was bound to one.
+    pub(super) fn filter_log_account(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(tag) = self.log_account() else {
             self.refuse("Refused: no panel of an account had focus", cx);
             return;
         };

@@ -37,9 +37,9 @@ pub struct PaletteEntry {
     /// The palette's group, such as "Polls".
     pub category: &'static str,
     /// The GPUI key-context predicate it is meant for, such as
-    /// `Composer || Timeline`. The palette offers the action wherever its
-    /// handler is available; this says where a binding or menu should
-    /// place it.
+    /// `Composer || Timeline`: where a binding or menu should place it. The
+    /// palette offers the action where this holds of the focused panel and
+    /// its handler is available there.
     pub when: &'static str,
 }
 
