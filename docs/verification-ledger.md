@@ -41030,12 +41030,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     the trim: 55 rounds, each trying one group of hints in every
     unfinished function at once; it took out 74 hints, some nested in
     others.
-  - 51031526045, focus and the gate on the trimmed text: 21 verified, 1
-    error, the resource limit in `lemma_sr24_the_place_of_the_base`,
-    from which the trim had taken the bound on the rank of `a`'s
-    conditions. That one and the two of the empty case of
-    `lemma_shared_steps_cover`, whose cost had grown fourfold, were put
-    back.
+  - 51031526045, focus on both modules of the trimmed text: 21 verified,
+    1 error, and 27 verified, 0 errors. The error was the resource limit
+    in `lemma_sr24_the_place_of_the_base`, from which the trim had taken
+    the bound on the rank of `a`'s conditions. That one and the two of
+    the empty case of `lemma_shared_steps_cover`, whose cost had more
+    than doubled, were put back.
   - 51032156092, the final text: the gate,
     `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
     5,287 verified, 0 errors; `scripts/verus-api-check.py`: 446 files, 0
