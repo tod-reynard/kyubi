@@ -5872,6 +5872,57 @@ Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
 
+### D221. Additions to the records merge by themselves (accepted)
+
+Nearly every feature adds a D-record at the end of this document, a bug
+to the ledger and its family table, or a done item to `TODO.md`, and git
+calls two additions at one place a conflict. On 2026-12-22 that stopped
+most landings that waited for another.
+
+`scripts/merge_records.py` settles two kinds of conflict, in `TODO.md`,
+this document, the ledgers, `open-questions.md` and `verification.md`:
+
+- both sides added whole entries where the base has nothing: both stay,
+  numbered ones in the order of their numbers, and each side's in the
+  order that side has them;
+- both sides added bugs to a row of the bug ledger's family table: the
+  row gets both, counted anew.
+
+A number both sides took, an entry either side changed, text that is no
+whole entry and every other file stay conflicts. `just land` uses it for
+the commits it makes, and `just merge-records` for a merge in a
+worktree. Tried on every pair of the twelve branches on origin that day,
+it settled the records in most of the pairs that conflicted.
+
+Rejected: git's `union` merge driver, which keeps the lines of both
+sides and mixes two entries wherever they share a line, such as a blank
+one; and a file for each record, which would end the conflicts but break
+every link to a record.
+
+### D222. GPUI and its components are compiled with optimizations in dev builds (accepted)
+
+`[profile.dev.package]` in the root `Cargo.toml` sets `opt-level = 1`
+for `gpui`, `gpui-base` and `gpui-component`. Kyubi's own crates stay
+unoptimized, and debug assertions and overflow checks stay on in all of
+them, so the tests check what they did.
+
+The 50-seed run of the view tests (`test-ui`) is the longest job of a
+landing: 18 minutes on Linux and 27 on Windows in one run of 2026-12-22,
+34 and 39 in another on slower runners. Most of that time passes inside
+GPUI. Measured that day on a Linux machine with four cores, `kyubi-ui`'s
+643 tests at five seeds took 409 s of processor time before and 202 s
+after, and all passed. Compiling the GPUI crates and everything above
+them without a cache took 3 minutes instead of 1 min 45 s. Nothing was
+measured on Windows.
+
+`ci-plan.sh` now saves master's caches anew when a workspace's
+`Cargo.toml` changed too, since the profiles are part of what a cached
+build depends on.
+
+Rejected: optimizing every dependency. The slowest test ran 3.7 times
+faster instead of 2.6, but a build without a cache took 19 minutes
+instead of 7 on the same machine, with other tests running beside it.
+
 ### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
 
 Until 2026-12-22 the window listed an invitation as a room like any

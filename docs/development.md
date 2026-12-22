@@ -155,7 +155,10 @@ checks (D25), are in
   latest `origin/master`, updates local `master` first, and then pushes
   local `master` to `origin/master`
   ([testing-and-automation.md](testing-and-automation.md#ci-as-the-gate),
-  D103). `just land-test` tests it and the next.
+  D103). `just land-test` tests it and the next two.
+- `just merge-records` settles, in a merge that stopped, the conflicts
+  of `TODO.md` and the ledgers where both sides only added entries
+  (D221).
 - `just app-install` installs the app CI built from master for this
   user; `--wait` waits for the build, `--rollback` returns to the
   version before

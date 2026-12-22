@@ -25,10 +25,13 @@ cloud session's git proxy has it, leaves the lock to
 .github/workflows/landing-lock.yml, which runs `--free` on GitHub: that
 deletes the lock once its commit is on master or its CI has failed (D142). A
 lock still there is taken over, by moving it rather than deleting it: at once
-if its commit is on master, and if its holder died before that, once its CI
-run has been over for STALE_MINUTES. A landing whose script was cut off goes
-on from the CI run it has when it is started again, if neither the branch, the
-message nor master changed.
+if its commit is on master or CI failed on it, and if its holder died before
+that, once its CI run has been over for STALE_MINUTES. A landing whose script
+was cut off goes on from the CI run it has when it is started again, if neither
+the branch, the message nor master changed.
+
+Entries that both sides added to the project's records are merged here
+(scripts/merge_records.py, D221). Any other conflict stops the landing.
 
 `--first <rev> <file>` lands the tree of <rev>, an ancestor of HEAD, as a
 commit of its own before the rest: a Verus feature's frozen spec, then its
@@ -52,6 +55,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -59,11 +63,15 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import attention  # noqa: E402
+import merge_records  # noqa: E402
 import origin_repo  # noqa: E402
 
 ROOT = origin_repo.ROOT
 LOCK = "refs/heads/ci/landing"
 POLL_SECONDS = 20
+# How often a thread that waits asks how the landing before it does. GitHub
+# answers an account 5000 calls an hour, whatever the number of threads.
+JUDGE_SECONDS = 60
 STALE_MINUTES = 30
 # How long GitHub may take to list the run of a push.
 RUN_APPEARS_MINUTES = 10
@@ -95,6 +103,21 @@ def out(*args: str) -> str:
     return git(*args).stdout.strip()
 
 
+def online(*args: str) -> str:
+    """The output of a git command that reads origin, tried again while the
+    network fails: a landing waits for long, and one lost connection must not
+    end it."""
+    for pause in (5, 15, 45, 90, None):
+        done = git(*args, check=False)
+        if done.returncode == 0:
+            return done.stdout.strip()
+        if pause is None:
+            break
+        say(f"git {args[0]} failed, trying again: {done.stderr.strip().splitlines()[-1:]}")
+        time.sleep(pause)
+    raise Stop(2, f"git {args[0]} failed: {done.stderr.strip()}")
+
+
 def gh_json(env: dict[str, str], *args: str) -> object:
     """gh's JSON output; None when the call failed, which a poll retries."""
     done = subprocess.run(["gh", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env=env)
@@ -104,17 +127,45 @@ def gh_json(env: dict[str, str], *args: str) -> object:
     return json.loads(done.stdout)
 
 
+def blob(oid: str) -> bytes:
+    return subprocess.run(["git", "cat-file", "blob", oid], cwd=ROOT, capture_output=True, check=True).stdout
+
+
 def merged_tree(base: str, rev: str) -> str:
-    """The tree of `rev` merged into `base`, without touching the worktree."""
-    done = git("merge-tree", "--write-tree", "--name-only", "--no-messages", base, rev, check=False)
-    lines = done.stdout.split("\n")
-    if done.returncode == 1:
-        files = "\n  ".join(line for line in lines[1:] if line)
+    """The tree of `rev` merged into `base`, without touching the worktree,
+    with the records' additions merged (D221)."""
+    done = git("merge-tree", "--write-tree", "-z", "--no-messages", base, rev, check=False)
+    if done.returncode not in (0, 1):
+        raise Stop(2, f"git merge-tree failed: {done.stderr.strip()}")
+    tree, *entries = done.stdout.split("\0")
+    if done.returncode == 0:
+        return tree
+    versions: dict[str, dict[str, tuple[str, str]]] = {}
+    for entry in filter(None, entries):
+        info, path = entry.split("\t", 1)
+        mode, oid, stage = info.split()
+        versions.setdefault(path, {})[stage] = (mode, oid)
+    settled: dict[str, bytes] = {}
+    left = []
+    for path, stages in versions.items():
+        try:
+            if path not in merge_records.RECORDS or len(stages) != 3:
+                raise merge_records.Unsettled("no record")
+            settled[path] = merge_records.merge(*(blob(stages[stage][1]) for stage in ("2", "1", "3")))
+        except merge_records.Unsettled:
+            left.append(path)
+    if left:
+        files = "\n  ".join(sorted(left))
         raise Stop(2, "the branch conflicts with origin/master; merge origin/master into it, resolve and "
                       f"commit, then land again:\n  {files}")
-    if done.returncode != 0:
-        raise Stop(2, f"git merge-tree failed: {done.stderr.strip()}")
-    return lines[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        git("read-tree", tree, env=env)
+        for path, data in settled.items():
+            made = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=ROOT, input=data,
+                                  capture_output=True, check=True).stdout.decode().strip()
+            git("update-index", "--cacheinfo", f"{versions[path]['2'][0]},{made},{path}", env=env)
+        return git("write-tree", env=env).stdout.strip()
 
 
 def commit(tree: str, parent: str, rev: str, message: Path) -> str:
@@ -142,7 +193,7 @@ def build(args: argparse.Namespace, head: str, base: str) -> str:
 
 def remote(ref: str) -> str | None:
     """The commit a branch of origin is at, or None where there is none."""
-    line = out("ls-remote", "origin", ref)
+    line = online("ls-remote", "origin", ref)
     return line.split()[0] if line else None
 
 
@@ -159,17 +210,6 @@ def age_minutes(stamp: str) -> float:
 def landed(sha: str) -> bool:
     """Whether `sha` is on origin/master as last fetched."""
     return git("merge-base", "--is-ancestor", sha, "refs/remotes/origin/master", check=False).returncode == 0
-
-
-def stale(env: dict[str, str], holder: str) -> bool:
-    """Whether the thread holding the lock is gone: every run of its commit
-    has been over for STALE_MINUTES. Without a run listed it is not judged."""
-    runs = gh_json(env, "run", "list", "--commit", holder, "--json", "status,updatedAt")
-    return (
-        isinstance(runs, list)
-        and bool(runs)
-        and all(r["status"] == "completed" and age_minutes(r["updatedAt"]) > STALE_MINUTES for r in runs)
-    )
 
 
 def current_branch() -> str:
@@ -276,11 +316,19 @@ def rollback_local_master(sha: str, old_master: str | None, wt: Path | None) -> 
         git("update-ref", "-d", "refs/heads/master", sha, check=False)
 
 
+def broken(jobs: list[dict], failed: dict[str, str]) -> bool:
+    """Whether what failed says something about the commit: a cancelled run
+    does not."""
+    cancelled = {j["name"] for j in jobs if j["conclusion"] == "cancelled"}
+    return bool(failed.keys() - cancelled - ({"gate"} if cancelled else set()))
+
+
 def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: str) -> tuple[str, str]:
     """Take the lock with the commit to land: that commit and its base."""
     waiting_for = None
+    judged = 0.0
     while True:
-        git("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master")
+        online("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master")
         base = out("rev-parse", "refs/remotes/origin/master")
         check_local_master(base, head, branch, status_code=2)
         sha = build(args, head, base)
@@ -298,9 +346,14 @@ def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: st
                 continue
             raise Stop(2, "origin refused the push. In a clone of a repository you cannot push to, fork it "
                           f"and make the fork your origin:\n{done.stderr.strip()}")
-        over = landed(holder)
-        if over or stale(env, holder):
+        over, wrong, left = landed(holder), False, False
+        if not over and (holder != waiting_for or time.monotonic() - judged > JUDGE_SECONDS):
+            ci, jobs, failed = verdict(env, holder)
+            wrong, left = broken(jobs, failed), ci is not None and ci["left"]
+            judged = time.monotonic()
+        if over or wrong or left:
             say(f"{holder[:9]} has landed and left its lock; taking it" if over
+                else f"CI failed on {holder[:9]}; taking its place" if wrong
                 else f"the thread landing {holder[:9]} is gone; taking its place")
             # Moved, not deleted: not every machine may delete a branch
             # (D142).
@@ -321,7 +374,7 @@ def verdict(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dic
     there is none; its jobs; and what failed, each with the gh command that
     prints its log. Of each workflow the newest run counts."""
     runs = gh_json(env, "run", "list", "--commit", sha, "--branch", "ci/landing", "--json",
-                   "databaseId,workflowName,status,conclusion,event")
+                   "databaseId,workflowName,status,conclusion,event,updatedAt")
     latest: dict[str, dict] = {}
     for run in runs if isinstance(runs, list) else []:
         known = latest.get(run["workflowName"])
@@ -342,6 +395,9 @@ def verdict(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dic
     if len(failed) > 1:
         failed.pop("gate", None)
     ci["others_over"] = all(run["status"] == "completed" for run in latest.values())
+    # Whether the script that waited for these runs is gone.
+    ci["left"] = all(run["status"] == "completed" and age_minutes(run["updatedAt"]) > STALE_MINUTES
+                     for run in (ci, *latest.values()))
     return ci, jobs, failed
 
 

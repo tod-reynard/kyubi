@@ -4,7 +4,7 @@
 # Feedback on work in progress (D93; docs/testing-and-automation.md, CI while
 # you work): on every push to a working branch, the checks its changes can
 # affect, on Linux alone. It gates nothing and nobody waits for it: what
-# it leaves out (Windows, the tests, rustdoc, the end-to-end tiers) runs in
+# it leaves out (Windows, the tests, the end-to-end tiers) runs in
 # ci.yml before a feature lands. Verus is check-verus.yml, so that its minutes
 # do not hold back this run's result. Each job chooses its own stages with
 # scripts/check-plan.py, as `just check` does, so none waits for another, and
@@ -60,6 +60,14 @@ jobs:
       - if: steps.fmt.outputs.whole == 'true'
         run: .github/scripts/install-verus.sh x86-linux c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
       - run: just lint
+      # The one test that reads documents, as ci.yml's `fmt` job runs it. It
+      # stopped landings that nothing had told of it.
+      - name: The inventory test
+        env:
+          CARGO_MANIFEST_DIR: ${{ github.workspace }}/crates/kyubi-e2e
+        run: |
+          rustc --edition 2024 --test crates/kyubi-e2e/tests/inventory.rs -o "$RUNNER_TEMP/inventory"
+          "$RUNNER_TEMP/inventory"
 
   # Type checking and lints: clippy on each workspace the changes touch.
   clippy:
@@ -99,3 +107,11 @@ jobs:
         env:
           STAGES: ${{ steps.plan.outputs.stages }}
         run: for stage in $STAGES; do just stage "$stage"; done
+      # A broken link in a doc comment stops a landing too.
+      - name: Rustdoc on the workspaces that changed
+        if: steps.plan.outputs.stages != ''
+        env:
+          STAGES: ${{ steps.plan.outputs.stages }}
+        run: |
+          case "$STAGES" in *clippy-root*) cargo doc --workspace --no-deps --locked ;; esac
+          case "$STAGES" in *clippy-tor*) cargo doc --workspace --no-deps --locked --manifest-path tor/Cargo.toml ;; esac
