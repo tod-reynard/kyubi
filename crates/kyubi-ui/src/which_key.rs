@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Context, IntoElement, KeyBinding, ParentElement, Render, Role, SharedString, Styled,
-    Subscription, Task, Window, div, prelude::*, px, relative,
+    Subscription, Task, Window, div, prelude::*, relative,
 };
 use kyubi_core::keys::{EntryLabel, KeyGroup, PendingBinding, WhichKeyEntry};
 
-use crate::theme::Tokens;
+use crate::theme::{Tokens, scaled};
 
 /// The overlay's show delay, `keyboard.which_key_delay`'s proposed default.
 const DELAY_MS: u32 = 300;
@@ -218,9 +218,9 @@ impl Render for WhichKey {
             .accessibility_id("kyubi.which_key")
             .absolute()
             .child(crate::paint::overlay_mark())
-            .bottom(px(33.))
-            .left(px(12.))
-            .right(px(12.))
+            .bottom(scaled(33.))
+            .left(scaled(12.))
+            .right(scaled(12.))
             .max_h(relative(0.6))
             .flex()
             .flex_col()
@@ -244,7 +244,7 @@ impl Render for WhichKey {
                     .gap_3()
                     .child(
                         div()
-                            .w(px(70.))
+                            .w(scaled(70.))
                             .font_family(crate::assets::MONO)
                             .text_color(t.accent)
                             .child(r.key.clone()),

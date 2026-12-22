@@ -10,7 +10,7 @@
 
 use gpui::{
     Action, App, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render, Role,
-    SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*, px,
+    SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
@@ -586,9 +586,9 @@ impl Render for Palette {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(12.))
-                        .px(px(9.))
-                        .py(px(5.))
+                        .gap(scaled(12.))
+                        .px(scaled(9.))
+                        .py(scaled(5.))
                         .rounded(RADIUS_CONTROL)
                         .cursor_pointer()
                         .when(selected, |d| d.bg(t.selection))
@@ -612,8 +612,8 @@ impl Render for Palette {
                         .children(keys.map(|keys| {
                             div()
                                 .flex_none()
-                                .px(px(5.))
-                                .rounded(px(3.))
+                                .px(scaled(5.))
+                                .rounded(scaled(3.))
                                 .border_1()
                                 .border_color(t.divider)
                                 .bg(t.surface_raised)
@@ -633,15 +633,15 @@ impl Render for Palette {
             .key_context("Palette mode=commands")
             .absolute()
             .child(crate::paint::overlay_mark())
-            .top(px(44.))
-            .left(px(120.))
-            .right(px(120.))
+            .top(scaled(44.))
+            .left(scaled(120.))
+            .right(scaled(120.))
             .mx_auto()
             .max_w(scaled(720.))
             .flex()
             .flex_col()
-            .gap(px(6.))
-            .p(px(7.))
+            .gap(scaled(6.))
+            .p(scaled(7.))
             .bg(t.overlay)
             .border_1()
             .border_color(t.border)
@@ -665,12 +665,12 @@ impl Render for Palette {
             .on_action(cx.listener(|this, _: &actions::palette::Close, w, cx| this.close(w, cx)))
             .child(
                 div()
-                    .h(px(34.))
-                    .px(px(9.))
+                    .h(scaled(34.))
+                    .px(scaled(9.))
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(9.))
+                    .gap(scaled(9.))
                     .border_b_1()
                     .border_color(t.divider)
                     .child(icon(Icon::Search, 14.).text_color(t.text_muted))

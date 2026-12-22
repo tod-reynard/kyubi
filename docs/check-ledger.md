@@ -3225,3 +3225,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the names are plain code now, and `cargo doc` was run
   over the workspace before the next attempt.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-21, two keymap tests still held `secondary-0` free, wrong check
+
+- **Check**: `kyubi-ui`'s
+  `keymap::tests::the_kyubi_preset_has_the_chords_of_d119` and
+  `the_kyubi_preset_has_the_digit_chords_of_d119`, in a local run of the
+  library suite in a cloud checkout on Linux.
+- **Change under test**: the interface zoom (D170), which binds
+  `secondary-0` to `app::ResetZoom`.
+- **What failed**: both asserted that no row binds `secondary-0`.
+- **Cause**: D119 kept the key free for exactly this action, and the
+  tests held it to that; the change did not look for them first.
+- **Bug**: none.
+- **Follow-up**: the assertions gave way to
+  `every_preset_has_the_zoom_keys_and_nothing_else_takes_them`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the zoom's profile test, slip
+
+- **Check**: clippy, the `check` run on `claude/project-thread-z87hld`
+  at `640059e8`.
+- **Change under test**: the merge of the zoom (D170) with D145 and
+  D150.
+- **What failed**: `semicolon_if_nothing_returned` on the last statement
+  of a closure in `workspace::zoom_tests`.
+- **Cause**: clippy had passed before `rustfmt` broke the closure over
+  lines, which made the lint apply; it was not run again after.
+- **Bug**: none.
+- **Follow-up**: the semicolon, in the next commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

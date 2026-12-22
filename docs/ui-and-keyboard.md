@@ -453,6 +453,17 @@ links one, so its threads open in the default centre target, keeping
 opened content out of docks; `open_thread_tab` does the same for a
 docked timeline (LT-16).
 
+### Button tooltips
+
+*Built 2026-12-21* ([D170](architecture.md#decision-records)). A
+button's tooltip says what it does and ends with its key as a small cap.
+The key is read when the tooltip opens, from the keymap in force where
+the button acts: its own panel, the composer for a composer's button, or
+the focused panel for a button of the window. A button whose action has
+no key shows its words alone, and a button with its word drawn on it has
+a tooltip only when there is a key to name. An account on the rail and a
+space's tab show the key of their place.
+
 ### Panel chrome and empty states
 
 **Proposed.** Every panel, in any region, has the same chrome:
@@ -1769,7 +1780,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
 | `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
 | `secondary-shift-n` | `workspace::NewWindow` | |
-| `secondary-=` / `secondary--` / `secondary-0` | UI scale up / down / reset | |
+| `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | `app::ZoomIn` / `app::ZoomOut` / `app::ResetZoom`: draw everything larger / smaller / at its usual size, in every preset (built 2026-12-21; [Interface zoom](#interface-zoom)) | |
 | `secondary-q` | `app::Quit` | |
 
 #### TabGroup
@@ -2782,6 +2793,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-shift-1` … `secondary-shift-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`) |
 | `secondary-t` | everywhere, text too | open a new-tab panel after the focused group's active tab (`workspace::NewTab`, D104, D112) |
 | `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`) |
+| `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | everywhere, text too | draw everything larger / smaller / at its usual size (`app::ZoomIn`, `ZoomOut`, `ResetZoom`; [Interface zoom](#interface-zoom)) |
 | `secondary-j` | everywhere, text too, and in hint mode, which starts again | hint mode over every element that can be pressed (`hint::Start`, [D122](architecture.md#decision-records)); a label finished with `shift` opens its target in a split where it can be |
 | `ctrl-tab` / `ctrl-shift-tab` | in a group | the next / previous tab |
 | `alt-left` / `alt-right` | outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
@@ -2791,16 +2803,16 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 
 *Built 2026-12-20* (`keymap.rs`, `kyubi_rows`;
 [D119](architecture.md#decision-records)). `secondary-f` waits for a
-search action, as D101 binds a key once its action exists, and
-`secondary-0` is kept free for resetting the zoom. `ctrl-tab` stays
-`ctrl` on macOS too, as browsers there have it, since `cmd-tab` is the
-system's application switcher. The dialogs' own `alt` keys (the
-attachment review's `alt-n`, the account form's `alt-h`, the removal
-dialog's `alt-r` and `alt-k`) are bound deeper and win inside their
-dialogs. `alt-left` and `alt-right` are kept outside text, where they do
-not move by word; D119 does not name them. The composer's planned
-`secondary-shift-a` for send as collides with the account manager's
-chord here ([Q395](open-questions.md#for-the-user)).
+search action, as D101 binds a key once its action exists. `secondary-0`
+was kept free for resetting the zoom, which it does since 2026-12-21
+(D170). `ctrl-tab` stays `ctrl` on macOS too, as browsers there have it,
+since `cmd-tab` is the system's application switcher. The dialogs' own
+`alt` keys (the attachment review's `alt-n`, the account form's `alt-h`,
+the removal dialog's `alt-r` and `alt-k`) are bound deeper and win
+inside their dialogs. `alt-left` and `alt-right` are kept outside text,
+where they do not move by word; D119 does not name them. The composer's
+planned `secondary-shift-a` for send as collides with the account
+manager's chord here ([Q395](open-questions.md#for-the-user)).
 
 Never `ctrl` with `alt` on Windows or Linux, where `AltGr` is `ctrl-alt`
 (Windows) and such a chord takes a character (`@`, `{`, `ł`) from the
@@ -4016,6 +4028,28 @@ window under a light native title bar.
   (`WindowDecorations::Client`) and falls back to server-side
   decorations, which follow the desktop theme, where the compositor does
   not support them.
+
+### Interface zoom
+
+*Built 2026-12-21* ([D170](architecture.md#decision-records)).
+`appearance.zoom` is a percentage from 50 to 300. The window's text size
+is 16 logical pixels times it, and text, icons, avatars, spacing, rows,
+docks and the frame are measured in that text size, so they grow and
+shrink together. One-pixel lines stay one pixel. The display's own scale
+factor applies on top.
+
+- `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
+  70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
+  to the next smaller, and `secondary-0` to 100. The status line names
+  the new zoom, or says that it is the largest or smallest already.
+- A press is written to the window's profile, so it lasts, and holds
+  over a zoom in the application's settings. While a policy or a command
+  line flag holds the zoom, a press changes and writes nothing, and the
+  status line says what holds it.
+- Pictures are resized for the exact device pixels they cover at each
+  zoom, window size and display scale (D143), so they stay smooth.
+- The timeline keeps its place: its rows are measured again at the new
+  size.
 
 ### Theme files and tokens
 

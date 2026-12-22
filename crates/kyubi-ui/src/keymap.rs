@@ -256,6 +256,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("f1", actions::palette::Open, "Workspace"),
         bare(":", actions::palette::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
+        // The interface zoom (D170), in text too. `+` is a key of its own on
+        // some layouts and the shifted `=` on others, so both are bound, as
+        // browsers do; the last one bound is the one a tooltip shows.
+        all("secondary-=", actions::ZoomIn, "Workspace"),
+        all("secondary-+", actions::ZoomIn, "Workspace"),
+        all("secondary--", actions::ZoomOut, "Workspace"),
+        all("secondary-0", actions::ResetZoom, "Workspace"),
         vim("space o r", actions::OpenNavigator, WS),
         vim("space o a", actions::OpenAccountManager, WS),
         vim("space o s", actions::OpenSettings, WS),
@@ -1185,8 +1192,8 @@ fn app_rows() -> Vec<Row> {
 /// D119's digit chords, each holding in text too: `secondary` with `1` to
 /// `8` the first to eighth space of the strip and with `9` the last, and
 /// `secondary-shift` with a digit the n-th tab of the focused group. The
-/// panel modifier's digits are [`panel_rows`]'. `secondary-0` is left free
-/// for resetting the zoom.
+/// panel modifier's digits are [`panel_rows`]'. `secondary-0` resets the
+/// interface zoom in every preset (D170).
 ///
 /// A chord with `shift` and a digit is bound as written and, except on
 /// Windows, again with the character a US layout types for the shifted

@@ -29,7 +29,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::ids::{MatrixUri, UriKind};
@@ -692,10 +692,10 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .p(px(11.))
+                .p(scaled(11.))
                 .flex()
                 .flex_col()
-                .gap(px(11.))
+                .gap(scaled(11.))
                 .child(
                     div()
                         .flex()
@@ -710,7 +710,7 @@ impl Workspace {
                             div()
                                 .flex()
                                 .flex_row()
-                                .gap(px(4.))
+                                .gap(scaled(4.))
                                 .min_w_0()
                                 .text_size(scaled(12.))
                                 .text_color(t.text_muted)
@@ -726,7 +726,7 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .flex_wrap()
-                        .gap(px(4.))
+                        .gap(scaled(4.))
                         .children(pages),
                 )
                 .child(self.add_field(what, "CreateJoinField", dialog.field()))
@@ -752,8 +752,8 @@ impl Workspace {
                 a11y::click_handler(None, Box::new(actions::ShowPage { page })),
             )
             .cursor_pointer()
-            .px(px(8.))
-            .py(px(4.))
+            .px(scaled(8.))
+            .py(scaled(4.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(12.))
             .text_color(if chosen { t.text } else { t.text_muted })
@@ -773,11 +773,11 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(3.))
+            .rounded(scaled(3.))
             .border_1()
             .border_color(if encrypted { t.accent } else { t.border })
             .when(encrypted, |d| {
-                d.child(div().size(scaled(8.)).rounded(px(1.5)).bg(t.accent))
+                d.child(div().size(scaled(8.)).rounded(scaled(1.5)).bg(t.accent))
             });
         div()
             .id(SharedString::from(format!("{base}.encrypted")))
@@ -792,7 +792,7 @@ impl Workspace {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.))
+            .gap(scaled(8.))
             .text_size(scaled(12.5))
             .child(mark)
             .child(label)
@@ -854,7 +854,7 @@ impl Workspace {
             .flex_row()
             .flex_wrap()
             .items_center()
-            .gap(px(8.));
+            .gap(scaled(8.));
         let row = if dialog.sending {
             let text = "Waiting for the homeserver…";
             row.child(

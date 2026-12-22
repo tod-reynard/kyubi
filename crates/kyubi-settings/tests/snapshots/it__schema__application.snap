@@ -441,6 +441,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.zoom": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 300,
+      "title": "Zoom",
+      "description": "How large everything in the window is drawn, in percent of its usual\nsize: text, icons, pictures and the space between them.",
+      "markdownDescription": "How large everything in the window is drawn, in percent of its usual\nsize: text, icons, pictures and the space between them.",
+      "default": 100,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "composer.confirm_send": {
       "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
       "type": "string",
@@ -1767,6 +1779,18 @@ expression: s
           "title": "Colour mode",
           "markdownDescription": "Whether kyubi is light, dark, or follows the system.",
           "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "zoom": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 300,
+          "title": "Zoom",
+          "description": "How large everything in the window is drawn, in percent of its usual\nsize: text, icons, pictures and the space between them.",
+          "markdownDescription": "How large everything in the window is drawn, in percent of its usual\nsize: text, icons, pictures and the space between them.",
+          "default": 100,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

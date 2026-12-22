@@ -22862,7 +22862,8 @@ of RO-6.
 `app::ZoomIn`, `app::ZoomOut` and `app::ResetZoom`. Which zoom an action
 sets, from the zoom in force, is a choice over plain data, so under D15
 the core makes it: `kyubi-core::appearance::zoom_after`, specified and
-frozen on 2026-12-21 by the verus-specifier; its body is a stub.
+frozen on 2026-12-21 by the verus-specifier. **Verified** the same day:
+ZM-1 to ZM-6, all of them, by the verus-prover.
 
 *Sketch (as frozen):*
 

@@ -34,7 +34,7 @@ impl Workspace {
     }
 
     /// The strip's space tabs for the browsed account, in its order.
-    fn nav_spaces(&self) -> impl Iterator<Item = Tab> {
+    pub(super) fn nav_spaces(&self) -> impl Iterator<Item = Tab> {
         self.nav_tabs()
             .into_iter()
             .filter(|tab| matches!(tab, Tab::Space(_)))

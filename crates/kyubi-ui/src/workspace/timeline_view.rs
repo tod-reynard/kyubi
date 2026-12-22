@@ -16,10 +16,10 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, Div, Focusable as _, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query, div, list,
-    px, relative,
+    Action, AnyElement, App, Context, Div, FocusHandle, Focusable as _, FontWeight, HighlightStyle,
+    Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query,
+    div, list, px, relative,
 };
 use gpui_base::input::{Textarea, TextareaState};
 use kyubi_core::layout::{NodeView, PanelId};
@@ -35,7 +35,8 @@ use super::head_line::{self, HeadText};
 use super::id_draw;
 use super::id_words::id_halves;
 use super::identity::Element;
-use super::navigator_view::{id_tip, id_wrap, tip};
+use super::key_tip::Words;
+use super::navigator_view::{id_tip, id_wrap};
 use super::{DrawnRows, Workspace, labels, row_actions, send_as, thread_rows, trust_mark};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
@@ -278,7 +279,7 @@ impl Workspace {
                                     .flex()
                                     .flex_col()
                                     .flex_none()
-                                    .px(px(14.))
+                                    .px(scaled(14.))
                                     .children(self.render_confirms(p, model))
                                     .children(self.render_link_ask(p))
                                     .children(self.render_failed_invites(p, account, room))
@@ -372,7 +373,7 @@ impl Workspace {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(9.));
+            .gap(scaled(9.));
         let grip = if alone {
             let keep = keep.clone();
             self.draggable(grip, What::Panel(p), room_name.to_owned())
@@ -401,7 +402,7 @@ impl Workspace {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(9.))
+            .gap(scaled(9.))
             .child(
                 self.room_avatar(account, room, face, room_name, 24., Element::TitleBarAvatar)
                     .debug_selector(|| format!("timeline-header-{p}-avatar")),
@@ -438,13 +439,13 @@ impl Workspace {
         div()
             .relative()
             .flex_none()
-            .h(px(HEADER))
+            .h(scaled(HEADER))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(9.))
-            .pl(px(12.))
-            .pr(px(8.))
+            .gap(scaled(9.))
+            .pl(scaled(12.))
+            .pr(scaled(8.))
             .border_b_1()
             .border_color(t.divider)
             .child(
@@ -478,7 +479,7 @@ impl Workspace {
                     .flex_none()
                     .flex()
                     .flex_row()
-                    .gap(px(3.))
+                    .gap(scaled(3.))
                     .children(keep)
                     .children(self.threads_button(p, account))
                     .child(
@@ -537,7 +538,9 @@ impl Workspace {
                 .id(SharedString::from(format!("timeline-threads-{p}")))
                 .role(Role::Button)
                 .aria_label("Threads")
-                .tooltip(tip("Threads"))
+                .tooltip(self.key_tip_for(Words::say("Threads"), Some(p), |cx| {
+                    cx.build_action(OPEN_THREADS, None).into_iter().collect()
+                }))
                 .pressable(
                     format!("kyubi.panel.timeline.{p}.threads"),
                     move |_, window, cx| {
@@ -549,7 +552,7 @@ impl Workspace {
                 )
                 .cursor_pointer()
                 .flex_none()
-                .size(px(26.))
+                .size(scaled(26.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -700,12 +703,12 @@ impl Workspace {
             .aria_label(text)
             .accessibility_id(format!("kyubi.panel.timeline.{p}.encryption"))
             .flex_none()
-            .h(px(21.))
-            .px(px(7.))
+            .h(scaled(21.))
+            .px(scaled(7.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(5.))
+            .gap(scaled(5.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(colour.opacity(0.45))
@@ -778,23 +781,23 @@ impl Workspace {
             .role(Role::AlertDialog)
             .aria_label(text.label)
             .accessibility_id(accessibility_id)
-            .my(px(5.))
-            .px(px(11.))
-            .py(px(8.))
+            .my(scaled(5.))
+            .px(scaled(11.))
+            .py(scaled(8.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(t.border)
             .bg(t.overlay)
             .flex()
             .flex_col()
-            .gap(px(5.))
+            .gap(scaled(5.))
             .child(id_wrap(&text.drawn, ids, &name))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .flex_wrap()
-                    .gap(px(12.))
+                    .gap(scaled(12.))
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .children(
@@ -859,26 +862,39 @@ impl Workspace {
                     .role(Role::Status)
                     .aria_label(format!("{text}{said}"))
                     .accessibility_id(format!("kyubi.panel.timeline.{p}.reply"))
-                    .pl(px(8.))
+                    .pl(scaled(8.))
                     .border_l_2()
                     .border_color(t.link)
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(styled)
             });
+        // A composer's button is named by its key in the composer, or else in
+        // the panel around it.
+        let places: Vec<FocusHandle> = self
+            .composers
+            .get(&p)
+            .map(|composer| composer.read(cx).focus_handle(cx))
+            .into_iter()
+            .chain(self.focus_handles.get(&p).cloned())
+            .collect();
         let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
+            let named = then.last().map(|action| action.boxed_clone());
+            let tip = self.key_tip_in(Words::say(label), places.clone(), move |_| {
+                named.iter().map(|action| action.boxed_clone()).collect()
+            });
             div()
                 .id(SharedString::from(format!("composer-{name}-{p}")))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(tip(label))
+                .tooltip(tip)
                 .pressable(
                     format!("kyubi.panel.timeline.{p}.{name}"),
                     click_all(p, then),
                 )
                 .cursor_pointer()
                 .flex_none()
-                .size(px(26.))
+                .size(scaled(26.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -892,20 +908,20 @@ impl Workspace {
             .aria_label(format!("Composer, sending as {}", model.label))
             .key_context("Composer")
             .flex_none()
-            .px(px(14.))
-            .pt(px(6.))
-            .pb(px(10.))
+            .px(scaled(14.))
+            .pt(scaled(6.))
+            .pb(scaled(10.))
             .child(
                 div()
                     .relative()
-                    .min_h(px(40.))
-                    .pl(px(13.))
-                    .pr(px(7.))
-                    .py(px(6.))
+                    .min_h(scaled(40.))
+                    .pl(scaled(13.))
+                    .pr(scaled(7.))
+                    .py(scaled(6.))
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .gap(px(6.))
+                    .gap(scaled(6.))
                     .rounded(RADIUS_CONTROL)
                     .border_1()
                     .border_color(t.divider)
@@ -920,7 +936,7 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(9.))
+                            .gap(scaled(9.))
                             .child(
                                 self.account_avatar(account, 18., Element::ComposerAvatar)
                                     .debug_selector(|| format!("composer-{p}-avatar")),
@@ -1307,7 +1323,7 @@ impl Workspace {
             .flex()
             .flex_row()
             .items_start()
-            .gap_x(px(8.))
+            .gap_x(scaled(8.))
             .line_height(scaled(head_line::LINE))
             .debug_selector(|| format!("row-{p}-{key}-head"))
             .child(self.sender_line(p, r))
@@ -1317,7 +1333,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .items_start()
-                    .gap_x(px(8.))
+                    .gap_x(scaled(8.))
                     .debug_selector(|| format!("row-{p}-{key}-marks"))
                     // D138: the row's notes as icons, and the time last, so
                     // every row's time ends at the head's right edge.
@@ -1370,8 +1386,8 @@ impl Workspace {
             .selectable(format!("kyubi.panel.{view}.{p}.row.{key}"), Some(p), select)
             .relative()
             .w_full()
-            .px(px(10.))
-            .py(px(1.))
+            .px(scaled(10.))
+            .py(scaled(1.))
             .child(
                 // The element with the hover style has an ID: GPUI keeps
                 // hover state, and repaints when the pointer reaches or
@@ -1383,11 +1399,11 @@ impl Workspace {
                     .debug_selector(|| format!("{id}-{key}-frame"))
                     .relative()
                     .w_full()
-                    .px(px(10.))
-                    .py(px(6.))
+                    .px(scaled(10.))
+                    .py(scaled(6.))
                     .flex()
                     .flex_row()
-                    .gap(px(10.))
+                    .gap(scaled(10.))
                     .rounded(RADIUS_CONTROL)
                     .when_some(back, gpui::Styled::bg)
                     // Every row but one drawn as selected, an own or a
@@ -1411,7 +1427,7 @@ impl Workspace {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(3.))
+                            .gap(scaled(3.))
                             .line_height(relative(1.48))
                             .child(head)
                             .children(r.reply.as_deref().map(|reply| self.render_quote(reply)))
@@ -1431,12 +1447,12 @@ impl Workspace {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(7.))
-            .px(px(8.))
-            .py(px(2.))
+            .gap(scaled(7.))
+            .px(scaled(8.))
+            .py(scaled(2.))
             .border_l_2()
             .border_color(t.border)
-            .rounded_r(px(3.))
+            .rounded_r(scaled(3.))
             .bg(t.code_background)
             .text_size(scaled(11.8))
             .when(!reply.sender_name.is_empty(), |d| {
@@ -1494,12 +1510,12 @@ impl Workspace {
                     ),
                 )
                 .cursor_pointer()
-                .h(px(21.))
-                .px(px(8.))
+                .h(scaled(21.))
+                .px(scaled(8.))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(5.))
+                .gap(scaled(5.))
                 .rounded_full()
                 .border_1()
                 .text_size(scaled(11.))
@@ -1516,7 +1532,7 @@ impl Workspace {
                 })
                 .child(
                     div()
-                        .max_w(px(160.))
+                        .max_w(scaled(160.))
                         .truncate()
                         .child(crate::emoji::reaction_key(key.clone())),
                 )
@@ -1531,8 +1547,8 @@ impl Workspace {
                 .flex()
                 .flex_row()
                 .flex_wrap()
-                .gap(px(5.))
-                .pt(px(2.))
+                .gap(scaled(5.))
+                .pt(scaled(2.))
                 .children(r.reactions.iter().enumerate().map(pill))
                 .into_any_element(),
         )
@@ -1559,7 +1575,7 @@ impl Workspace {
                     .occlude()
                     .flex()
                     .flex_row()
-                    .p(px(1.))
+                    .p(scaled(1.))
                     .rounded(RADIUS_CONTROL)
                     .border_1()
                     .border_color(edge)
@@ -1571,11 +1587,11 @@ impl Workspace {
         })
         .absolute()
         // Beside the sender's name, clear of the message's first line.
-        .top(px(1.))
-        .left(px(16.))
-        .right(px(16.))
+        .top(scaled(1.))
+        .left(scaled(16.))
+        .right(scaled(16.))
         .w_auto()
-        .h(px(26.))
+        .h(scaled(26.))
         .into_any_element()
     }
 
@@ -1590,7 +1606,9 @@ impl Workspace {
                 .id(SharedString::from(format!("row-{name}-{p}-{row}")))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(tip(label))
+                .tooltip(self.key_tip_for(Words::say(label), Some(p), move |cx| {
+                    act.action(cx).into_iter().collect()
+                }))
                 .pressable(
                     format!("kyubi.panel.timeline.{p}.row.{row}.{name}"),
                     move |_, window, cx| {
@@ -1603,13 +1621,13 @@ impl Workspace {
                     },
                 )
                 .cursor_pointer()
-                .px(px(6.))
-                .py(px(2.))
+                .px(scaled(6.))
+                .py(scaled(2.))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(5.))
-                .rounded(px(3.))
+                .gap(scaled(5.))
+                .rounded(scaled(3.))
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
                 .hover(|d| d.bg(t.hover).text_color(t.text))
@@ -1660,9 +1678,9 @@ impl Workspace {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(10.))
-            .px(px(14.))
-            .py(px(7.))
+            .gap(scaled(10.))
+            .px(scaled(14.))
+            .py(scaled(7.))
             .font_family(MONO)
             .text_size(scaled(11.))
             .text_color(colour)
@@ -1706,7 +1724,7 @@ pub(super) fn account_edge(colour: Hsla, width: f32) -> Div {
         .left_0()
         .top_0()
         .bottom_0()
-        .w(px(width))
+        .w(scaled(width))
         .rounded_l(RADIUS_CONTROL)
         .bg(colour)
 }

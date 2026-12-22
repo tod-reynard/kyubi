@@ -700,10 +700,20 @@ converts to the core's enum, asks the core and applies the answer with
 `Theme::change`. Never call `Theme::sync_system_appearance`: it chooses
 the mode without `appearance.mode`.
 
-Sizes go through `crate::theme::scaled(px)`, which follows the text
-size, and the bundled faces are `crate::assets::{SANS, MONO}`, added to
-the text system before the first window. A row's parts that depend on
-its width, such as its buttons, ask a `container_query`.
+Sizes go through `crate::theme::scaled(px)`, which gives them in text
+units, so they follow the interface zoom
+([D170](../architecture.md#decision-records)). `px` is for one-pixel
+lines, pointer distances and window geometry alone. The zoom is applied
+by setting gpui-component's `Theme::font_size`: its `Root` calls
+`Window::set_rem_size` with it before every frame, so a call of kyubi's
+own would not last, and a test that needs the zoom drawn puts the
+workspace under a `Root`. A `list` keeps each row's height, so a new
+zoom needs `ListState::remeasure`. A paint closure turns a size into
+pixels with `to_pixels(window.rem_size())`. A new button takes its
+tooltip from `Workspace::key_tip`, which adds its key. The bundled faces
+are `crate::assets::{SANS, MONO}`, added to the text system before the
+first window. A row's parts that depend on its width, such as its
+buttons, ask a `container_query`.
 
 Kyubi's theme tokens are mapped onto gpui-component's `Theme` at load
 ([Theme files and tokens](../ui-and-keyboard.md#theme-files-and-tokens)).

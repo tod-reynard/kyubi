@@ -212,8 +212,67 @@ pub fn zoom_after(current: u32, step: ZoomStep) -> (r: u32)
             ||| step is Reset && current == 100
         },
 {
-    let _ = step;
-    current
+    match step {
+        ZoomStep::In => {
+            if current < ZOOM_MIN {
+                ZOOM_MIN
+            } else if current < 60 {
+                60
+            } else if current < 70 {
+                70
+            } else if current < 80 {
+                80
+            } else if current < 90 {
+                90
+            } else if current < 100 {
+                100
+            } else if current < 110 {
+                110
+            } else if current < 125 {
+                125
+            } else if current < 150 {
+                150
+            } else if current < 175 {
+                175
+            } else if current < 200 {
+                200
+            } else if current < 250 {
+                250
+            } else {
+                ZOOM_MAX
+            }
+        },
+        ZoomStep::Out => {
+            if current > ZOOM_MAX {
+                ZOOM_MAX
+            } else if current > 250 {
+                250
+            } else if current > 200 {
+                200
+            } else if current > 175 {
+                175
+            } else if current > 150 {
+                150
+            } else if current > 125 {
+                125
+            } else if current > 110 {
+                110
+            } else if current > 100 {
+                100
+            } else if current > 90 {
+                90
+            } else if current > 80 {
+                80
+            } else if current > 70 {
+                70
+            } else if current > 60 {
+                60
+            } else {
+                ZOOM_MIN
+            }
+        },
+        ZoomStep::Reset => ZOOM_DEFAULT,
+    }
 }
 
 } // verus!
