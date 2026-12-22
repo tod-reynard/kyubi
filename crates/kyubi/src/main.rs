@@ -1196,6 +1196,56 @@ mod tests {
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
+    /// A settings file that cannot be read may have required Tor, so the
+    /// account manager is told that it does (D147): a profile's file for the
+    /// profile's accounts and logins, the application's for every account.
+    #[test]
+    fn a_settings_file_that_cannot_be_read_requires_tor() {
+        let dir = std::env::temp_dir().join(format!("kyubi-unread-tor-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        let strict = kyubi_matrix::storage::AcctId::new_random();
+        let plain = kyubi_matrix::storage::AcctId::new_random();
+        let default = kyubi_core::settings::DEFAULT_PROFILE;
+        let accounts = [strict.to_string(), plain.to_string()];
+        // Whether each account, then each profile's logins, require Tor.
+        let required = || {
+            let mut settings = load_settings(&dir).expect("the config loads");
+            for (acct, profile) in accounts.iter().zip(["strict", default]) {
+                settings.set_account(
+                    acct,
+                    AccountInfo {
+                        profile: profile.to_owned(),
+                        network: kyubi_core::egress::NetworkPolicy::Direct,
+                    },
+                );
+            }
+            let inputs = restore_inputs(&settings, &accounts).expect("the accounts restore");
+            let own = |id| {
+                inputs
+                    .accounts
+                    .get(id)
+                    .expect("the account's settings")
+                    .require_tor
+            };
+            let logins = profile_settings(&settings, &["strict".to_owned()])
+                .expect("the profiles resolve")
+                .values()
+                .map(|own| own.require_tor)
+                .collect::<Vec<_>>();
+            (own(&strict), own(&plain), logins)
+        };
+        let file = dir.join("profiles").join("strict").join("settings.jsonc");
+        std::fs::create_dir_all(file.parent().expect("a directory")).expect("a directory");
+        std::fs::write(&file, "{ \"network.require_tor\": true").expect("a settings file");
+        // The default profile comes first.
+        assert_eq!(required(), (true, false, vec![false, true]));
+        std::fs::write(&file, "{}").expect("a settings file");
+        assert_eq!(required(), (false, false, vec![false, false]));
+        std::fs::write(dir.join("settings.jsonc"), "{").expect("a settings file");
+        assert_eq!(required(), (true, true, vec![true, true]));
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
     /// On Tails the derived policy value reaches the account manager,
     /// whatever the settings file says.
     #[test]

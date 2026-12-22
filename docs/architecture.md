@@ -1,12 +1,13 @@
 # Architecture
 
 Kyubi is a desktop Matrix client in Rust. Its interface is built with
-GPUI and laid out in tiling panels that the keyboard drives completely.
-Several Matrix accounts are online at once in one window. It has a
-privacy posture strict enough to route any account through Tor, a
-feature-module system for MSCs, and a scoped configuration system
-modelled on VS Code's. Its small, pure decision-making core is formally
-verified with Verus.
+GPUI, for the mouse and the keyboard alike: familiar to anyone who has
+used a chat app, and laid out in tiling panels that the keyboard can
+drive completely (D200). Several Matrix accounts are online at once in
+one window. It has a privacy posture strict enough to route any account
+through Tor, a feature-module system for MSCs, and a scoped
+configuration system modelled on VS Code's. Its small, pure
+decision-making core is formally verified with Verus.
 
 This document is the spine the other design documents hang from. Its
 crate names, glossary and decision records are the ones every other
@@ -42,7 +43,7 @@ the document that designs it.
 | # | Requirement | Designed in |
 |---|---|---|
 | R1 | Rust, with parts verified with Verus | this document; [verification.md](verification.md) |
-| R2 | GPUI layout of tiling panels, optimized for the keyboard, mouse fully optional | [ui-and-keyboard.md](ui-and-keyboard.md) |
+| R2 | GPUI layout of tiling panels, optimized for the keyboard, mouse fully optional. Clarified 2026-12-22: and equally a familiar app for someone who uses only the mouse, designed for both from the start | [ui-and-keyboard.md](ui-and-keyboard.md); D200 |
 | R3 | Light and dark themes, following the system by default | [ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance) |
 | R4 | Several accounts live and usable at once (not a switcher), sharing session keys | [accounts-and-crypto.md](accounts-and-crypto.md) |
 | R5 | Privacy and security first: no PII in device display names, built-in optional Tor routing, and the rest | [privacy-and-security.md](privacy-and-security.md) |
@@ -2887,7 +2888,7 @@ status into one editable source of truth, replaces a monochrome mark
 that read as three tails rather than nine, and gives space and room
 creation a clear affordance right beside the spaces.
 
-### D99. A preview ends by a deliberate act, not by focus (accepted)
+### D99. A preview ends by a deliberate act, not by focus (accepted; a click leaving focus in the navigator superseded by D200 on 2026-12-22)
 
 The owner asked on 2026-12-17 for preview tabs that a double click
 keeps, as in VS Code. Until then the core ended a preview when focus
@@ -4858,6 +4859,49 @@ Reason: the owner's choice. One room and a group of rooms are separate
 jobs: a sealed value keeps the first simple, and a preset does the
 second without a generated group for every customised room.
 
+### D147. What cannot be read of a settings layer counts as its safest value (proposed)
+
+Until 2026-12-22 a settings file that did not parse at the start left
+its scope empty, and a key whose value had the wrong type was dropped,
+so the broader layers showed through. A `network.require_tor` or a
+`privacy.screen_capture.exclude` in it was then silently not in force
+([Q390](open-questions.md#for-the-user), part a). This record follows
+the recommendation made there and extends it to every security-ordered
+setting, which D146 needs for a room's sealed values.
+
+- **The rule.** Where a layer, or one key of it, cannot be read, the
+  layer holds the safest value of each security-ordered setting it may
+  set and that could not be read. It takes part in the resolution as any
+  other layer does: a narrower layer that was read still overrides it
+  where the setting's merge kind lets it, and policy still wins. The
+  result is never less safe than it would have been had the layer been
+  read, whatever it held.
+- **What counts as unreadable**: a file that does not parse or is not
+  text, a link in the file's or its directory's place whose target is
+  gone, a scope with two files, a table, condition block or key that is
+  given twice or has the wrong type, and the profiles an `extends` chain
+  names and cannot reach (a missing base, a ninth profile, an `extends`
+  that is no name). A file that does not exist is empty, not unreadable,
+  and a key that no setting has, or that its layer may not set, was
+  never in force.
+- **While kyubi runs**, a file that stops parsing keeps the values of
+  its last good read, as before, so a half-saved file changes nothing.
+- **Said, not silent.** `inspect` names the layer as one that could not
+  be read, and the settings editor shows it.
+- **Which value is safest** is decided in the core, from the setting's
+  safety order. A setting without an order keeps the old behaviour.
+  `privacy.screen_capture.exclude` and `network.direct.ipv4_only` had
+  none and now have the safe value `true`, so an account whose file is
+  lost connects over IPv4 only until the file is repaired.
+
+The price is that a typing slip in the application's file keeps every
+`direct` account offline at the next start, until the file is repaired,
+because the file may have required Tor.
+
+Reason: the lost value may have been the strict one, and only the user
+can say. Failing towards the safe value is what D6 does for Tor and what
+the screen-capture rule already did for a failed read.
+
 ### D150. The settings editor scrolls, searches and gives each setting a widget of its type (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-21 for an editor closer to VS Code's that
@@ -5488,6 +5532,62 @@ The owner asked on 2026-12-21 that kyubi show when others are typing.
 
 Reason: the owner's request. The empty line costs 18 px of height and
 buys a composer that does not jump under the user's hands.
+
+### D200. Kyubi is designed for the mouse and the keyboard alike (accepted; the choices listed as proposed are proposed)
+
+The owner clarified R2 on 2026-12-22. That kyubi can be driven by the
+keyboard alone was never meant to make the mouse second: the design had
+given every mouse gesture a key and never asked the reverse. Kyubi is
+neither a modal editor that also takes clicks nor an ordinary app with a
+keyboard layer over it. Both ways of working are designed in from the
+start.
+
+- **Familiar at first sight.** Someone who has used Discord or Element
+  knows what to do: rooms at the left, one conversation, its members
+  beside it. What they click opens in that one place, the preview, whose
+  tab bar is hidden, as if kyubi had no tabs and no splits, until they
+  keep a room by writing in it (D99) and open another. Right-click
+  menus, hover, scrolling, dragging and tooltips work where such a
+  person expects them. Nothing in ordinary use needs a key, a command or
+  a word of kyubi's own.
+- **The mouse stays optional.** Everything can be done from the
+  keyboard, in the fewest and easiest keys, and with keys that people
+  who know vim, tmux or VS Code already have in their hands (D119).
+- **Power is there when it is asked for.** Splits that watch several
+  rooms at once, tabs, docks, links, bulk actions and automation do not
+  show themselves until used, and are one drag, menu entry or key away.
+  There is no beginner's mode to leave: it is one interface, and it
+  grows with what the user does (**proposed**).
+- **Each side is checked.** D25's rule stays: whatever the mouse does, a
+  named action and a key do. Its counterpart is new: whatever ordinary
+  use needs has a visible mouse path, where people look for it. An
+  action that only a power user wants may be on a key and in the
+  palette, whose entries take a click.
+- **What a click opens stays in the one place** (**proposed**).
+  Settings, the account manager and the other views opened by a click
+  take the preview's place, as a room does, so that opening one does not
+  bring out a tab bar.
+- **A click on a room is ready to type.** Clicking a room in the
+  navigator puts the keyboard in that room's composer, whether the click
+  opened the room or it was open already. This supersedes the part of
+  D99 by which a click left focus in the navigator. The clicked room is
+  then the focused panel, so it sends the receipts D11 allows one, where
+  before it sent none. `p` still looks at a room without entering it,
+  and `enter` still focuses the preview.
+- **The rest of D99 stays.** A draft or a sent message keeps a preview
+  as a tab, and a click on a message still selects it and leaves the
+  keyboard on the timeline's rows, where bare keys act on it. The owner
+  chose this in answer to [Q500](open-questions.md#for-the-user), over
+  previews that writing does not keep and over a composer that a click
+  on a message leaves ready.
+
+[ui-and-keyboard.md](ui-and-keyboard.md#for-newcomers-and-power-users-alike)
+applies this and lists what the app does not do yet.
+
+Reason: the owner's intent, which R2's wording had lost. Several faults
+the owner reported on 2026-12-21, such as no right-click menus, dividers
+that the mouse could not drag and buttons that did not name their keys,
+came from designing for one side at a time.
 
 ### D211. The bundled emoji fonts are fitted to the text around them and to DirectWrite (accepted; the choices listed as proposed are proposed)
 

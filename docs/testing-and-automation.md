@@ -2282,8 +2282,8 @@ command, `kyubi-ctl`, that agents and scripts run to drive it
 
 ### Why actions are the automation surface
 
-Kyubi is driven entirely from the keyboard (R2). Every behaviour is a
-named GPUI action, `namespace::Name` with optional JSON arguments,
+Kyubi can be driven entirely from the keyboard (R2). Every behaviour is
+a named GPUI action, `namespace::Name` with optional JSON arguments,
 invoked by a binding, the palette or a menu
 ([glossary](architecture.md#glossary)). GPUI's action registry is
 self-describing: `all_action_names()`, `action_documentation()`,
