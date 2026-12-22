@@ -47,6 +47,8 @@
 //! clusters are drawn as emoji, and in which face ([`emoji`]). For the
 //! settings editor: which settings it lists under a query, and which scope a
 //! setting is set in ([`settings_search`]).
+//! For the readers beside a timeline's rows: which row each reader stands at,
+//! their order and how many are avatars ([`readers`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -137,6 +139,8 @@ pub mod palette;
 pub mod pins;
 
 pub mod poll;
+
+pub mod readers;
 
 pub mod redact;
 

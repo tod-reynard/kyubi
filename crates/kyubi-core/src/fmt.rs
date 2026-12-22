@@ -5561,3 +5561,23 @@ impl fmt::Debug for crate::log_order::LogRow<'_> {
             .finish()
     }
 }
+
+// A read receipt (RD-4 to RD-6). Its time says when somebody read a message:
+// whether there is one is printed, never the time.
+impl fmt::Debug for crate::readers::Receipt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Receipt")
+            .field("user", &self.user)
+            .field("timed", &self.at.is_some())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::readers::Readers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Readers")
+            .field("order", &self.order)
+            .field("faces", &self.faces)
+            .finish()
+    }
+}

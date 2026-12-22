@@ -5301,3 +5301,66 @@ account's own images stay shown once sent
 Reason: the owner's request. Previews by the server's thumbnail cost the
 least to fetch, and where encryption rules them out the file's size
 decides, since a download cannot be stopped at a limit today.
+
+### D185. Read receipts are drawn as the readers' avatars under a message's time (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for read receipts as Sable and other
+Matrix clients show them: the avatar of each person who has read up to a
+message, at the right beside it, under its time.
+
+- **Where they stand.** In a room's timeline and in a thread panel, each
+  row's right edge holds a column of a fixed width under the time. The
+  readers' avatars, 16 px and round, stand in it, flush right. Every row
+  keeps the column free, read or not, so a receipt that moves from one
+  message to the next changes no row's height or line breaks
+  (**proposed**). Event panels follow nothing live and draw none.
+- **Whose.** A person stands at the last message they have read, and at
+  no other. The account's own receipt is not drawn, and neither is a
+  sender's at their own message, which says as much already
+  (**proposed**).
+- **How many.** The newest receipt comes first, at the right edge. Up to
+  three readers are three avatars, overlapping; of more, two are drawn
+  and the rest are a count, `+n` (**proposed**).
+- **A row nothing draws**, such as a redacted message or a change of
+  membership, has no place for avatars: its readers stand at the nearest
+  drawn row before it, since they have read that one too.
+- **Threads.** A receipt made for one thread (MSC3771) says nothing of
+  the room's main timeline or of another thread. matrix-sdk 0.20.1 sorts
+  the receipts before a timeline sees them (`EphemeralEvents::from_sync`
+  in `event_cache/caches/aggregator.rs`, and
+  `load_read_receipts_for_event` in matrix-sdk-ui): a room's timeline
+  gets the unthreaded and the `main` ones, and a thread's its own. Kyubi
+  draws what it gets, and tests pin the sorting. So a thread panel does
+  not show somebody whose client knows no threads, and a room timeline
+  that shows thread replies inline does not show somebody at a reply
+  they read in the thread.
+- **A person's own events count as reading.** The SDK takes everybody to
+  have read up to the last event they sent, whether or not the timeline
+  draws it. Somebody who joins therefore stands at the last message
+  before their joining, and somebody who writes in a thread the room's
+  timeline hides stands at the last message before that reply. The SDK
+  does not say which receipts it made up, so kyubi cannot leave them
+  out; the SDK's other clients show the same.
+- **Who they are** is said by the group's tooltip, a line for each
+  reader with their name, their user ID in the monospace face (D123) and
+  the time of the receipt, and by `timeline::ShowRowNotes` in the status
+  line. The group is a `Status` node labelled with the readers' display
+  names, and the snapshot has their number; neither holds a user ID
+  (D92, D25).
+- **Nothing more is sent.** The receipts already arrive with the sync.
+  Kyubi's own receipts go out as before, private by default, under the
+  core's permit (D11, D61), so other people see the user's avatar only
+  where `privacy.receipts.public` is on. A reader's avatar image is
+  fetched as every other avatar is, from the account's homeserver.
+- **No "New messages" line yet.** The SDK's switch for receipts also
+  turns on its read-marker row, which follows `m.fully_read`. Kyubi
+  never moves that marker, so the line would stand where another client
+  left it. The row is drawn as nothing until
+  [Q470](open-questions.md#for-the-user) is answered.
+- **The core decides** which row a reader stands at, the order, and how
+  many are avatars (`kyubi-core::readers`, verification.md section 78).
+
+Reason: the owner's request. The fixed column costs some 40 px of a
+message's width and buys a timeline that stands still while people read:
+receipts move all the time, and a row that rewrapped with each would
+move everything above it.

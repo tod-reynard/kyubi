@@ -3767,6 +3767,31 @@ spoiler mark on an image is not read
   read receipts, reaction senders, the shield explanation and the action
   hints.
 
+### Read receipts
+
+In a room's timeline and in a thread panel, the avatars of the people
+who have read up to a message stand at its right edge, under its time
+([D185](architecture.md#decision-records)).
+
+- The column they stand in is as wide on every row, so a receipt that
+  moves changes no row's height.
+- Each person stands once, at the last drawn message they have read. The
+  account itself is never among them, nor a message's sender at that
+  message.
+- The newest receipt is at the right edge. Three readers are three
+  overlapping avatars; of more than three, two are avatars and the rest
+  a count.
+- The tooltip lists the readers with their user IDs and the times.
+  `timeline::ShowRowNotes` (`g n`) says the selected row's readers in
+  the status line, after its notes.
+- The group's `accessibility_id` is
+  `kyubi.panel.<view>.<p>.row.<k>.readers`, and its label names the
+  readers by display name alone.
+
+Where each reader stands, the order and the number of avatars are
+`kyubi-core::readers`
+([verification.md](verification.md#78-row-readers), section 78).
+
 ### Rich text: formatted_body to kyubi's span model
 
 **Proposed.** Received HTML is never rendered as HTML. `kyubi-ui` parses
