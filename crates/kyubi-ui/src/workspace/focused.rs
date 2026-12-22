@@ -269,7 +269,7 @@ pub(super) struct FocusedUi {
 
 impl FocusedUi {
     /// The selected row of event panel `context`.
-    pub(super) fn selected(&self, context: u64) -> Option<RowKey> {
+    pub(super) fn chosen_in(&self, context: u64) -> Option<RowKey> {
         self.contexts.get(&context).and_then(FocusedPanel::chosen)
     }
 

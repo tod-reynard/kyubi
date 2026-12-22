@@ -725,7 +725,7 @@ impl Workspace {
                 ))
             }
             PanelKind::Event(_, _, focus) => {
-                Some((Shown::Event(focus), self.focused.selected(focus)?))
+                Some((Shown::Event(focus), self.focused.chosen_in(focus)?))
             }
             _ => None,
         }
