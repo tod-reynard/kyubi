@@ -448,6 +448,7 @@ impl Workspace {
                 let focused = self.layout.focused_panel();
                 self.removal.dialogs.remove(&panel);
                 if let Some(index) = self.accounts.iter().position(|a| a.acct == acct) {
+                    self.close_quiet_of(index, window, cx);
                     self.account_removed(index, cx);
                     // A panel of the account opened after `ClosePanels`,
                     // while the run went on, closes now; the slot refuses
@@ -534,6 +535,7 @@ impl Workspace {
         self.source.forget_account(index);
         self.forget_focused_account(index);
         self.forget_closed_browsers(index);
+        self.forget_quiet_account(index, cx);
         if self.nav.account == index
             && let Some(&next) = self.live_accounts().first()
         {

@@ -3666,3 +3666,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the tests were corrected; none was loosened.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, rustdoc on the module of mutes, slip
+
+- **Check**: `cargo doc --workspace --no-deps` with warnings denied, in
+  the cloud container, before the landing.
+- **Change under test**: `kyubi-matrix::account::quiet` (D340).
+- **What failed**: the module's text linked a private function.
+- **Cause**: the module is public and the function is not; clippy does
+  not look at links.
+- **Bug**: none.
+- **Follow-up**: the text names it without a link.
+- **Model**: `claude-opus-5-6`, in Claude Code.

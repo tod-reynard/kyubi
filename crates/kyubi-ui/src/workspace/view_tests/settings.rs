@@ -330,6 +330,8 @@ fn a_sets_values_are_pressed_or_typed(cx: &mut TestAppContext) {
     assert_eq!(here(cx).as_deref(), Some(r#"["saturday","sunday"]"#));
     click(cx, &format!(".{key}.value.sunday"));
     assert_eq!(here(cx).as_deref(), Some(r#"["saturday"]"#));
+    click(cx, &format!(".{key}.value.saturday"));
+    assert_eq!(here(cx).as_deref(), Some("[]"), "the last one off");
     keys(cx, "enter");
     assert!(shown(&workspace, cx).editing);
     cx.simulate_input("friday, monday");

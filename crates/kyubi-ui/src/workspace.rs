@@ -1695,6 +1695,18 @@ impl Workspace {
             }
             _ => None,
         };
+        self.open_settings_of(account, window, cx);
+    }
+
+    /// Opens the settings editor of `account`, or the window's for none, or
+    /// focuses the one that is open.
+    fn open_settings_of(
+        &mut self,
+        account: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let from = self.layout.focused_panel();
         let facts = match account {
             None => ViewKind::Settings.facts(),
             Some(a) => {

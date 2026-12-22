@@ -5954,8 +5954,9 @@ itself is among the most wanted features of Element
   out of the total in the window title, as D66 leaves a muted account's
   out. The room's own unread marks stay.
 - **How long.** For a number of minutes, until the next morning at 08:00
-  by this machine's clock, or until it is taken off. It ends by the wall
-  clock, so it survives a restart and a sleep.
+  by this machine's clock (not where its time zone cannot be found out),
+  or until it is taken off. It ends by the wall clock, so it survives a
+  restart and a sleep.
 - **On this machine only.** The push rules on the homeserver are not
   touched. The homeserver never learns of the mute, the user's other
   clients go on notifying, and a mute can't outlive its end because
@@ -5999,8 +6000,9 @@ Proposed with [D340](#decision-records), on the same day.
   desktop notification. The total in the window title stays, because
   nobody muted anything.
 - **The clock** is this machine's local time, read when an event is
-  about to notify, so a change of time zone or of daylight saving time
-  counts at once. The time zone is read and never sent. Where the
+  about to notify, so daylight saving time counts at once and a change
+  of time zone within five minutes (jiff 1.0.2 keeps the zone it read
+  for that long). The time zone is read and never sent. Where the
   machine's time zone cannot be found out, quiet hours do not hold,
   since they would hold at the wrong hours.
 - **What cannot be read.** Quiet hours are read together with the other

@@ -106,6 +106,11 @@ impl Dialog {
         }
     }
 
+    /// The account it is about.
+    pub(super) const fn account(&self) -> usize {
+        self.subject.account
+    }
+
     /// Where the focus was before the dialog.
     pub(crate) fn back(&self) -> Option<FocusHandle> {
         self.back.clone()

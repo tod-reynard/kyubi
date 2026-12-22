@@ -75,7 +75,7 @@ use super::own_users::ProfileUsers;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
-use super::quiet::{self, Mutes, Quiet, QuietCommand};
+use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
@@ -3269,21 +3269,37 @@ impl Actor {
     /// task of its own.
     async fn quiet(&mut self, command: QuietCommand) {
         let quiet = self.quiet.clone();
+        let busy = self.busy.raise();
         let task = match command {
             QuietCommand::Mute { room, mute, done } => {
                 let _answered = done.send(quiet.mute(room, mute).await);
                 return;
             }
-            QuietCommand::Message { room, row, done } => {
-                let Some(open) = self.timelines.get(&room) else {
+            QuietCommand::Message {
+                room,
+                shown,
+                row,
+                done,
+            } => {
+                let open = match shown {
+                    Shown::Room => self
+                        .timelines
+                        .get(&room)
+                        .map(|open| (Arc::clone(&open.timeline), open.generation)),
+                    Shown::Thread(thread) => self
+                        .threads
+                        .open_timeline(room, thread)
+                        .map(|timeline| (timeline, threads::row_generation(thread))),
+                    Shown::Event(focus) => self.focused.open_timeline(focus),
+                };
+                let Some((timeline, generation)) = open else {
                     let _answered = done.send(None);
                     return;
                 };
-                let timeline = Arc::clone(&open.timeline);
-                let generation = open.generation;
                 tokio::spawn(
                     async move {
                         let facts = quiet.message(room, row, &timeline, generation).await;
+                        drop(busy);
                         let _answered = done.send(facts);
                     }
                     .in_current_span(),
@@ -3291,7 +3307,9 @@ impl Actor {
             }
             QuietCommand::Room { room, done } => tokio::spawn(
                 async move {
-                    let _answered = done.send(quiet.room(room).await);
+                    let facts = quiet.room(room).await;
+                    drop(busy);
+                    let _answered = done.send(facts);
                 }
                 .in_current_span(),
             ),

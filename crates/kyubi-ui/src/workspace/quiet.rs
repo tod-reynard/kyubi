@@ -38,7 +38,7 @@ use kyubi_core::quiet::{
 };
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::quiet::{
-    MessageNotifies, Mutes, QuietCommand, RoomNotifies, wall_clock,
+    MessageNotifies, Mutes, QuietCommand, RoomNotifies, Shown, wall_clock,
 };
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use tokio::sync::oneshot::{self, error::RecvError};
@@ -167,6 +167,13 @@ pub(super) struct Subject {
     room: Option<RoomKey>,
 }
 
+/// A question that waits for its answer.
+struct Asked {
+    subject: Subject,
+    /// What had the keys when it was asked.
+    from: Option<gpui::FocusHandle>,
+}
+
 /// A clock a test sets: the wall clock's time when the executor's was at
 /// its origin, so that the two go on together.
 #[cfg(test)]
@@ -228,8 +235,12 @@ fn local_time(ms: u64, zone: &jiff::tz::TimeZone) -> Option<LocalTime> {
 }
 
 /// The next 08:00 after `ms` in `zone`, in milliseconds since the epoch:
-/// today's before 08:00, else tomorrow's.
+/// today's before 08:00, else tomorrow's. `None` where the zone is not
+/// known, since 08:00 would be some other hour then.
 fn next_morning(ms: u64, zone: &jiff::tz::TimeZone) -> Option<u64> {
+    if zone.is_unknown() {
+        return None;
+    }
     let at = jiff::Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok()?;
     let local = zone.to_datetime(at);
     let date = if local.hour() < MORNING {
@@ -265,10 +276,38 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Forgets the mutes and decisions of account `account`, which is
+    /// removed.
+    pub(super) fn forget_quiet_account(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        self.quiet.mutes.remove(&account);
+        self.quiet.outcomes.retain(|at, _| at.0 != account);
+        self.look_at_mutes(cx);
+    }
+
+    /// Closes the open dialog, if it is about account `account`, and gives
+    /// the focus back.
+    pub(super) fn close_quiet_of(
+        &mut self,
+        account: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let open = self.quiet.dialog.as_ref();
+        if open.is_some_and(|dialog| dialog.read(cx).account() == account) {
+            self.leave_overlay(window, cx);
+        }
+    }
+
     /// Looks at the clock for the mutes, and again when the next one ends.
+    /// A mute that has ended is dropped, so that it stays ended when the
+    /// clock is set back: nobody would see it hold again.
     fn look_at_mutes(&mut self, cx: &mut Context<'_, Self>) {
         let now = now(cx);
         self.quiet.looked = now;
+        for mutes in self.quiet.mutes.values_mut() {
+            mutes.account = mutes.account.filter(|mute| mute_holds(Some(*mute), now));
+            mutes.rooms.retain(|room| mute_holds(Some(room.1), now));
+        }
         let all: Vec<Mute> = self
             .quiet
             .mutes
@@ -474,6 +513,10 @@ impl Workspace {
     /// is refused, and a mute that is there stays (QT-2).
     fn start_mute(&mut self, subject: Subject, length: For, cx: &mut Context<'_, Self>) {
         let now = now(cx);
+        let refused = match length {
+            For::Morning => "Refused: this computer's time zone is not known",
+            For::Minutes(_) | For::Always => "Refused: a mute needs at least one minute",
+        };
         let length = match length {
             For::Minutes(minutes) => Some(Length::Minutes(minutes)),
             For::Morning => next_morning(now, &zone(cx)).map(Length::At),
@@ -482,7 +525,7 @@ impl Workspace {
         if let Some(mute) = length.and_then(|length| mute_for(length, now)) {
             self.send_mute(subject, Some(mute), cx);
         } else {
-            self.status = Some("Refused: a mute needs at least one minute".into());
+            self.status = Some(refused.into());
             cx.notify();
         }
     }
@@ -570,6 +613,7 @@ impl Workspace {
         let mut text = Vec::new();
         let mut choices: Vec<Choice> = words::LENGTHS
             .iter()
+            .filter(|(_, _, length)| *length != For::Morning || !zone(cx).is_unknown())
             .map(|(id, label, length)| Choice::new(id, label, Run::Mute(*length)))
             .collect();
         if let Some(mute) = self.mute_of(subject).filter(|m| mute_holds(Some(*m), now)) {
@@ -636,7 +680,7 @@ impl Workspace {
                 }
             }
             Run::OpenSetting(key) => {
-                self.open_settings(window, cx);
+                self.open_settings_of(Some(subject.account), window, cx);
                 let key = key.to_owned();
                 window.dispatch_action(Box::new(Select { key }), cx);
             }
@@ -661,15 +705,28 @@ impl Workspace {
         let Some(room) = subject.room else {
             return;
         };
-        let panel = self.layout.focused_panel().raw();
-        let row = self
-            .timeline_ui
-            .get(&panel)
-            .and_then(|ui| ui.selected)
-            .filter(|_| !action.room);
-        match row {
-            Some(row) => self.why_message(subject, room, row, window, cx),
+        match self.selected_message().filter(|_| !action.room) {
+            Some(message) => self.why_message(subject, room, message, window, cx),
             None => self.why_room(subject, room, window, cx),
+        }
+    }
+
+    /// The selected message of the focused panel, and which timeline of the
+    /// room shows it.
+    fn selected_message(&self) -> Option<(Shown, RowKey)> {
+        let panel = self.layout.focused_panel();
+        match self.panel_kind(panel) {
+            PanelKind::Timeline(..) | PanelKind::Thread(..) => {
+                let place = self.panel_place(panel.raw()).ok()?;
+                Some((
+                    place.thread.map_or(Shown::Room, Shown::Thread),
+                    place.selected?,
+                ))
+            }
+            PanelKind::Event(_, _, focus) => {
+                Some((Shown::Event(focus), self.focused.selected(focus)?))
+            }
+            _ => None,
         }
     }
 
@@ -677,18 +734,28 @@ impl Workspace {
         &mut self,
         subject: Subject,
         room: RoomKey,
-        row: RowKey,
+        (shown, row): (Shown, RowKey),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let (done, facts) = oneshot::channel();
-        if !self.ask_actor(subject.account, QuietCommand::Message { room, row, done }) {
+        let command = QuietCommand::Message {
+            room,
+            shown,
+            row,
+            done,
+        };
+        if !self.ask_actor(subject.account, command) {
             return;
         }
+        let asked = Asked {
+            subject,
+            from: window.focused(cx),
+        };
         cx.spawn_in(window, async move |this, cx| {
             let facts = facts.await;
             let _gone = this.update_in(cx, |this, window, cx| {
-                this.answer_message(subject, facts, window, cx);
+                this.answer_message(&asked, facts, window, cx);
             });
         })
         .detach();
@@ -696,7 +763,7 @@ impl Workspace {
 
     fn answer_message(
         &mut self,
-        subject: Subject,
+        asked: &Asked,
         facts: Result<Option<MessageNotifies>, RecvError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -710,14 +777,14 @@ impl Workspace {
             own: facts.own,
             decided: facts
                 .event
-                .and_then(|event| self.quiet.outcomes.get(&(subject.account, event)))
+                .and_then(|event| self.quiet.outcomes.get(&(asked.subject.account, event)))
                 .copied(),
             rule: facts.rule,
         });
         let lasts = |mute| until(mute, cx);
         let (text, fix) = words::message(why, &lasts);
         let title = "Did this message notify?".to_owned();
-        self.open_answer(subject, title, text, fix, window, cx);
+        self.open_answer(asked, title, text, fix, window, cx);
     }
 
     fn why_room(
@@ -731,10 +798,14 @@ impl Workspace {
         if !self.ask_actor(subject.account, QuietCommand::Room { room, done }) {
             return;
         }
+        let asked = Asked {
+            subject,
+            from: window.focused(cx),
+        };
         cx.spawn_in(window, async move |this, cx| {
             let facts = facts.await;
             let _gone = this.update_in(cx, |this, window, cx| {
-                this.answer_room(subject, room, facts, window, cx);
+                this.answer_room(&asked, room, facts, window, cx);
             });
         })
         .detach();
@@ -742,7 +813,7 @@ impl Workspace {
 
     fn answer_room(
         &mut self,
-        subject: Subject,
+        asked: &Asked,
         room: RoomKey,
         facts: Result<Option<RoomNotifies>, RecvError>,
         window: &mut Window,
@@ -759,30 +830,33 @@ impl Workspace {
             ..settings
         });
         let hours = facts.settings.map_or(NO_HOURS, |(_, hours)| hours);
-        let quiet = self.quiet_facts(subject.account, room, hours, cx);
+        let quiet = self.quiet_facts(asked.subject.account, room, hours, cx);
         let outlook = room_outlook(facts.push, settings, &quiet);
         let lasts = |mute| until(mute, cx);
         let (text, fix) = words::room(outlook, &lasts);
         let title = "Does this room notify?".to_owned();
-        self.open_answer(subject, title, text, fix, window, cx);
+        self.open_answer(asked, title, text, fix, window, cx);
     }
 
     /// Opens the dialog with an answer, and a button for what decided it
-    /// where that still stands.
+    /// where that still stands. An answer that comes when the keys are
+    /// somewhere else by now takes them from nowhere: the status line says
+    /// it.
     fn open_answer(
         &mut self,
-        subject: Subject,
+        asked: &Asked,
         title: String,
         text: Vec<String>,
         fix: Option<Run>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        // The palette or a menu opened while the actor answered: that is
-        // what the user does now.
-        if self.palette.is_some() || self.menu.is_some() {
+        if window.focused(cx) != asked.from {
+            self.notice = Some(text.join(" ").into());
+            cx.notify();
             return;
         }
+        let subject = asked.subject;
         let now = now(cx);
         let account = Subject {
             room: None,

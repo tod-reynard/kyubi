@@ -3467,6 +3467,9 @@ selected in the navigator.
   its label ends in ", muted"; an account's label and tooltip say it
   too. It goes away when the mute ends, within a minute of it after the
   machine slept or its clock was set.
+- **A message is one of any panel**: the room's timeline, a thread or an
+  event panel. An answer that comes when the keys are elsewhere by then
+  is said in the status line instead of a dialog.
 - **The answer** to "Did this notify?" is one sentence, with a button
   for what decided where kyubi can change it: take the mute off, end "do
   not disturb", or open the setting, which the settings editor then has

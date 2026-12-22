@@ -3358,3 +3358,46 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `quiet_tests::the_dialog_gives_way`.
 - **Fixed by**: this entry's commit: `leave_overlay` closes an open menu
   or dialog and gives the focus back before another one opens.
+
+### B281. 2026-12-22, an answer about one account opens another's settings
+
+- **Found by**: the `shell-reviewer` (D90), reading the code, before the
+  feature landed.
+- **Where**: `kyubi-ui::workspace::quiet`, unverified shell.
+- **What goes wrong**: the button of "Does this room notify?" opened the
+  settings editor by the focused panel's account, which the editor's
+  opening knows for a timeline and the navigator alone. Asked from a
+  thread or a member list, it opened the window's settings, where a
+  change reaches every account. In thread and event panels the question
+  itself left out the selected message and answered for the room.
+- **Since**: the first draft of the feature, never on master.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with two accounts and every kind
+  of panel, judged by "what an action opens belongs to the account of
+  the panel it was run in" (D11). It does not judge that.
+- **Regression test**: `quiet_tests::accounts_are_quiet_apart` and
+  `a_message_is_asked_about_where_it_is_shown`.
+- **Fixed by**: this entry's commit: the button opens the settings of
+  the account the answer is about, and the question names the timeline
+  that shows the message.
+
+### B282. 2026-12-22, a late answer takes the keys, and an ended mute holds again unseen
+
+- **Found by**: the `shell-reviewer` (D90), reading the code, before the
+  feature landed.
+- **Where**: `kyubi-ui::workspace::quiet`, unverified shell.
+- **What goes wrong**: the answer to "Does this notify?" waits behind
+  what the account's actor is doing. When it came, its dialog took the
+  keys from wherever they were, so an `enter` meant for a message could
+  press its first button. Also, with the clock set back after a mute had
+  ended, the mute silenced again while no mark showed it; and a removed
+  account's mutes stayed in the counts.
+- **Since**: the first draft of the feature, never on master.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an actor that answers after a
+  random number of steps, judged by "the focus moves only on a user's
+  action", and with a clock that is set back, judged by "what silences a
+  room is marked on it". The walk has neither.
+- **Regression test**: `quiet_tests::a_late_answer_leaves_the_keys`, the
+  end of `a_mute_ends_by_itself` and of `accounts_are_quiet_apart`.
+- **Fixed by**: this entry's commit.

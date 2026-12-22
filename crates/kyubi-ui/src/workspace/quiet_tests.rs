@@ -16,11 +16,14 @@ use jiff::tz::TimeZone;
 use kyubi_core::notify::{ContentLevel, NotifySettings};
 use kyubi_core::quiet::{Mute, PushRule, QuietHours, RoomPush};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
+use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::notify::NotifyFacts;
-use kyubi_matrix::account::quiet::{MessageNotifies, Mutes, QuietCommand, RoomNotifies};
+use kyubi_matrix::account::quiet::{MessageNotifies, Mutes, QuietCommand, RoomNotifies, Shown};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
+use tokio::sync::oneshot;
 
 use super::actions::{self, For};
 use super::{NO_HOURS, TestClock, next_morning};
@@ -28,8 +31,9 @@ use crate::a11y::Pressables;
 use crate::snapshot::QuietDialogSnap;
 use crate::workspace::context_menu::actions::{Open, Subject};
 use crate::workspace::drag_tests::{press, run, status};
+use crate::workspace::threads::actions::SelectRow;
 use crate::workspace::view_tests::{feed, message_row, workspace_in};
-use crate::workspace::{PanelKind, Workspace};
+use crate::workspace::{OpenKind, PanelKind, Workspace};
 
 const GENERAL: RoomKey = RoomKey(1);
 
@@ -52,6 +56,11 @@ struct Told {
     refuses: bool,
     message: Option<MessageNotifies>,
     room: Option<RoomNotifies>,
+    /// The message asked about last.
+    asked: Option<(Shown, RowKey)>,
+    /// Whether a question about a room waits in `waiting` for its answer.
+    slow: bool,
+    waiting: Vec<oneshot::Sender<Option<RoomNotifies>>>,
 }
 
 struct Keeper {
@@ -76,9 +85,13 @@ impl AccountHandle for Keeper {
                 }
                 let _answered = done.send(!told.refuses);
             }
-            QuietCommand::Message { done, .. } => {
+            QuietCommand::Message {
+                shown, row, done, ..
+            } => {
+                told.asked = Some((shown, row));
                 let _answered = done.send(told.message);
             }
+            QuietCommand::Room { done, .. } if told.slow => told.waiting.push(done),
             QuietCommand::Room { done, .. } => {
                 let _answered = done.send(told.room);
             }
@@ -96,11 +109,22 @@ type Shared = Arc<Mutex<Told>>;
 /// A window with one account in room `general`, whose highlight counts are
 /// 3, at 07:00 on a Monday, and its actor's record.
 fn window(cx: &mut TestAppContext) -> (Entity<Workspace>, Shared, &mut VisualTestContext) {
+    window_of(1, cx)
+}
+
+/// The same with `accounts` accounts, which all tell one record.
+fn window_of(
+    accounts: usize,
+    cx: &mut TestAppContext,
+) -> (Entity<Workspace>, Shared, &mut VisualTestContext) {
     let told = Shared::default();
-    let handle = Keeper {
-        acct: AcctId::new_random(),
-        told: Arc::clone(&told),
+    let handle = || -> Arc<dyn AccountHandle> {
+        Arc::new(Keeper {
+            acct: AcctId::new_random(),
+            told: Arc::clone(&told),
+        })
     };
+    let handles = std::iter::repeat_with(handle).take(accounts).collect();
     cx.update(|cx| {
         crate::notify::init(cx, crate::notify::Delivery::Withheld);
         let origin = cx.background_executor().now();
@@ -110,14 +134,15 @@ fn window(cx: &mut TestAppContext) -> (Entity<Workspace>, Shared, &mut VisualTes
             zone: TimeZone::UTC,
         });
     });
-    let (workspace, cx) = workspace_in(cx, vec![Arc::new(handle)], KeymapPreset::VimLike);
+    let (workspace, cx) = workspace_in(cx, handles, KeymapPreset::VimLike);
     workspace.update(cx, |ws, cx| {
-        let model = &mut ws.accounts[0];
-        let mut entry = model.rooms[0].clone();
-        entry.highlights = 3;
-        model.rooms.set(0, entry.clone());
-        model.tab_rooms.push_back(entry);
-        model.tab_rooms_for = Some(Tab::Outside);
+        for model in &mut ws.accounts {
+            let mut entry = model.rooms[0].clone();
+            entry.highlights = 3;
+            model.rooms.set(0, entry.clone());
+            model.tab_rooms.push_back(entry);
+            model.tab_rooms_for = Some(Tab::Outside);
+        }
         cx.notify();
     });
     cx.run_until_parked();
@@ -189,6 +214,17 @@ fn arrives(
     hours: QuietHours,
     cx: &mut VisualTestContext,
 ) -> u64 {
+    arrives_for(0, workspace, event, hours, cx)
+}
+
+/// The same through account `account`.
+fn arrives_for(
+    account: usize,
+    workspace: &Entity<Workspace>,
+    event: u64,
+    hours: QuietHours,
+    cx: &mut VisualTestContext,
+) -> u64 {
     let facts = NotifyFacts {
         room: GENERAL,
         event,
@@ -205,7 +241,7 @@ fn arrives(
         hours,
     };
     workspace.update(cx, |ws, cx| {
-        ws.account_event(0, AccountEvent::Notification(facts.into()), cx);
+        ws.account_event(account, AccountEvent::Notification(facts.into()), cx);
     });
     cx.update(|_, cx| crate::notify::counts(cx).2)
 }
@@ -222,6 +258,30 @@ fn read_message(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
         cx.notify();
     });
     cx.run_until_parked();
+}
+
+/// Selects message 6 in the focused panel of `thread` of `general`.
+fn select_reply(
+    workspace: &Entity<Workspace>,
+    account: usize,
+    thread: ThreadKey,
+    cx: &mut VisualTestContext,
+) {
+    workspace.update(cx, |ws, cx| {
+        let diffs = vec![VectorDiff::Reset {
+            values: [message_row(6, false)].into_iter().collect(),
+        }];
+        let room = GENERAL;
+        let event = ThreadEvent::Timeline {
+            room,
+            thread,
+            diffs,
+        };
+        ws.threads.apply(account, event);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    run(cx, SelectRow { row: 6 });
 }
 
 /// By keys alone: the dialog offers the lengths, the arrows go along them
@@ -329,6 +389,11 @@ fn a_mute_ends_by_itself(cx: &mut TestAppContext) {
     assert_eq!((badge(&workspace, cx), marked(cx)), (3, (0, false)));
     assert_eq!(title(cx).as_deref(), Some("(3) Kyubi"));
     assert_eq!(arrives(&workspace, 2, NO_HOURS, cx), 1);
+
+    // An ended mute stays ended when the clock is set back an hour.
+    cx.update(|_, cx| cx.global_mut::<TestClock>().wall -= 60 * 60 * 1000);
+    assert_eq!((badge(&workspace, cx), marked(cx)), (3, (0, false)));
+    assert_eq!(arrives(&workspace, 3, NO_HOURS, cx), 2);
 }
 
 /// Quiet hours read this machine's clock and day, and an unknown time zone
@@ -464,6 +529,143 @@ fn a_room_says_whether_it_notifies(cx: &mut TestAppContext) {
     assert_eq!(open.choices, ["unmute", "close"]);
 }
 
+/// A message is asked about in the timeline that shows it: the room's, a
+/// thread's or the one an event panel holds. Where none is selected, the
+/// question is about the room.
+#[gpui::test]
+fn a_message_is_asked_about_where_it_is_shown(cx: &mut TestAppContext) {
+    let (workspace, told, cx) = window(cx);
+    let asked = |cx: &mut VisualTestContext| {
+        run(cx, actions::Why::default());
+        press(cx, "escape");
+        told.lock().expect("the lock").asked.take()
+    };
+    read_message(&workspace, cx);
+    assert_eq!(asked(cx), Some((Shown::Room, RowKey(5))));
+
+    let thread = ThreadKey(9);
+    workspace.update_in(cx, |ws, window, cx| {
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, GENERAL, thread, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(asked(cx), None, "no reply is selected");
+    select_reply(&workspace, 0, thread, cx);
+    assert_eq!(asked(cx), Some((Shown::Thread(thread), RowKey(6))));
+
+    workspace.update_in(cx, |ws, window, cx| {
+        let target = FocusTarget::Thread(thread);
+        let from = ws.layout.focused_panel();
+        ws.open_focused(from, 0, GENERAL, target, window, cx);
+        let PanelKind::Event(_, _, focus) = ws.panel_kind(ws.layout.focused_panel()) else {
+            panic!("no event panel");
+        };
+        ws.show_focused_rows(focus, 0, [message_row(7, false)].into(), Some(RowKey(7)));
+    });
+    cx.run_until_parked();
+    let shown = asked(cx).expect("the event is selected");
+    assert!(matches!(shown, (Shown::Event(_), RowKey(7))), "{shown:?}");
+}
+
+/// An answer that comes when the keys have gone elsewhere does not take
+/// them: the status line says it.
+#[gpui::test]
+fn a_late_answer_leaves_the_keys(cx: &mut TestAppContext) {
+    let (workspace, told, cx) = window(cx);
+    told.lock().expect("the lock").slow = true;
+    let answer = |cx: &mut VisualTestContext| {
+        let waiting = told.lock().expect("the lock").waiting.pop();
+        let facts = RoomNotifies {
+            push: RoomPush::Nothing,
+            settings: Some((settings(), NO_HOURS)),
+        };
+        let done = waiting.expect("a question");
+        done.send(Some(facts)).expect("somebody waits");
+        cx.run_until_parked();
+    };
+    press(cx, "space q r");
+    press(cx, "enter");
+    let focused =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let room = focused(cx);
+    answer(cx);
+    assert_eq!(dialog(&workspace, cx), None);
+    assert_eq!(focused(cx), room);
+    let said = cx.update(|_, cx| workspace.read(cx).notice.clone());
+    let said = said.map_or_default(|said| said.to_string());
+    assert!(said.starts_with("No. The account's"), "{said}");
+
+    press(cx, "space q r");
+    answer(cx);
+    assert!(dialog(&workspace, cx).is_some(), "the keys stayed");
+}
+
+/// Two accounts number their rooms alike. A mute of one leaves the other's
+/// notifications, total and marks alone, and an answer leads to the settings
+/// of the account it is about, from a panel of any kind. A removed account
+/// leaves no mute behind.
+#[gpui::test]
+fn accounts_are_quiet_apart(cx: &mut TestAppContext) {
+    let (workspace, told, cx) = window_of(2, cx);
+    assert_eq!(badge(&workspace, cx), 6);
+    tell(&workspace, room_muted(Mute::Always), cx);
+    assert_eq!(badge(&workspace, cx), 3);
+    let marks = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        (ws.room_is_muted(0, GENERAL), ws.room_is_muted(1, GENERAL))
+    });
+    assert_eq!(marks, (true, false));
+    assert_eq!(arrives_for(0, &workspace, 1, NO_HOURS, cx), 0);
+    assert_eq!(arrives_for(1, &workspace, 1, NO_HOURS, cx), 1);
+
+    // The other account's thread panel asks: the decision is its own, and
+    // so are the settings the button opens.
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(1, GENERAL, OpenKind::Target, window, cx);
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 1, GENERAL, ThreadKey(9), window, cx);
+    });
+    cx.run_until_parked();
+    select_reply(&workspace, 1, ThreadKey(9), cx);
+    told.lock().expect("the lock").message = Some(MessageNotifies {
+        event: Some(1),
+        own: false,
+        rule: PushRule::Notifies,
+    });
+    run(cx, actions::Why::default());
+    assert!(says(&workspace, cx).starts_with("Yes."));
+    press(cx, "escape");
+    let muted = NotifySettings {
+        muted: true,
+        ..settings()
+    };
+    told.lock().expect("the lock").room = Some(RoomNotifies {
+        push: RoomPush::Every,
+        settings: Some((muted, NO_HOURS)),
+    });
+    run(cx, actions::Why { room: true });
+    press(cx, "enter");
+    let focused = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.panel_kind(ws.layout.focused_panel())
+    });
+    assert_eq!(focused, PanelKind::Settings(Some(1)));
+
+    let length = None;
+    let account = Some(1);
+    run(cx, actions::Mute { account, length });
+    assert!(dialog(&workspace, cx).is_some());
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.close_quiet_of(1, window, cx);
+        assert!(ws.quiet.dialog.is_some(), "it is about the other");
+        ws.close_quiet_of(0, window, cx);
+        ws.account_removed(0, cx);
+    });
+    cx.run_until_parked();
+    let snap = cx.update(|_, cx| workspace.read(cx).quiet_snap(cx));
+    assert_eq!((snap.rooms, snap.dialog), (0, None));
+}
+
 /// The palette takes the dialog's place, and closed gives the keys back to
 /// the navigator. A press outside closes the dialog.
 #[gpui::test]
@@ -519,6 +721,14 @@ fn what_cannot_be_muted_is_refused(cx: &mut TestAppContext) {
     refused(cx);
     run(cx, mute(None, Some(For::Minutes(0))));
     refused(cx);
+    // No 08:00 where the time zone is not known.
+    cx.update(|_, cx| cx.global_mut::<TestClock>().zone = TimeZone::unknown());
+    run(cx, mute(None, Some(For::Morning)));
+    refused(cx);
+    press(cx, "space q m");
+    let open = dialog(&workspace, cx).expect("the dialog");
+    assert!(!open.choices.contains(&"morning"), "{:?}", open.choices);
+    press(cx, "escape");
     told.lock().expect("the lock").refuses = true;
     run(cx, mute(None, Some(For::Always)));
     refused(cx);

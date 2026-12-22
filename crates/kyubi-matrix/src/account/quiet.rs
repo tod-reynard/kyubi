@@ -15,7 +15,7 @@
 //! and until when a new one does, is `kyubi_core::quiet`'s.
 //!
 //! **Quiet hours** are settings, read with the others of an event's
-//! (account, room) (`super::notify`); [`hours`] converts their values.
+//! (account, room) (`super::notify`); `hours` converts their values.
 //!
 //! **"Does this notify?"** The actor converts the push rule that matches a
 //! message, or a room's push mode, into the core's plain facts, and the
@@ -54,6 +54,7 @@ use super::actor::AccountEvent;
 use super::notify::{self, ProfileIds};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey, RowKey};
+use super::threads::ThreadKey;
 use crate::log_events;
 use crate::storage::sealed::{Purpose, open, seal};
 use crate::storage::{AcctId, StoreKey};
@@ -72,10 +73,12 @@ pub enum QuietCommand {
         /// kept is not set.
         done: oneshot::Sender<bool>,
     },
-    /// What notifies about a message of a room whose timeline is open.
+    /// What notifies about a message in an open timeline.
     Message {
         /// The room.
         room: RoomKey,
+        /// The room's timeline that shows it.
+        shown: Shown,
         /// The message's row.
         row: RowKey,
         /// Answered with the facts, or `None` where the timeline is not
@@ -90,6 +93,18 @@ pub enum QuietCommand {
         /// know the room.
         done: oneshot::Sender<Option<RoomNotifies>>,
     },
+}
+
+/// Which of a room's open timelines shows a row: each numbers its rows by
+/// itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// The room's live timeline.
+    Room,
+    /// A thread's.
+    Thread(ThreadKey),
+    /// The one focused on an event, by its number.
+    Event(u64),
 }
 
 /// What the actor knows of a message for "Does this notify?".
