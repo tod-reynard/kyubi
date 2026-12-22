@@ -1,9 +1,18 @@
 # Kyubi
 
-A keyboard-driven desktop Matrix client written in Rust with
+A desktop Matrix client written in Rust with
 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and
 a decision-making core formally verified with
 [Verus](https://github.com/verus-lang/verus).
+
+It is designed for the mouse and the keyboard alike. If you have used
+Discord or Element you can click your way around it from the first
+minute, and if you live in vim, tmux or VS Code you never have to touch
+the mouse: every action has a key or a place in the command palette, and
+splits, tabs and scripting are there once you want them. That is the
+aim, and
+[some of the mouse's side](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)
+is still missing.
 
 Kyubi runs several Matrix accounts online at once in a single window of
 freely tiled panels and docks, routes any account through a built-in
@@ -72,7 +81,7 @@ change.
   swap, rotate, flip axis, collapse, zoom, resize, equalize, tabs, and
   directional focus movement. All layout state lives in `kyubi-core`;
   `kyubi-ui` reconciles GPUI entities from it.
-- **Keyboard-first control.** A default keymap of single chords, with a
+- **Full keyboard control.** A default keymap of single chords, with a
   modal `vim-like` and a chord-only `standard` preset beside it,
   fuzzy-ranked command palette (`:`), `which-key` overlay for pending
   key sequences, and hint mode (`f`).

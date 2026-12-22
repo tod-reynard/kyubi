@@ -1,9 +1,9 @@
 # UI and keyboard
 
 This document designs kyubi's interface: the tiling workspace, the views
-that fill it, the keyboard model that drives all of it, the timeline and
-composer, themes, and accessibility. It covers requirements R2 and R3
-from
+that fill it, how the mouse and the keyboard each drive all of it, the
+timeline and composer, themes, and accessibility. It covers requirements
+R2 and R3 from
 [architecture.md](architecture.md#requirements).
 
 Status: **built in part**, checked 2026-12-18. The workspace's regions,
@@ -30,6 +30,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 ## Contents
 
 - [Requirements covered](#requirements-covered)
+- [For newcomers and power users alike](#for-newcomers-and-power-users-alike)
 - [What kyubi-core decides](#what-kyubi-core-decides)
 - [The workspace model](#the-workspace-model)
 - [The layout tree](#the-layout-tree)
@@ -55,6 +56,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 | R2 | GPUI layout of tiling panels | [The workspace model](#the-workspace-model), [The layout tree](#the-layout-tree) |
 | R2 | Optimized for the keyboard | [The keyboard model](#the-keyboard-model), [Default keymap](#default-keymap), [Keyboard tools](#keyboard-tools-which-key-palette-switcher-hints) |
 | R2 | Mouse fully optional | [Mouse gestures and their keyboard equivalents](#mouse-gestures-and-their-keyboard-equivalents), the click rule below |
+| R2 | Familiar to someone who uses only the mouse (clarified 2026-12-22, D200) | [For newcomers and power users alike](#for-newcomers-and-power-users-alike) |
 | R3 | Light and dark themes, following the system by default | [Themes and appearance](#themes-and-appearance) |
 
 R2 is held to one testable rule (**proposed**): every mouse handler in
@@ -72,6 +74,64 @@ from its name and JSON arguments, or is neither bound in the default
 keymap nor listed in the palette
 ([testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests),
 the action-registry drift test).
+
+That rule covers the keyboard's side of R2. The mouse's side is the next
+section's ([D200](architecture.md#decision-records)).
+
+## For newcomers and power users alike
+
+**Decided** ([D200](architecture.md#decision-records)); what is not
+built says so. One interface serves two people, and neither gets it as
+an afterthought.
+
+**The newcomer** has used Discord or Element and has never split a
+window. They see a list of rooms, one conversation and its members. They
+click, scroll, right-click and type, and meet no mode and no key they
+must learn. What they click opens in the one place there is, the
+[preview](#preview-panels), and a group of one panel draws no tab bar. A
+room they write in is kept (D99), so the first tab bar appears when they
+then open another.
+
+**The power user** never touches the mouse. Focus decides what the bare
+keys do ([the keyboard model](#the-keyboard-model)), chords and the
+palette reach the rest from the composer too, and the keys are the ones
+that vim, tmux and VS Code users have in their hands, except where
+another is easier to reach. They split the window to watch several
+rooms, link panels, act on many things at once and script the app.
+
+The first becomes the second a step at a time. A tooltip and a menu name
+the key of what was just clicked, the palette teaches the rest, and a
+drag to an edge makes the first split. No setting has to be found first.
+
+What a change to the interface is asked, before it is done:
+
+- **With the mouse alone:** is it where someone coming from another chat
+  app looks for it? A thing done to a message, a room or a person is on
+  its right-click menu, and a frequent one is a button too, on hover or
+  always. Does typing after a click on a room write a message?
+- **With the keyboard alone:** is it one chord, or one key where it
+  acts, or an entry of the palette found by plain words?
+- **At rest:** does a window with one room open look the same as before?
+  What only a power user wants does not show until it is used.
+- **In words:** does it say what it does without kyubi's own terms? The
+  [glossary](architecture.md#glossary) is for the documents.
+
+| What someone with a mouse expects | State on 2026-12-22 |
+|---|---|
+| A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99) |
+| Typing after a click on a room writes in its composer | decided (D200), not built: the click leaves the keyboard in the navigator, where letters are commands |
+| Settings and accounts open in that same place | not so: each opens as a kept tab, and a tab bar appears |
+| A right click opens a menu of what can be done | built (D161, [the table of gestures](#mouse-gestures-and-their-keyboard-equivalents)) |
+| Pointing at a message shows its buttons | not so: they show once it is selected |
+| A scroll bar on the timeline, the rooms and the members | not built; the wheel scrolls |
+| Dragging over a message's text selects it | not built; the menu copies the whole message |
+| The mouse's back and forward buttons | not built; `workspace::JumpBack` and `JumpForward` exist |
+| Dividers and docks' edges drag | built (D161) |
+| A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
+| The empty window says what to click | not so: the start panel lists keys, as text that takes no click |
+
+[TODO.md](../TODO.md) has the items: "One place that a click opens into"
+and "What the mouse cannot do yet", under *Workspace*.
 
 ## What kyubi-core decides
 
@@ -342,10 +402,10 @@ open (D15):
    way to get a second panel of one context. An open of kind `Preview`
    (a click or `p` in the navigator) only *reveals* the existing panel:
    it activates its tab and shows its region, clearing a zoom if the
-   panel is outside the zoomed group, but focus stays in the navigation
-   panel and no preview is made or closed. Glancing at a room that is
-   already open in a background tab therefore sends no read receipt
-   (D11).
+   panel is outside the zoomed group, and no preview is made or closed.
+   After `p` focus stays in the navigation panel, so glancing at a room
+   that is already open in a background tab sends no read receipt (D11).
+   After a click it goes on to the room's composer (D200; not built).
 2. **Explicit target.** If the opening panel has a target link to a live
    group, the open lands there, in a dock too.
 3. **Default target.** Otherwise it lands in the default target above,
@@ -387,11 +447,13 @@ instead of opening a second one (**proposed**).
 **Decided** ([D99](architecture.md#decision-records)), built on
 2026-12-17. A **preview panel** is a room opened to look at. A click on
 a room in the navigator, `p` and `enter` open one, by the rules above
-(rule 4 puts it in place of the previous one). A click and `p` leave
-focus in the navigator; `enter` focuses the preview. Its title is in
-italics in the tab, in the header of a room without a tab bar and in the
-navigator's *On screen*, and its accessible name ends in "preview", the
-convention of VS Code's preview editors
+(rule 4 puts it in place of the previous one). `p` leaves focus in the
+navigator, `enter` focuses the preview, and a click puts the keyboard in
+the room's composer ([D200](architecture.md#decision-records), decided
+2026-12-22; as built, a click still leaves it in the navigator). Its
+title is in italics in the tab, in the header of a room without a tab
+bar and in the navigator's *On screen*, and its accessible name ends in
+"preview", the convention of VS Code's preview editors
 ([VS Code user interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface),
 read 2026-11-28). The next preview from the same navigation panel
 replaces it. It becomes an ordinary tab when:
@@ -513,7 +575,11 @@ space's tab show the key of their place.
   timeline links the successor room
   ([features-and-mscs.md](features-and-mscs.md), room upgrades).
 
-Empty states say what to press:
+Empty states say what to do next, for either hand
+([D200](architecture.md#decision-records)): the next step is a button,
+with its key beside it. The table gives the words and the keys; the
+start panel and the filters draw no button yet ([TODO.md](../TODO.md),
+"What the mouse cannot do yet"):
 
 | Where | Shown | Hints |
 |---|---|---|
@@ -1970,9 +2036,10 @@ rooms are a tree.
   selects it. Focus does not move.
 - **On screen** lists the open panels below the tree, by tab group, once
   there are two.
-- A click previews a room and a double click opens it as a tab that
-  stays (D99); a click on a subspace folds or unfolds it. A room's row
-  and a row of *On screen* can be dragged into the workspace
+- A click previews a room, ready to type in (D200; that part is not
+  built), and a double click opens it as a tab that stays (D99); a click
+  on a subspace folds or unfolds it. A room's row and a row of
+  *On screen* can be dragged into the workspace
   ([Drag and drop](#drag-and-drop)). A preview's name in *On screen* is
   in italics.
 
@@ -3170,7 +3237,9 @@ and `shift-f` outside text.
 ## Mouse gestures and their keyboard equivalents
 
 **Proposed.** Every mouse affordance has a keyboard path. The table
-below lists the ones that most often lack one.
+below lists the ones that most often lack one. The reverse, what the
+mouse must reach by itself, is in
+[For newcomers and power users alike](#for-newcomers-and-power-users-alike).
 
 | Mouse gesture | Keyboard equivalent |
 |---|---|
@@ -3188,7 +3257,7 @@ below lists the ones that most often lack one.
 | Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode (`secondary-j`) |
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
 | Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode, `secondary-j`) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
-| Single-click a room (opens a preview) | `p` in the navigator |
+| Single-click a room (opens a preview and, once built, focuses its composer, D200) | `enter` in the navigator, then `i`; `p` to look without entering |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
@@ -3312,12 +3381,13 @@ built.
   a shared entry. D11 restricts automatic sending and fan-out, and a
   deliberate action on one account is neither.
 - **Unfocused panels** send nothing automatically, previews among them.
-  A click or `p` in the navigator leaves focus there, so peeking at a
-  room sends no receipt ([Preview panels](#preview-panels)), and on a
-  room that is already open it reveals it without focusing it. A preview
-  asked for from another panel, as the palette can, moves the focus to
-  the navigator, so that it never lands on the new one. A preview that
-  has focus, after `enter` or a click in it, is a focused panel like any
+  `p` in the navigator leaves focus there, so peeking at a room sends no
+  receipt ([Preview panels](#preview-panels)), and on a room that is
+  already open it reveals it without focusing it. A click does focus the
+  room (D200, not built; until then it is as `p`). A preview asked for
+  from another panel, as the palette can, moves the focus to the
+  navigator, so that it never lands on the new one. A preview that has
+  focus, after `enter` or a click in it, is a focused panel like any
   other and sends what one sends (D99).
 - **The focused group is always drawn in full.** A panel in a hidden or
   auto-hide dock cannot hold focus while undrawn: focusing it shows the
@@ -3333,9 +3403,13 @@ built.
 - **Closing** a panel moves focus as the `close` edit defines (the most
   recent live group of its region in `mru`, or the most recent group
   when a dock empties).
+- **After a click** on a room in the navigator the keyboard is in that
+  room's composer ([D200](architecture.md#decision-records); not built:
+  it stays in the navigator). After a click on a message it is on the
+  timeline's rows, where bare keys act on that message.
 - **Opening** from a navigation panel moves focus to the opened panel,
-  except for a preview. Opening an already-open context focuses its
-  panel (D17).
+  except for a preview opened with `p`. Opening an already-open context
+  focuses its panel (D17).
 - **Overlays** (palette, switcher, hint mode, dialogs, the media viewer)
   trap GPUI focus while open and restore the previous focus on close.
   `gpui-base` 0.11.0 has a `focus_trap` module to build on. They never
