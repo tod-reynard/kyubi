@@ -678,7 +678,7 @@ fn is_replaced(c: char) -> (r: bool)
 {
     let u = c as u32;
     c == '/' || c == '\\' || c == ':' || c == '<' || c == '>' || c == '"' || c == '|' || c == '?'
-        || c == '*' || u < 0x20 || (0x7f <= u && u <= 0x9f)
+        || c == '*' || c == '%' || u < 0x20 || (0x7f <= u && u <= 0x9f)
 }
 
 /// The offered name cleaned, character by character (AT-27, AT-40, AT-41).
@@ -697,7 +697,7 @@ fn cleaned(offered: &str) -> (chars: Vec<char>)
             assert(c == offered@[i]);
             assert(offered@.subrange(0, i + 1).drop_last() =~= offered@.subrange(0, i));
         }
-        if is_bidi(c) {
+        if is_bidi(c) || (c == ' ' && chars.is_empty()) {
         } else if is_replaced(c) {
             chars.push('_');
         } else {
@@ -1300,6 +1300,7 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
         lemma_at19_never_a_name_the_shell_interprets(sniffed, offered@);
         lemma_at36_the_name_stays_or_gets_one_extension(sniffed, offered@);
         lemma_saved_name_is_clean(sniffed, offered@);
+        lemma_saved_name_front(sniffed, offered@);
         lemma_saved_name_is_listed(sniffed, offered@);
         lemma_at36_a_dotfile_never_stays(sniffed, offered@);
     }
@@ -1385,6 +1386,7 @@ pub proof fn lemma_at36_a_saved_name_stays(sniffed: Sniffed, offered: Seq<char>)
 {
     let saved = spec_saved_name(sniffed, offered);
     lemma_saved_name_is_clean(sniffed, offered);
+    lemma_saved_name_front(sniffed, offered);
     lemma_saved_name_is_listed(sniffed, offered);
     lemma_cleaned(saved);
 }
@@ -2207,6 +2209,9 @@ pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
         spec_plain(c) && c != ' ' ==> spec_cleaned(seq![c]) == seq![c],
 {
     lemma_cleaned(a);
+    if spec_bidi(c) {
+        lemma_cleaned_without(a, c, b);
+    }
     lemma_cleaned_concat(a, b);
     assert(seq![c].drop_last() =~= Seq::<char>::empty());
     assert(spec_cleaned(Seq::<char>::empty()) == Seq::<char>::empty());
@@ -2276,6 +2281,22 @@ pub proof fn lemma_at40_no_space_at_the_beginning(name: Seq<char>, c: char, n: i
             0 <= k < name.len() ==> spec_plain(#[trigger] name[k])) ==> spec_cleaned(name)
             == name.subrange(n, name.len() as int),
 {
+    lemma_cleaned_blank(name);
+    if c == ' ' || spec_bidi(c) {
+        lemma_cleaned_blank(seq![c]);
+        lemma_cleaned_concat(seq![c], name);
+    }
+    assert(name.push(' ').drop_last() =~= name);
+    if 0 <= n <= name.len() && (forall|k: int| 0 <= k < n ==> #[trigger] name[k] == ' ') && (n
+        < name.len() ==> name[n] != ' ') && (forall|k: int|
+        0 <= k < name.len() ==> spec_plain(#[trigger] name[k])) {
+        let spaces = name.subrange(0, n);
+        let rest = name.subrange(n, name.len() as int);
+        assert(spaces + rest =~= name);
+        lemma_cleaned_blank(spaces);
+        lemma_cleaned_concat(spaces, rest);
+        lemma_cleaned(rest);
+    }
 }
 
 /// AT-40, of the whole rule. A space before an offered name, or a
@@ -2293,6 +2314,8 @@ pub proof fn lemma_at40_a_space_before_a_name_changes_nothing(
         c == ' ' || (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069)
             ==> spec_saved_name(sniffed, seq![c] + offered) == spec_saved_name(sniffed, offered),
 {
+    lemma_saved_name_front(sniffed, offered);
+    lemma_at40_no_space_at_the_beginning(offered, c, 0);
 }
 
 /// AT-40 in values. The three names the save dialog of Windows was tried
@@ -2322,6 +2345,35 @@ pub proof fn lemma_at40_in_values(stem: super::Stem)
         spec_cleaned(seq!['\u{3000}', '.', 'a']) == seq!['\u{3000}', '.', 'a'],
         spec_cleaned(seq!['\u{200b}', ' ', '.', 'a']) == seq!['\u{200b}', ' ', '.', 'a'],
 {
+    hide(spec_saved_name);
+    reveal_strlit(" .yarnrc.yml");
+    reveal_strlit(".yarnrc.yml");
+    reveal_strlit(" NUL.txt");
+    reveal_strlit("NUL.txt");
+    reveal_strlit(" photo.jpg");
+    reveal_strlit("photo.jpg");
+    lemma_value_dot_yarnrc_yml_as_text(stem);
+    lemma_value_behind_a_space(
+        Sniffed { stem, mime: Some(MimeKey::Text) },
+        " .yarnrc.yml"@,
+        ".yarnrc.yml"@,
+    );
+    lemma_value_device(stem);
+    lemma_value_behind_a_space(
+        Sniffed { stem, mime: Some(MimeKey::Text) },
+        " NUL.txt"@,
+        "NUL.txt"@,
+    );
+    lemma_value_three_spaces(stem);
+    lemma_value_photo_small_jpg_as_jpeg(stem);
+    lemma_value_behind_a_space(
+        Sniffed { stem, mime: Some(MimeKey::Jpeg) },
+        " photo.jpg"@,
+        "photo.jpg"@,
+    );
+    lemma_value_my_photo_as_jpeg(stem);
+    lemma_value_spaces(stem);
+    lemma_at40_cleaned_in_values();
 }
 
 /// AT-41, of the cleaning and of the whole rule. A cleaned name holds no
@@ -2347,6 +2399,8 @@ pub proof fn lemma_at41_a_percent_sign_is_an_underscore(sniffed: Sniffed, offere
             &&& spec_saved_name(sniffed, offered) == spec_saved_name(sniffed, without)
         }),
 {
+    lemma_cleaned(offered);
+    lemma_cleaned_percent(offered);
 }
 
 /// AT-41 in values. The seven names with a percent sign the save dialog of
@@ -2383,6 +2437,22 @@ pub proof fn lemma_at41_in_values(stem: super::Stem)
             '\u{ff05}',
         ],
 {
+    hide(spec_saved_name);
+    lemma_value_appdata(stem);
+    lemma_value_os(stem);
+    lemma_value_a_os_b(stem);
+    lemma_value_homedrive(stem);
+    lemma_value_hundred(stem);
+    lemma_value_nosuch(stem);
+    lemma_value_escape(stem);
+    lemma_value_tilde(stem);
+    lemma_value_dollar(stem);
+    lemma_value_semicolon(stem);
+    lemma_value_full_stops(stem);
+    lemma_value_percent_dotfile(stem);
+    lemma_value_percent_extension(stem);
+    lemma_value_percent_device(stem);
+    lemma_at41_cleaned_in_values();
 }
 
 /// AT-28 in values. The names Microsoft's "Naming Files, Paths, and
@@ -2786,6 +2856,157 @@ proof fn lemma_cleaned(name: Seq<char>)
     }
 }
 
+/// Whether a name's first character that is no bidirectional control is a
+/// space.
+spec fn space_first(name: Seq<char>) -> bool {
+    exists|n: int|
+        0 <= n < name.len() && #[trigger] name[n] == ' ' && forall|k: int|
+            0 <= k < n ==> spec_bidi(#[trigger] name[k])
+}
+
+/// One character more changes `space_first` only when it is a space behind
+/// bidirectional controls alone.
+proof fn lemma_space_first_step(name: Seq<char>)
+    requires
+        name.len() > 0,
+    ensures
+        space_first(name) <==> space_first(name.drop_last()) || (name.last() == ' ' && forall|
+            k: int,
+        |
+            0 <= k < name.len() - 1 ==> spec_bidi(#[trigger] name[k])),
+{
+    let shorter = name.drop_last();
+    if space_first(shorter) {
+        let n = choose|n: int|
+            0 <= n < shorter.len() && #[trigger] shorter[n] == ' ' && forall|k: int|
+                0 <= k < n ==> spec_bidi(#[trigger] shorter[k]);
+        assert(name[n] == ' ');
+        assert(forall|k: int| 0 <= k < n ==> #[trigger] name[k] == shorter[k]);
+    }
+    assert(name[name.len() - 1] == name.last());
+    if space_first(name) {
+        let n = choose|n: int|
+            0 <= n < name.len() && #[trigger] name[n] == ' ' && forall|k: int|
+                0 <= k < n ==> spec_bidi(#[trigger] name[k]);
+        if n < shorter.len() {
+            assert(shorter[n] == ' ');
+        }
+    }
+}
+
+/// What a name is cleaned to does not begin with a space (AT-40), and is
+/// empty exactly when the name holds only spaces and bidirectional controls:
+/// only the latter, unless a space stands first among the others.
+proof fn lemma_cleaned_blank(name: Seq<char>)
+    ensures
+        spec_cleaned(name).len() > 0 ==> spec_cleaned(name)[0] != ' ',
+        spec_cleaned(name).len() == 0 <==> forall|k: int|
+            0 <= k < name.len() ==> #[trigger] name[k] == ' ' || spec_bidi(name[k]),
+        spec_cleaned(name).len() == 0 && !space_first(name) ==> forall|k: int|
+            0 <= k < name.len() ==> spec_bidi(#[trigger] name[k]),
+    decreases name.len(),
+{
+    if name.len() > 0 {
+        let shorter = name.drop_last();
+        lemma_cleaned_blank(shorter);
+        lemma_space_first_step(name);
+        assert(forall|k: int| 0 <= k < shorter.len() ==> #[trigger] name[k] == shorter[k]);
+        assert(name[name.len() - 1] == name.last());
+    }
+}
+
+/// A bidirectional control changes nothing in what a name is cleaned to,
+/// wherever it stands (AT-27).
+proof fn lemma_cleaned_without(a: Seq<char>, c: char, b: Seq<char>)
+    requires
+        spec_bidi(c),
+    ensures
+        spec_cleaned((a + seq![c]) + b) == spec_cleaned(a + b),
+    decreases b.len(),
+{
+    if b.len() == 0 {
+        assert(((a + seq![c]) + b).drop_last() =~= a);
+        assert(a + b =~= a);
+    } else {
+        lemma_cleaned_without(a, c, b.drop_last());
+        assert(((a + seq![c]) + b).drop_last() =~= (a + seq![c]) + b.drop_last());
+        assert((a + b).drop_last() =~= a + b.drop_last());
+    }
+}
+
+/// A name is cleaned as the name with `_` for each percent sign is (AT-41).
+proof fn lemma_cleaned_percent(name: Seq<char>)
+    ensures
+        spec_cleaned(name) == spec_cleaned(
+            Seq::new(
+                name.len(),
+                |k: int|
+                    if name[k] == '%' {
+                        '_'
+                    } else {
+                        name[k]
+                    },
+            ),
+        ),
+    decreases name.len(),
+{
+    let without = |name: Seq<char>|
+        Seq::new(
+            name.len(),
+            |k: int|
+                if name[k] == '%' {
+                    '_'
+                } else {
+                    name[k]
+                },
+        );
+    if name.len() > 0 {
+        lemma_cleaned_percent(name.drop_last());
+        assert(without(name).drop_last() =~= without(name.drop_last()));
+    }
+}
+
+/// `lemma_cleaned_concat`, said with `space_first`.
+proof fn lemma_cleaned_joined(a: Seq<char>, b: Seq<char>)
+    ensures
+        spec_cleaned(a).is_prefix_of(spec_cleaned(a + b)),
+        spec_cleaned(a).len() == 0 || !space_first(b) ==> spec_cleaned(a + b) == spec_cleaned(a)
+            + spec_cleaned(b),
+        spec_cleaned(a).len() > 0 && space_first(b) ==> spec_cleaned(a + b).len() > spec_cleaned(
+            a,
+        ).len() + spec_cleaned(b).len(),
+    decreases b.len(),
+{
+    hide(space_first);
+    hide(spec_replaced);
+    hide(spec_bidi);
+    if b.len() == 0 {
+        assert(a + b =~= a);
+        assert(!space_first(b)) by {
+            reveal(space_first);
+        }
+        assert(spec_cleaned(a) + spec_cleaned(b) =~= spec_cleaned(a));
+    } else {
+        let shorter = b.drop_last();
+        let c = b.last();
+        assert((a + b).drop_last() =~= a + shorter);
+        assert((a + b).last() == c);
+        lemma_cleaned_joined(a, shorter);
+        assert(!spec_bidi(' ') && !spec_replaced(' ')) by {
+            reveal(spec_bidi);
+            reveal(spec_replaced);
+        }
+        lemma_space_first_step(b);
+        lemma_cleaned_blank(shorter);
+        assert(forall|k: int| 0 <= k < shorter.len() ==> #[trigger] b[k] == shorter[k]);
+        assert((spec_cleaned(a) + spec_cleaned(shorter)).push('_') =~= spec_cleaned(a)
+            + spec_cleaned(shorter).push('_'));
+        assert((spec_cleaned(a) + spec_cleaned(shorter)).push(c) =~= spec_cleaned(a) + spec_cleaned(
+            shorter,
+        ).push(c));
+    }
+}
+
 /// Cleaning goes character by character: a cleaned name is the beginning of
 /// what any longer name gives, and two names cleaned and joined are the joined
 /// names cleaned, unless something stands in the first one's cleaned form and
@@ -2804,23 +3025,8 @@ proof fn lemma_cleaned_concat(a: Seq<char>, b: Seq<char>)
             &&& spec_cleaned(a).len() > 0 && space_first ==> spec_cleaned(a + b).len()
                 > spec_cleaned(a).len() + spec_cleaned(b).len()
         }),
-    decreases b.len(),
 {
-    if b.len() == 0 {
-        assert(a + b =~= a);
-        assert(spec_cleaned(a) + spec_cleaned(b) =~= spec_cleaned(a));
-    } else {
-        let shorter = b.drop_last();
-        let c = b.last();
-        assert((a + b).drop_last() =~= a + shorter);
-        assert((a + b).last() == c);
-        lemma_cleaned_concat(a, shorter);
-        assert((spec_cleaned(a) + spec_cleaned(shorter)).push('_') =~= spec_cleaned(a)
-            + spec_cleaned(shorter).push('_'));
-        assert((spec_cleaned(a) + spec_cleaned(shorter)).push(c) =~= spec_cleaned(a) + spec_cleaned(
-            shorter,
-        ).push(c));
-    }
+    lemma_cleaned_joined(a, b);
 }
 
 /// Without the dots and spaces it ends in, a name that ends in bytes that
@@ -3562,6 +3768,30 @@ proof fn lemma_neutral_front(sniffed: Sniffed)
         spec_neutral(sniffed)[0] != '.',
 {
     lemma_neutral_parts(sniffed);
+}
+
+/// No saved name begins with a space (AT-40).
+proof fn lemma_saved_name_front(sniffed: Sniffed, offered: Seq<char>)
+    ensures
+        spec_saved_name(sniffed, offered)[0] != ' ',
+{
+    let cleaned = spec_cleaned(offered);
+    let cut = spec_cut(cleaned);
+    if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0 {
+        lemma_neutral_parts(sniffed);
+        reveal_strlit("image");
+        reveal_strlit("video");
+        reveal_strlit("audio");
+        reveal_strlit("voice-message");
+        reveal_strlit("file");
+    } else {
+        lemma_not_blank(cut);
+        if cleaned.len() == 0 {
+            assert(vstd::utf8::encode_utf8(cleaned) =~= Seq::<u8>::empty());
+        }
+        lemma_cleaned_blank(offered);
+        lemma_cut_front(cleaned);
+    }
 }
 
 /// AT-38, over any name: an extension of at most 15 bytes is the extension of
@@ -4326,11 +4556,399 @@ proof fn lemma_value_blank(stem: super::Stem)
 {
     let name = " . "@;
     reveal_strlit(" . ");
+    let rest = seq!['.', ' '];
+    assert(name =~= seq![' '] + rest);
+    lemma_at40_no_space_at_the_beginning(rest, ' ', 0);
+    lemma_cleaned(rest);
+    assert(vstd::utf8::is_ascii_chars(rest));
+    vstd::utf8::is_ascii_chars_encode_utf8(rest);
+    assert(vstd::utf8::encode_utf8(rest) =~= seq![0x2eu8, 0x20u8]);
+    reveal_with_fuel(spec_trimmed, 4);
+}
+
+/// AT-40: the values of the cleaning alone.
+proof fn lemma_at40_cleaned_in_values()
+    ensures
+        spec_cleaned(seq!['\u{202e}', ' ', '.', 'a']) == seq!['.', 'a'],
+        spec_cleaned(seq![' ', '\u{2066}', ' ', '.', 'a']) == seq!['.', 'a'],
+        spec_cleaned(seq!['/', ' ', '.', 'a']) == seq!['_', ' ', '.', 'a'],
+        spec_cleaned(seq!['.', ' ', 'a']) == seq!['.', ' ', 'a'],
+        spec_cleaned(seq!['\t', ' ', 'a']) == seq!['_', ' ', 'a'],
+        spec_cleaned(seq!['\u{a0}', '.', 'a']) == seq!['\u{a0}', '.', 'a'],
+        spec_cleaned(seq!['\u{3000}', '.', 'a']) == seq!['\u{3000}', '.', 'a'],
+        spec_cleaned(seq!['\u{200b}', ' ', '.', 'a']) == seq!['\u{200b}', ' ', '.', 'a'],
+{
+    reveal_with_fuel(spec_cleaned, 6);
+}
+
+/// AT-41: the values of the cleaning alone.
+proof fn lemma_at41_cleaned_in_values()
+    ensures
+        spec_cleaned(seq!['%', ' ', '.', 'a']) == seq!['_', ' ', '.', 'a'],
+        spec_cleaned(seq![' ', '%', '%', 'a']) == seq!['_', '_', 'a'],
+        spec_cleaned(seq!['\u{66a}', '\u{fe6a}', '\u{ff05}']) == seq![
+            '\u{66a}',
+            '\u{fe6a}',
+            '\u{ff05}',
+        ],
+{
+    reveal_with_fuel(spec_cleaned, 5);
+}
+
+/// AT-40: a name behind one space is saved as the name is.
+proof fn lemma_value_behind_a_space(sniffed: Sniffed, spaced: Seq<char>, name: Seq<char>)
+    requires
+        spaced =~= seq![' '] + name,
+    ensures
+        spec_saved_name(sniffed, spaced) == spec_saved_name(sniffed, name),
+{
+    lemma_at40_a_space_before_a_name_changes_nothing(sniffed, name, ' ');
+}
+
+/// AT-40: `.e.txt` behind three spaces, sniffed as Text.
+proof fn lemma_value_three_spaces(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "   .e.txt"@) == ".e.txt.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit(".e.txt");
+    reveal_strlit(".e");
+    reveal_strlit("txt");
+    lemma_ext(".e"@, "txt"@);
+    assert(".e.txt"@ =~= (".e"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    reveal_strlit(".e.txt.txt");
+    assert(".e.txt.txt"@ =~= (".e.txt"@ + seq!['.']) + "txt"@);
+    lemma_plain_value(sniffed, ".e.txt"@, 0);
+    reveal_strlit("   .e.txt");
+    lemma_value_behind_a_space(sniffed, seq![' '] + ".e.txt"@, ".e.txt"@);
+    lemma_value_behind_a_space(sniffed, seq![' '] + (seq![' '] + ".e.txt"@), seq![' '] + ".e.txt"@);
+    lemma_value_behind_a_space(sniffed, "   .e.txt"@, seq![' '] + (seq![' '] + ".e.txt"@));
+}
+
+/// AT-40: `photo.jpg` sniffed as Jpeg.
+proof fn lemma_value_photo_small_jpg_as_jpeg(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Jpeg) }, "photo.jpg"@) == "photo.jpg"@,
+{
+    reveal_strlit("photo.jpg");
+    reveal_strlit("photo");
+    reveal_strlit("jpg");
+    lemma_ext("photo"@, "jpg"@);
+    assert("photo.jpg"@ =~= ("photo"@ + seq!['.']) + "jpg"@);
+    assert(spec_folded("jpg"@) =~= "jpg"@);
+    lemma_plain_value(Sniffed { stem, mime: Some(MimeKey::Jpeg) }, "photo.jpg"@, 5);
+}
+
+/// AT-40: `my photo.jpg`, whose space stays.
+proof fn lemma_value_my_photo_as_jpeg(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Jpeg) }, "my photo.jpg"@)
+            == "my photo.jpg"@,
+{
+    let name = "my photo.jpg"@;
+    reveal_strlit("my photo.jpg");
+    reveal_strlit("my photo");
+    reveal_strlit("jpg");
+    lemma_ext("my photo"@, "jpg"@);
+    assert(name =~= ("my photo"@ + seq!['.']) + "jpg"@);
+    assert(spec_folded("jpg"@) =~= "jpg"@);
     lemma_cleaned(name);
     assert(vstd::utf8::is_ascii_chars(name));
     vstd::utf8::is_ascii_chars_encode_utf8(name);
-    assert(vstd::utf8::encode_utf8(name) =~= seq![0x20u8, 0x2eu8, 0x20u8]);
-    reveal_with_fuel(spec_trimmed, 4);
+    assert(vstd::utf8::encode_utf8(name)[0] == name[0] as u8);
+    lemma_trimmed_has(vstd::utf8::encode_utf8(name), 0);
+    lemma_base(name, 8, 8);
+}
+
+/// AT-40: a name of spaces alone, which is blank.
+proof fn lemma_value_spaces(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: None }, "   "@) == "file.bin"@,
+{
+    reveal_strlit("   ");
+    lemma_cleaned_blank("   "@);
+    assert(spec_cleaned("   "@) =~= Seq::<char>::empty());
+    assert(vstd::utf8::encode_utf8(Seq::<char>::empty()) =~= Seq::<u8>::empty());
+}
+
+/// AT-41: a name is saved as its cleaned form is, given character by
+/// character.
+proof fn lemma_value_cleaned(sniffed: Sniffed, name: Seq<char>, cleaned: Seq<char>)
+    requires
+        name.len() == cleaned.len(),
+        name.len() > 0 ==> name[0] != ' ' && cleaned[0] != ' ',
+        forall|k: int|
+            #![trigger name[k]]
+            0 <= k < name.len() ==> !spec_bidi(name[k]) && cleaned[k] == if spec_replaced(name[k]) {
+                '_'
+            } else {
+                name[k]
+            },
+    ensures
+        spec_saved_name(sniffed, name) == spec_saved_name(sniffed, cleaned),
+{
+    lemma_cleaned_as(name, cleaned);
+    assert forall|k: int| 0 <= k < cleaned.len() implies spec_plain(#[trigger] cleaned[k]) by {
+        assert(cleaned[k] == name[k] || cleaned[k] == '_');
+    }
+    lemma_cleaned(cleaned);
+}
+
+/// AT-41: `%APPDATA%.txt` sniffed as Text.
+proof fn lemma_value_appdata(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "%APPDATA%.txt"@)
+            == "_APPDATA_.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("_APPDATA_.txt");
+    reveal_strlit("_APPDATA_");
+    reveal_strlit("txt");
+    lemma_ext("_APPDATA_"@, "txt"@);
+    assert("_APPDATA_.txt"@ =~= ("_APPDATA_"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "_APPDATA_.txt"@, 9);
+    reveal_strlit("%APPDATA%.txt");
+    lemma_value_cleaned(sniffed, "%APPDATA%.txt"@, "_APPDATA_.txt"@);
+}
+
+/// AT-41: `%OS%.txt` sniffed as Text.
+proof fn lemma_value_os(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "%OS%.txt"@) == "_OS_.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("_OS_.txt");
+    reveal_strlit("_OS_");
+    reveal_strlit("txt");
+    lemma_ext("_OS_"@, "txt"@);
+    assert("_OS_.txt"@ =~= ("_OS_"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "_OS_.txt"@, 4);
+    reveal_strlit("%OS%.txt");
+    lemma_value_cleaned(sniffed, "%OS%.txt"@, "_OS_.txt"@);
+}
+
+/// AT-41: `a%OS%b.txt` sniffed as Text.
+proof fn lemma_value_a_os_b(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "a%OS%b.txt"@)
+            == "a_OS_b.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("a_OS_b.txt");
+    reveal_strlit("a_OS_b");
+    reveal_strlit("txt");
+    lemma_ext("a_OS_b"@, "txt"@);
+    assert("a_OS_b.txt"@ =~= ("a_OS_b"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "a_OS_b.txt"@, 6);
+    reveal_strlit("a%OS%b.txt");
+    lemma_value_cleaned(sniffed, "a%OS%b.txt"@, "a_OS_b.txt"@);
+}
+
+/// AT-41: `%HOMEDRIVE%.yarnrc.yml` sniffed as Text.
+proof fn lemma_value_homedrive(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "%HOMEDRIVE%.yarnrc.yml"@)
+            == "_HOMEDRIVE_.yarnrc.yml"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("_HOMEDRIVE_.yarnrc.yml");
+    reveal_strlit("_HOMEDRIVE_.yarnrc");
+    reveal_strlit("yml");
+    lemma_ext("_HOMEDRIVE_.yarnrc"@, "yml"@);
+    assert("_HOMEDRIVE_.yarnrc.yml"@ =~= ("_HOMEDRIVE_.yarnrc"@ + seq!['.']) + "yml"@);
+    assert(spec_folded("yml"@) =~= "yml"@);
+    lemma_plain_value(sniffed, "_HOMEDRIVE_.yarnrc.yml"@, 11);
+    reveal_strlit("%HOMEDRIVE%.yarnrc.yml");
+    lemma_value_cleaned(sniffed, "%HOMEDRIVE%.yarnrc.yml"@, "_HOMEDRIVE_.yarnrc.yml"@);
+}
+
+/// AT-41: `100%.txt` sniffed as Text.
+proof fn lemma_value_hundred(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "100%.txt"@) == "100_.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("100_.txt");
+    reveal_strlit("100_");
+    reveal_strlit("txt");
+    lemma_ext("100_"@, "txt"@);
+    assert("100_.txt"@ =~= ("100_"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "100_.txt"@, 4);
+    reveal_strlit("100%.txt");
+    lemma_value_cleaned(sniffed, "100%.txt"@, "100_.txt"@);
+}
+
+/// AT-41: `%NOSUCH%.txt` sniffed as Text.
+proof fn lemma_value_nosuch(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "%NOSUCH%.txt"@)
+            == "_NOSUCH_.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("_NOSUCH_.txt");
+    reveal_strlit("_NOSUCH_");
+    reveal_strlit("txt");
+    lemma_ext("_NOSUCH_"@, "txt"@);
+    assert("_NOSUCH_.txt"@ =~= ("_NOSUCH_"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "_NOSUCH_.txt"@, 8);
+    reveal_strlit("%NOSUCH%.txt");
+    lemma_value_cleaned(sniffed, "%NOSUCH%.txt"@, "_NOSUCH_.txt"@);
+}
+
+/// AT-41: `%5cx.txt` sniffed as Text.
+proof fn lemma_value_escape(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "%5cx.txt"@) == "_5cx.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("_5cx.txt");
+    reveal_strlit("_5cx");
+    reveal_strlit("txt");
+    lemma_ext("_5cx"@, "txt"@);
+    assert("_5cx.txt"@ =~= ("_5cx"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "_5cx.txt"@, 4);
+    reveal_strlit("%5cx.txt");
+    lemma_value_cleaned(sniffed, "%5cx.txt"@, "_5cx.txt"@);
+}
+
+/// AT-41: `~.txt` sniffed as Text.
+proof fn lemma_value_tilde(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "~.txt"@) == "~.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("~.txt");
+    reveal_strlit("~");
+    reveal_strlit("txt");
+    lemma_ext("~"@, "txt"@);
+    assert("~.txt"@ =~= ("~"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "~.txt"@, 1);
+}
+
+/// AT-41: `$env.txt` sniffed as Text.
+proof fn lemma_value_dollar(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "$env.txt"@) == "$env.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("$env.txt");
+    reveal_strlit("$env");
+    reveal_strlit("txt");
+    lemma_ext("$env"@, "txt"@);
+    assert("$env.txt"@ =~= ("$env"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "$env.txt"@, 4);
+}
+
+/// AT-41: `a;b,c.txt` sniffed as Text.
+proof fn lemma_value_semicolon(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "a;b,c.txt"@) == "a;b,c.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("a;b,c.txt");
+    reveal_strlit("a;b,c");
+    reveal_strlit("txt");
+    lemma_ext("a;b,c"@, "txt"@);
+    assert("a;b,c.txt"@ =~= ("a;b,c"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "a;b,c.txt"@, 5);
+}
+
+/// AT-41: `a...b.txt` sniffed as Text.
+proof fn lemma_value_full_stops(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "a...b.txt"@) == "a...b.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("a...b.txt");
+    reveal_strlit("a...b");
+    reveal_strlit("txt");
+    lemma_ext("a...b"@, "txt"@);
+    assert("a...b.txt"@ =~= ("a...b"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "a...b.txt"@, 1);
+}
+
+/// AT-41: `%.tmux.conf` sniffed as Text.
+proof fn lemma_value_percent_dotfile(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "%.tmux.conf"@)
+            == "_.tmux.conf"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("_.tmux.conf");
+    reveal_strlit("_.tmux");
+    reveal_strlit("conf");
+    lemma_ext("_.tmux"@, "conf"@);
+    assert("_.tmux.conf"@ =~= ("_.tmux"@ + seq!['.']) + "conf"@);
+    assert(spec_folded("conf"@) =~= "conf"@);
+    lemma_plain_value(sniffed, "_.tmux.conf"@, 1);
+    reveal_strlit("%.tmux.conf");
+    lemma_value_cleaned(sniffed, "%.tmux.conf"@, "_.tmux.conf"@);
+}
+
+/// AT-41: `photo.%jpg` sniffed as Jpeg.
+proof fn lemma_value_percent_extension(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Jpeg) }, "photo.%jpg"@)
+            == "photo._jpg.jpg"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Jpeg) };
+    reveal_strlit("photo._jpg");
+    reveal_strlit("photo");
+    reveal_strlit("_jpg");
+    lemma_ext("photo"@, "_jpg"@);
+    assert("photo._jpg"@ =~= ("photo"@ + seq!['.']) + "_jpg"@);
+    assert(spec_folded("_jpg"@) =~= "_jpg"@);
+    lemma_listed_chars(Some(MimeKey::Jpeg), "_jpg"@);
+    assert(!small_or_digit("_jpg"@[0]));
+    reveal_strlit("jpg");
+    reveal_strlit("photo._jpg.jpg");
+    assert("photo._jpg.jpg"@ =~= ("photo._jpg"@ + seq!['.']) + "jpg"@);
+    lemma_plain_value(sniffed, "photo._jpg"@, 5);
+    reveal_strlit("photo.%jpg");
+    lemma_value_cleaned(sniffed, "photo.%jpg"@, "photo._jpg"@);
+}
+
+/// AT-41: `NUL%.txt` sniffed as Text.
+proof fn lemma_value_percent_device(stem: super::Stem)
+    ensures
+        spec_saved_name(Sniffed { stem, mime: Some(MimeKey::Text) }, "NUL%.txt"@) == "NUL_.txt"@,
+{
+    hide(spec_saved_name);
+    let sniffed = Sniffed { stem, mime: Some(MimeKey::Text) };
+    reveal_strlit("NUL_.txt");
+    reveal_strlit("NUL_");
+    reveal_strlit("txt");
+    lemma_ext("NUL_"@, "txt"@);
+    assert("NUL_.txt"@ =~= ("NUL_"@ + seq!['.']) + "txt"@);
+    assert(spec_folded("txt"@) =~= "txt"@);
+    lemma_plain_value(sniffed, "NUL_.txt"@, 4);
+    reveal_strlit("NUL%.txt");
+    lemma_value_cleaned(sniffed, "NUL%.txt"@, "NUL_.txt"@);
 }
 
 /// The cleaned form of a name in which every character stays or is replaced,
