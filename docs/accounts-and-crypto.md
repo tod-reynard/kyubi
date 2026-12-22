@@ -997,6 +997,27 @@ account out (NT-5); there a value that cannot be read counts as not
 muted and the status line says so. Its push rules on the homeserver are
 not touched.
 
+#### Timed mutes, quiet hours and reasons
+
+**Status: proposed** ([D340, D341 and D342][dr]).
+
+- **A timed mute** silences one room, or one account, for a number of
+  minutes, until the next 08:00, or until it is taken off. It is kept
+  sealed in the account's own store and ends by the wall clock. The push
+  rules on the homeserver are not touched.
+- **Quiet hours** are the settings `notifications.quiet_hours`,
+  `.quiet_from`, `.quiet_to`, `.quiet_days` and `.quiet_whole_days`,
+  resolved for the event's (account, room).
+- **The decision.** `kyubi_core::quiet` asks the notification decision
+  first, and silences what that would show while a mute or quiet hours
+  hold. An event the decision silences anyway keeps that reason.
+- **The total.** The highlights of a muted room are left out of the
+  badge total, and so are those of an account whose timed mute holds.
+  Quiet hours take nothing out.
+- **"Does this notify?"** answers for a message with what was decided
+  when it came, and with the push rule that matches it where nothing was
+  decided; for a room, with what would happen to a new message now.
+
 ### No side effects across accounts
 
 **Status: proposed ([D11][dr]).** An action in one context has no

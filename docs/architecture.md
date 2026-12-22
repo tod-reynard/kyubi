@@ -5524,3 +5524,94 @@ bundled faces"; the rest of D133 stands.
 Reason: a private code point costs nothing in the data and is the one
 spelling of these flags DirectWrite passes on whole. Changing how gpui
 shapes text would mean carrying a patch of it.
+
+### D340. A room or an account can be muted for a while, on this machine only (proposed)
+
+An agent proposed it on 2026-12-22, when the owner asked for new ideas
+to be built that can be changed or taken out later. A mute that ends by
+itself is among the most wanted features of Element
+([element-meta 1223](https://github.com/element-hq/element-meta/issues/1223),
+71 thumbs up on 2026-12-22).
+
+- **What a mute does.** While it holds, nothing of the room, or of any
+  room of the account, posts a desktop notification, a mention included
+  ([Q640](open-questions.md#for-the-user)), and its highlights are left
+  out of the total in the window title, as D66 leaves a muted account's
+  out. The room's own unread marks stay.
+- **How long.** For a number of minutes, until the next morning at 08:00
+  by this machine's clock, or until it is taken off. It ends by the wall
+  clock, so it survives a restart and a sleep.
+- **On this machine only.** The push rules on the homeserver are not
+  touched. The homeserver never learns of the mute, the user's other
+  clients go on notifying, and a mute can't outlive its end because
+  kyubi was closed when it came.
+- **Where it is kept.** One sealed value in the account's own store
+  under its store key (`Purpose::Mutes`), as the thread memory is. It
+  names rooms, so it is in no configuration file (D146), and it goes
+  with the account. It is a state that ends, not a setting, so the
+  settings editor does not list it.
+- **One account's mute.** A mute belongs to the account it was set
+  through. A room two accounts are in notifies through the other one.
+- **`notifications.muted` stays** as the account's lasting mute (D66).
+  An account is muted while either holds.
+
+Reason: writing `m.push_rules` would tell the homeserver, and a mute
+with an end has no form there (the specification's push rules have no
+time), so a client has to take it off again and can only do that while
+it runs.
+
+### D341. Quiet hours are settings; the system's own do not disturb needs nothing from kyubi (proposed)
+
+Proposed with [D340](#decision-records), on the same day.
+
+- **Quiet hours.** `notifications.quiet_hours` turns them on.
+  `notifications.quiet_from` and `.quiet_to` are times of day, and a
+  span whose end is not after its start runs over midnight. A span
+  belongs to the day it begins on, and `notifications.quiet_days` says
+  on which days one begins. On a day of `notifications.quiet_whole_days`
+  it is quiet from midnight to midnight. So "quiet from 17:00 to 09:00
+  on workdays, and all weekend" is one set of values. Equal times give
+  no span. The max scope is `room` (D145).
+- **What they do.** The same as "do not disturb" while they hold: no
+  desktop notification. The total in the window title stays, because
+  nobody muted anything.
+- **The clock** is this machine's local time, read when an event is
+  about to notify, so a change of time zone or of daylight saving time
+  counts at once. The time zone is read and never sent.
+- **The system's do not disturb.** Kyubi hands every notification to the
+  operating system (D62), as an ordinary one, without sound on Windows,
+  and never marks one as urgent or as an alarm (`gpui_platform_windows`,
+  `_linux` and `_macos` 0.3.0, `system_notifications.rs`, read
+  2026-12-22). Focus on macOS, do not disturb on Windows and the Linux
+  desktops hold such notifications back themselves. The wish behind
+  [element-web 32383](https://github.com/element-hq/element-web/issues/32383)
+  is therefore met by not going around the system, and kyubi does not
+  ask the system for its state.
+
+Reason: hours by day and time are a preference, which belongs in the
+settings with its scopes, unlike a mute that ends once.
+
+### D342. "Does this notify?" says why a message did or did not (proposed)
+
+Proposed with [D340](#decision-records), on the same day.
+
+- **One question, two subjects.** `notifications::Why` on a message says
+  whether it notified, and why not. On a room it says whether a new
+  message there would notify now. The answer is a sentence in a small
+  dialog, with a button that leads to what decided where kyubi can
+  change it: take the mute off, or open the setting.
+- **What was decided counts, not what would be.** Each window remembers
+  the core's answer for every event its accounts' push rules flagged.
+  For a message with such an answer the reason given is that one, even
+  if a setting changed since.
+- **For the rest** the account's actor looks for the push rule that
+  matches the message now, in what it has stored. No request is made. A
+  rule that says nothing is the reason. A rule that would notify means
+  that the message did not reach kyubi as a new one: it is older than
+  the session, or came with the first sync.
+- **The reasons are the core's.** The core returns which reason applies,
+  and the answer for a room agrees with the decision for a message in
+  it. The window only puts it into words.
+
+Reason: seven rules of the core and any number of push rules can silence
+a message, and until now none of them said so.
