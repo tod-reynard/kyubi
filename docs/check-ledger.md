@@ -3910,3 +3910,22 @@ Backfilled on 2026-12-19 (issue 2).
   own, and the network goes once: 60 of 60 runs passed, and the test
   still fails when a return arms no wait.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a download test that reads the count of work too early
+
+- **Check**:
+  `downloads::a_file_is_fetched_to_be_saved_and_named_by_what_it_is` in
+  `kyubi-matrix`, run by another session in a loaded cloud container; it
+  failed once, and five runs of it alone passed.
+- **Change under test**: none that reaches it; it is on master since
+  97100acb (D300).
+- **What failed**: the account counted one piece of work after the last
+  answer, and the test expects none.
+- **Cause**: a flaky test. The task answers first and leaves the count
+  after, on purpose: otherwise `kyubi-ctl` could take the app for idle
+  before the answer has reached it. The test could read the count in
+  between.
+- **Bug**: none.
+- **Follow-up**: it waits for the count, for 5 s at most, as
+  `a_fetch_ends_with_its_asker` did.
+- **Model**: `claude-opus-5-6`, in Claude Code.
