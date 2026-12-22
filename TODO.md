@@ -617,28 +617,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       dock is hidden, which group the start panel stands in, and
       whether the marked start panel stays are those readings.
 
-- [ ] The palette's preset entries for actions with arguments
-      ([Command palette](docs/ui-and-keyboard.md#command-palette)). The
-      palette lists only actions that build without arguments
-      (2026-12-07), so `workspace::ToggleDock`, `ToggleDockAutoHide`,
-      `MoveToRegion`, `MoveGroupToRegion` and `navigator::BrowseAccount`
-      have no palette route (`timeline::React` builds with its default
-      key, so the palette lists it, reacting with a thumbs-up); in the
-      `standard` preset they have no binding either. `kyubi-ui`'s
-      `workspace::preset_tests` names them. Done when each is offered
-      with its preset arguments ("Toggle the left dock") and that test's
-      list of unreachable actions is empty.
-
-      Built 2026-12-12 (M6 4B, `kyubi-ui`'s `palette.rs`): each is
-      offered with the arguments the vim-like preset binds (three docks,
-      four regions) and `BrowseAccount` once per account on the rail,
-      and `OpenLayout` once per preset, each entry with its title and
-      the accessibility ID `kyubi.palette.item.<action>.<j>`.
-      `preset_tests` asserts the list of unreachable actions empty,
-      counts each action's entries and runs "Toggle the right dock" from
-      its entry. Compiled under `just check`; done once CI's test job
-      passes those tests.
-
 - [ ] The feature-unification audits as a recipe and a CI job
       ([dependencies.md](docs/dependencies.md#feature-unification-audits)).
       M0 ran them by hand on 2026-11-29 (Q52). Done when `just audit`
@@ -10816,6 +10794,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] A sender's avatar spans the two lines every message has (the
+      owner's request, 2026-12-21): `timeline_view::SENDER_AVATAR` is
+      the head's line, the gap and one body line (about 41 design
+      pixels, from 28), its top on the head's and its bottom on the
+      first body line's, at every text size. The mockup's `.msg-avatar`
+      shows the same. Tested:
+      `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line`
+      at rem 16 and 20.
+
 - [x] Markdown in the composer
       ([D180](docs/architecture.md#decision-records)). Done 2026-12-21:
       messages, replies and thread replies are read as Markdown
@@ -10836,6 +10823,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `view_tests::composer::markdown_is_coloured_as_it_is_typed`. Both
       composers grow with the draft up to ten lines
       (`a_composer_grows_with_its_draft`).
+
+- [x] A command palette of commands that do something
+      ([D165](docs/architecture.md#decision-records),
+      [B115](docs/bug-ledger.md)). Done 2026-12-21: `kyubi-ui`'s
+      `palette/catalogue.rs` gives each command a title, a group and the
+      place it works in; `workspace/commands.rs` leaves out what would
+      change nothing; the list scrolls; "Open settings", accounts,
+      spaces, tabs, docks, layouts and theme modes are offered by name.
+      It takes in the item on preset entries for actions with arguments,
+      built 2026-12-12, whose list of unreachable actions
+      `workspace::palette_tests` now holds for every preset. Tested:
+      `palette_tests` runs every entry offered from ten places in the
+      app. What it does not do is under
+      [Command palette](docs/ui-and-keyboard.md#command-palette).
 
 - [x] The log viewer as a table of unredacted records
       ([D155](docs/architecture.md#decision-records),

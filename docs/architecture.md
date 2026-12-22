@@ -5525,6 +5525,58 @@ Reason: a private code point costs nothing in the data and is the one
 spelling of these flags DirectWrite passes on whole. Changing how gpui
 shapes text would mean carrying a patch of it.
 
+### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed)
+
+The owner said on 2026-12-21 that the command palette had no clear use:
+obvious commands such as opening the settings were not to be found, and
+those it showed, such as selecting the next account, did nothing. The
+palette listed every action in the registry a handler stood ready for,
+sorted by the action's name, and drew the first twelve without
+scrolling. With a room open that was about 320 entries, and of the first
+45 only "Add an account" did anything from there (counted 2026-12-21 at
+`ce5895f`).
+
+- **What it is for.** The palette answers "what can I do from here": a
+  command found by typing a few letters of what it does, with its key
+  beside it so that the key is learnt. It is not the list of every
+  action; `kyubi-ctl actions` and the keymap's schema are that.
+- **An entry does something.** An action is offered only where running
+  it changes something, or says why it cannot. Each of `kyubi-ui`'s
+  actions has a row in one table (`palette/catalogue.rs`) with its
+  title, its group and the key context it works in, and the workspace
+  leaves out those that would be refused or change nothing now (going
+  back with no history, making equal the splits of a window that has
+  none). A module's entry has the same in its `PaletteEntry`, whose
+  `when` the palette now reads.
+- **What is left out.** Actions that only move a selection, step to a
+  neighbour, or answer a question on screen are keys, not commands:
+  selecting the next account is offered as "Browse" with each account's
+  name, and the next tab of the navigator as each space by name. A test
+  names every action left out with the entry that does the same, or
+  finds the key that every preset binds it to where it acts, so nothing
+  is reachable by the mouse alone (R2).
+- **A new action needs a row.** AGENTS.md's rule that a behaviour ships
+  with a palette entry is met by a row in the table, or by a place in
+  the test's list of actions left out, with its reason. The test fails
+  on an action in neither.
+- **Order** (**proposed**). With nothing typed, the table's order: what
+  a newcomer looks for (find a room, open settings, open a new tab, open
+  accounts, add an account), then the focused panel's commands, then the
+  layout's. A query is ranked by the core as before (KT-9 to KT-11).
+- **Appearance** (**proposed**). The list scrolls, with twelve entries
+  in view. An entry shows its title, its group and its key; the action's
+  name is no longer drawn, but still finds the entry and is its
+  accessible description.
+- **The theme from the palette** (**proposed**). `appearance::SetMode`
+  sets `appearance.mode` for the window's profile, where D145 puts an
+  edit unless the user chooses otherwise: "Use the dark theme", "Use the
+  light theme", "Use the system's light or dark theme".
+
+Reason: the owner's report. A list that holds everything, most of it
+inert where it is read, teaches the reader that the palette does not
+work. The table costs a line for each new action, and buys a title
+written for a reader rather than cut from a doc comment.
+
 ### D340. A room or an account can be muted for a while, on this machine only (proposed)
 
 An agent proposed it on 2026-12-22, when the owner asked for new ideas
