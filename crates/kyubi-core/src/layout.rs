@@ -369,6 +369,21 @@ pub enum Visibility {
     AutoHide,
 }
 
+impl Visibility {
+    /// Whether two visibilities are the same.
+    pub(crate) fn same(self, other: Visibility) -> (r: bool)
+        ensures
+            r == (self == other),
+    {
+        matches!(
+            (self, other),
+            (Visibility::Shown, Visibility::Shown)
+                | (Visibility::Hidden, Visibility::Hidden)
+                | (Visibility::AutoHide, Visibility::AutoHide)
+        )
+    }
+}
+
 /// What kind of view a panel holds, as far as the layout needs to know.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PanelRole {

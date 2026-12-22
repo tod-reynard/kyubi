@@ -1042,7 +1042,8 @@ impl Arena {
                 if g2.same(g1) {
                     if idx >= len {
                         Err(EditError::OutOfRange)
-                    } else if len == 1 {
+                    } else if get(&self.tabs(g1), idx).same(p) {
+                        // The index `p` has: it stays as it is (L1-17).
                         Ok(Plan::Noop)
                     } else {
                         Ok(Plan::Reorder(idx))
@@ -1244,7 +1245,10 @@ impl Arena {
                     plan,
                     g1,
                     q,
-                ),
+                ) && match plan {
+                    Plan::Beside(g2, axis, _) => split_fits(old(self)@, g2, axis),
+                    _ => true,
+                },
                 Err(e) => match plan {
                     Plan::Beside(g2, axis, _) => beside_err(old(self)@, g2, axis, e),
                     Plan::NewDock(_) => e is Full,
@@ -1342,7 +1346,11 @@ impl Arena {
                         &&& final(self)@.wf()
                         &&& exists|plan: Plan|
                             #![trigger plan_meets(old(self)@, p, dest, plan)]
-                            plan_meets(old(self)@, p, dest, plan) && !(plan is Noop) && move_post(
+                            plan_meets(old(self)@, p, dest, plan) && !(plan is Noop) && beside_fits(
+                                old(self)@,
+                                p,
+                                plan,
+                            ) && move_post(
                                 old(self)@,
                                 final(self)@,
                                 p,
@@ -1429,6 +1437,20 @@ impl Arena {
         let ghost m2 = self@;
         self.finish(q, removed, replacement, false);
         proof {
+            if let Plan::Beside(g2, axis, _) = plan {
+                lemma_beside_err_taken(
+                    m,
+                    m1,
+                    p,
+                    next_panel as nat,
+                    start_key,
+                    start,
+                    removed,
+                    g2,
+                    axis,
+                    EditError::Full,
+                );
+            }
             lemma_move_post(
                 m,
                 m1,
@@ -2368,8 +2390,8 @@ proof fn lemma_split_fits_outside(
     }
 }
 
-/// Why a new group does not fit beside `target` once `p` has left its
-/// group is told by the nodes [`without_vacated`] keeps: the group `p` left
+/// Whether a new group fits beside `target` once `p` has left its group,
+/// and why it does not, is told by the nodes [`without_vacated`] keeps: the group `p` left
 /// is no split, so no check reads what is left in it.
 proof fn lemma_beside_err_taken(
     m: LayoutModel,
@@ -2389,6 +2411,7 @@ proof fn lemma_beside_err_taken(
         m.is_group(target),
         taken_out(m, m1, p, next, start_key, start, removed),
     ensures
+        split_fits(m1, target, axis) == split_fits(without_vacated(m, p), target, axis),
         beside_err(m1, target, axis, e) == beside_err(without_vacated(m, p), target, axis, e),
 {
     m.lemma_panel(p);

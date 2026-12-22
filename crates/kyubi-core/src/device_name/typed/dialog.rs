@@ -212,7 +212,12 @@ impl NameDialog {
                 ..
             } && entry == shown),
     {
-        DialogStage::Warning
+        match &self.stage {
+            Stage::Warning => DialogStage::Warning,
+            Stage::Naming => DialogStage::Naming,
+            Stage::Flagged(flag) => DialogStage::Flagged(flag.entry),
+            Stage::Sending(_) => DialogStage::Sending,
+        }
     }
 
     /// DN-14. The user goes on past the warning, and the dialog takes names
@@ -226,7 +231,11 @@ impl NameDialog {
             passed ==> final(self)@.stage is Naming,
             !passed ==> final(self)@ == old(self)@,
     {
-        false
+        let passed = matches!(self.stage, Stage::Warning);
+        if passed {
+            self.stage = Stage::Naming;
+        }
+        passed
     }
 
     /// DN-16. A generated name is to be put in the field. Answers whether it
@@ -240,7 +249,11 @@ impl NameDialog {
             taken ==> final(self)@.stage is Naming,
             !taken ==> final(self)@ == old(self)@,
     {
-        false
+        let taken = matches!(self.stage, Stage::Naming | Stage::Flagged(_));
+        if taken {
+            self.stage = Stage::Naming;
+        }
+        taken
     }
 
     /// The user submits the field's text, `typed`. `anyway` says that the
@@ -276,8 +289,13 @@ impl NameDialog {
                 &&& final(self)@.stage == (StageModel::Sending { name: typed@ })
             },
     {
-        let _ = (typed, anyway);
-        None
+        let confirmed = match &self.stage {
+            Stage::Warning | Stage::Sending(_) => return None,
+            Stage::Naming => false,
+            Stage::Flagged(flag) => anyway && flag.name == typed,
+        };
+        self.stage = Stage::Sending(typed.clone());
+        Some(NameAsk { acct: self.acct, name: typed, confirmed })
     }
 
     /// DN-15. Takes back the flag an ask was answered with. Answers whether
@@ -298,8 +316,14 @@ impl NameDialog {
             }),
             !shown ==> final(self)@ == old(self)@,
     {
-        let _ = flag;
-        false
+        let shown = match &self.stage {
+            Stage::Sending(name) => flag.acct.same(self.acct) && flag.name == *name,
+            Stage::Warning | Stage::Naming | Stage::Flagged(_) => false,
+        };
+        if shown {
+            self.stage = Stage::Flagged(flag);
+        }
+        shown
     }
 
     /// DN-16. The rename came to nothing for a reason that is no flag: the
@@ -313,7 +337,11 @@ impl NameDialog {
             back ==> final(self)@.stage is Naming,
             !back ==> final(self)@ == old(self)@,
     {
-        false
+        let back = matches!(self.stage, Stage::Sending(_));
+        if back {
+            self.stage = Stage::Naming;
+        }
+        back
     }
 }
 
@@ -335,6 +363,114 @@ pub proof fn lemma_dn14_no_name_before_the_warning(
             AskModel { acct, name: typed, confirmed: false },
         ),
 {
+    if forall|i: int| 0 <= i < events.len() ==> !(#[trigger] events[i] is GoOn) {
+        lemma_the_warning_stays(acct, events);
+    }
+    lemma_one_event_more(acct, Seq::empty(), DialogEvent::GoOn);
+    assert(Seq::<DialogEvent>::empty().push(DialogEvent::GoOn) =~= seq![DialogEvent::GoOn]);
+}
+
+/// A dialog carried through one event more is that event's effect on the
+/// dialog before.
+proof fn lemma_one_event_more(acct: AcctId, events: Seq<DialogEvent>, event: DialogEvent)
+    ensures
+        spec_dialog_run(acct, Seq::empty()) == (DialogModel { acct, stage: StageModel::Warning }),
+        spec_dialog_run(acct, events.push(event)) == spec_dialog_after(
+            spec_dialog_run(acct, events),
+            event,
+        ),
+{
+    assert(events.push(event).drop_last() =~= events);
+}
+
+/// A dialog stands at its warning for as long as nobody goes on past it.
+proof fn lemma_the_warning_stays(acct: AcctId, events: Seq<DialogEvent>)
+    requires
+        forall|i: int| 0 <= i < events.len() ==> !(#[trigger] events[i] is GoOn),
+    ensures
+        spec_dialog_run(acct, events).stage is Warning,
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        lemma_the_warning_stays(acct, events.drop_last());
+    }
+}
+
+/// Whether `name` was submitted among these events.
+spec fn spec_was_submitted(events: Seq<DialogEvent>, name: Seq<char>) -> bool {
+    exists|i: int|
+        0 <= i < events.len() && (#[trigger] events[i] matches DialogEvent::Ask { typed, .. }
+            && typed == name)
+}
+
+/// Whether the event at place `shown` is the flag of `name` for `acct`,
+/// `name` was submitted before it, and after it nothing was submitted and no
+/// generated name was put in the field.
+spec fn spec_shown_flagged(
+    acct: AcctId,
+    events: Seq<DialogEvent>,
+    name: Seq<char>,
+    shown: int,
+) -> bool {
+    &&& 0 <= shown < events.len()
+    &&& events[shown] matches DialogEvent::Flag(flag) && flag.acct == acct && flag.name == name
+    &&& spec_was_submitted(events.take(shown), name)
+    &&& forall|later: int|
+        shown < later < events.len() ==> !(#[trigger] events[later] is Ask) && !(
+        events[later] is Offer)
+}
+
+/// What a dialog's stage says of its past: a name it waits for was
+/// submitted, and a name it shows flagged was submitted, then flagged, and
+/// not replaced since.
+proof fn lemma_what_a_stage_says_of_the_past(acct: AcctId, events: Seq<DialogEvent>)
+    ensures
+        spec_dialog_run(acct, events).acct == acct,
+        spec_dialog_run(acct, events).stage matches StageModel::Sending { name }
+            ==> spec_was_submitted(events, name),
+        spec_dialog_run(acct, events).stage matches StageModel::Flagged { name, .. } ==> exists|
+            shown: int,
+        |
+            spec_shown_flagged(acct, events, name, shown),
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        let past = events.drop_last();
+        let place = events.len() - 1;
+        lemma_what_a_stage_says_of_the_past(acct, past);
+        let before = spec_dialog_run(acct, past).stage;
+        match spec_dialog_run(acct, events).stage {
+            StageModel::Sending { name } => {
+                if before is Sending {
+                    let i = choose|i: int|
+                        0 <= i < past.len() && (#[trigger] past[i] matches DialogEvent::Ask {
+                            typed,
+                            ..
+                        } && typed == name);
+                    assert(events[i] == past[i]);
+                } else {
+                    assert(events[place] is Ask);
+                }
+            },
+            StageModel::Flagged { name, .. } => {
+                if before is Flagged {
+                    let shown = choose|shown: int| spec_shown_flagged(acct, past, name, shown);
+                    assert(events.take(shown) =~= past.take(shown));
+                    assert forall|later: int| shown < later < events.len() implies !(
+                    #[trigger] events[later] is Ask) && !(events[later] is Offer) by {
+                        if later < place {
+                            assert(events[later] == past[later]);
+                        }
+                    }
+                    assert(spec_shown_flagged(acct, events, name, shown));
+                } else {
+                    assert(events.take(place) =~= past);
+                    assert(spec_shown_flagged(acct, events, name, place));
+                }
+            },
+            StageModel::Warning | StageModel::Naming => {},
+        }
+    }
 }
 
 /// DN-15. What a confirmed ask says of the dialog's past. The user chose to
@@ -364,6 +500,15 @@ pub proof fn lemma_dn15_a_confirmed_name_was_shown_flagged(
                     events[later] is Offer)
             },
 {
+    lemma_what_a_stage_says_of_the_past(acct, events);
+    let shown = choose|shown: int| spec_shown_flagged(acct, events, typed, shown);
+    let earlier = events.take(shown);
+    let submitted = choose|i: int|
+        0 <= i < earlier.len() && (#[trigger] earlier[i] matches DialogEvent::Ask {
+            typed: text,
+            ..
+        } && text == typed);
+    assert(events[submitted] == earlier[submitted]);
 }
 
 /// DN-15, DN-16 in values: which walks through the dialog end in a
@@ -418,6 +563,12 @@ pub proof fn lemma_dn15_walks_through_the_dialog(
             &&& spec_ask(failed, one, true) == asked(one, false)
         }),
 {
+    let submit = DialogEvent::Ask { typed: one, anyway: false };
+    let open = Seq::<DialogEvent>::empty();
+    lemma_one_event_more(acct, open, DialogEvent::GoOn);
+    lemma_one_event_more(acct, open.push(DialogEvent::GoOn), submit);
+    assert(open.push(DialogEvent::GoOn) =~= seq![DialogEvent::GoOn]);
+    assert(open.push(DialogEvent::GoOn).push(submit) =~= seq![DialogEvent::GoOn, submit]);
 }
 
 } // verus!

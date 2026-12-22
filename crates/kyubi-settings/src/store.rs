@@ -193,6 +193,12 @@ pub enum StackRefusal {
     /// A pin the chain followed is not in the layers.
     #[error("a pin the space chain followed is missing")]
     PinMismatch,
+    /// A layer that is no space's says how deep in the chain it is.
+    #[error("a layer that is no space's has a place in the space chain")]
+    StrayDepth,
+    /// A policy layer claims a place policy never has.
+    #[error("a policy layer is not one kyubi derives")]
+    StrayPolicy,
 }
 
 impl From<core::StackError> for StackRefusal {
@@ -203,6 +209,8 @@ impl From<core::StackError> for StackRefusal {
             core::StackError::PolicyBlock => Self::PolicyBlock,
             core::StackError::ChainMismatch => Self::ChainMismatch,
             core::StackError::PinMismatch => Self::PinMismatch,
+            core::StackError::StrayDepth => Self::StrayDepth,
+            core::StackError::StrayPolicy => Self::StrayPolicy,
         }
     }
 }

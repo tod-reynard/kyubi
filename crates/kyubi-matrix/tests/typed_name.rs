@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Whether a typed device name is sent: the independent check D77 asks
-//! for of `kyubi_core::device_name::typed_permit` (DN-9 to DN-13,
+//! for of `kyubi_core::device_name::typed_permit` and the rename dialog
+//! `NameDialog` (DN-9 to DN-17,
 //! [verification.md §5](../../../docs/verification.md#5-device-name-generator)),
 //! written by neither Verus role. The expected values come from
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#user-agent-and-device-display-names),
@@ -12,10 +13,13 @@
 //! of more than 64 bytes are not sent either (the specifier's proposals,
 //! [Q261](../../../docs/open-questions.md#for-the-user)); a flagged name
 //! goes only when the user confirmed that very name; and the name sent is
-//! the name typed. The shell does not ask `typed_permit` yet (Q261), so
+//! the name typed. The shell has no rename dialog yet (Q261), so
 //! these tests check the core alone. Every name is synthetic.
 
-use kyubi_core::device_name::{NameRefusal, typed_permit};
+use kyubi_core::device_name::{
+    DialogStage, NameAsk, NameDialog, NamePermit, NameRefusal, typed_permit,
+};
+use kyubi_core::key_pool::AcctId;
 
 /// The 25 code points of Unicode's `White_Space` property (`PropList.txt`
 /// of Unicode 18.0.0, as verification.md §5 cites it).
@@ -35,19 +39,55 @@ fn avoid() -> Vec<String> {
         .collect()
 }
 
-/// The answer, as a word for the assertions: `sent` with the name the
-/// permit holds, or why not.
+/// The account whose dialog the tests drive, and another.
+fn accounts() -> (AcctId, AcctId) {
+    (AcctId::new(1), AcctId::new(2))
+}
+
+/// A dialog past its warning.
+fn past_the_warning() -> NameDialog {
+    let mut dialog = NameDialog::open(accounts().0);
+    assert!(dialog.go_on());
+    dialog
+}
+
+/// `ask` answered for the dialog's own account.
+fn permit(ask: NameAsk) -> Result<NamePermit, NameRefusal> {
+    typed_permit(ask, accounts().0, &avoid())
+}
+
+/// The answer to `name` submitted in a dialog, as a word for the
+/// assertions: `sent` with the name the permit holds, or why not. With
+/// `confirmed` the user submitted that text first, was shown its flag if it
+/// has one, and then chose to send `name` anyway.
 fn answer(name: &str, confirmed: Option<&str>) -> (&'static str, Option<String>) {
-    match typed_permit(name, &avoid(), confirmed) {
+    let mut dialog = past_the_warning();
+    if let Some(shown) = confirmed {
+        let ask = dialog
+            .ask(shown.to_owned(), false)
+            .expect("past the warning");
+        if let Err(NameRefusal::Flagged(flag)) = permit(ask) {
+            assert!(dialog.flagged(flag));
+        } else {
+            assert!(dialog.failed());
+        }
+    }
+    let ask = dialog
+        .ask(name.to_owned(), confirmed.is_some())
+        .expect("no answer is waited for");
+    match permit(ask) {
         Ok(permit) => ("sent", Some(permit.name().to_owned())),
+        Err(NameRefusal::OtherAccount) => ("other_account", None),
         Err(NameRefusal::Empty) => ("empty", None),
         Err(NameRefusal::TooLong) => ("too_long", None),
         Err(NameRefusal::Blank) => ("blank", None),
-        Err(NameRefusal::Flagged(0)) => ("flagged_localpart", None),
-        Err(NameRefusal::Flagged(1)) => ("flagged_server_name", None),
-        Err(NameRefusal::Flagged(2)) => ("flagged_host_name", None),
-        Err(NameRefusal::Flagged(3)) => ("flagged_user_name", None),
-        Err(NameRefusal::Flagged(_)) => ("flagged_beyond_the_list", None),
+        Err(NameRefusal::Flagged(flag)) => match flag.entry() {
+            0 => ("flagged_localpart", None),
+            1 => ("flagged_server_name", None),
+            2 => ("flagged_host_name", None),
+            3 => ("flagged_user_name", None),
+            _ => ("flagged_beyond_the_list", None),
+        },
     }
 }
 
@@ -169,5 +209,89 @@ fn a_clean_name_is_sent_as_typed() {
         assert_eq!(word, "sent", "{name:?}");
         assert_eq!(sent.as_deref().map(str::as_bytes), Some(name.as_bytes()));
         assert_eq!(answer(name, Some("other")).0, "sent");
+    }
+}
+
+/// "Kyubi sets a name only after the user has seen" the warning
+/// (privacy-and-security.md): the dialog takes no name before the user went
+/// on past it, and one name at a time after.
+#[test]
+fn no_name_is_asked_before_the_warning_or_while_one_waits() {
+    let mut dialog = NameDialog::open(accounts().0);
+    assert_eq!(dialog.stage(), DialogStage::Warning);
+    assert!(!dialog.offer());
+    assert!(dialog.ask("quiet-otter".to_owned(), false).is_none());
+    assert!(dialog.ask("quiet-otter".to_owned(), true).is_none());
+    assert_eq!(dialog.stage(), DialogStage::Warning);
+    assert!(dialog.go_on());
+    assert!(!dialog.go_on(), "the warning is passed once");
+    assert_eq!(dialog.stage(), DialogStage::Naming);
+    let ask = dialog.ask("quiet-otter".to_owned(), true).expect("an ask");
+    assert!(
+        !ask.confirmed(),
+        "nothing was flagged, so nothing is confirmed"
+    );
+    assert_eq!(dialog.stage(), DialogStage::Sending);
+    assert!(dialog.ask("quiet-otter".to_owned(), false).is_none());
+    assert!(!dialog.offer());
+    assert!(dialog.failed());
+    assert_eq!(dialog.stage(), DialogStage::Naming);
+}
+
+/// A flag counts only in the dialog that waits for it, and only until the
+/// field changes: a generated name takes it away, and so does another text.
+/// Sending the flagged text again without choosing to is refused again.
+#[test]
+fn a_flag_is_confirmed_only_while_it_is_shown() {
+    let flagged = || {
+        let mut dialog = past_the_warning();
+        let ask = dialog.ask("osuser".to_owned(), false).expect("an ask");
+        let Err(NameRefusal::Flagged(flag)) = permit(ask) else {
+            panic!("the name holds the OS user name");
+        };
+        (dialog, flag)
+    };
+    let confirmed = |dialog: &mut NameDialog, anyway| {
+        let ask = dialog.ask("osuser".to_owned(), anyway).expect("an ask");
+        ask.confirmed()
+    };
+    let (mut dialog, flag) = flagged();
+    assert!(dialog.flagged(flag));
+    assert_eq!(dialog.stage(), DialogStage::Flagged(3));
+    assert!(confirmed(&mut dialog, true));
+
+    let (mut dialog, flag) = flagged();
+    assert!(dialog.flagged(flag));
+    assert!(!confirmed(&mut dialog, false), "not chosen");
+
+    let (mut dialog, flag) = flagged();
+    assert!(dialog.flagged(flag));
+    assert!(dialog.offer());
+    assert!(
+        !confirmed(&mut dialog, true),
+        "a generated name came between"
+    );
+
+    // Another account's dialog waits for the same text.
+    let (_, flag) = flagged();
+    let mut other = NameDialog::open(accounts().1);
+    assert!(other.go_on());
+    assert!(other.ask("osuser".to_owned(), false).is_some());
+    assert!(!other.flagged(flag));
+    assert_eq!(other.stage(), DialogStage::Sending);
+}
+
+/// What one account's dialog asked, no other account sends, whatever the
+/// name.
+#[test]
+fn an_ask_goes_only_to_its_own_account() {
+    for name in ["quiet-otter", "osuser", ""] {
+        let ask = past_the_warning()
+            .ask(name.to_owned(), false)
+            .expect("an ask");
+        assert!(matches!(
+            typed_permit(ask, accounts().1, &avoid()),
+            Err(NameRefusal::OtherAccount)
+        ));
     }
 }

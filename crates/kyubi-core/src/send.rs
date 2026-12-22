@@ -527,8 +527,10 @@ impl OwnReceipt {
             spec_receipt_allowed(self.issued_under(), self@.context, self@.kind),
             self@.context.acct == self.held_by(),
     {
-        // A stub (D77): the code and its proof are the verus-prover's.
-        0
+        proof {
+            use_type_invariant(self);
+        }
+        self.permit.room()
     }
 
     /// The thread a read receipt marks read, and `None` for the room's main
@@ -539,8 +541,10 @@ impl OwnReceipt {
             spec_receipt_allowed(self.issued_under(), self@.context, self@.kind),
             self@.context.acct == self.held_by(),
     {
-        // A stub (D77).
-        None
+        proof {
+            use_type_invariant(self);
+        }
+        self.permit.thread()
     }
 
     /// Whether the permit is for a read receipt or a typing notice.
@@ -550,8 +554,10 @@ impl OwnReceipt {
             spec_receipt_allowed(self.issued_under(), self@.context, self@.kind),
             self@.context.acct == self.held_by(),
     {
-        // A stub (D77).
-        ReceiptKind::Typing
+        proof {
+            use_type_invariant(self);
+        }
+        self.permit.kind()
     }
 }
 
@@ -588,8 +594,7 @@ impl TypingStop {
         ensures
             account == self@.account,
     {
-        // A stub (D77).
-        AcctRef::new(0)
+        self.account
     }
 }
 
@@ -934,10 +939,7 @@ pub fn receipt_permit(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind)
 {
     let named = match focus.panel {
         None => false,
-        Some(panel) => panel.account.same(asked.account) && panel.room == asked.room && same_thread(
-            panel.thread,
-            asked.thread,
-        ),
+        Some(panel) => same_context(panel, asked),
     };
     let condition = match kind {
         ReceiptKind::Read => focus.at_tail && focus.window_active,
@@ -970,8 +972,14 @@ pub fn receipt_check(permit: ReceiptPermit, actor: AcctId) -> (own: Option<OwnRe
         // SA-16. What is sent is sent by the focused panel's account.
         own is Some <==> (permit.issued_under().panel matches Some(panel) && panel.acct == actor),
 {
-    // A stub (D77): the code and its proof are the verus-prover's.
-    None
+    proof {
+        use_type_invariant(&permit);
+    }
+    if permit.context.acct.same(actor) {
+        Some(OwnReceipt { permit, _actor: Ghost(actor) })
+    } else {
+        None
+    }
 }
 
 /// Decides what an actor does when it is handed the end of a typing notice.
@@ -993,8 +1001,13 @@ pub fn typing_end(on: Option<u64>, stop: TypingStop, actor: AcctId) -> (end: Typ
         end is End <==> stop@.acct == actor && on is Some,
         end is NoneOn <==> stop@.acct == actor && on is None,
 {
-    // A stub (D77).
-    TypingEnd::NotOwnAccount
+    if !stop.acct.same(actor) {
+        return TypingEnd::NotOwnAccount;
+    }
+    match on {
+        Some(_) => TypingEnd::End,
+        None => TypingEnd::NoneOn,
+    }
 }
 
 /// Decides whether an account's actor may send a command: a message, or a
@@ -1215,10 +1228,8 @@ fn same_context(left: PanelContext, right: PanelContext) -> (same: bool)
     ensures
         same == (left == right),
 {
-    left.account.same(right.account) && left.room == right.room && same_thread(
-        left.thread,
-        right.thread,
-    )
+    left.account.same(right.account) && left.acct.same(right.acct) && left.room == right.room
+        && same_thread(left.thread, right.thread)
 }
 
 impl ReceiptWatch {
@@ -1318,7 +1329,8 @@ impl ReceiptWatch {
         let stop_typing = match self.typing {
             Some(on) => {
                 let kept = match here {
-                    Some(now) => on.account.same(now.account) && on.room == now.room,
+                    Some(now) => on.account.same(now.account) && on.acct.same(now.acct) && on.room
+                        == now.room,
                     None => false,
                 };
                 if kept {

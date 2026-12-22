@@ -1012,6 +1012,8 @@ pub(super) fn region_checks(d: &LayoutDesc, fallback: &LayoutDesc) -> (r: (
         r.0 == passing(d@, fallback@),
         forall|x: Region| rejects(r.1@, x) <==> !kept(r.0, x),
         r.1@ == rejection_list(d@, fallback@),
+        !refs_ok(merged(d@, fallback@, (true, false, false, false), true)) ==> r.1@.len() > 0
+            && r.1@[0] == (Region::Centre, LoadError::BadIndex),
 {
     let mut rejected: Vec<(Region, LoadError)> = Vec::new();
     let centre = Arena::load(&merge(d, fallback, (true, false, false, false), true)).err();

@@ -12,13 +12,18 @@
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{
-    ConfirmRead, ConfirmSend, FocusFacts, PanelContext, PrivacyRead, ReceiptKind, Refusal,
-    SendAnswer, SendContext, SendFacts, SendSession, hold_send, receipt_permit, receipt_public,
-    send_check, typing_step,
+    ConfirmRead, ConfirmSend, FocusFacts, PanelContext, PrivacyRead, ReceiptKind, ReceiptWatch,
+    Refusal, SendAnswer, SendContext, SendFacts, SendSession, TypingEnd, TypingStop, hold_send,
+    receipt_check, receipt_permit, receipt_public, send_check, typing_end, typing_step,
 };
 
 const BOOLS: [bool; 2] = [false, true];
 const KINDS: [ReceiptKind; 2] = [ReceiptKind::Read, ReceiptKind::Typing];
+
+/// The `acct-id` of the layout's account `account`.
+fn acct_of(account: AcctRef) -> AcctId {
+    AcctId::new(u128::from(account.raw()) + 0xa0)
+}
 
 /// Two accounts, two rooms, and the main timeline or one of two threads.
 fn contexts() -> Vec<PanelContext> {
@@ -28,6 +33,7 @@ fn contexts() -> Vec<PanelContext> {
             for thread in [None, Some(5), Some(6)] {
                 all.push(PanelContext {
                     account: AcctRef::new(account),
+                    acct: acct_of(AcctRef::new(account)),
                     room,
                     thread,
                 });
@@ -99,9 +105,10 @@ fn sa1_sa2_a_permit_exactly_under_the_focus_rules() {
                 if let Some(permit) = permit {
                     issued += 1;
                     assert_eq!(permit.account(), asked.account);
-                    assert_eq!(permit.room(), asked.room);
-                    assert_eq!(permit.thread(), asked.thread);
-                    assert_eq!(permit.kind(), kind);
+                    let own = receipt_check(permit, asked.acct).expect("its own account");
+                    assert_eq!(own.room(), asked.room);
+                    assert_eq!(own.thread(), asked.thread);
+                    assert_eq!(own.kind(), kind);
                 }
             }
         }
@@ -143,6 +150,7 @@ fn d61_a_read_receipt_names_the_thread_on_screen() {
     let reading = |thread| FocusFacts {
         panel: Some(PanelContext {
             account,
+            acct: acct_of(account),
             room: 10,
             thread,
         }),
@@ -152,15 +160,17 @@ fn d61_a_read_receipt_names_the_thread_on_screen() {
         window_active: true,
     };
     let ask = |focus, thread| {
-        receipt_permit(
+        let permit = receipt_permit(
             focus,
             PanelContext {
                 account,
+                acct: acct_of(account),
                 room: 10,
                 thread,
             },
             ReceiptKind::Read,
-        )
+        )?;
+        receipt_check(permit, acct_of(account))
     };
     // A focused thread panel: its own thread, and neither the main timeline
     // nor another thread.
@@ -443,6 +453,7 @@ fn sa9_sa10_unread_privacy_settings_take_their_safe_end() {
     }
     let panel = PanelContext {
         account: AcctRef::new(1),
+        acct: acct_of(AcctRef::new(1)),
         room: 10,
         thread: None,
     };
@@ -457,6 +468,7 @@ fn sa9_sa10_unread_privacy_settings_take_their_safe_end() {
         for read in reads {
             for on in [None, Some(10), Some(11)] {
                 let permit = receipt_permit(focus, panel, kind).expect("a permit");
+                let permit = receipt_check(permit, panel.acct).expect("its own account");
                 let step = typing_step(on, &permit, read);
                 let start = kind == ReceiptKind::Typing && read == PrivacyRead::Value(true);
                 let stop = match on {
@@ -470,6 +482,77 @@ fn sa9_sa10_unread_privacy_settings_take_their_safe_end() {
                 );
             }
         }
+    }
+}
+
+/// The typing notice the watch ends for `panel`, whose draft was typed in
+/// and then emptied.
+fn stop_for(panel: PanelContext) -> TypingStop {
+    let typing = |draft_nonempty| FocusFacts {
+        panel: Some(panel),
+        composer_focused: true,
+        draft_nonempty,
+        at_tail: false,
+        window_active: true,
+    };
+    let mut watch = ReceiptWatch::idle();
+    assert!(watch.step(typing(true), None, true).typing.is_some());
+    watch
+        .step(typing(false), None, true)
+        .stop_typing
+        .expect("the notice ends")
+}
+
+/// SA-16, SA-17, read from accounts-and-crypto.md: an actor acts for its
+/// own account only, "when the `acct-id` is not the actor's own" it
+/// refuses. A permit is spent by the account whose `acct-id` it names and by
+/// no other, whatever the layout calls the account; and the end of a typing
+/// notice ends one only in the account it names, and only when one is on.
+#[test]
+fn sa16_sa17_an_actor_takes_only_what_names_its_account() {
+    let actors = [acct_of(AcctRef::new(1)), acct_of(AcctRef::new(2))];
+    for focus in focus_states() {
+        let Some(panel) = focus.panel else { continue };
+        for kind in KINDS {
+            for actor in actors {
+                if let Some(permit) = receipt_permit(focus, panel, kind) {
+                    let taken = receipt_check(permit, actor).is_some();
+                    assert_eq!(taken, actor == panel.acct, "{focus:?} {kind:?}");
+                }
+            }
+        }
+    }
+    for panel in contexts() {
+        for actor in actors {
+            for on in [None, Some(10), Some(11)] {
+                let end = typing_end(on, stop_for(panel), actor);
+                let want = if actor != panel.acct {
+                    TypingEnd::NotOwnAccount
+                } else if on.is_some() {
+                    TypingEnd::End
+                } else {
+                    TypingEnd::NoneOn
+                };
+                assert!(end == want, "{on:?}");
+            }
+        }
+    }
+    // The layout's name for an account does not stand in for its `acct-id`:
+    // a context that pairs one with the other's is another context.
+    let ours = contexts()[0];
+    let mixed = PanelContext {
+        acct: actors[1],
+        ..ours
+    };
+    let focus = FocusFacts {
+        panel: Some(ours),
+        composer_focused: true,
+        draft_nonempty: true,
+        at_tail: true,
+        window_active: true,
+    };
+    for kind in KINDS {
+        assert!(receipt_permit(focus, mixed, kind).is_none());
     }
 }
 

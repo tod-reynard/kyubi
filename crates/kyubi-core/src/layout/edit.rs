@@ -6,12 +6,14 @@
 //! it was (LT-2), and an edit that changes a tree, the panel set, a dock's
 //! visibility or the links pushes the arrangement it replaced onto the
 //! undo stack (LT-36).
+use super::arena::Arena;
 #[cfg(verus_only)]
 use super::focus::*;
 #[cfg(verus_only)]
 use super::geometry::*;
 #[cfg(verus_only)]
 use super::load::not_node;
+use super::local::same_weights;
 #[cfg(verus_only)]
 use super::local::*;
 #[cfg(verus_only)]
@@ -314,6 +316,12 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let mut a = self.arena.dup();
+        proof {
+            let m = self@.now;
+            if m.info.contains_key(p) {
+                m.lemma_panel(p);
+            }
+        }
         match a.split_out_op(p, axis, side) {
             Err(e) => Err(e),
             Ok(h) => {
@@ -541,6 +549,11 @@ impl Layout {
         }
         let mut a = self.arena.dup();
         let np = self.next_panel;
+        proof {
+            if self@.now.info.contains_key(p) {
+                self@.now.lemma_panel(p);
+            }
+        }
         match a.move_panel_op(p, dest, np, self.start) {
             Err(e) => Err(e),
             Ok(out) => {
@@ -591,6 +604,13 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let mut arena = self.arena.dup();
+        proof {
+            let m = self@.now;
+            if m.is_group(a) && m.is_group(b) {
+                m.lemma_node(a);
+                m.lemma_node(b);
+            }
+        }
         if let Err(e) = arena.swap_op(a, b) {
             Err(e)
         } else {
@@ -638,6 +658,11 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let mut arena = self.arena.dup();
+        proof {
+            if self@.now.is_group(g) {
+                self@.now.lemma_node(g);
+            }
+        }
         if let Err(e) = arena.swap_next_op(g) {
             Err(e)
         } else {
@@ -716,17 +741,68 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let mut arena = self.arena.dup();
+        proof {
+            if self@.now.is_split(split) {
+                self@.now.lemma_node(split);
+            }
+        }
         if let Err(e) = arena.resize_op(split, child, delta) {
             Err(e)
         } else {
-            let closed: Vec<ClosedPanel> = Vec::new();
-            let again = match self.resize_run {
-                Some(s) => s.same(split),
-                None => false,
-            };
-            self.commit(arena, self.next_panel, !again, true, Some(split), &closed);
+            proof {
+                let ws = self@.now.weights(split);
+                assert(ws[child as int] >= MIN_WEIGHT && ws[child + 1] >= MIN_WEIGHT);
+                if delta == 0 {
+                    assert(arena@.weights(split) =~= ws);
+                }
+            }
+            self.commit_resized(arena, split);
             Ok(())
         }
+    }
+
+    /// Installs `arena`, in which only the weights of `split` may differ,
+    /// as `resize` does (LT-36): consecutive resizes of one split share one
+    /// undo entry, and when the weights are as they were nothing changes
+    /// (L1-17).
+    pub(super) fn commit_resized(&mut self, arena: Arena, split: NodeId)
+        requires
+            arena.repr_ok(),
+            arena@.wf(),
+            arena.aged(old(self).arena),
+            old(self)@.now.is_split(split),
+            arena@ == (LayoutModel {
+                nodes: with_kind(
+                    old(self)@.now,
+                    split,
+                    with_weights(old(self)@.now, split, arena@.weights(split)),
+                ),
+                ..old(self)@.now
+            }),
+        ensures
+            final(self)@.now == arena@,
+            final(self)@ == (if arena@ == old(self)@.now {
+                old(self)@
+            } else {
+                resized(old(self)@, arena@, split)
+            }),
+            arena@.weights(split) == old(self)@.now.weights(split) ==> final(self)@ == old(self)@,
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        if same_weights(&self.arena.weights(split), &arena.weights(split)) {
+            proof {
+                lemma_with_kind_same(self@.now, split);
+            }
+            return;
+        }
+        let closed: Vec<ClosedPanel> = Vec::new();
+        let again = match self.resize_run {
+            Some(s) => s.same(split),
+            None => false,
+        };
+        self.commit(arena, self.next_panel, !again, true, Some(split), &closed);
     }
 
     /// Moves focus to the neighbouring tab group in direction `dir` and
@@ -969,11 +1045,26 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let mut arena = self.arena.dup();
+        proof {
+            if self@.now.is_group(group) {
+                self@.now.lemma_region_root(group);
+                self@.now.lemma_roots();
+            }
+        }
         if let Err(e) = arena.collapse_op(group) {
             Err(e)
         } else {
-            let closed: Vec<ClosedPanel> = Vec::new();
-            self.commit(arena, self.next_panel, true, true, None, &closed);
+            // A group that is collapsed already changes no tree: only focus
+            // can move, and that pushes nothing (L1-17).
+            let collapses = !self.arena.is_collapsed(group);
+            if collapses || self.arena.focus().same(group) {
+                let closed: Vec<ClosedPanel> = Vec::new();
+                self.commit(arena, self.next_panel, collapses, collapses, None, &closed);
+            } else {
+                proof {
+                    lemma_with_kind_same(self@.now, group);
+                }
+            }
             Ok(())
         }
     }
@@ -1010,8 +1101,14 @@ impl Layout {
         if let Err(e) = arena.restore_op(group) {
             Err(e)
         } else {
-            let closed: Vec<ClosedPanel> = Vec::new();
-            self.commit(arena, self.next_panel, true, true, None, &closed);
+            if self.arena.is_collapsed(group) {
+                let closed: Vec<ClosedPanel> = Vec::new();
+                self.commit(arena, self.next_panel, true, true, None, &closed);
+            } else {
+                proof {
+                    lemma_with_kind_same(self@.now, group);
+                }
+            }
             Ok(())
         }
     }
@@ -1046,12 +1143,31 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let mut arena = self.arena.dup();
-        if let Err(e) = arena.equalize_op(r) {
-            Err(e)
-        } else {
-            let closed: Vec<ClosedPanel> = Vec::new();
-            self.commit(arena, self.next_panel, true, true, None, &closed);
-            Ok(())
+        proof {
+            self@.now.lemma_roots();
+        }
+        match arena.equalize_op(r) {
+            Err(e) => Err(e),
+            Ok(changed) => {
+                proof {
+                    let m = self@.now;
+                    let root = m.roots[r];
+                    if m.is_group(root) {
+                        assert forall|n: NodeId| #[trigger]
+                            m.nodes.contains_key(n) implies arena@.nodes[n] == m.nodes[n] by {
+                            if m.nodes[n].region == r {
+                                m.lemma_root_group_alone(root, n);
+                            }
+                        }
+                        assert(arena@.nodes =~= m.nodes);
+                    }
+                }
+                if changed {
+                    let closed: Vec<ClosedPanel> = Vec::new();
+                    self.commit(arena, self.next_panel, true, true, None, &closed);
+                }
+                Ok(())
+            },
         }
     }
 
@@ -1101,6 +1217,11 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let mut arena = self.arena.dup();
+        proof {
+            if self@.now.is_group(group) {
+                self@.now.lemma_node(group);
+            }
+        }
         if let Err(e) = arena.rotate_op(group, forward) {
             Err(e)
         } else {
@@ -1159,6 +1280,11 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let mut arena = self.arena.dup();
+        proof {
+            if self@.now.is_group(group) {
+                self@.now.lemma_node(group);
+            }
+        }
         if let Err(e) = arena.flip_op(group) {
             Err(e)
         } else {
@@ -1246,6 +1372,9 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let mut arena = self.arena.dup();
+        proof {
+            self@.now.lemma_roots();
+        }
         match arena.close_group_op(group, self.next_panel, self.start) {
             Err(e) => Err(e),
             Ok(out) => {
@@ -1327,9 +1456,14 @@ impl Layout {
         match arena.close_other_tabs_op(group, self.next_panel, self.start) {
             Err(e) => Err(e),
             Ok(out) => {
-                let ghost st = out.start;
                 let ghost np2 = out.next_panel as nat;
-                self.commit(arena, out.next_panel, true, true, None, &out.entries);
+                proof {
+                    self@.now.lemma_node(group);
+                }
+                // A group with one tab had nothing to close (L1-17).
+                if self.arena.tab_count(group) > 1 {
+                    self.commit(arena, out.next_panel, true, true, None, &out.entries);
+                }
                 proof {
                     let m = old(self)@.now;
                     assert(closed_set_post(
@@ -1418,7 +1552,22 @@ impl Layout {
         match arena.close_others_op(group, self.next_panel, self.start) {
             Err(e) => Err(e),
             Ok(out) => {
-                self.commit(arena, out.next_panel, true, true, None, &out.entries);
+                proof {
+                    let m = self@.now;
+                    m.lemma_region_root(group);
+                    m.lemma_roots();
+                    if m.nodes[group].parent is Some {
+                        let h = lemma_other_group(m, group);
+                        m.lemma_node(h);
+                        m.lemma_tab(h, 0);
+                        assert(m.info.contains_key(m.tabs(h)[0]));
+                        assert(!arena@.info.contains_key(m.tabs(h)[0]));
+                    }
+                }
+                // A region's root had no other group to close (L1-17).
+                if self.arena.parent(group).is_some() {
+                    self.commit(arena, out.next_panel, true, true, None, &out.entries);
+                }
                 Ok(())
             },
         }
@@ -1708,8 +1857,16 @@ impl Layout {
         if let Err(e) = arena.dock_visibility_op(d, v) {
             Err(e)
         } else {
-            let closed: Vec<ClosedPanel> = Vec::new();
-            self.commit(arena, self.next_panel, true, true, None, &closed);
+            if self.arena.dock_visibility(d).same(v) {
+                proof {
+                    // WF-15: a dock hidden already does not hold focus.
+                    let m = self@.now;
+                    assert(m.dock_visibility.insert(d, v) =~= m.dock_visibility);
+                }
+            } else {
+                let closed: Vec<ClosedPanel> = Vec::new();
+                self.commit(arena, self.next_panel, true, true, None, &closed);
+            }
             Ok(())
         }
     }

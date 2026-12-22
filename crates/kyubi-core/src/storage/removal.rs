@@ -698,6 +698,26 @@ pub proof fn lemma_st13_a_whole_run_is_for_one_account(
             begun <= i < to ==> (#[trigger] spec_handed_at(events, i) matches Some((other, _))
                 ==> other == acct),
 {
+    lemma_st14_the_plan();
+    let (acct, facts) = match events[begun] {
+        RemovalEvent::Begin { acct, facts } => (acct, facts),
+        _ => arbitrary(),
+    };
+    assert forall|i: int| begun <= i < to implies (#[trigger] spec_handed_at(
+        events,
+        i,
+    ) matches Some((other, _)) ==> other == acct) by {
+        if i == begun {
+            lemma_run_after_one_more(events, begun);
+        } else {
+            assert(spec_one_run(events, begun, i)) by {
+                assert forall|k: int| begun < k <= i implies spec_run_after(
+                    #[trigger] events.take(k),
+                ) is Some by {}
+            }
+            lemma_where_a_run_stands(events, begun, i);
+        }
+    }
 }
 
 /// ST-14 for a whole run: each step is "handed out once, and only after the
@@ -728,6 +748,94 @@ pub proof fn lemma_st14_a_whole_run_hands_out_the_plan(
                     ) && events[i] == (RemovalEvent::Done { acct, step: plan[j - 1], ok: true })
         },
 {
+    hide(spec_plan);
+    hide(spec_run_after);
+    hide(spec_handed_at);
+    hide(spec_steps_handed);
+    lemma_what_is_handed_out_is_a_beginning_of_the_plan(events, begun, to);
+    let (acct, facts) = match events[begun] {
+        RemovalEvent::Begin { acct, facts } => (acct, facts),
+        _ => arbitrary(),
+    };
+    let plan = spec_plan(facts.kind, facts.keep_settings);
+    assert forall|i: int|
+        begun < i < to && #[trigger] spec_handed_at(events, i) is Some implies exists|j: int|
+        0 < j < plan.len() && spec_handed_at(events, i) == Some((acct, #[trigger] plan[j]))
+            && events[i] == (RemovalEvent::Done { acct, step: plan[j - 1], ok: true }) by {
+        lemma_a_later_ticket_answers_the_step_before(events, begun, to, i);
+    }
+}
+
+/// ST-14's clauses about all that a run has handed out: a beginning of its
+/// plan, and the whole plan once it has finished.
+proof fn lemma_what_is_handed_out_is_a_beginning_of_the_plan(
+    events: Seq<RemovalEvent>,
+    begun: int,
+    to: int,
+)
+    requires
+        spec_one_run(events, begun, to),
+    ensures
+        events[begun] matches RemovalEvent::Begin { acct, facts } && {
+            let plan = spec_plan(facts.kind, facts.keep_settings);
+            let handed = spec_steps_handed(events, begun, to);
+            &&& 1 <= handed.len() <= plan.len()
+            &&& handed == plan.take(handed.len() as int)
+            &&& to < events.len() && events[to] is Done && spec_run_after(
+                events.take(to + 1),
+            ) is None && (events[to] matches RemovalEvent::Done { ok, .. } && ok) ==> handed == plan
+        },
+{
+    lemma_st14_the_plan();
+    lemma_where_a_run_stands(events, begun, to);
+    let (acct, facts) = match events[begun] {
+        RemovalEvent::Begin { acct, facts } => (acct, facts),
+        _ => arbitrary(),
+    };
+    let plan = spec_plan(facts.kind, facts.keep_settings);
+    let handed = spec_steps_handed(events, begun, to);
+    if to < events.len() && events[to] is Done && spec_run_after(events.take(to + 1)) is None && (
+    events[to] matches RemovalEvent::Done { ok, .. } && ok) {
+        lemma_run_after_one_more(events, to);
+        assert(handed =~= plan);
+    }
+}
+
+/// ST-14's clause about one ticket after the first: it is for the step after
+/// the one just reported done.
+proof fn lemma_a_later_ticket_answers_the_step_before(
+    events: Seq<RemovalEvent>,
+    begun: int,
+    to: int,
+    i: int,
+)
+    requires
+        spec_one_run(events, begun, to),
+        begun < i < to,
+        spec_handed_at(events, i) is Some,
+    ensures
+        events[begun] matches RemovalEvent::Begin { acct, facts } && {
+            let plan = spec_plan(facts.kind, facts.keep_settings);
+            exists|j: int|
+                0 < j < plan.len() && spec_handed_at(events, i) == Some((acct, #[trigger] plan[j]))
+                    && events[i] == (RemovalEvent::Done { acct, step: plan[j - 1], ok: true })
+        },
+{
+    lemma_st14_the_plan();
+    let (acct, facts) = match events[begun] {
+        RemovalEvent::Begin { acct, facts } => (acct, facts),
+        _ => arbitrary(),
+    };
+    let plan = spec_plan(facts.kind, facts.keep_settings);
+    assert(spec_one_run(events, begun, i)) by {
+        assert forall|k: int| begun < k <= i implies spec_run_after(
+            #[trigger] events.take(k),
+        ) is Some by {}
+    }
+    lemma_where_a_run_stands(events, begun, i);
+    let before = spec_run_after(events.take(i))->0;
+    let j: int = before.at as int + 1;
+    assert(events[i] == (RemovalEvent::Done { acct, step: plan[j - 1], ok: true }));
 }
 
 /// ST-15 for a whole run: "the registry entry stays whenever an earlier step
@@ -770,6 +878,254 @@ pub proof fn lemma_st15_the_entry_goes_after_every_other_step(
             }
         },
 {
+    lemma_the_entry_goes_last(events, begun, to, at);
+    lemma_a_failed_step_ends_the_run(events, begun, to);
+}
+
+/// ST-15's clause about the registry entry: its ticket comes when every
+/// other step was reported done.
+proof fn lemma_the_entry_goes_last(events: Seq<RemovalEvent>, begun: int, to: int, at: int)
+    requires
+        spec_one_run(events, begun, to),
+        begun <= at < to,
+    ensures
+        events[begun] matches RemovalEvent::Begin { acct, facts } && {
+            let plan = spec_plan(facts.kind, facts.keep_settings);
+            spec_handed_at(events, at) == Some((acct, RemovalStep::DeleteEntry)) ==> forall|j: int|
+                0 <= j < plan.len() - 1 ==> spec_reported_done(
+                    events,
+                    begun,
+                    at + 1,
+                    acct,
+                    #[trigger] plan[j],
+                )
+        },
+{
+    hide(spec_plan);
+    hide(spec_run_after);
+    hide(spec_handed_at);
+    let (acct, facts) = match events[begun] {
+        RemovalEvent::Begin { acct, facts } => (acct, facts),
+        _ => arbitrary(),
+    };
+    let plan = spec_plan(facts.kind, facts.keep_settings);
+    lemma_st14_the_order(facts.kind, facts.keep_settings);
+    if spec_handed_at(events, at) == Some((acct, RemovalStep::DeleteEntry)) {
+        assert(spec_one_run(events, begun, at + 1)) by {
+            assert forall|i: int| begun < i <= at + 1 implies spec_run_after(
+                #[trigger] events.take(i),
+            ) is Some by {}
+        }
+        lemma_where_a_run_stands(events, begun, at + 1);
+        let run = spec_run_after(events.take(at + 1))->0;
+        let handed = spec_steps_handed(events, begun, at + 1);
+        assert(handed == spec_steps_handed(events, begun, at).push(RemovalStep::DeleteEntry));
+        assert(handed[run.at as int] == plan.take(handed.len() as int)[run.at as int]);
+        assert(plan[run.at as int] == RemovalStep::DeleteEntry);
+    }
+}
+
+/// ST-15's clause about a failure: it ends the run, and nothing is handed
+/// out before the next `Begin`.
+proof fn lemma_a_failed_step_ends_the_run(events: Seq<RemovalEvent>, begun: int, to: int)
+    requires
+        spec_one_run(events, begun, to),
+    ensures
+        events[begun] matches RemovalEvent::Begin { acct, facts } && {
+            to < events.len() && events[to] == (RemovalEvent::Done {
+                acct,
+                step: spec_steps_handed(events, begun, to).last(),
+                ok: false,
+            }) ==> {
+                &&& spec_run_after(events.take(to + 1)) is None
+                &&& forall|later: int|
+                    to <= later < events.len() && (forall|i: int|
+                        to < i <= later ==> !(#[trigger] events[i] is Begin))
+                        ==> #[trigger] spec_handed_at(events, later) is None
+            }
+        },
+{
+    lemma_st14_the_plan();
+    lemma_where_a_run_stands(events, begun, to);
+    let (acct, facts) = match events[begun] {
+        RemovalEvent::Begin { acct, facts } => (acct, facts),
+        _ => arbitrary(),
+    };
+    let plan = spec_plan(facts.kind, facts.keep_settings);
+    if to < events.len() && events[to] == (RemovalEvent::Done {
+        acct,
+        step: spec_steps_handed(events, begun, to).last(),
+        ok: false,
+    }) {
+        let run = spec_run_after(events.take(to))->0;
+        let handed = spec_steps_handed(events, begun, to);
+        assert(handed[run.at as int] == plan.take(handed.len() as int)[run.at as int]);
+        lemma_run_after_one_more(events, to);
+        assert forall|later: int|
+            to <= later < events.len() && (forall|i: int|
+                to < i <= later ==> !(
+                #[trigger] events[i] is Begin)) implies #[trigger] spec_handed_at(
+            events,
+            later,
+        ) is None by {
+            if later > to {
+                lemma_nothing_is_handed_out_without_a_begin(events, to + 1, later);
+            }
+        }
+    }
+}
+
+/// Whether an event after place `begun` and before place `hi` reports that
+/// `step` succeeded for `acct`.
+spec fn spec_reported_done(
+    events: Seq<RemovalEvent>,
+    begun: int,
+    hi: int,
+    acct: AcctId,
+    step: RemovalStep,
+) -> bool {
+    exists|i: int|
+        begun < i < hi && #[trigger] events[i] == (RemovalEvent::Done { acct, step, ok: true })
+}
+
+/// The run after one event more is that event's effect on the run before.
+proof fn lemma_run_after_one_more(events: Seq<RemovalEvent>, i: int)
+    requires
+        0 <= i < events.len(),
+    ensures
+        spec_run_after(events.take(i + 1)) == spec_after_event(
+            spec_run_after(events.take(i)),
+            events[i],
+        ),
+{
+    assert(events.take(i + 1).drop_last() =~= events.take(i));
+}
+
+/// Once no removal runs, none runs and nothing is handed out for as long as
+/// none begins.
+proof fn lemma_nothing_is_handed_out_without_a_begin(
+    events: Seq<RemovalEvent>,
+    from: int,
+    later: int,
+)
+    requires
+        0 <= from <= later < events.len(),
+        spec_run_after(events.take(from)) is None,
+        forall|i: int| from <= i <= later ==> !(#[trigger] events[i] is Begin),
+    ensures
+        spec_run_after(events.take(later + 1)) is None,
+        spec_handed_at(events, later) is None,
+    decreases later - from,
+{
+    if later > from {
+        lemma_nothing_is_handed_out_without_a_begin(events, from, later - 1);
+    }
+    lemma_run_after_one_more(events, later);
+}
+
+/// The invariant of a run, which the lemmas of ST-13 to ST-15 rest on: it is
+/// for the account and the facts it began with; what was handed out is the
+/// plan up to the step it stands at; and every step before that one was
+/// reported done.
+proof fn lemma_where_a_run_stands(events: Seq<RemovalEvent>, begun: int, to: int)
+    requires
+        spec_one_run(events, begun, to),
+    ensures
+        events[begun] matches RemovalEvent::Begin { acct, facts } && {
+            let plan = spec_plan(facts.kind, facts.keep_settings);
+            let handed = spec_steps_handed(events, begun, to);
+            &&& spec_run_after(events.take(to)) matches Some(run) && {
+                &&& run.acct == acct
+                &&& run.kind == facts.kind
+                &&& run.keep_settings == facts.keep_settings
+                &&& run.at + 1 == handed.len()
+                &&& run.at < plan.len()
+                &&& forall|j: int|
+                    0 <= j < run.at ==> spec_reported_done(
+                        events,
+                        begun,
+                        to,
+                        acct,
+                        #[trigger] plan[j],
+                    )
+            }
+            &&& handed =~= plan.take(handed.len() as int)
+        },
+    decreases to - begun,
+{
+    lemma_st14_the_plan();
+    let (acct, facts) = match events[begun] {
+        RemovalEvent::Begin { acct, facts } => (acct, facts),
+        _ => arbitrary(),
+    };
+    let plan = spec_plan(facts.kind, facts.keep_settings);
+    if to == begun + 1 {
+        lemma_run_after_one_more(events, begun);
+        assert(spec_steps_handed(events, begun, begun) =~= Seq::<RemovalStep>::empty());
+        assert(spec_handed_at(events, begun) == Some((acct, plan[0])));
+        assert(spec_steps_handed(events, begun, to) =~= seq![plan[0]]);
+    } else {
+        assert(spec_one_run(events, begun, to - 1)) by {
+            assert forall|i: int| begun < i <= to - 1 implies spec_run_after(
+                #[trigger] events.take(i),
+            ) is Some by {}
+        }
+        lemma_where_a_run_stands(events, begun, to - 1);
+        lemma_run_after_one_more(events, to - 1);
+        let before = spec_run_after(events.take(to - 1))->0;
+        let after = spec_run_after(events.take(to));
+        let prev = spec_steps_handed(events, begun, to - 1);
+        match events[to - 1] {
+            RemovalEvent::Begin { .. } => {
+                assert(after == Some(before));
+                assert(spec_handed_at(events, to - 1) is None);
+                assert(spec_steps_handed(events, begun, to) == prev);
+                assert forall|j: int| 0 <= j < before.at implies spec_reported_done(
+                    events,
+                    begun,
+                    to,
+                    acct,
+                    #[trigger] plan[j],
+                ) by {
+                    assert(spec_reported_done(events, begun, to - 1, acct, plan[j]));
+                }
+            },
+            RemovalEvent::Done { acct: a, step, ok } => {
+                let done = spec_done(Some(before), a, step, ok);
+                match done {
+                    DoneModel::Next(run) => {
+                        assert(spec_handed_at(events, to - 1) == Some((acct, plan[run.at as int])));
+                        assert(spec_steps_handed(events, begun, to) == prev.push(
+                            plan[run.at as int],
+                        ));
+                        assert(events[to - 1] == (RemovalEvent::Done {
+                            acct,
+                            step: plan[before.at as int],
+                            ok: true,
+                        }));
+                        assert forall|j: int| 0 <= j < run.at implies spec_reported_done(
+                            events,
+                            begun,
+                            to,
+                            acct,
+                            #[trigger] plan[j],
+                        ) by {
+                            if j < before.at {
+                                assert(spec_reported_done(events, begun, to - 1, acct, plan[j]));
+                            } else {
+                                assert(j == before.at);
+                            }
+                        }
+                    },
+                    DoneModel::NotRunning => {
+                        assert(spec_handed_at(events, to - 1) is None);
+                        assert(spec_steps_handed(events, begun, to) == prev);
+                    },
+                    _ => {},
+                }
+            },
+        }
+    }
 }
 
 /// ST-14, ST-17. What every plan holds: no step twice; the sign-out
