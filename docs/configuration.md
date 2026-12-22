@@ -2109,6 +2109,8 @@ pub fn trust(layer: &LayerKey, facts: &Facts) -> Trust;
 pub fn space_chain(graph: &SpaceGraph, start: RoomRef, cap: u8) -> Vec<ChainEntry>;
 pub struct ChainEntry { pub space: RoomRef, pub pinned: bool }
 pub fn profile_chain(profiles: &[ProfileDecl], active: ProfileId) -> ProfileChain;
+pub fn unread_value(meta: &SettingMeta, layer: &LayerKey) -> Option<Value>;
+pub fn base_unread(profiles: &[ProfileDecl], active: ProfileId, unread: &[ProfileId]) -> bool;
 pub fn derived_policy(env: &EnvFacts, detect_environment: bool,
                       account: Option<NetworkPolicy>) -> Layer;
 ```
@@ -2127,6 +2129,11 @@ pub fn derived_policy(env: &EnvFacts, detect_environment: bool,
   layer is untrusted unless pinned, and a condition block is untrusted
   if any of its conditions is (see [the initial set](#the-initial-set)).
   The shell never supplies trust or pin flags.
+- `unread_value` gives what a layer counts as holding for a setting that
+  [could not be read](#what-cannot-be-read) there, and `base_unread`
+  says whether a profile chain lost a base. The shell adds both to the
+  layers as ordinary entries, so `resolve` and `inspect` treat them as
+  any other.
 - `space_chain` receives the raw facts listed under
   [the primary-parent rule](#the-primary-parent-rule) and decides
   candidacy and parent-event validity itself. Each entry says whether
@@ -2211,6 +2218,16 @@ padding and upload delays.
     is not a space layer with an unpinned entry and its condition set
     holds no untrusted condition. No input other than the layer's key
     and the facts' chain affects it.
+17. **What could not be read is never less safe.** For a
+    security-ordered setting whose order has a least value, a layer that
+    [could not be read](#what-cannot-be-read) and counts as holding that
+    value gives a result ⊑ the one the layer would have given, whatever
+    it held. No other key changes, nor a setting without an order.
+18. **A lost base profile.** `base_unread` holds exactly when the
+    chain's root is not `default` and its `extends` could not be read,
+    or names a profile that is missing or would be the ninth. A layer of
+    the safest values below the root then gives results ⊑ those the lost
+    base would have given.
 
 ### As built in kyubi-settings
 

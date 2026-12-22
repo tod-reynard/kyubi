@@ -1378,6 +1378,38 @@ What M6 built is under Done. What is left of the rules in
       Done when the test exists, fails on the frozen spec's stub and
       passes on the proved body.
 
+- [ ] What cannot be read of the settings, component 2 (SR-23 and SR-24;
+      [verification.md §2](docs/verification.md#2-settings-resolver),
+      [D147](docs/architecture.md#decision-records)): the spec of
+      `unread_value` (`settings/unread.rs`) and `base_unread`
+      (`settings/profile.rs`) was frozen on 2026-12-22 (ledger entry
+      "Settings resolver (what could not be read)"), with stubs that
+      name no value and no lost base. Left: the audit by the
+      verus-auditor ([D89](docs/architecture.md#decision-records)), the
+      proof by the verus-prover, the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)), and the caller,
+      `kyubi-settings`' store, which keeps the five obligations
+      verification.md lists. Done when the gate passes with the two
+      bodies and the lemmas proved, the store adds the stand-ins, and
+      the mutation pass has run with each survivor fixed or explained.
+
+- [ ] The test of what cannot be read (SR-23, SR-24;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      row "Settings resolver"), for neither Verus role (D77), in
+      `kyubi-settings`' tests, written from
+      [configuration.md](docs/configuration.md#what-cannot-be-read) and
+      D147 without reading the specification functions: for each row of
+      that table, a store whose files hold the broken place, against the
+      same store with the place made readable and holding each value of
+      the setting in turn, the first never less safe than any of the
+      second; the places the table says are not unreadable, which change
+      nothing; other keys and settings without an order unchanged; a
+      chain of eight profiles whose base would be the ninth; and a
+      registry test that no registered setting has the order `lower`,
+      `higher` or `superset`, for which a lost value stays lost. Done
+      when the test exists, fails on the frozen spec's stubs and passes
+      on the proved bodies with the store's caller.
+
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
       [D150](docs/architecture.md#decision-records)): the spec of

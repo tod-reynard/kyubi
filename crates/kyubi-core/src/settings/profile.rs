@@ -136,6 +136,26 @@ pub open spec fn spec_profile_cut(profiles: Seq<ProfileModel>, active: Seq<char>
     }
 }
 
+/// SR-24. Whether a base below the root of the profile chain of `active`
+/// could not be read, so that the settings a profile may set count as
+/// unreadable there: the root's `extends` itself could not be read, or the
+/// base it names does not exist or would be the ninth profile. `unread`
+/// holds the names of the profiles whose `extends` could not be read. No
+/// base is lost below `default`, whose `extends` is never followed, nor
+/// where the base is already in the chain and so was read.
+pub open spec fn spec_base_unread(
+    profiles: Seq<ProfileModel>,
+    active: Seq<char>,
+    unread: Seq<Seq<char>>,
+) -> bool {
+    let root = spec_profile_chain(profiles, active)[0];
+    &&& root != default_name()
+    &&& unread.contains(root) || match spec_profile_cut(profiles, active) {
+        Some(ProfileCut::Missing) | Some(ProfileCut::TooLong) => true,
+        Some(ProfileCut::DefaultExtends) | Some(ProfileCut::Repeated) | None => false,
+    }
+}
+
 /// SR-16. The source of a window's profile: the first present of the
 /// command-line name, for the first window only; the name saved with the
 /// window; the setting `window.default_profile`; and then `default`.
@@ -468,6 +488,36 @@ pub fn profile_chain_cut(profiles: &[ProfileDecl], active: &str) -> (cut: Option
             }
         },
     }
+}
+
+/// SR-24. Says whether a base below the root of the active profile's chain
+/// could not be read, and so counts as a layer that holds the safest values
+/// (D147). `unread` names the profiles whose `extends` could not be read,
+/// because it is given twice or is not a string; each is declared without a
+/// base, so a chain that reaches one has it as its root.
+///
+/// When it answers yes, the caller adds one `profile` layer of plain values
+/// at chain position 0, source `File`, with
+/// [`unread_value`](super::unread_value)'s value for every setting that has
+/// one there, and gives each profile of [`profile_chain`] the position after
+/// its own, 1 to 8.
+///
+/// The answer is no for the root `default`, whose `extends` is never
+/// followed whatever its file says, and for a base already in the chain.
+pub fn base_unread(profiles: &[ProfileDecl], active: &str, unread: &[String]) -> (lost: bool)
+    ensures
+        lost == spec_base_unread(profiles_model(profiles@), active@, names_model(unread@)),
+        // Without the reasons for a cut: the root names a base that is not
+        // among the profiles read, or what it names is not known.
+        ({
+            let model = profiles_model(profiles@);
+            let chain = spec_profile_chain(model, active@);
+            lost <==> chain[0] != default_name() && (names_model(unread@).contains(chain[0]) || (
+            base_of(model, chain[0]) matches Some(base) && !chain.contains(base)))
+        }),
+{
+    let _ = (profiles, active, unread);
+    false
 }
 
 /// SR-16. Picks the source of a window's profile from which of its four
@@ -823,6 +873,47 @@ pub proof fn lemma_sr16_profile_cut(profiles: Seq<ProfileModel>, active: Seq<cha
         }),
 {
     lemma_sr16_profile_chain(profiles, active);
+}
+
+/// SR-24, in values. `private` names no base, `work` extends `default`,
+/// `default`'s file says that it extends `gone`, `a` and `b` form a cycle,
+/// `c` extends `gone`, which does not exist, and `d` extends `c`. A base is
+/// lost below `c` and `d`, and below no other profile; it is lost below
+/// `private` too when its `extends` could not be read, while the same of
+/// `default` changes nothing, and a profile outside the chain does not count.
+pub proof fn lemma_sr24_lost_bases_in_values()
+    ensures
+        ({
+            let default = default_name();
+            let private = seq!['p', 'r', 'i', 'v', 'a', 't', 'e'];
+            let work = seq!['w', 'o', 'r', 'k'];
+            let gone = seq!['g', 'o', 'n', 'e'];
+            let a = seq!['a'];
+            let b = seq!['b'];
+            let c = seq!['c'];
+            let d = seq!['d'];
+            let profiles = seq![
+                ProfileModel { name: default, extends: Some(gone) },
+                ProfileModel { name: private, extends: None },
+                ProfileModel { name: work, extends: Some(default) },
+                ProfileModel { name: a, extends: Some(b) },
+                ProfileModel { name: b, extends: Some(a) },
+                ProfileModel { name: c, extends: Some(gone) },
+                ProfileModel { name: d, extends: Some(c) },
+            ];
+            let none = Seq::<Seq<char>>::empty();
+            &&& !spec_base_unread(profiles, default, none)
+            &&& !spec_base_unread(profiles, private, none)
+            &&& !spec_base_unread(profiles, work, none)
+            &&& !spec_base_unread(profiles, a, none)
+            &&& spec_base_unread(profiles, c, none)
+            &&& spec_base_unread(profiles, d, none)
+            &&& spec_base_unread(profiles, private, seq![private])
+            &&& !spec_base_unread(profiles, private, seq![work])
+            &&& !spec_base_unread(profiles, default, seq![default])
+            &&& !spec_base_unread(profiles, work, seq![default])
+        }),
+{
 }
 
 } // verus!
