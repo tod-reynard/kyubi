@@ -3927,3 +3927,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; the account's actor gives them before its first lookup.
 - **Follow-up**: the test gives them.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a message left unsent, after the network was cut early
+
+- **Check**: `kyubi-e2e`'s
+  `outage::a_message_left_unsent_goes_out_in_the_next_run`, one run in
+  the cloud container; six runs after it passed.
+- **Change under test**: the merge of the send queue's tries (D320) with
+  other features.
+- **What failed**: the next run sent the first message again before the
+  one left unsent.
+- **Cause**: the test cut the network once the server had the message
+  and not once the client had the answer, so the queue rightly kept it.
+  It goes again under the same transaction ID, which a homeserver takes
+  for the same message; the mock server counts requests. Inferred from
+  the order in matrix-sdk 0.20.1's send queue, which stores "sent" and
+  then reports it; the failing run itself was not traced.
+- **Bug**: none in kyubi; the test's.
+- **Follow-up**: the outage tests wait for the queue's own report before
+  they cut the network.
+- **Model**: `claude-opus-5-6`, in Claude Code.

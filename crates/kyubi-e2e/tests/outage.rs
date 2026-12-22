@@ -189,6 +189,24 @@ impl Account {
         seen
     }
 
+    /// Queues a message and waits until the queue has heard that the server
+    /// took it. A network cut before that would have it sent again, under
+    /// the same transaction ID.
+    async fn send(&self, body: &str) {
+        let mut updates = self.client.send_queue().subscribe();
+        self.queue(body).await;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let update = updates.recv().await.expect("the queue's updates");
+                if let RoomSendQueueUpdate::SentEvent { .. } = update.update {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("the server takes the message");
+    }
+
     /// Puts a message in the send queue of the test's room, as the
     /// composer does through a timeline. The room is there soon after the
     /// account shows `Syncing`, not always at once.
@@ -645,11 +663,8 @@ async fn messages_sent_during_an_outage_go_out_once_after_it() {
     let _first = account
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
-    account.queue("before").await;
-    assert_eq!(
-        until_sent(&server, 1, Duration::from_secs(20)).await,
-        ["before"]
-    );
+    account.send("before").await;
+    assert_eq!(sent(&server).await, ["before"]);
 
     relay.cut(true);
     let _lost = account
@@ -746,11 +761,8 @@ async fn a_message_left_unsent_goes_out_in_the_next_run() {
     let _first = account
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
-    account.queue("sent").await;
-    assert_eq!(
-        until_sent(&server, 1, Duration::from_secs(20)).await,
-        ["sent"]
-    );
+    account.send("sent").await;
+    assert_eq!(sent(&server).await, ["sent"]);
     relay.cut(true);
     account.queue("left").await;
     let _down = account.during(Duration::from_secs(3)).await;
@@ -798,11 +810,8 @@ async fn a_message_left_unsent_waits_for_this_runs_rooms() {
     let _first = account
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
-    account.queue("sent").await;
-    assert_eq!(
-        until_sent(&server, 1, Duration::from_secs(20)).await,
-        ["sent"]
-    );
+    account.send("sent").await;
+    assert_eq!(sent(&server).await, ["sent"]);
     relay.cut(true);
     account.queue("left").await;
     let _down = account.during(Duration::from_secs(3)).await;
