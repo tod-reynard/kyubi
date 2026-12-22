@@ -76,6 +76,7 @@ use super::own_users::ProfileUsers;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
+use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
@@ -638,6 +639,9 @@ pub enum Command {
     Receipts(ReceiptCommand),
     /// Find what a Matrix link in a message names (`super::links`).
     Links(LinkCommand),
+    /// Mute a room or the account for a while, or ask what notifies
+    /// (`super::quiet`, D340, D342).
+    Quiet(QuietCommand),
     /// Create a room or a space the user named (`super::new_room`, D177).
     CreateRoom(CreateRoom),
     /// Accept or decline an invitation, leave a room or withdraw a request
@@ -896,6 +900,9 @@ pub enum AccountEvent {
     /// The account's push rules flagged an event, with the facts the
     /// desktop notification is decided on (D62, `super::notify`).
     Notification(Box<NotifyFacts>),
+    /// The account's timed mutes, when it starts with any and when one
+    /// changes (D340).
+    Mutes(Mutes),
     /// A room's pinned-events list changed (features-and-mscs.md, Pinned
     /// events).
     Pins(PinEvent),
@@ -1535,6 +1542,18 @@ pub async fn start_prepared(
         }),
     ];
 
+    // The mutes are read before any event is reported (D340).
+    let quiet = Quiet::start(quiet::Parts {
+        client: client.clone(),
+        acct,
+        keys: keys.clone(),
+        ids: options.notify.clone(),
+        lookups: options.room_settings.clone(),
+        events: events.clone(),
+        key: Arc::clone(&thread_key),
+    })
+    .await;
+
     // Desktop notifications: the handler is registered before sync starts,
     // so every flagged event reaches the core's session, which reports none
     // that arrives before the session's first completed sync (NT-10).
@@ -1654,6 +1673,7 @@ pub async fn start_prepared(
             threads,
             polls,
             receipts,
+            quiet,
             send_checks,
             avatars,
             previews,
@@ -1740,6 +1760,8 @@ struct Actor {
     polls: Polls,
     /// Automatic read receipts and typing notices.
     receipts: Receipts,
+    /// The mutes, and what "Does this notify?" is answered from.
+    quiet: Quiet,
     /// The send-as check's state.
     send_checks: SendChecks,
     /// The avatars the UI asks for.
@@ -2457,6 +2479,7 @@ async fn serve(mut actor: Actor) {
                     actor.refresh_server_facts().await;
                 }
             }
+            Command::Quiet(command) => actor.quiet(command).await,
             Command::Receipts(command) => {
                 let timelines = &actor.timelines;
                 let threads = &actor.threads;
@@ -3351,6 +3374,60 @@ impl Actor {
             }
             .in_current_span(),
         ));
+    }
+
+    /// A command about mutes, or a question of what notifies. A question
+    /// waits for the settings the UI thread serves, so it is answered on a
+    /// task of its own.
+    async fn quiet(&mut self, command: QuietCommand) {
+        let quiet = self.quiet.clone();
+        let busy = self.busy.raise();
+        let task = match command {
+            QuietCommand::Mute { room, mute, done } => {
+                let _answered = done.send(quiet.mute(room, mute).await);
+                return;
+            }
+            QuietCommand::Message {
+                room,
+                shown,
+                row,
+                done,
+            } => {
+                let open = match shown {
+                    Shown::Room => self
+                        .timelines
+                        .get(&room)
+                        .map(|open| (Arc::clone(&open.timeline), open.generation)),
+                    Shown::Thread(thread) => self
+                        .threads
+                        .open_timeline(room, thread)
+                        .map(|timeline| (timeline, threads::row_generation(thread))),
+                    Shown::Event(focus) => self.focused.open_timeline(focus),
+                };
+                let Some((timeline, generation)) = open else {
+                    let _answered = done.send(None);
+                    return;
+                };
+                tokio::spawn(
+                    async move {
+                        let facts = quiet.message(room, row, &timeline, generation).await;
+                        drop(busy);
+                        let _answered = done.send(facts);
+                    }
+                    .in_current_span(),
+                )
+            }
+            QuietCommand::Room { room, done } => tokio::spawn(
+                async move {
+                    let facts = quiet.room(room).await;
+                    drop(busy);
+                    let _answered = done.send(facts);
+                }
+                .in_current_span(),
+            ),
+        };
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(task);
     }
 
     /// The message `text` goes to `room` as ([`SendChecks::outgoing`]).

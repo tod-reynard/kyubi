@@ -29,12 +29,15 @@
 //! [`decide_notification`]: crate::notify::decide_notification
 //! [`account_counts`]: crate::notify::account_counts
 //! [`dnd_holds`]: crate::notify::dnd_holds
+use crate::notify::{
+    self, EventFacts, Notification, NotificationModel, NotifyAnswer, NotifySettings, Shown, Silence,
+};
 #[cfg(verus_only)]
 use crate::notify::{
-    AccountCounts, AnswerModel, EventModel, spec_account_counts, spec_capped, spec_notify,
-    spec_sum, spec_unmuted_highlights,
+    AccountCounts, AnswerModel, EventModel, lemma_nt1_an_event_that_is_no_exception,
+    lemma_nt1_shown_only_when_allowed, lemma_nt5_totals, lemma_nt18_the_total_is_over_every_room,
+    spec_account_counts, spec_capped, spec_notify, spec_sum, spec_unmuted_highlights,
 };
-use crate::notify::{EventFacts, Notification, NotificationModel, NotifySettings, Shown, Silence};
 use vstd::prelude::*;
 
 verus! {
@@ -657,6 +660,22 @@ pub enum Outlook {
     Unknown,
 }
 
+/// The mute itself while it holds, and `None` otherwise (QT-1).
+fn holding(mute: Option<Mute>, now: u64) -> (held: Option<Mute>)
+    ensures
+        held == if spec_mute_holds(mute, now) {
+            mute
+        } else {
+            None
+        },
+{
+    if mute_holds(mute, now) {
+        mute
+    } else {
+        None
+    }
+}
+
 /// Starts a mute of a length at `now`, in milliseconds since the Unix epoch.
 ///
 /// QT-2: the mute ends the given minutes after `now`, at the given time, or
@@ -684,10 +703,13 @@ pub fn mute_for(length: Length, now: u64) -> (mute: Option<Mute>)
             > u64::MAX ==> mute == Some(Mute::Until(u64::MAX))),
         now == u64::MAX && !(length is Always) ==> mute is None,
 {
-    // A stub (D71): the verus-prover writes the body. It never mutes, which
-    // QT-2 refuses for a length without an end.
-    let _ = (length, now);
-    None
+    let mute = match length {
+        Length::Always => Mute::Always,
+        Length::At(end) => Mute::Until(end),
+        // An end past the largest time is held there.
+        Length::Minutes(minutes) => Mute::Until(now.saturating_add(minutes.saturating_mul(60_000))),
+    };
+    holding(Some(mute), now)
 }
 
 /// Whether a mute holds at `now`, in milliseconds since the Unix epoch.
@@ -703,10 +725,35 @@ pub fn mute_holds(mute: Option<Mute>, now: u64) -> (holds: bool)
         mute matches Some(Mute::Until(end)) ==> (now >= end ==> !holds),
         mute matches Some(Mute::Until(end)) ==> (now < end ==> holds),
 {
-    // A stub (D71): the verus-prover writes the body. Nothing holds, which
-    // QT-1 refuses for a mute without an end.
-    let _ = (mute, now);
-    false
+    match mute {
+        None => false,
+        Some(Mute::Always) => true,
+        Some(Mute::Until(end)) => now < end,
+    }
+}
+
+/// The end of a mute that holds at `now` and has one (QT-3).
+fn end_to_come(mute: Mute, now: u64) -> (end: Option<u64>)
+    ensures
+        forall|other: u64| #[trigger] spec_ends_at(mute, now, other) <==> end == Some(other),
+{
+    match mute {
+        Mute::Until(end) if now < end => Some(end),
+        _ => None,
+    }
+}
+
+/// The earlier of an end and the earliest one found so far, if any (QT-3).
+fn earlier(found: Option<u64>, end: u64) -> (first: u64)
+    ensures
+        first == end || found == Some(first),
+        first <= end,
+        found matches Some(other) ==> first <= other,
+{
+    match found {
+        Some(other) if other < end => other,
+        _ => end,
+    }
 }
 
 /// The earliest end of the mutes that hold at `now` and have one: when the
@@ -729,10 +776,59 @@ pub fn next_end(mutes: &[Mute], now: u64) -> (next: Option<u64>)
             0 <= i < mutes@.len() ==> !((#[trigger] mutes@[i]) matches Mute::Until(other) && now
                 < other),
 {
-    // A stub (D71): the verus-prover writes the body. It never looks again,
-    // which QT-3 refuses where a mute has an end to come.
-    let _ = (mutes, now);
-    None
+    let mut next: Option<u64> = None;
+    let mut at: usize = 0;
+    while at < mutes.len()
+        invariant
+            at <= mutes@.len(),
+            next matches Some(end) ==> exists|i: int|
+                0 <= i < at && spec_ends_at(#[trigger] mutes@[i], now, end),
+            forall|i: int, other: u64|
+                0 <= i < at && #[trigger] spec_ends_at(mutes@[i], now, other) ==> (
+                next matches Some(end) && end <= other),
+        decreases mutes@.len() - at,
+    {
+        if let Some(end) = end_to_come(mutes[at], now) {
+            next = Some(earlier(next, end));
+        }
+        at += 1;
+    }
+    // Every end to come is one the loop has seen.
+    assert forall|i: int|
+        0 <= i < mutes@.len() && #[trigger] mutes@[i] is Until && now < mutes@[i]->0 implies (
+    next matches Some(end) && end <= mutes@[i]->0) by {
+        assert(spec_ends_at(mutes@[i], now, mutes@[i]->0));
+    }
+    next
+}
+
+/// A weekday's place in the lists of days: Monday is 0 (QT-4).
+fn place(day: Weekday) -> (place: usize)
+    ensures
+        place == spec_place(day),
+        place < 7,
+{
+    match day {
+        Weekday::Monday => 0,
+        Weekday::Tuesday => 1,
+        Weekday::Wednesday => 2,
+        Weekday::Thursday => 3,
+        Weekday::Friday => 4,
+        Weekday::Saturday => 5,
+        Weekday::Sunday => 6,
+    }
+}
+
+/// The place of the day before: Sunday's for Monday (QT-4).
+fn place_before(day: Weekday) -> (before: usize)
+    ensures
+        before == spec_place_before(day),
+        before < 7,
+{
+    match place(day) {
+        0 => 6,
+        today => today - 1,
+    }
 }
 
 /// Whether quiet hours hold at a local time.
@@ -770,10 +866,13 @@ pub fn quiet_hours_hold(hours: &QuietHours, at: LocalTime) -> (holds: bool)
         (forall|i: int| 0 <= i < 7 ==> !(#[trigger] hours.whole_days@[i])) && (forall|i: int|
             0 <= i < 7 ==> !(#[trigger] hours.days@[i])) ==> !holds,
 {
-    // A stub (D71): the verus-prover writes the body. It is never quiet,
-    // which QT-4 refuses on a whole day.
-    let _ = (hours, at);
-    false
+    let today = place(at.day);
+    let before = place_before(at.day);
+    let night = hours.to < hours.from;
+    let todays_span = hours.days[today] && hours.from <= at.minute && (night || at.minute
+        < hours.to);
+    let yesterdays_span = hours.days[before] && night && at.minute < hours.to;
+    hours.on && (hours.whole_days[today] || todays_span || yesterdays_span)
 }
 
 /// What makes an (account, room) quiet now, or `None` where nothing does.
@@ -810,10 +909,27 @@ pub fn quiet_reason(facts: &QuietFacts) -> (reason: Option<Quiet>)
             None
         }),
 {
-    // A stub (D71): the verus-prover writes the body. Nothing is quiet, which
-    // QT-5 refuses for an account muted without an end.
-    let _ = facts;
-    None
+    if let Some(mute) = holding(facts.account, facts.now) {
+        Some(Quiet::AccountMuted(mute))
+    } else if let Some(mute) = holding(facts.room, facts.now) {
+        Some(Quiet::RoomMuted(mute))
+    } else {
+        match facts.at {
+            Some(at) if quiet_hours_hold(&facts.hours, at) => Some(Quiet::QuietHours),
+            _ => None,
+        }
+    }
+}
+
+/// A reason of the notification decision as it is named here (QT-6).
+fn named_silence(reason: Silence, s: NotifySettings) -> (named: Silence)
+    ensures
+        named == spec_named_silence(reason, s),
+{
+    match reason {
+        Silence::Disabled if s.do_not_disturb => Silence::DoNotDisturb,
+        _ => reason,
+    }
 }
 
 /// Decides whether an event one account received produces a notification, and
@@ -870,10 +986,17 @@ pub fn decide_with_quiet<'a>(
         quiet.account is None && quiet.room is None && (!quiet.hours.on || quiet.at is None) ==> !(
         answer@ matches QuietAnswerModel::Silent(Reason::Quiet(_))),
 {
-    // A stub (D71): the verus-prover writes the body. It shows nothing, which
-    // QT-6 refuses where the notification decision shows something.
-    let _ = (ev, s, own, already, quiet);
-    QuietAnswer::Silent(Reason::Rule(Silence::Disabled))
+    match notify::decide_notification(ev, s, own, already) {
+        NotifyAnswer::Silent(reason) => QuietAnswer::Silent(Reason::Rule(named_silence(reason, s))),
+        NotifyAnswer::Show(notification) => match quiet_reason(quiet) {
+            Some(reason) => QuietAnswer::Silent(Reason::Quiet(reason)),
+            None => QuietAnswer::Show(notification),
+        },
+        NotifyAnswer::Merge(notification) => match quiet_reason(quiet) {
+            Some(reason) => QuietAnswer::Silent(Reason::Quiet(reason)),
+            None => QuietAnswer::Merge(notification),
+        },
+    }
 }
 
 /// What each of an account's rooms adds to the account's highlights, in the
@@ -903,10 +1026,25 @@ pub fn counted_highlights(rooms: &[RoomCount], now: u64) -> (counted: Vec<u64>)
                 rooms@[i].highlights
             }),
 {
-    // A stub (D71): the verus-prover writes the body. It counts no room,
-    // which QT-7 refuses where there is one.
-    let _ = (rooms, now);
-    Vec::new()
+    let mut counted: Vec<u64> = Vec::new();
+    let mut at: usize = 0;
+    while at < rooms.len()
+        invariant
+            at <= rooms@.len(),
+            counted@.len() == at,
+            forall|i: int| 0 <= i < at ==> #[trigger] counted@[i] == spec_counted(rooms@[i], now),
+        decreases rooms@.len() - at,
+    {
+        let room = rooms[at];
+        let count = if mute_holds(room.mute, now) {
+            0
+        } else {
+            room.highlights
+        };
+        counted.push(count);
+        at += 1;
+    }
+    counted
 }
 
 /// Whether an account counts as muted for the total: `setting` is
@@ -925,10 +1063,7 @@ pub fn account_is_muted(setting: bool, mute: Option<Mute>, now: u64) -> (muted: 
         mute matches Some(Mute::Until(end)) ==> (now < end ==> muted),
         mute matches Some(Mute::Until(end)) ==> (now >= end ==> muted == setting),
 {
-    // A stub (D71): the verus-prover writes the body. No account is muted,
-    // which QT-7 refuses for one whose setting is on.
-    let _ = (setting, mute, now);
-    false
+    setting || mute_holds(mute, now)
 }
 
 /// The outcome to keep of an event for an account, from the one kept so far
@@ -944,10 +1079,10 @@ pub fn keep_outcome(kept: Option<Outcome>, new: Outcome) -> (outcome: Outcome)
         kept matches Some(Outcome::Silent(reason)) ==> (new is Silent ==> outcome
             == Outcome::Silent(reason)),
 {
-    // A stub (D71): the verus-prover writes the body. The latest stays, which
-    // QT-11 refuses for an event that was shown.
-    let _ = kept;
-    new
+    match (kept, new) {
+        (Some(first), Outcome::Silent(_)) => first,
+        _ => new,
+    }
 }
 
 /// What the push rule that matches a message means; `None` where none does.
@@ -978,10 +1113,36 @@ pub fn classify_rule(rule: Option<RuleFacts>) -> (meaning: PushRule)
         meaning is Membership ==> rule->0.known is Membership,
         meaning is Other ==> rule->0.known is Other,
 {
-    // A stub (D71): the verus-prover writes the body. It never knows, which
-    // QT-12 refuses for every rule.
-    let _ = rule;
-    PushRule::Unknown
+    match rule {
+        None => PushRule::NoRule,
+        Some(rule) if rule.notifies => PushRule::Notifies,
+        Some(rule) => match (rule.known, rule.kind) {
+            (KnownRule::Master, _) => PushRule::AllOff,
+            (_, RuleKind::Room) => PushRule::RoomMentionsOnly,
+            (_, RuleKind::Sender) => PushRule::SenderMuted,
+            (_, RuleKind::Override) if rule.names_the_room => PushRule::RoomMuted,
+            (KnownRule::Notice, _) => PushRule::Notice,
+            (KnownRule::Edit, _) => PushRule::Edit,
+            (KnownRule::Reaction, _) => PushRule::Reaction,
+            (KnownRule::Membership, _) => PushRule::Membership,
+            (KnownRule::Other, _) => PushRule::Other,
+        },
+    }
+}
+
+/// What a mode lets through of a room (QT-12).
+fn let_through_by(mode: RoomMode) -> (push: RoomPush)
+    ensures
+        push is Every <==> mode is Every,
+        push is Mentions <==> mode is Mentions,
+        push is Nothing <==> mode is Nothing,
+        !(push is Unknown) && !(push is AllOff),
+{
+    match mode {
+        RoomMode::Every => RoomPush::Every,
+        RoomMode::Mentions => RoomPush::Mentions,
+        RoomMode::Nothing => RoomPush::Nothing,
+    }
 }
 
 /// What an account's push rules let through of a room's ordinary messages.
@@ -1019,10 +1180,11 @@ pub fn classify_room(
         push is Unknown <==> all_off is None || (all_off == Some(false) && room is None
             && default is None),
 {
-    // A stub (D71): the verus-prover writes the body. It never knows, which
-    // QT-12 refuses for an account whose master rule is on.
-    let _ = (all_off, room, default);
-    RoomPush::Unknown
+    match (all_off, room, default) {
+        (Some(true), _, _) => RoomPush::AllOff,
+        (Some(false), Some(mode), _) | (Some(false), None, Some(mode)) => let_through_by(mode),
+        (None, _, _) | (Some(false), None, None) => RoomPush::Unknown,
+    }
 }
 
 /// Says why a message did or did not notify the account it is asked for.
@@ -1049,10 +1211,16 @@ pub fn why_message(facts: &MessageFacts) -> (why: Why)
         why matches Why::Rule(rule) ==> rule == facts.rule && !(rule is Unknown) && !(
         rule is Notifies),
 {
-    // A stub (D71): the verus-prover writes the body. It never knows, which
-    // QT-8 refuses for a message something was decided for.
-    let _ = facts;
-    Why::Unknown
+    match facts.decided {
+        Some(Outcome::Shown) => Why::Notified,
+        Some(Outcome::Silent(reason)) => Why::Silent(reason),
+        None if facts.own => Why::Own,
+        None => match facts.rule {
+            PushRule::Unknown => Why::Unknown,
+            PushRule::Notifies => Why::NeverDecided,
+            rule => Why::Rule(rule),
+        },
+    }
 }
 
 /// Says whether a new message in a room would notify now. `push` is what the
@@ -1104,10 +1272,24 @@ pub fn room_outlook(push: RoomPush, s: Option<NotifySettings>, quiet: &QuietFact
         outlook is Mentions ==> push is Mentions,
         outlook is Unknown ==> push is Unknown || s is None,
 {
-    // A stub (D71): the verus-prover writes the body. It never knows, which
-    // QT-9 refuses for push rules that let nothing through.
-    let _ = (push, s, quiet);
-    Outlook::Unknown
+    match (push, s) {
+        (RoomPush::Nothing | RoomPush::AllOff, _) => Outlook::Off(push),
+        (_, None) => Outlook::Unknown,
+        (_, Some(s)) => if !s.enabled {
+            Outlook::Silent(Reason::Rule(named_silence(Silence::Disabled, s)))
+        } else if s.muted {
+            Outlook::Silent(Reason::Rule(Silence::Muted))
+        } else if s.do_not_disturb {
+            Outlook::Silent(Reason::Rule(Silence::DoNotDisturb))
+        } else {
+            match (quiet_reason(quiet), push) {
+                (Some(reason), _) => Outlook::Silent(Reason::Quiet(reason)),
+                (None, RoomPush::Every) => Outlook::Every,
+                (None, RoomPush::Mentions) => Outlook::Mentions,
+                (None, _) => Outlook::Unknown,
+            }
+        },
+    }
 }
 
 /// QT-1, QT-2. A mute as it is started holds from now until its end and not at
@@ -1169,6 +1351,14 @@ pub proof fn lemma_qt3_nothing_changes_before_the_next_end(
             0 <= i < mutes.len() && spec_mute_holds(Some(#[trigger] mutes[i]), now)
                 && !spec_mute_holds(Some(mutes[i]), end),
 {
+    assert forall|i: int| 0 <= i < mutes.len() implies (spec_mute_holds(
+        Some(#[trigger] mutes[i]),
+        t,
+    ) <==> spec_mute_holds(Some(mutes[i]), now)) by {
+        if let Mute::Until(other) = mutes[i] {
+            assert(spec_ends_at(mutes[i], now, other) <==> now < other);
+        }
+    }
 }
 
 /// QT-3, in values, for the mutes until 30, without an end, until 10 and until
@@ -1191,6 +1381,51 @@ pub proof fn lemma_qt3_ends_in_values(mutes: Seq<Mute>)
         spec_is_next_end(mutes, 30, None),
         spec_is_next_end(Seq::<Mute>::empty(), 0, None),
 {
+    // No other end than the three there are.
+    assert forall|i: int, now: u64, other: u64|
+        0 <= i < mutes.len() && #[trigger] spec_ends_at(mutes[i], now, other) implies now < other
+        && (other == 30 || other == 10 || other == 20) by {
+        assert(i == 0 || i == 1 || i == 2 || i == 3);
+    }
+    // Each end while it is to come.
+    assert(spec_ends_at(mutes[2], 0, 10));
+    assert(spec_ends_at(mutes[2], 9, 10));
+    assert(spec_ends_at(mutes[3], 10, 20));
+    assert(spec_ends_at(mutes[0], 29, 30));
+}
+
+/// QT-4. The span that begins on a day holds at a time of the week exactly
+/// when that day is today and today's span holds, or it is the day before and
+/// yesterday's does.
+proof fn lemma_a_span_of_the_week_is_todays_or_yesterdays(
+    hours: QuietHours,
+    begins: int,
+    at: LocalTime,
+)
+    requires
+        hours.from < 1440,
+        hours.to < 1440,
+        at.minute < 1440,
+        0 <= begins < 7,
+    ensures
+        spec_span_of_the_week(hours, begins, at) <==> (begins == spec_place(at.day)
+            && spec_todays_span(hours, at)) || (begins == spec_place_before(at.day)
+            && spec_yesterdays_span(hours, at)),
+{
+    let today = spec_place(at.day);
+    let passed = (today * 1440 + at.minute) - (begins * 1440 + hours.from);
+    // The days since that one, and the minutes since its start.
+    let days = if begins <= today {
+        today - begins
+    } else {
+        today - begins + 7
+    };
+    let since = days * 1440 + at.minute - hours.from;
+    assert(passed % 10080 == if since < 0 {
+        since + 10080
+    } else {
+        since
+    });
 }
 
 /// QT-4. Quiet hours as spans of a week that goes round: at a time of the day,
@@ -1208,6 +1443,18 @@ pub proof fn lemma_qt4_a_span_belongs_to_the_day_it_begins_on(hours: QuietHours,
             || exists|begins: int|
             0 <= begins < 7 && #[trigger] spec_span_of_the_week(hours, begins, at)),
 {
+    let today = spec_place(at.day);
+    let before = spec_place_before(at.day);
+    assert forall|begins: int| 0 <= begins < 7 implies (#[trigger] spec_span_of_the_week(
+        hours,
+        begins,
+        at,
+    ) <==> (begins == today && spec_todays_span(hours, at)) || (begins == before
+        && spec_yesterdays_span(hours, at))) by {
+        lemma_a_span_of_the_week_is_todays_or_yesterdays(hours, begins, at);
+    }
+    assert(spec_todays_span(hours, at) ==> spec_span_of_the_week(hours, today, at));
+    assert(spec_yesterdays_span(hours, at) ==> spec_span_of_the_week(hours, before, at));
 }
 
 /// QT-4, in values: 22:00 to 08:00, beginning on Mondays. It is quiet from
@@ -1453,6 +1700,8 @@ pub proof fn lemma_qt7_the_total_leaves_out_what_is_muted(
             spec_capped(spec_sum(counted, rooms.len())) as int
         }),
 {
+    lemma_nt18_the_total_is_over_every_room(Seq::empty(), counted);
+    lemma_nt5_totals(accounts, account);
 }
 
 /// QT-11. However often an event is decided, that it was shown is never lost,
@@ -1562,6 +1811,7 @@ pub proof fn lemma_qt9_the_outlook_agrees_with_the_decision(
             &&& !(answer is Merge)
         }),
 {
+    lemma_nt1_an_event_that_is_no_exception(ev, s, own, already);
 }
 
 /// QT-9. Push rules that let nothing through: the answer for the room is the
@@ -1582,6 +1832,7 @@ pub proof fn lemma_qt9_the_push_rules_come_first(
         !ev.push_notify ==> spec_decide_with_quiet(ev, s, own, already, quiet)
             == QuietAnswerModel::Silent(Reason::Rule(Silence::PushRules)),
 {
+    lemma_nt1_shown_only_when_allowed(ev, s, own, already);
 }
 
 /// QT-9. Push rules that are not known hide no silence: what silences a room

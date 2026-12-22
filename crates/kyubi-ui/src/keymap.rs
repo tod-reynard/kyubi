@@ -1039,6 +1039,28 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             WS,
         ),
     ]);
+    // Timed mutes, and why something notified (D340, D342), with the
+    // dialog of both.
+    {
+        use crate::workspace::quiet_actions as quiet;
+        const DIALOG: &str = "QuietDialog";
+        rows.extend([
+            vim("space q m", quiet::Mute::default(), WS),
+            vim("space q u", quiet::Unmute::default(), WS),
+            vim("space q w", quiet::Why::default(), WS),
+            vim("space q r", quiet::Why { room: true }, WS),
+            all("down", quiet::SelectNext, DIALOG),
+            all("up", quiet::SelectPrev, DIALOG),
+            all("tab", quiet::SelectNext, DIALOG),
+            all("shift-tab", quiet::SelectPrev, DIALOG),
+            all("ctrl-n", quiet::SelectNext, DIALOG),
+            all("ctrl-p", quiet::SelectPrev, DIALOG),
+            bare("j", quiet::SelectNext, DIALOG),
+            bare("k", quiet::SelectPrev, DIALOG),
+            all("enter", quiet::Confirm, DIALOG),
+            all("escape", quiet::Close, DIALOG),
+        ]);
+    }
     rows.extend(kyubi_rows(os));
     // `secondary-1` to `secondary-9` focus that tab group of the centre. The
     // `kyubi` preset gives them to the spaces, and reaches the groups from

@@ -115,6 +115,8 @@ icons! {
     /// The kamon mark: the nine-tails monochrome mark
     /// (`docs/design/brand/kyubi-icon-mono.svg`).
     Kamon => "kamon",
+    /// A bell struck through: notifications are held back.
+    BellOff => "lucide/bell-off",
     /// A magnifier.
     Search => "lucide/search",
     /// A closed padlock: encrypted.

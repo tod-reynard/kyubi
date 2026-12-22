@@ -737,6 +737,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `font` read as a coloured `span`), and HS-2 says so. *Done when*
       the spec is frozen, audited and proved.
 
+- [ ] A mute waits behind what its account is doing. The account's actor
+      takes one command at a time, and opening a room, joining one or
+      preparing an attachment waits for the homeserver, so a mute set
+      meanwhile is kept only afterwards (found by reading the code,
+      2026-12-22; the wait was not measured). Intended: commands that
+      only touch what is stored do not wait for the network. Done when a
+      test with a slow homeserver sees a mute kept while a room opens.
+
 ## Design language
 
 - [ ] Draw the bundled emoji faces in colour on macOS and Linux
@@ -10697,6 +10705,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] Timed mutes, quiet hours and "Did this notify?"
+      ([D340 to D342](docs/architecture.md#decision-records), proposed;
+      [Quiet](docs/ui-and-keyboard.md#quiet)). Done 2026-12-22: a room
+      or an account can be muted for a while on this machine, quiet
+      hours are settings with days, and one command says why a message
+      did or did not notify and leads to the setting. Decided by
+      `kyubi-core::quiet` (component 101, verified). Tested:
+      `workspace/quiet_tests.rs`, `kyubi-matrix`'s `tests/quiet.rs` and
+      `tests/notify.rs`, and tried in the running app on Linux over a
+      local fixture server. To take it out again: the three `quiet`
+      modules and the calls of them, with the settings
+      `notifications.quiet_*`. Left: the independent test (below
+      "Verified core") and whether a mention gets through (Q640).
 
 - [x] Links, spoilers and `details` act in thread panels and the event
       panel ([D382](docs/architecture.md#decision-records)). Done

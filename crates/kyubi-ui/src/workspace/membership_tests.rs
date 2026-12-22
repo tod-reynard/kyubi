@@ -233,7 +233,7 @@ fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<S
     workspace.update(cx, |ws, _| ws.status.as_ref().map(ToString::to_string))
 }
 
-/// The IDs of the entries of `subject`'s menu that are about membership.
+/// The IDs of the entries of `room`'s menu that depend on its membership.
 fn offered(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
@@ -245,7 +245,7 @@ fn offered(
         ws.menu_entries(&subject, window, cx)
     });
     ids.into_iter()
-        .filter(|id| ["accept", "decline", "withdraw", "leave"].contains(id))
+        .filter(|id| ["mute", "accept", "decline", "withdraw", "leave"].contains(id))
         .collect()
 }
 
@@ -362,7 +362,7 @@ fn a_declined_invitation_closes_its_panel(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_navigator_offers_what_the_core_does(cx: &mut TestAppContext) {
     let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
-    assert_eq!(offered(&workspace, cx, HOME), ["leave"]);
+    assert_eq!(offered(&workspace, cx, HOME), ["mute", "leave"]);
     assert_eq!(offered(&workspace, cx, INVITED), ["accept", "decline"]);
     assert_eq!(offered(&workspace, cx, KNOCKED), ["withdraw"]);
 

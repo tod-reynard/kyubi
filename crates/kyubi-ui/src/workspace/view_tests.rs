@@ -1227,6 +1227,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
             do_not_disturb: false,
         },
         own: vec![900],
+        hours: super::quiet::NO_HOURS,
     };
     let label = |_: usize| AccountNames {
         drawn: None,
@@ -1234,7 +1235,10 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
     };
     let post = |cx: &mut VisualTestContext, event: u64| {
         workspace.update(cx, |ws, cx| {
-            ws.notifier.post(1, 0, &facts(event), &label, cx).is_some()
+            let facts = facts(event);
+            let quiet = ws.quiet_facts(0, facts.room, facts.hours, cx);
+            let posted = ws.notifier.post(1, 0, &facts, &quiet, &label, cx);
+            posted.is_some_and(|posted| posted.is_ok())
         })
     };
 

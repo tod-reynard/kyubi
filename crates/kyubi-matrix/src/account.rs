@@ -38,6 +38,7 @@ pub mod pins;
 pub mod poll_start;
 pub mod polls;
 pub mod previews;
+pub mod quiet;
 mod readers;
 pub mod receipts;
 pub mod removal;
