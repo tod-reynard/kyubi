@@ -40980,3 +40980,107 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: until the proof lands the stubs name nothing, so a store
   that called them would behave as before D147.
+
+### 2026-12-22, Settings resolver (what could not be read), verified
+
+- **Component and properties**:
+  [2. Settings resolver](verification.md#2-settings-resolver), SR-23 and
+  SR-24, against the spec frozen in `356d97cc` (the entry above).
+  Proved: the whole contracts of `unread_value` and `base_unread` and
+  the 12 lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the entry above. The audit
+    (D89): `claude-fable-5-2`.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D147 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: `settings/unread.rs` grows from 503 to 865 lines, 709 of
+  them neither blank nor comment, and `settings/profile.rs` by 77. The
+  body of `unread_value` is 18 lines, four of them proof, and that of
+  `base_unread` 10, three of them proof. New private proof items in
+  `unread.rs`: the specification function `covers` and ten lemmas; in
+  `profile.rs`: `lemma_decl_in_seven`. Changed beside them, with no
+  statement touched: `names_contain` (private) takes a slice in place of
+  a `Vec`, and `resolve::is_permitted` and
+  `props::lemma_same_layers_same_positions` became `pub(super)`.
+
+- **Effort**: one session, about 08:35 to 10:24 UTC, of which the trim
+  took about 75 minutes on CI. Verus ran on CI only, with the edited
+  files as a patch in the command of `on-ci.yml`. Runs:
+  - 51013089945, focus on `settings::unread` and `settings::profile`,
+    the first bodies and proofs: 18 verified and 1 error, and 27
+    verified and 0 errors. The error was the resource limit in
+    `lemma_sr23_a_stack_is_never_less_safe`, whose one body held both
+    stacks' definitions; it was split into `lemma_place_of_a_layer`,
+    `lemma_split_of_a_stack` and `lemma_the_ends_are_the_same`.
+  - 51014040628, focus on `settings::unread`: 22 verified, 0 errors.
+  - 51015103278, the gate and the API scan before the trim: 5,287
+    verified, 0 errors; 446 files, 0 findings.
+  - 51015103236 and 51018441054, two trims stopped by a fault of the
+    script: where a trial left a file as an earlier one had, cargo
+    answered from its cache and printed no Verus result. 51023027901,
+    the trim: 55 rounds, each trying one group of hints in every
+    unfinished function at once; it took out 74 hints, some nested in
+    others.
+  - 51031526045, focus and the gate on the trimmed text: 21 verified, 1
+    error, the resource limit in `lemma_sr24_the_place_of_the_base`,
+    from which the trim had taken the bound on the rank of `a`'s
+    conditions. That one and the two of the empty case of
+    `lemma_shared_steps_cover`, whose cost had grown fourfold, were put
+    back.
+  - 51032156092, the final text: the gate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    5,287 verified, 0 errors; `scripts/verus-api-check.py`: 446 files, 0
+    findings. The costliest new function,
+    `lemma_sr23_require_tor_in_values`, took 1.6 million rlimit units of
+    the 30 million allowed.
+  - 51032156130: clippy of `kyubi-core` and `kyubi-settings` with all
+    targets, and rustdoc of `kyubi-core`, clean with warnings denied;
+    `cargo test -p kyubi-settings`: 122 passed and 1 failed,
+    `schema::the_generated_schemas_are_pinned`, which fails the same way
+    at `01e2780c` without this change.
+
+- **Exec bugs a failed proof exposed**: none; both failed runs met the
+  resource limit, in lemmas.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet; the `TODO.md` item "The test of what
+  cannot be read".
+
+- **Human help**: none. The specifier's focused runs named the fuel that
+  proves the lemmas in values.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or public signature,
+  found no statement false, and noticed no slip or misreading that the
+  spec lets through beyond what the audit reported. Not reviewed by a
+  person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: which layers, keys and `extends` names could not
+  be read, that each gets its stand-in, and the caller's other
+  obligations (verification.md), all the shell's.
+
+- **Notes**: SR-11's relation, `never_looser`, does not carry these
+  lemmas: it asks the safer fold to be anchored whenever the other is,
+  and the lost layers may hold an untrusted or a policy layer that the
+  read ones do not. `covers` asks it only of a `tighten-only` setting,
+  the one merge kind whose steps read the anchor, and there the
+  stand-in's own step sets it.

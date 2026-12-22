@@ -1383,14 +1383,13 @@ What M6 built is under Done. What is left of the rules in
       [D147](docs/architecture.md#decision-records)): the spec of
       `unread_value` (`settings/unread.rs`) and `base_unread`
       (`settings/profile.rs`) was frozen on 2026-12-22 (ledger entry
-      "Settings resolver (what could not be read)"), with stubs that
-      name no value and no lost base, and audited the same day
-      ([D89](docs/architecture.md#decision-records)). Left: the proof by
-      the verus-prover, the independent mutation pass
+      "Settings resolver (what could not be read)"), audited
+      ([D89](docs/architecture.md#decision-records)), and proved the
+      same day by the verus-prover (the ledger entry of the same name,
+      "verified"). Left: the independent mutation pass
       ([D84](docs/architecture.md#decision-records)), and the caller,
       `kyubi-settings`' store, which keeps the six obligations
-      verification.md lists. Done when the gate passes with the two
-      bodies and the lemmas proved, the store adds the stand-ins, and
+      verification.md lists. Done when the store adds the stand-ins and
       the mutation pass has run with each survivor fixed or explained.
 
 - [ ] The test of what cannot be read (SR-23, SR-24;
