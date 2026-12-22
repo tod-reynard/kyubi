@@ -21,16 +21,13 @@ use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
 
-use super::sealed::{Purpose, SealError, read_sealed, write_sealed};
+use super::sealed::{self, Purpose, SealError, read_sealed, write_sealed};
 
 /// The file, relative to `<data>`.
 pub const WINDOWS_FILE: &str = "session/windows.enc";
 
 /// How many set-aside copies are kept; the oldest goes first.
 pub const REJECTED_KEPT: u32 = 3;
-
-/// The prefix of a set-aside copy's name, before its number.
-const REJECTED_PREFIX: &str = "windows.enc.rejected-";
 
 /// What reading the file gave, without its bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,22 +154,7 @@ pub fn write(data: &Path, key: &[u8; 32], plaintext: &[u8]) -> Result<(), SealEr
 /// When the directory cannot be listed, no number is left, or the rename
 /// fails; a copy that cannot be deleted is left.
 pub fn set_aside(data: &Path) -> std::io::Result<Option<PathBuf>> {
-    let file = data.join(WINDOWS_FILE);
-    let Some(dir) = file.parent() else {
-        return Ok(None);
-    };
-    if !file.exists() {
-        return Ok(None);
-    }
-    let numbers = rejected_numbers(dir)?;
-    let plan = aside_plan(&numbers, REJECTED_KEPT)
-        .ok_or_else(|| std::io::Error::other("no number is left for a set-aside copy"))?;
-    let aside = dir.join(format!("{REJECTED_PREFIX}{}", plan.next));
-    std::fs::rename(&file, &aside)?;
-    for old in plan.delete {
-        let _removed = std::fs::remove_file(dir.join(format!("{REJECTED_PREFIX}{old}")));
-    }
-    Ok(Some(aside))
+    sealed::set_aside(&data.join(WINDOWS_FILE), REJECTED_KEPT)
 }
 
 /// Deletes every set-aside copy: when an account is removed or forgotten,
@@ -193,8 +175,8 @@ pub fn clear_rejected(data: &Path) -> std::io::Result<usize> {
     }
     let mut deleted = 0;
     let mut failed = None;
-    for n in rejected_numbers(dir)? {
-        match std::fs::remove_file(dir.join(format!("{REJECTED_PREFIX}{n}"))) {
+    for n in sealed::rejected_numbers(&file)? {
+        match std::fs::remove_file(sealed::rejected_copy(&file, n)) {
             Ok(()) => deleted += 1,
             Err(e) => failed = Some(e),
         }
@@ -203,22 +185,6 @@ pub fn clear_rejected(data: &Path) -> std::io::Result<usize> {
         Some(e) => Err(e),
         None => Ok(deleted),
     }
-}
-
-/// The numbers of the set-aside copies in `dir`.
-fn rejected_numbers(dir: &Path) -> std::io::Result<Vec<u32>> {
-    let mut numbers = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let name = entry?.file_name();
-        if let Some(n) = name
-            .to_str()
-            .and_then(|n| n.strip_prefix(REJECTED_PREFIX))
-            .and_then(|n| n.parse::<u32>().ok())
-        {
-            numbers.push(n);
-        }
-    }
-    Ok(numbers)
 }
 
 /// An operation queued for the one writer of the file, by kind.

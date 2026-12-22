@@ -3159,7 +3159,10 @@ that name accounts, homeservers, rooms or contexts are sealed.
   JSON document sealed with XChaCha20-Poly1305 (`chacha20poly1305`)
   under the installation's state key, with a fresh random 24-byte nonce
   on every write. Files are replaced by writing a temporary file and
-  renaming it.
+  renaming it. `<data>/accounts/<acct-id>/rooms.enc`, the account's own
+  settings for rooms and spaces
+  ([D146](architecture.md#decision-records)), is sealed the same way
+  under the account's store key.
 - The state key is a random 32-byte key in the keyring under service
   `kyubi`, user `app/state-key`, created on first start; under the
   passphrase fallback it is wrapped in `keys.enc` like the account keys.
@@ -3168,8 +3171,7 @@ that name accounts, homeservers, rooms or contexts are sealed.
   is handled as a rejected file
   ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)).
 - Files the user edits stay plain text with owner-only permissions:
-  settings (whose room tables are keyed by room ID), keymaps, named
-  layouts and themes.
+  settings, keymaps, named layouts and themes.
 
 *Built, 2026-11-30 (M2), in `kyubi_matrix::storage::sealed`; the format
 is proposed:*
@@ -3178,8 +3180,9 @@ is proposed:*
   24-byte nonce, then the ciphertext with its tag.
 - **Associated data.** It is the file's purpose label
   (`kyubi accounts.enc v1`, `kyubi session/windows.enc v1`,
-  `kyubi session.enc v1`, `kyubi thread memory v1`), so a sealed file
-  put in another one's place does not open.
+  `kyubi session.enc v1`, `kyubi thread memory v1`,
+  `kyubi rooms.enc v1`), so a sealed file put in another one's place
+  does not open.
 - **Writing.** The file is written to a temporary name beside the
   target, flushed with `sync_all`, then renamed over it.
 - **The thread memory** (2026-12-03, the threads module): which threads
@@ -3226,6 +3229,16 @@ is proposed:*
   coordinate, a size or a display's name or uuid; the one line about
   them, `layout.window_placed`, carries the state's name and whether the
   window had to be moved onto a display.
+- **The room settings** (2026-12-22, D146, in
+  `kyubi_matrix::storage::rooms`). `rooms.enc` holds the room and space
+  IDs of the rooms the account has settings of its own for, and those
+  settings. The text is padded with spaces to a multiple of 4 KiB before
+  it is sealed. A file that does not open stays in place, and the
+  account's rooms take the safest values (D147) until the user discards
+  it; it is then `rooms.enc.rejected-N`, still sealed, and the three
+  newest are kept until the account is removed. Two log lines,
+  `account.rooms_read` and `account.rooms_written`, carry the outcome
+  only.
 - **Tests** check that a second save writes a fresh nonce, and that
   neither the homeserver, the label nor the `acct-` prefix appears in
   `accounts.enc`.
@@ -3245,13 +3258,12 @@ such as SQLCipher. A thief with the disk can still see:
 - the size of `accounts.enc` and `session/windows.enc`, which are sealed
   under the installation's state key (D32), and so roughly how many
   accounts and windows there are;
-- plain-text settings files. Room and space tables in an account's
-  settings are keyed by room ID
-  ([architecture.md](architecture.md#on-disk-layout)), which shows which
-  rooms the user customised. D32 keeps them plain so they stay editable
-  by hand ([Q22](open-questions.md#for-the-user), 2026-11-30). Since
-  2026-12-21 they are to move into a sealed file
-  ([D146](architecture.md#decision-records), not built);
+- the size of `rooms.enc` in steps of 4 KiB, and so whether an account
+  has settings of its own for many rooms;
+- plain-text settings files. Room and space tables written there by hand
+  before 2026-12-22 are keyed by room ID, which shows which rooms the
+  user customised. They still apply, with a warning; kyubi writes none
+  ([D146](architecture.md#decision-records));
 - OS-level artefacts outside kyubi: notification history, swap and
   hibernation files, and the file manager's thumbnails of files saved
   out of kyubi.

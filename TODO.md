@@ -9502,9 +9502,12 @@ What is left:
       [plan](docs/plans/settings-scopes.md#work)). Built 2026-12-21: the
       max scopes, and every reader resolves for its window's or
       account's profile. Built 2026-12-22: the editor's "All profiles"
-      (D150). One room's values can still only be written by hand, under
-      its real ID, and a profile the account manager was not told of at
-      the start refuses every login without Tor, saying that
+      (D150). Built 2026-12-22: what cannot be read counts as its safest
+      value (D147), and a room's and a space's own values are sealed in
+      the account's `rooms.enc`, changed through its actor
+      (`Command::ChangeRoomSettings`), which nothing in the interface
+      sends yet. A profile the account manager was not told of at the
+      start refuses every login without Tor, saying that
       `network.require_tor` is on. It is told of `default`, the
       registry's profiles and those with a settings directory, so a
       profile made while kyubi runs, or an empty one without a
@@ -9514,13 +9517,22 @@ What is left:
       leaves before that profile's last frame is replaced: lift it only
       after the new profile's first frame, by a rule beside SC-1 to
       SC-3, with a test, before a switch is offered. To do, in the
-      plan's order: the core's rule for an unreadable file, then the
-      sealed room settings, their writes through the account actor and
-      the move of old tables; the editor's room and space targets;
-      presets; the two-window theme test (Q424). Q422 and Q423 are open.
-      Done when a view test sets a setting on two profiles and one room
-      and each context reads its own value, and a test shows that no
-      file under `<config>` holds a room ID after a room edit.
+      plan's order: the editor's room and space targets, the menu's
+      `room::OpenSettings` and `room::ResetSettings`, the move of old
+      plain tables into the sealed file, and dropping a room's values
+      when the user forgets it; presets; the two-window theme test
+      (Q424). Q422 and Q423 are open. Done when a view test sets a
+      setting on two profiles and one room and each context reads its
+      own value, and a test shows that no file under `<config>` holds a
+      room ID after a room edit.
+
+- [ ] A lint for settings read in too broad a place (B98,
+      [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is
+      `room` can be read for `Place::Account` alone, and a room's own
+      value is then ignored without a word. Wanted: a check, in the
+      registry's tests or `just lint`, that each such read outside the
+      account actors is on a list with its reason. Done when removing an
+      entry of the list fails the check.
 
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope

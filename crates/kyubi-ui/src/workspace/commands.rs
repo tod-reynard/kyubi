@@ -184,6 +184,10 @@ impl Workspace {
         };
 
         needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
+        needs(
+            !super::room_settings::lost(cx).is_empty(),
+            &["workspace::DiscardUnreadRoomSettings"],
+        );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
         needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
         needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
