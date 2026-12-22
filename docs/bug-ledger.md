@@ -81,7 +81,7 @@ found is answered under I or V, which would have come before it.
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
 | V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 6: B89, B94, B165, B166, B168, B170 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
-| K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 2: B95, B171 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
+| K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 1: B98 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
@@ -3320,6 +3320,25 @@ found is answered under I or V, which would have come before it.
   between any two of a script's steps.
 - **Regression test**: `test_leases` in `scripts/land-test.py`, which
   fails with the `+`.
+- **Fixed by**: this entry's commit.
+
+### B172. 2026-12-22, a CI run that lost its place held the next landing back
+
+- **Found by**: watching a shared landing whose jobs did not start.
+- **Where**: `acquire` and `let_go` in `scripts/land_together.py` and
+  `acquire` in `scripts/land.py`, scripts, with the concurrency group of
+  `.github/workflows/ci.yml`.
+- **What goes wrong**: a push to `ci/landing` cancels the CI run of the
+  commit before it, and GitHub starts the new run only when that one is
+  over. A job that ignores the cancellation is ended after five minutes
+  (`gui-windows`, run 51166855107), and the `gate` job, which runs
+  `always()`, first waits for a free runner (ten minutes, run
+  51162763926). The landing stands still for that long.
+- **Since**: 2026-12-20 at the latest, with the landing lock (D93).
+- **Would have caught it first**: the scripts under refused steps
+  ([K](#checks-the-entries-call-for)), if a CI run that does not end
+  when cancelled is one of the refusals.
+- **Regression test**: `test_lock` in `scripts/land-test.py`.
 - **Fixed by**: this entry's commit.
 
 ### B220. 2026-12-22, leaving a space can leave rooms the user was not shown

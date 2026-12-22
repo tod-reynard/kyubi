@@ -139,7 +139,7 @@ def gh_json(env: dict[str, str], *args: str) -> object:
     """gh's JSON output; None when the call failed, which a poll retries."""
     done = subprocess.run(["gh", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env=env)
     if done.returncode != 0:
-        say(f"gh {args[0]} {args[1]} failed, trying again: {done.stderr.strip().splitlines()[-1:]}")
+        say(f"gh {args[0]} {args[1]} failed: {done.stderr.strip().splitlines()[-1:]}")
         return None
     return json.loads(done.stdout)
 
@@ -230,6 +230,18 @@ def remote(ref: str) -> str | None:
 def release(sha: str) -> bool:
     """Delete the lock if it is still at `sha`; whether this call did."""
     return git("push", f"--force-with-lease={LOCK}:{sha}", "origin", f":{LOCK}", check=False).returncode == 0
+
+
+def end_run(env: dict[str, str], sha: str) -> None:
+    """End the CI run of a commit that has lost the lock. The push that took it
+    cancelled that run already, but GitHub starts the next one only when it is
+    over, and a job that ignores the cancellation, or the `gate` that waits for
+    a runner, kept it open for 5 to 10 minutes (2026-12-22)."""
+    runs = gh_json(env, "run", "list", "--commit", sha, "--branch", "ci/landing", "--json",
+                   "databaseId,workflowName,status")
+    for run in runs if isinstance(runs, list) else []:
+        if run["workflowName"] == "ci" and run["status"] != "completed":
+            gh_json(env, "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run['databaseId']}/force-cancel", "-X", "POST")
 
 
 def age_minutes(stamp: str) -> float:
@@ -389,6 +401,7 @@ def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: st
             # (D142).
             done = git("push", f"--force-with-lease={LOCK}:{holder}", "origin", f"{sha}:{LOCK}", check=False)
             if done.returncode == 0:
+                end_run(env, holder)
                 return sha, base
             if remote(LOCK) == holder:
                 raise Stop(2, f"origin refused to move ci/landing to this landing:\n{done.stderr.strip()}")
