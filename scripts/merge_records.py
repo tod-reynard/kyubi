@@ -76,7 +76,7 @@ BUGS = re.compile(r"\| (\d+): (B\d+(?:, B\d+)*) \|")
 # number if it has one.
 LINE = re.compile(r"(\| |\s*- )(?:\[?(\d+)[. ])?")
 # What starts each line of a comment in Rust, or of a paragraph in Markdown.
-PROSE = {".rs": re.compile(r"\s*//[/!]? "), ".md": re.compile(r" *(?![ |#>+*-]|```|\d+\. )")}
+PROSE = {".rs": re.compile(r"\s*//[/!]? "), ".md": re.compile(r" *(?![ |#>]|[+*-] |```|\d+\. )")}
 # A line that is nothing but an import, or a part of one.
 IMPORT = re.compile(r"\s*(?:pub(?:\([a-z]+\))? )?use [\w:{}*, ]+;?|\s+(?:\w[\w{}*, ]*(?:::)?)+,?|\};")
 WIDTH = {".rs": 80, ".md": 72}
@@ -181,6 +181,13 @@ def listed(hunk: re.Match[str]) -> str:
     """Words both sides added to a sentence at one place. It may have ended
     there, or its list with "and"."""
     mine, before, other = (hunk[n].split() for n in (1, 2, 3))
+    if len(before) == 2 and before[1] == "and" and mine and other:
+        # "x and z" became "x, y and z" on one side. On the other, whose list
+        # got a new end, it became "x, z".
+        short, long = sorted((mine, other), key=len)
+        if short != [f"{before[0]},"] or long[0] != short[0] or long[-1] != "and" or len(long) < 3:
+            raise Unsettled("words both sides changed")
+        mine, before, other = [*long[:-2], f"{long[-2]},"], [], []
     if before:
         # "x." became "x, y." or "x and y." on both sides.
         last = before[-1]

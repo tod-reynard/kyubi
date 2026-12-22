@@ -717,9 +717,20 @@ def test_additions() -> None:
                 ("with an and", "a (x) and b (y)", "a (x), b (y) and c (z)", "a (x), b (y) and d (w)",
                  "a (x), b (y), c (z) and d (w)"),
                 ("grown by two and by one", "a (x) and b (y)", "a (x), b (y), c (z) and e (v and u)",
-                 "a (x), b (y) and d (w)", "a (x), b (y), c (z), e (v and u) and d (w)")):
+                 "a (x), b (y) and d (w)", "a (x), b (y), c (z), e (v and u) and d (w)"),
+                ("grown before its last item and after it", "a (x) and b (y)", "a (x), c (z), e (v) and b (y)",
+                 "a (x), b (y) and d (w)", "a (x), c (z), e (v), b (y) and d (w)")):
             expect(f"a sentence's list {label} gets both sides' items",
                    merged(lists, sentence(base), sentence(ours), sentence(theirs)), sentence(want))
+        bold = "The list: a, b. The names\nare **new**.\n"
+        for one, two in (("c", "d"), ("d", "c")):
+            expect("a line that starts with a bold word is no item of a list",
+                   merged(lists, bold, bold.replace("a, b. The names\nare **new**", f"a, {one}, b. The names are\n**new**"),
+                          bold.replace("a, b. The names\nare **new**", f"a, {two}, b. The names are\n**new**")),
+                   f"The list: a, {one}, {two}, b. The names are **new**.\n")
+        expect("a list whose items one side put in another order is a conflict",
+               merged(lists, sentence("a (x) and b (y)"), sentence("a (x), c (z) and b (y)"), sentence("b (y), a (x) and d (w)")),
+               "unsettled")
         expect("a sentence one side reworded is a conflict",
                merged(lists, sentence("a, b"), sentence("a, c"), sentence("a, b, d")), "unsettled")
         expect("so is one in any other document",
