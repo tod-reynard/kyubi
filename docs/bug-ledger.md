@@ -1524,9 +1524,13 @@ found is answered under I or V, which would have come before it.
   does not exist.
 - **Regression test**: `kyubi-matrix`'s `send_as` and `pool_confirm`
   tests of 2026-12-22, which count the session's confirmations under a
-  row the pool decrypted.
+  row the pool decrypted, and `kyubi-ui`'s
+  `a_reply_to_a_pooled_root_asks_before_the_send_as_check`.
 - **Fixed by**: the actor asks the key pool's question before the
-  send-as check on every send that acts on a row (2026-12-22).
+  send-as check on every send that acts on a row (2026-12-22). The
+  `shell-reviewer` (D90) found that a thread panel then lost the first
+  answer while the second question stood, and asked it again; the held
+  reply now carries it. Its fake actor had kept the old order.
 
 ### B58. 2026-12-19, a `do` reply carries the status line's text in clear outside a fixture session
 
