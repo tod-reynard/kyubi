@@ -1002,3 +1002,44 @@ fn thread_rows_and_entries_are_selected_by_key(cx: &mut TestAppContext) {
     assert_eq!(selected(cx), Some(3), "no thread 9");
     assert!(refused(cx));
 }
+
+/// A thread list longer than its panel scrolls: a selection moved to an
+/// entry past the end brings it into view, and one moved back the first
+/// (B155).
+#[gpui::test]
+fn a_long_thread_list_shows_the_selected_entry(cx: &mut TestAppContext) {
+    use super::super::threads::actions::Select;
+    let (handle, _heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 2);
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::OpenThreadList, panel.raw(), window, cx)
+        })
+        .expect("the thread list opens");
+    let values = (1..=200).map(|thread| entry(thread, 0)).collect();
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::List {
+            room: RoomKey(1),
+            update: ListUpdate::Entries(vec![VectorDiff::Reset { values }]),
+        },
+    );
+    for thread in [200, 1, 120] {
+        cx.dispatch_action(Select { thread });
+        cx.run_until_parked();
+        let (entry, window) = cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let end = format!(".entry.{thread}");
+            let drawn = crate::a11y::Pressables::drawn(window, cx);
+            let entry = drawn.iter().find(|d| d.id.ends_with(&end));
+            let entry = entry.expect("the entry is drawn").bounds;
+            (entry, window.viewport_size())
+        });
+        assert!(
+            entry.top() >= px(0.) && entry.bottom() <= window.height,
+            "thread {thread} is at {entry:?} in a window {window:?}"
+        );
+    }
+}

@@ -1864,7 +1864,7 @@ mod copies;
 
 /// A row's rich text: the background parse and the spoilers
 /// (`view_tests/rich.rs`).
-mod rich;
+pub(super) mod rich;
 
 /// The previews of images in messages (`view_tests/previews.rs`, D190).
 mod previews;

@@ -46,7 +46,9 @@
 //! For every text the window draws through its own text elements: which
 //! clusters are drawn as emoji, and in which face ([`emoji`]). For the
 //! settings editor: which settings it lists under a query, and which scope a
-//! setting is set in ([`settings_search`]).
+//! setting is set in ([`settings_search`]). For a copy of a message's text:
+//! which parts of the stretch are copied as text, and which stand for a
+//! masked spoiler ([`copied`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]).
 //! For what an account's send queue kept: when it is tried again
@@ -93,6 +95,8 @@ pub mod attachment;
 pub mod capture;
 
 pub mod composer;
+
+pub mod copied;
 
 pub mod ctl;
 

@@ -28,6 +28,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, WindowId, div,
     list, px,
 };
+use gpui_base::ElementExt as _;
 use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
     AcctRef, ContextKey, FilterPair, Link, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
@@ -57,10 +58,11 @@ use super::composer_marks::new_composer;
 use super::row_actions::Act;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::status::StatusLine;
-use super::timeline_view::RowFrame;
+use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, move_in, row_readers};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
+use crate::scroll::{list_scroll_bar, scrolled};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
 use crate::views::ViewKind;
@@ -2316,11 +2318,19 @@ impl Workspace {
                     .id(SharedString::from(format!("thread-rows-{p}")))
                     .role(Role::Feed)
                     .aria_label(format!("Replies in the thread in {room_name}"))
+                    .relative()
                     .flex()
                     .flex_col()
                     .flex_grow(1.)
                     .min_h_0()
-                    .children(rows),
+                    .children(rows)
+                    .children(
+                        self.threads
+                            .list_of(p)
+                            .map(|l| list_scroll_bar(l, px(ROW_ABOUT))),
+                    )
+                    // A selection stays in its list (D207).
+                    .contain_text_selection("text"),
             )
             .children(send_confirm)
             .children(composer)
@@ -2446,7 +2456,7 @@ impl Workspace {
         // A message's formatted body is drawn as the timeline draws it, read
         // only (D136).
         let body = if matches!(r.content, RowContent::Message { .. }) {
-            self.render_read_only_body(p, (account, room), r, text, cx)
+            self.render_read_only_body((p, ix), (account, room), r, text, cx)
         } else {
             div().child(crate::emoji::text(text)).into_any_element()
         };
@@ -2580,15 +2590,18 @@ impl Workspace {
                     )),
             )
             .child(
-                div()
-                    .id(SharedString::from(format!("thread-list-entries-{p}")))
-                    .role(Role::List)
-                    .aria_label(format!("Threads of {room_name}"))
-                    .flex()
-                    .flex_col()
-                    .flex_grow(1.)
-                    .overflow_hidden()
-                    .children(rows),
+                scrolled(
+                    format!("thread-list-scroll-{p}"),
+                    div().flex_1().min_h_0(),
+                    div()
+                        .id(SharedString::from(format!("thread-list-entries-{p}")))
+                        .role(Role::List)
+                        .aria_label(format!("Threads of {room_name}"))
+                        .flex()
+                        .flex_col()
+                        .children(rows),
+                )
+                .follow(entries.iter().position(|e| selected == Some(e.thread))),
             )
             .into_any_element()
     }

@@ -69,7 +69,7 @@ and time is never read.
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `send_queue`, `log_filter`, `id_escape`, `emoji`, `log_order`,
-`settings_search`, `room_order`, plus `trusted`. The names for
+`settings_search`, `room_order`, `copied`, plus `trusted`. The names for
 components 8 to 18 are **proposed**. A new decision gets its own module,
 or a fold into an existing one as verification.md proposes, never a
 helper in the shell crate that needed it.
@@ -215,7 +215,8 @@ From
   viewer's query), `LO-` (the log table's order), `IE-` (identifier
   escapes), `EP-` (emoji presentation), `SE-` (settings search), `RD-`
   (row readers), `DK-` (docks and the centre's edits), `ZM-` (interface
-  zoom), `PI-` (image previews, in `egress`). The ranges are in the
+  zoom), `PI-` (image previews, in `egress`), `PC-` (the pieces of a
+  copied stretch). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -1242,6 +1243,33 @@ ledger entry.
   loops as `while` loops, or pass the index to a helper that reads it
   (`timeline::registers_at`).
 
+### Findings of 2026-12-22
+
+Found by the verus-prover's run on PC-1 to PC-9, at the pinned release;
+the ledger entry is "Copied text, verified".
+
+- **Clauses that name witnesses for each other feed the solver without
+  end.** "Every piece ends at an end of a mask" and "every mask's start
+  has a piece" each hand the other a new term. `copied_pieces`, whose
+  proof is five lemma calls, ran out of its rlimit while `spec_copied`,
+  which says the same once more, was unfolded beside them: 264 million
+  units under a raised limit. With `hide(spec_copied);` as the first
+  statement of the exec function it took 0.2 million. `hide` works there
+  as in a proof, and the lemmas carry whatever the hidden function would
+  have given. The same line took `lemma_pc_other_masks_in_values`, 20
+  lemma calls of which ten end in that function, from 25 million units
+  to 4.
+- **Find such a cause by leaving clauses out.** One `on-ci.yml` run gave
+  a scratch copy of the module eight variants (a clause and its lemma
+  call left out, the function hidden or not), each on one function with
+  `--rlimit 200` and `--output-json --time-expanded`, and printed the
+  units of each, in about four minutes with the setup.
+- **A scripted trim must judge a hint by its own function.** The units
+  of untouched lemmas moved several times over between two runs of the
+  module. Two trims that kept a hint because the module's total or
+  another lemma had grown kept some 15 that a third, which asked only
+  the hint's own function, took out.
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
@@ -1453,9 +1481,10 @@ that every other statement named. What that means in kyubi:
   decisions), 17 (attachment decisions), 19 (data root and automation
   gate), 20 (storage decisions), 23 (screen-capture exclusion), 24
   (pending invites), 25 (verification actions: KV-13 to KV-16, no flow
-  between own accounts) and 82 (image previews). A new component that
-  decides what leaves the machine, what is shown in clear, or what is
-  kept secret joins the list.
+  between own accounts), 82 (image previews) and 86 (copied text: a
+  masked spoiler is never copied as text). A new component that decides
+  what leaves the machine, what is shown in clear, or what is kept
+  secret joins the list.
 
 ### Checking a spec by mutating it
 

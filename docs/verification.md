@@ -102,6 +102,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [74. Interface zoom](#74-interface-zoom)
   - [82. Image previews](#82-image-previews)
   - [78. Row readers](#78-row-readers)
+  - [86. Copied text](#86-copied-text)
   - [99. Kept sends](#99-kept-sends)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -174,7 +175,7 @@ attempt, successful or not, is recorded in
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
 | 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
-| 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21 |
+| 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21; `Noto` and `Blobmoji` added to the settings and faces ([D212](architecture.md#decision-records)), specified, audited and verified 2026-12-22 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 61 | Docks and the centre's edits | `kyubi-core::layout` | DK-1 to DK-5 | An edit meant for the centre's tab groups runs on no tab group of a dock, and the answer names the dock; on a group of the centre, and on an ID that names no live tab group, the layout's own rules decide ([D160](architecture.md#decision-records)); specified and verified 2026-12-21 |
@@ -182,6 +183,7 @@ attempt, successful or not, is recorded in
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
+| 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
 
 Components 8 to 39 are decisions that
@@ -490,6 +492,7 @@ existing one:
 | Which grapheme clusters of a text are drawn as emoji, which face each takes from `appearance.emoji` and the platform, and the runs they are drawn in | [50. Emoji presentation](#50-emoji-presentation) | [D133](architecture.md#decision-records) |
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
+| Which parts of a selected stretch of a message's text are copied as text, and which as "(spoiler)" | [86. Copied text](#86-copied-text) | [D207](architecture.md#decision-records) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
@@ -22314,16 +22317,21 @@ specified and frozen on 2026-12-21 by the verus-specifier, and frozen
 again the same day with the audit's answers and the rule for reaction
 keys (ledger entry "Emoji presentation"). The verus-prover proved its
 body and lemmas the same day (ledger entry "Emoji presentation,
-verified").
+verified"). On 2026-12-22 the setting and the faces gained `Noto` and
+`Blobmoji` ([D212](architecture.md#decision-records)), specified and
+frozen that day by the verus-specifier (ledger entry "Emoji
+presentation, Noto and Blobmoji"), audited, and proved by the
+verus-prover the same day (ledger entry "Emoji presentation, Noto and
+Blobmoji, verified").
 
 *Sketch (as frozen):*
 
 ```rust
 pub struct EmojiChar { pub code: u32, pub emoji: bool, pub presentation: bool, pub starts_cluster: bool }
 pub enum TextKind { Prose, ReactionKey }
-pub enum EmojiSetting { System, Twemoji, OpenMoji }
+pub enum EmojiSetting { System, Twemoji, OpenMoji, Noto, Blobmoji }
 pub struct EmojiPlatform { pub bundled_colour: bool, pub system_flags: bool }
-pub enum Face { Text, System, Twemoji, OpenMoji }
+pub enum Face { Text, System, Twemoji, OpenMoji, Noto, Blobmoji }
 pub struct Run { pub chars: usize, pub face: Face }
 pub fn emoji_runs(text: &Vec<EmojiChar>, kind: TextKind, setting: EmojiSetting, platform: EmojiPlatform) -> (runs: Vec<Run>)
     ensures spec_expand(runs@) == spec_char_faces(text@, kind, setting, platform), /* and the clauses below */;
@@ -22341,10 +22349,12 @@ versions on 2026-12-21:
   has no method for `Emoji_Presentation`, and the four `EmojiStatus`
   variants whose name begins `EmojiPresentation` are the ones its table
   documents as `Emoji_Presentation=YES`. Its data is Unicode 16.0.0
-  (`UNICODE_VERSION`); `gpui_platform_web` 0.3.0 pins it to `=0.1.3`
-  (D137), so the 17.0 emoji are read as text until gpui moves on. The
-  core does not assume the two flags agree with each other (a character
-  with `presentation` and without `emoji` is text);
+  (`UNICODE_VERSION`), and `gpui_platform_web` 0.3.0 pins it to `=0.1.3`
+  (D137), so the shell adds what is newer from a table of its own,
+  `emoji::NEWER` in `crates/kyubi-ui/src/emoji.rs`: `emoji` and
+  `presentation` are true too for the 16 characters new in Emoji 17.0
+  and 18.0. The core does not assume the two flags agree with each other
+  (a character with `presentation` and without `emoji` is text);
 - `starts_cluster` from `unicode-segmentation` 1.13.3's extended
   grapheme clusters (`graphemes(true)`): set on the first character of
   each cluster. Its data is Unicode 17.0.0, a version ahead of the
@@ -22417,11 +22427,11 @@ and gives every run whose face is not `Text` that face's family.
   and `U+1F3FF` are marks and `U+1F3FA` and `U+1F400` are not; `U+E0020`
   and `U+E007F` are and `U+E001F` and `U+E0080` are not.
 - EP-5. The face of an emoji cluster: the setting's face, except that
-  `Twemoji` and `OpenMoji` become `System` where bundled colour faces
-  are not drawn. Second statements: the literal clauses on each
-  character's face for each setting and platform, apart from
-  `spec_face`; and `lemma_ep5_faces_in_values`, the whole table of
-  `spec_face` over the three settings, the four platforms, and a flag or
+  `Twemoji`, `OpenMoji`, `Noto` and `Blobmoji` become `System` where
+  bundled colour faces are not drawn. Second statements: the literal
+  clauses on each character's face for each setting and platform, apart
+  from `spec_face`; and `lemma_ep5_faces_in_values`, the whole table of
+  `spec_face` over the five settings, the four platforms, and a flag or
   not, with a text cluster `Text` under all of them.
 - EP-6. Flags. Where the setting is `System`, an emoji cluster that is a
   flag takes `Twemoji` exactly where the platform's face has no flags
@@ -22435,7 +22445,8 @@ and gives every run whose face is not `Text` that face's family.
   an emoji cluster is `Twemoji` exactly when its first two characters
   are of either kind; the flag rows of `lemma_ep5_faces_in_values`; and
   `lemma_ep6_flags_in_values` (a pair of regional indicators under each
-  setting and platform that differ, the England tag flag, a lone
+  setting and platform that differ, `Noto` and `Blobmoji` each with
+  bundled colour faces drawn and not, the England tag flag, a lone
   regional indicator, a lone `U+1F3F4`, the pirate flag's joiner
   sequence, two flags side by side, a flag beside another emoji; and the
   ends of the ranges and the characters just outside them: `U+1F1E6` and
@@ -22496,21 +22507,26 @@ the case whose first flag is unset; the range ends of the marks, the
 tags and the regional indicators moved by one, by the clauses on marks
 and on flags and the cases at each end; the fallback to `System` left
 out, or a flag in `Twemoji` where bundled faces are not drawn, by EP-5's
-first clause and the table; a flag in `Twemoji` under `OpenMoji` or
-`Twemoji`, by EP-5's clauses, the table and the `OpenMoji` case; the
-flags test turned round, by EP-5's last clause, EP-6's clause and the
-table; a lone regional indicator or `U+1F3F4` with anything after it
-taken as a flag, by EP-6's clause and its cases; a text cluster given
-the setting's face, by EP-4's first literal clause and the table's text
-row; one run for each cluster, by EP-2; a run cut inside a cluster, by
-EP-3; the rule for keys applied to ASCII, by EP-4's first literal
-clause, the ASCII clause and `1` as a key; applied in prose, by the
-first literal clause and the bare heart as prose; applied over a
-`U+FE0E` second, or without `Emoji=Yes`, by the first literal clause,
-the heart with `U+FE0E` as a key and `é`; applied only to a key's first
-cluster, or only to a key of one cluster, by EP-8's clause and the two
-hearts as a key; the bound written `> 0x80`, by EP-8's clause and
-`U+0080`.
+first clause and the table; a flag in `Twemoji` under `OpenMoji`, `Noto`
+or `Blobmoji`, by EP-5's clauses, the table and the flags lemma's case
+of that setting; `noto` taken as the system's face, which has the same
+name on Linux, `blobmoji` drawn in `Noto`, whose name its font also
+carries, or either left without the fallback, by EP-5's clauses, the
+table and the flags lemma's cases; a flag under `System` in `Noto`
+rather than `Twemoji`, by EP-5's clause on `System`, EP-6's clause, the
+table and the flags lemma; the flags test turned round, by EP-5's last
+clause, EP-6's clause and the table; a lone regional indicator or
+`U+1F3F4` with anything after it taken as a flag, by EP-6's clause and
+its cases; a text cluster given the setting's face, by EP-4's first
+literal clause and the table's text row; one run for each cluster, by
+EP-2; a run cut inside a cluster, by EP-3; the rule for keys applied to
+ASCII, by EP-4's first literal clause, the ASCII clause and `1` as a
+key; applied in prose, by the first literal clause and the bare heart as
+prose; applied over a `U+FE0E` second, or without `Emoji=Yes`, by the
+first literal clause, the heart with `U+FE0E` as a key and `é`; applied
+only to a key's first cluster, or only to a key of one cluster, by
+EP-8's clause and the two hearts as a key; the bound written `> 0x80`,
+by EP-8's clause and `U+0080`.
 
 **Readings chosen**, where D133 is silent:
 
@@ -22535,9 +22551,19 @@ hearts as a key; the bound written `> 0x80`, by EP-8's clause and
   at the end is not checked). A text cluster that looks like a flag
   stays `Text`. The pirate and rainbow flags are joiner sequences, not
   flags, and stay in the platform's face, which has them.
-- Under `Twemoji` or `OpenMoji` with bundled colour faces drawn, a flag
-  takes the chosen face, which has the flags: only `System` has the
-  special case.
+- Under `Twemoji`, `OpenMoji`, `Noto` or `Blobmoji` with bundled colour
+  faces drawn, a flag takes the chosen face, which has the flags: only
+  `System` has the special case. D212 says so of `noto` and `blobmoji`
+  ("flags too"), also for the flags Blobmoji2 draws without their stars
+  or wheel.
+- `bundled_colour` is one fact for all four bundled faces: they are all
+  COLRv0 fonts, so a platform draws all of them in colour or none (D212
+  states the fallback for all in the same words).
+- `Noto` is the bundled face and never the platform's, also on Linux,
+  whose own emoji face is Noto Color Emoji: `System` there stays
+  `System`, and `noto` where bundled colour faces are not drawn is
+  `System`, whatever face that is.
+- `Blobmoji` names D212's Blobmoji2, by the setting's word `blobmoji`.
 - A text cluster's face is `Text`, which the shell draws in the face the
   text had ("keeps the face it had").
 - `U+FE0E` second makes any emoji cluster text, also one whose first
@@ -23668,6 +23694,167 @@ avatars overlap (EX-1).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
+### 86. Copied text
+
+**Purpose.** What is copied of a message is what is shown
+([D207](architecture.md#decision-records)): a masked spoiler is copied
+as "(spoiler)", whichever part of it was selected, and none of its text.
+Which parts of a stretch of text are copied as text and which are masked
+is a decision over offsets, so under
+[D15](architecture.md#decision-records) it is the core's, in
+`kyubi-core::copied`. Specified and frozen on 2026-12-22 by the
+verus-specifier (ledger entry "Copied text") and audited the same day
+([D89](architecture.md#decision-records)), with no WRONG and no clause
+changed; proved the same day by the verus-prover (the entry of that name
+with the outcome "verified"). The mutation pass
+([D84](architecture.md#decision-records)) has not run. It is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule),
+since a wrong answer copies a hidden text in clear.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Piece { pub from: usize, pub to: usize, pub masked: bool }
+pub fn copied_pieces(from: usize, to: usize, masks: &[Range<usize>]) -> (pieces: Vec<Piece>)
+    ensures spec_copied(from, to, masks@, pieces@), /* and the clauses below */;
+```
+
+A mask *hides* the offsets from its start up to and without its end, so
+one that ends where it starts, or before it, hides none.
+
+**What the shell supplies** (`kyubi-ui`'s `workspace/rich_rows.rs`:
+`Block::push_shown`, which `masked_text` calls for a whole block and
+`Prepared::said` for a selected part):
+
+- `from` and `to`: byte offsets into one block's text, on character
+  boundaries and at most the text's length. The whole block is 0 and the
+  length. The core knows neither the text nor its length: a `to` past
+  the end gives a last piece past the end, which the shell cannot slice.
+  A selected part comes from gpui-base 1.0.0's text selection
+  (`TextSelectionProjection::ranges()`, read in its `text_selection.rs`
+  on 2026-12-22): one range for a block, or none, with its start before
+  its end, inside the text it was given and on character boundaries. The
+  range arrives when the block is painted, and the callback that copies
+  gets none, so a copy uses the range of the last paint, which may be
+  older than the text;
+- `masks`: the block's spoilers, `Block::spoilers`, where they are
+  masked, and none where the panel has revealed them.
+  **They must be of the text the shell slices, read together with it.**
+  The offsets of the stretch may be older: PC-1 holds for any stretch,
+  so an old one copies the wrong part and leaks nothing, while old masks
+  over a new text would leak. As `push_text` and `trim_end` build them
+  they are non-empty, rising and apart. Two never touch, since
+  `push_text` joins a stretch that runs on from the last one, so two
+  spoilers with nothing drawn between them are one mask and one
+  "(spoiler)". The contract relies on none of this.
+
+For a piece that is not `masked` the shell copies the text at its
+offsets, and for one that is it writes "(spoiler)".
+
+**Properties**, for any `from`, `to` and masks unless one says
+otherwise. PC-1 matters most.
+
+- PC-1. No leak. A text piece holds no offset that any mask hides,
+  however the masks are ordered and whether or not they overlap. Second
+  statement: the literal clause that a text piece ends before each mask
+  or starts after it.
+- PC-2. No text withheld. A masked piece holds only offsets that a mask
+  hides. Second statement: the literal clause on each offset.
+- PC-3. Whole and once. Every offset of the stretch is in exactly one
+  piece, the pieces hold no other offset, none is empty, and they stand
+  in the text's order. Second statement: the literal clauses (an offset
+  is in the stretch exactly when it is in a piece; each piece ends
+  before every later one starts), where `spec_copied` chains the pieces'
+  ends.
+- PC-4. One piece for each spoiler. Where no two masks that hide
+  something overlap, touching ones included, the masked pieces are
+  exactly the parts of the masks that the stretch takes in, one a mask.
+  Second statement: `lemma_pc4_one_piece_for_each_mask`, itself a
+  relation of masks to pieces that `spec_copied` does not speak of.
+- PC-5. Cuts. A copy is cut where text and mask meet and where a mask
+  that hides something starts, and nowhere else. Second statement: the
+  literal clauses (no text piece follows a text piece; a masked piece
+  right after a masked one starts where a mask does; a mask that starts
+  inside the stretch starts a piece).
+- PC-6. Where a piece can end. Each piece starts and ends at `from`, at
+  `to`, or at the start or the end of a mask that hides something. So
+  where all of these are character boundaries every piece can be sliced
+  out of the text. Second statement:
+  `lemma_pc6_pieces_end_on_boundaries`, for any property of offsets.
+- PC-7. Nothing, and text alone. There is no piece exactly when
+  `from >= to`, and exactly one, a text piece of the whole stretch, when
+  it holds something and no mask touches it. Second statement: the
+  literal clauses.
+- PC-8. The list of masks. Their order, repeats, and masks that hide
+  nothing change no answer. Second statement:
+  `lemma_pc8_how_masks_are_listed_is_no_matter`, itself a relation.
+- PC-9. Totality and one answer. The function has no precondition and
+  never panics, and the contract allows exactly one answer. Second
+  statement: the signature and `lemma_pc9_the_answer_is_the_only_one`.
+
+`lemma_pc_spoilers_in_values` (14 stretches, over masks as the shell has
+them) and `lemma_pc_other_masks_in_values` (10, over masks it never has)
+write answers out for PC-1 to PC-5, PC-7 and PC-8.
+
+*Determinacy.* The literal clauses alone fix the answer, without
+`spec_copied`. A stub that gives no piece fails PC-7; one text piece
+fails PC-1; one masked piece fails PC-2; leaving the spoilers out fails
+PC-3.
+
+**Readings chosen**, where D207 is silent:
+
+- **A stretch that ends before it starts holds nothing.** It is not
+  turned round: the shell orders the two ends of a drag, over blocks and
+  messages, before it asks.
+- **An empty stretch inside a spoiler copies nothing**, and not
+  "(spoiler)": the drag took in no part of it.
+- **A masked piece gives the part taken in**, not the whole spoiler's
+  offsets, so that the pieces hold the stretch and nothing else.
+- **Masks that touch are two spoilers**, and give two pieces.
+- **Masks that overlap** are not in the design, and the shell has none.
+  What any of them hides stays hidden, and a new piece starts where a
+  mask starts, so two that overlap give two pieces and two that start
+  together give one.
+- **A mask that ends before it starts hides nothing**, as Rust's `Range`
+  has it. `push_text` makes none.
+
+**The audit's findings.** Two weak and one in doubt, all about what the
+shell is left with:
+
+- *Whether a spoiler is revealed is not an input.* Kept so: a wrong
+  boolean is as easy to pass as a wrong list. The shell reads the masks
+  in one place, `Prepared`'s, for the row's label and for the copy, and
+  a view test copies a masked spoiler and a revealed one.
+- *The assumption about the library named another function, and said the
+  offsets must be new where the masks must.* The text above is the
+  corrected one.
+- *Masks that touch or nest give two pieces where the whole message's
+  copy gives one.* Kept: the shell has neither, and nothing leaks either
+  way.
+
+**Cost.** A note for the prover, no property. `masked_text` runs for a
+row's label and its snapshot, over a body that a stranger wrote: an
+event of 64 KiB has room for about 2,000 spoilers of one letter each
+(estimated from the length of the markup). Looking through all masks for
+each piece would take millions of steps for such a block, where today's
+loop takes one pass. The body should take one pass over masks that are
+rising and apart, and may be slower for others. As proved, it lists the
+masks that hide something in the order of their starts and makes the
+pieces in one pass over that list, up to the first mask that starts at
+`to` or after it. Each mask is put in its place from the list's end, so
+masks that rise take one step each, whether or not they overlap, and
+masks in the opposite order a number of steps that grows with the square
+of their number. Read off the code, not measured. The list is a copy of
+the block's masks, whichever part of the block is asked for.
+
+**Not proved.** That the shell passes the block's spoilers when they are
+masked, offsets of the same text, and no more than the text's length;
+that it writes "(spoiler)" for a masked piece; the space around a pill's
+name, which `push_said` leaves out; the line each block and message
+starts.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 99. Kept sends
 
 **Purpose.** When a request fails with an error it calls recoverable,
@@ -23737,9 +23924,12 @@ delay is `spec_failure_delay` (SY-2, SY-10).
    when it comes to make the switch and asks `switch_due` with it. On
    `true` it calls `client.send_queue().set_enabled(true)` on the
    account's own `Client` and waits for it to finish. On `false` it
-   drops the switch and remembers nothing of it. It never calls
-   `set_enabled(false)`.
-6. At shutdown the loop ends and drops the timer.
+   drops the switch and remembers nothing of it. Until the account's
+   room list is complete once in the run (D110's signal), it does not
+   come to a switch: it keeps that one was asked for, and comes to it at
+   that signal.
+6. At shutdown the loop ends and drops the timer, and the actor calls
+   `set_enabled(false)`, which it never calls before.
 
 **Properties to prove** (proposed, D320).
 
@@ -24128,14 +24318,15 @@ island lands.
 | The log table's order, and whether a value holds a secret | `kyubi-ui`, `kyubi` | Built 2026-12-21 by neither Verus role ([D77](architecture.md#decision-records)), from D155, ui-and-keyboard.md and the prose of LO-1 to LO-8, LR-12 and LR-13, without reading the specification functions. In `kyubi-ui`'s `log_order_tests.rs`: four records whose order under each column is written out, both ways (LO-2 to LO-5); every press and step from every sort (LO-7); random rows, some of one number, with short texts of few bytes, against the standard library's stable sort and its order of byte strings (LO-1 to LO-6). In `kyubi`'s `logs/holds_secret_tests.rs`: values read off the design, and all 41,370 values of one to four pieces (both spellings, near misses, and the identifiers whose spans swallow a credential) against a search written with the standard library (LR-13) |
 | Palette expansion | `kyubi-ui` | Built 2026-12-20 in `tests/core/identity_colours.rs`, by neither Verus role (D77): PX-2's cases, and the growth of `kyubi-light`'s anchors and of 12 random themes held to PX-3 to PX-6 in floating-point OKLab and WCAG's ratio (the anchors first, the grid, the least chroma, each surface's floor, the gap within 0.002); `theme.rs` holds every grown colour of both built-in themes to 4.5:1 on eight backgrounds. Open in [TODO.md](../TODO.md) ("Property tests of identity colours"): the fixed-point OKLab against the formula over the grid, and the expansion against a floating-point reimplementation of the mockup's `derivedPalette` |
 | Identifier escapes | `kyubi-ui` | Not built: `escape_identifier` is called by `workspace::id_draw`; its spec was restated for [D130](architecture.md#decision-records) and frozen again on 2026-12-21, and is not proved. Its test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identifier escapes' property test"), for neither Verus role ([D77](architecture.md#decision-records)): every code point at the edges (`0x00`, `0x1F`, `0x20`, `0x7E`, `0x7F`, `0x80`, `0xFF`, `0x7FF`, `0x800`, `0xFFFF`, `0x10000`, `0xFFFFF`, `0x100000`, `0x10FFFF`) alone and between printable ASCII, and random identifiers mixing ASCII, controls and other scripts, against a reference written with the standard library from the sentences of D124 and D130: runs split by `c == ' ' || c.is_ascii_graphic()`, each other character as `format!("U+{:04X}", c as u32)`; the drawn texts all printable ASCII, the originals joined back into the identifier, and each escape read back by `u32::from_str_radix` and `char::from_u32`; the design's `#rооm` example |
-| Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |
+| Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21); `Noto` and `Blobmoji` (D212) are specified, frozen and proved (2026-12-22). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |
 | Settings search | `kyubi-ui` | Not built: `settings_listed` and `nearest_scope` are proved (2026-12-21). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The settings search's property test"), for neither Verus role ([D77](architecture.md#decision-records)): random queries of plain words and `@` words, parted by spaces and tabs, over random settings with small alphabets, against a reference written from D150 with the standard library (`split`, `str::contains`, `str::starts_with`); D150's tags typed one character at a time; and every list of up to five scopes with every edited place, one past the end included, against D150's sentence on the nearest scope that may hold a setting |
 | The log table's order | `kyubi-ui` | Planned, by neither Verus role ([D77](architecture.md#decision-records)): `log_order_tests.rs`, written from D155 and ui-and-keyboard.md's table of columns without reading the specification functions, against the standard library's stable sort: every column both ways, records of no account and of an empty one, equal texts, prefixes, text outside ASCII, equal sequence numbers; and the presses and steps from every sort. An open item of [TODO.md](../TODO.md) ("The second checks of the log table's order and of LR-13") |
 | Docks and the centre's edits | `kyubi-ui` | Built 2026-12-21 in `workspace/sidebar_tests.rs`, by neither Verus role (D77), from D160's text: over 1,000 random runs of the shell's edits, each group's answer against the region whose tree it is found in, through a `match` with no wildcard, and a split and an ID that names nothing any more run; `workspace/context_menu_tests.rs` holds what the shell does with the answer, each action D160 lists in the bottom dock and in the navigator's, and what still works in a dock |
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
-| Kept sends | `kyubi-matrix` | Not built: `kyubi-core::send_queue` is specified (amended after its audit) and verified (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D320 without reading `send_queue`'s specification functions: every report, built through a `match` with no wildcard, at counts 0 to 40 and `u32::MAX`, with a timer pending and with none, with and without a seed, against a table of D107's windows written out in seconds; `switches_on` over every pair of states and `switch_due` over every state, through a `match` with no wildcard; six rooms that fail together, which start one timer and count once; and random runs of failures, reports, missed reports, steps, timers and switches made some steps after they were asked for, through the three functions, against a simulated queue that asks at the end of each run whether what is kept still goes out and that nothing went out in a state other than `Syncing` and `Error`. In `kyubi-e2e`: a message sent while the network is cut goes out once after it is back (B39), and one refused with a server error while sync runs goes out without a step of the state |
+| Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
+| Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
