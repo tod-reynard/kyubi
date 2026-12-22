@@ -367,7 +367,10 @@ Whonix is detected, `network.require_tor = true` becomes one of the
 [derived policy values](configuration.md#derived-policy-values), which
 `kyubi-core` computes in memory and no file holds. A policy value pins
 the result, so no settings file can turn it off, and the settings UI
-shows it as managed.
+shows it as managed. A settings file that cannot be read when kyubi
+starts counts as holding `true`, since it may have
+([D147](architecture.md#decision-records), proposed): the accounts under
+it stay offline unless they use Tor, until the file is repaired.
 
 *Built, 2026-12-16, read when kyubi starts.* The executable resolves the
 setting, derived value included, for each account in its own context and
@@ -3543,7 +3546,9 @@ the call stays in `kyubi-ui`, which holds the window.
 
 *Built on Windows, 2026-12-01 (M4).* `privacy.screen_capture.exclude` is
 registered with `max_scope = "profile"` and the default `cfg!(windows)`.
-The workspace resolves it for the window's profile (`Context::Window`,
+Its safe value is `true` (2026-12-22), which stands in for one that
+cannot be read ([D147](architecture.md#decision-records), proposed). The
+workspace resolves it for the window's profile (`Context::Window`,
 `default` until windows choose a profile) when the window opens and
 after every settings write, and `kyubi_ui::capture::apply` sets
 `WDA_EXCLUDEFROMCAPTURE` or `WDA_NONE`. A failed read keeps the window
@@ -3694,6 +3699,13 @@ refused copy is not tried again. What each platform can tell (gpui-pre
 
 The macOS and Linux rows rest on reading the sources; no copy there has
 been made to fail.
+
+*Copies automation asks for, built 2026-12-22
+([D156](architecture.md#decision-records)).* While input of the
+automation endpoint runs in a session that is not a fixture one, every
+copy is refused, plain or secret, and a text field's copy and cut with
+them (`kyubi_ui::clipboard::withhold`). A secret copied before is still
+cleared on time.
 
 ## Defaults
 

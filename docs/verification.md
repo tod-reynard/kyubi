@@ -102,6 +102,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [74. Interface zoom](#74-interface-zoom)
   - [82. Image previews](#82-image-previews)
   - [78. Row readers](#78-row-readers)
+  - [86. Copied text](#86-copied-text)
   - [101. Quiet and its reasons](#101-quiet-and-its-reasons)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -127,7 +128,7 @@ attempt, successful or not, is recorded in
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-57 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18) |
-| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
+| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-24 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)); a security-ordered setting that could not be read in a layer, or in a lost base profile, never resolves to a less safe value than it would have, whatever was lost (SR-23, SR-24, [D147](architecture.md#decision-records), proved 2026-12-22) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-13 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell, which waits on [Q261](open-questions.md#for-the-user); `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role) |
@@ -174,7 +175,7 @@ attempt, successful or not, is recorded in
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
 | 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
-| 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21 |
+| 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21; `Noto` and `Blobmoji` added to the settings and faces ([D212](architecture.md#decision-records)), specified, audited and verified 2026-12-22 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 61 | Docks and the centre's edits | `kyubi-core::layout` | DK-1 to DK-5 | An edit meant for the centre's tab groups runs on no tab group of a dock, and the answer names the dock; on a group of the centre, and on an ID that names no live tab group, the layout's own rules decide ([D160](architecture.md#decision-records)); specified and verified 2026-12-21 |
@@ -182,6 +183,7 @@ attempt, successful or not, is recorded in
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
+| 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a muted room or account is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
 
 Components 8 to 39 are decisions that
@@ -446,7 +448,7 @@ existing one:
 | What a save of a workspace keeps and leaves out, and the description it is written as | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-53 to LT-55 | [ui-and-keyboard.md](ui-and-keyboard.md#persistence), [D8, D15, D17](architecture.md#decision-records) |
 | Where a panel lands that the app opens without the user's action, and that focus stays where it is | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-47 and LT-52 | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
-| The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
+| The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes`; what stands in for a layer, a key or a base profile that could not be read | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-24 | [configuration.md](configuration.md#properties-verificationmd-proves) |
 | Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption or refusal and the pool's, which of an account's own rows its own client is asked about again when it receives keys, which answer of the account's own client a row keeps, when the account's own client may be read again, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses; whether the room's `key_pool.confirm` leaves the asking on; which sight of an undecryptable row fetches its key from the account's backup, and again after a fetch that found nothing | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-45 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
 | Whether a feature module's gate is open for a context, at which server tier, for which reason, and which identifiers the module then uses | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice, and when the window asks for one; whether a read receipt is public and which typing notice is ended and turned on, from what reading their settings gave | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
@@ -490,6 +492,7 @@ existing one:
 | Which grapheme clusters of a text are drawn as emoji, which face each takes from `appearance.emoji` and the platform, and the runs they are drawn in | [50. Emoji presentation](#50-emoji-presentation) | [D133](architecture.md#decision-records) |
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
+| Which parts of a selected stretch of a message's text are copied as text, and which as "(spoiler)" | [86. Copied text](#86-copied-text) | [D207](architecture.md#decision-records) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
@@ -3689,12 +3692,12 @@ functions encode rules that configuration.md owns:
 - `locked(stack, key)`: some policy layer defines the key with a value
   `permitted` accepts.
 
-**Properties to prove.** The IDs map onto the sixteen properties
+**Properties to prove.** The IDs map onto the eighteen properties
 [configuration.md](configuration.md#properties-verificationmd-proves)
 lists. SR-1 to SR-7 are its 1 to 7, SR-8 is its 11, SR-9 its 9, SR-11
 its 8, SR-12 its 10, SR-13 its 16, SR-15 to SR-17 its 12 to 14, and
-SR-21 its 15. SR-14 and SR-18 to SR-20 cover the other decisions that
-document places in `kyubi-core`.
+SR-21 its 15, and SR-23 and SR-24 its 17 and 18. SR-14 and SR-18 to
+SR-20 cover the other decisions that document places in `kyubi-core`.
 
 - SR-0. `LayerStack::new` returns `Ok` exactly when no two layers share
   `(scope, depth, condition, source)`, no layer defines a key twice, and
@@ -3920,6 +3923,35 @@ document places in `kyubi-core`.
   `meta.session` says. Being session scope, it outranks every file scope
   and never a policy layer, so SR-4 holds unchanged: a policy lock beats
   the command line.
+- SR-23. What could not be read is never less safe
+  ([D147](architecture.md#decision-records), configuration.md's 17;
+  proved 2026-12-22). `unread_value(meta, key)` is the value the layer
+  at `key` counts as holding for a setting that could not be read there:
+  the safe value of a boolean order, the first variant of an
+  enumeration, the empty set of a `subset` order. It is `None` exactly
+  when the setting has no safety order, its order is `lower`, `higher`
+  or `superset`, or the layer may not set the setting to that value
+  (SR-14), and in the last case it may set it to no value of its shape,
+  so nothing was lost. A stack in which the layer holds that value
+  resolves the setting to a value at least as safe as the same stack
+  with any other value in that layer, or none; and, when the layer
+  applies in the context, as the same stack with any other layers up to
+  that place. This holds for `replace` and `tighten-only`, trusted and
+  untrusted layers, and policy layers at the place or after it. No other
+  key's result changes, nor that of a setting without a safety order.
+- SR-24. A lost base profile ([D147](architecture.md#decision-records),
+  configuration.md's 18; proved 2026-12-22).
+  `base_unread(profiles, active, unread)` says whether a layer below the
+  root of the active profile's chain could not be read: exactly when the
+  root is not `default` and either its `extends` could not be read (its
+  name is in `unread`) or it names a base that is not in the chain,
+  because that base does not exist or would be the ninth profile. A
+  stand-in at the root (SR-23) with every profile of the chain one place
+  up resolves each setting it holds to a value at least as safe as the
+  chain with the base, and any bases of its own, in place of it. The
+  stand-in applies after every `default` and `application` layer and
+  before every profile of the chain, and moving the chain up keeps the
+  order of every two layers (SR-7).
 
 Readings fixed by proof (2026-12-01, ledger entry "Settings resolver",
 which proves SR-0 to SR-9 and SR-11 to SR-22 in `kyubi-core::settings`;
@@ -4082,6 +4114,98 @@ setting whose values are not sets, as the earlier plain-equality rule in
 `lemma_sr17_conflict_exactly_when_both_sides_changed`
 (`settings/sync.rs`).
 
+**What could not be read (SR-23, SR-24).** Specified on 2026-12-22 by
+the verus-specifier (ledger entry "Settings resolver (what could not be
+read)"), in `settings/unread.rs` and `settings/profile.rs`, audited and
+proved the same day. *Sketch (as frozen):*
+
+```rust
+pub fn unread_value(meta: &SettingMeta, key: &LayerKey) -> (value: Option<Value>)
+    ensures /* value's model == spec_unread_value(meta@, *key), and by type in values */;
+pub fn base_unread(profiles: &[ProfileDecl], active: &str, unread: &[String]) -> (lost: bool)
+    ensures lost == spec_base_unread(profiles_model(profiles@), active@, names_model(unread@)), /* and in literal terms */;
+```
+
+*Second statements.* SR-23's value: `unread_value`'s clauses for each
+order and each answer of `permits`, and as a relation
+`lemma_sr23_the_value_is_the_safest` (at least as safe as every value)
+and `lemma_sr23_no_value_loses_nothing`. Its effect on the result is
+relational and names no rule of its own:
+`lemma_sr23_a_lost_value_never_loosens` (one layer differs),
+`lemma_sr23_whatever_came_before_never_loosens` (everything up to the
+layer differs), `lemma_sr23_a_stack_is_never_less_safe` (the same for
+two lists of layers given to `LayerStack::new`) and
+`lemma_sr23_other_settings_stay`, with the worked cases
+`lemma_sr23_require_tor_in_values`, `lemma_sr23_autoload_in_values` and
+`lemma_sr23_an_allow_list_in_values`. SR-24: `base_unread`'s second
+clause, which does not name the reasons for a cut,
+`lemma_sr24_lost_bases_in_values`,
+`lemma_sr24_a_lost_base_never_loosens` and
+`lemma_sr24_the_place_of_the_base`.
+
+*What the caller must do* (`kyubi-settings`' store, `table_layers`,
+`profile_chain` and `stack`; written after the proof). No contract can
+check these:
+
+- It adds the value as the layer's one entry for the key. A key given
+  twice has neither of its values beside it, or `LayerStack::new`
+  answers `RepeatedKey`.
+- It gives a stand-in to every lost layer the context builds. A lost
+  account file therefore has them in the context's room table and in the
+  table of each space of its chain as well as at its top level. The top
+  level alone would do only while no layer from elsewhere stands between
+  them and `nonempty_scopes` stays on `subset` settings, and D146's
+  sealed values end the first: a sealed `true` of a space, read above
+  the account's stand-in, would win over the lost room table's `false`
+  (the audit, finding 4).
+- When `base_unread` answers yes, it adds one layer with the key
+  `profile`, depth 0, plain, source `File`, and gives the profiles of
+  `profile_chain` the depths 1 to 8 in place of 0 to 7. Without the move
+  the stack is refused (`DuplicateLayer`) wherever the root holds plain
+  values, not resolved wrongly. SR-16's bound of 8 is on the chain,
+  which does not change; the order of layers (SR-7) takes every `u8`
+  depth and a profile's trust does not read it (SR-13), so a ninth place
+  breaks nothing.
+- It declares a profile whose `extends` could not be read without a
+  base, and names it in `unread`. A base declared for it would be
+  followed, the profile would not be the root, and `unread` would not be
+  read for it (the audit, finding 1: a contract that took the two facts
+  as one would not need this).
+- It marks each stand-in, and the layer of a lost base, as one that
+  could not be read, for `inspect`'s caller to show (D147, "Said, not
+  silent"): in the core it is an ordinary entry. A profile's place in a
+  report is its layer's, which the lost base moves by one, so the shell
+  names a layer by its key and not by its place in the chain (the audit,
+  finding 2).
+- An edit (SR-20) starts from the values that were read, never from
+  stand-ins, or a write would save them.
+
+*Readings chosen*, where D147 and configuration.md are silent:
+
+- An `extends` of `default` that could not be read counts for nothing.
+  It is never followed (S-3), so nothing it names could have been in
+  force; the core decides it, so the shell passes the names it could not
+  read and never asks which profile is the root.
+- A profile file that could not be read at all need not be named in
+  `unread`. Its own stand-in comes after any base and holds every value
+  the base's would, so naming it changes no result, only what `inspect`
+  lists.
+- "No least value" for a bounded integer means none the core can name:
+  the bound is not in `SettingMeta`. For such an order, and for
+  `superset`, a lost value stays lost, and D147's guarantee does not
+  hold. No registered setting has one (read 2026-12-22); a registry test
+  should keep it so (`TODO.md`).
+- An order's least value that the layer may not set is not added, so
+  `inspect` never shows an ignored stand-in.
+- The guarantee is about the value. A policy stand-in also locks the
+  setting (SR-4), which the lost file might not have done.
+- `unread_value` answers for every scope, the session's and the
+  defaults' included, though only file and policy layers can be lost.
+- A `settings_parent` that could not be read is not in D147's table. It
+  loses the space layers the pin would have brought, which SR-23 covers
+  only where the table that held the pin has stand-ins:
+  [Q425](open-questions.md#for-the-user).
+
 *Unchecked sketch* of the non-interference lemma:
 
 ```rust
@@ -4101,10 +4225,11 @@ merge kind, safety order, flags) is the right choice, which is a review
 question for each `#[derive(Setting)]` and, for the tag rule, a registry
 test; that the space graph `kyubi-matrix` observed matches the
 homeserver's; that a pin in a file is what the user meant; file
-watching; display in the settings editor; reading the Tails and Whonix
-markers; the account-data I/O, AEAD encryption and key storage of
-settings sync (EX-3); and that the format adapter's re-read is compared
-with SR-20's answer.
+watching; which layers, keys and `extends` names could not be read, and
+that each gets its stand-in (SR-23, SR-24); display in the settings
+editor; reading the Tails and Whonix markers; the account-data I/O, AEAD
+encryption and key storage of settings sync (EX-3); and that the format
+adapter's re-read is compared with SR-20's answer.
 
 **Effort.** 650 to 1,050 exec lines; 2,500 to 4,800 proof lines; 5 to 7
 weeks. SR-2, SR-9, SR-11 and SR-12 are relational (two runs compared)
@@ -22138,16 +22263,21 @@ specified and frozen on 2026-12-21 by the verus-specifier, and frozen
 again the same day with the audit's answers and the rule for reaction
 keys (ledger entry "Emoji presentation"). The verus-prover proved its
 body and lemmas the same day (ledger entry "Emoji presentation,
-verified").
+verified"). On 2026-12-22 the setting and the faces gained `Noto` and
+`Blobmoji` ([D212](architecture.md#decision-records)), specified and
+frozen that day by the verus-specifier (ledger entry "Emoji
+presentation, Noto and Blobmoji"), audited, and proved by the
+verus-prover the same day (ledger entry "Emoji presentation, Noto and
+Blobmoji, verified").
 
 *Sketch (as frozen):*
 
 ```rust
 pub struct EmojiChar { pub code: u32, pub emoji: bool, pub presentation: bool, pub starts_cluster: bool }
 pub enum TextKind { Prose, ReactionKey }
-pub enum EmojiSetting { System, Twemoji, OpenMoji }
+pub enum EmojiSetting { System, Twemoji, OpenMoji, Noto, Blobmoji }
 pub struct EmojiPlatform { pub bundled_colour: bool, pub system_flags: bool }
-pub enum Face { Text, System, Twemoji, OpenMoji }
+pub enum Face { Text, System, Twemoji, OpenMoji, Noto, Blobmoji }
 pub struct Run { pub chars: usize, pub face: Face }
 pub fn emoji_runs(text: &Vec<EmojiChar>, kind: TextKind, setting: EmojiSetting, platform: EmojiPlatform) -> (runs: Vec<Run>)
     ensures spec_expand(runs@) == spec_char_faces(text@, kind, setting, platform), /* and the clauses below */;
@@ -22165,10 +22295,12 @@ versions on 2026-12-21:
   has no method for `Emoji_Presentation`, and the four `EmojiStatus`
   variants whose name begins `EmojiPresentation` are the ones its table
   documents as `Emoji_Presentation=YES`. Its data is Unicode 16.0.0
-  (`UNICODE_VERSION`); `gpui_platform_web` 0.3.0 pins it to `=0.1.3`
-  (D137), so the 17.0 emoji are read as text until gpui moves on. The
-  core does not assume the two flags agree with each other (a character
-  with `presentation` and without `emoji` is text);
+  (`UNICODE_VERSION`), and `gpui_platform_web` 0.3.0 pins it to `=0.1.3`
+  (D137), so the shell adds what is newer from a table of its own,
+  `emoji::NEWER` in `crates/kyubi-ui/src/emoji.rs`: `emoji` and
+  `presentation` are true too for the 16 characters new in Emoji 17.0
+  and 18.0. The core does not assume the two flags agree with each other
+  (a character with `presentation` and without `emoji` is text);
 - `starts_cluster` from `unicode-segmentation` 1.13.3's extended
   grapheme clusters (`graphemes(true)`): set on the first character of
   each cluster. Its data is Unicode 17.0.0, a version ahead of the
@@ -22241,11 +22373,11 @@ and gives every run whose face is not `Text` that face's family.
   and `U+1F3FF` are marks and `U+1F3FA` and `U+1F400` are not; `U+E0020`
   and `U+E007F` are and `U+E001F` and `U+E0080` are not.
 - EP-5. The face of an emoji cluster: the setting's face, except that
-  `Twemoji` and `OpenMoji` become `System` where bundled colour faces
-  are not drawn. Second statements: the literal clauses on each
-  character's face for each setting and platform, apart from
-  `spec_face`; and `lemma_ep5_faces_in_values`, the whole table of
-  `spec_face` over the three settings, the four platforms, and a flag or
+  `Twemoji`, `OpenMoji`, `Noto` and `Blobmoji` become `System` where
+  bundled colour faces are not drawn. Second statements: the literal
+  clauses on each character's face for each setting and platform, apart
+  from `spec_face`; and `lemma_ep5_faces_in_values`, the whole table of
+  `spec_face` over the five settings, the four platforms, and a flag or
   not, with a text cluster `Text` under all of them.
 - EP-6. Flags. Where the setting is `System`, an emoji cluster that is a
   flag takes `Twemoji` exactly where the platform's face has no flags
@@ -22259,7 +22391,8 @@ and gives every run whose face is not `Text` that face's family.
   an emoji cluster is `Twemoji` exactly when its first two characters
   are of either kind; the flag rows of `lemma_ep5_faces_in_values`; and
   `lemma_ep6_flags_in_values` (a pair of regional indicators under each
-  setting and platform that differ, the England tag flag, a lone
+  setting and platform that differ, `Noto` and `Blobmoji` each with
+  bundled colour faces drawn and not, the England tag flag, a lone
   regional indicator, a lone `U+1F3F4`, the pirate flag's joiner
   sequence, two flags side by side, a flag beside another emoji; and the
   ends of the ranges and the characters just outside them: `U+1F1E6` and
@@ -22320,21 +22453,26 @@ the case whose first flag is unset; the range ends of the marks, the
 tags and the regional indicators moved by one, by the clauses on marks
 and on flags and the cases at each end; the fallback to `System` left
 out, or a flag in `Twemoji` where bundled faces are not drawn, by EP-5's
-first clause and the table; a flag in `Twemoji` under `OpenMoji` or
-`Twemoji`, by EP-5's clauses, the table and the `OpenMoji` case; the
-flags test turned round, by EP-5's last clause, EP-6's clause and the
-table; a lone regional indicator or `U+1F3F4` with anything after it
-taken as a flag, by EP-6's clause and its cases; a text cluster given
-the setting's face, by EP-4's first literal clause and the table's text
-row; one run for each cluster, by EP-2; a run cut inside a cluster, by
-EP-3; the rule for keys applied to ASCII, by EP-4's first literal
-clause, the ASCII clause and `1` as a key; applied in prose, by the
-first literal clause and the bare heart as prose; applied over a
-`U+FE0E` second, or without `Emoji=Yes`, by the first literal clause,
-the heart with `U+FE0E` as a key and `é`; applied only to a key's first
-cluster, or only to a key of one cluster, by EP-8's clause and the two
-hearts as a key; the bound written `> 0x80`, by EP-8's clause and
-`U+0080`.
+first clause and the table; a flag in `Twemoji` under `OpenMoji`, `Noto`
+or `Blobmoji`, by EP-5's clauses, the table and the flags lemma's case
+of that setting; `noto` taken as the system's face, which has the same
+name on Linux, `blobmoji` drawn in `Noto`, whose name its font also
+carries, or either left without the fallback, by EP-5's clauses, the
+table and the flags lemma's cases; a flag under `System` in `Noto`
+rather than `Twemoji`, by EP-5's clause on `System`, EP-6's clause, the
+table and the flags lemma; the flags test turned round, by EP-5's last
+clause, EP-6's clause and the table; a lone regional indicator or
+`U+1F3F4` with anything after it taken as a flag, by EP-6's clause and
+its cases; a text cluster given the setting's face, by EP-4's first
+literal clause and the table's text row; one run for each cluster, by
+EP-2; a run cut inside a cluster, by EP-3; the rule for keys applied to
+ASCII, by EP-4's first literal clause, the ASCII clause and `1` as a
+key; applied in prose, by the first literal clause and the bare heart as
+prose; applied over a `U+FE0E` second, or without `Emoji=Yes`, by the
+first literal clause, the heart with `U+FE0E` as a key and `é`; applied
+only to a key's first cluster, or only to a key of one cluster, by
+EP-8's clause and the two hearts as a key; the bound written `> 0x80`,
+by EP-8's clause and `U+0080`.
 
 **Readings chosen**, where D133 is silent:
 
@@ -22359,9 +22497,19 @@ hearts as a key; the bound written `> 0x80`, by EP-8's clause and
   at the end is not checked). A text cluster that looks like a flag
   stays `Text`. The pirate and rainbow flags are joiner sequences, not
   flags, and stay in the platform's face, which has them.
-- Under `Twemoji` or `OpenMoji` with bundled colour faces drawn, a flag
-  takes the chosen face, which has the flags: only `System` has the
-  special case.
+- Under `Twemoji`, `OpenMoji`, `Noto` or `Blobmoji` with bundled colour
+  faces drawn, a flag takes the chosen face, which has the flags: only
+  `System` has the special case. D212 says so of `noto` and `blobmoji`
+  ("flags too"), also for the flags Blobmoji2 draws without their stars
+  or wheel.
+- `bundled_colour` is one fact for all four bundled faces: they are all
+  COLRv0 fonts, so a platform draws all of them in colour or none (D212
+  states the fallback for all in the same words).
+- `Noto` is the bundled face and never the platform's, also on Linux,
+  whose own emoji face is Noto Color Emoji: `System` there stays
+  `System`, and `noto` where bundled colour faces are not drawn is
+  `System`, whatever face that is.
+- `Blobmoji` names D212's Blobmoji2, by the setting's word `blobmoji`.
 - A text cluster's face is `Text`, which the shell draws in the face the
   text had ("keeps the face it had").
 - `U+FE0E` second makes any emoji cluster text, also one whose first
@@ -23492,6 +23640,167 @@ avatars overlap (EX-1).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
+### 86. Copied text
+
+**Purpose.** What is copied of a message is what is shown
+([D207](architecture.md#decision-records)): a masked spoiler is copied
+as "(spoiler)", whichever part of it was selected, and none of its text.
+Which parts of a stretch of text are copied as text and which are masked
+is a decision over offsets, so under
+[D15](architecture.md#decision-records) it is the core's, in
+`kyubi-core::copied`. Specified and frozen on 2026-12-22 by the
+verus-specifier (ledger entry "Copied text") and audited the same day
+([D89](architecture.md#decision-records)), with no WRONG and no clause
+changed; proved the same day by the verus-prover (the entry of that name
+with the outcome "verified"). The mutation pass
+([D84](architecture.md#decision-records)) has not run. It is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule),
+since a wrong answer copies a hidden text in clear.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Piece { pub from: usize, pub to: usize, pub masked: bool }
+pub fn copied_pieces(from: usize, to: usize, masks: &[Range<usize>]) -> (pieces: Vec<Piece>)
+    ensures spec_copied(from, to, masks@, pieces@), /* and the clauses below */;
+```
+
+A mask *hides* the offsets from its start up to and without its end, so
+one that ends where it starts, or before it, hides none.
+
+**What the shell supplies** (`kyubi-ui`'s `workspace/rich_rows.rs`:
+`Block::push_shown`, which `masked_text` calls for a whole block and
+`Prepared::said` for a selected part):
+
+- `from` and `to`: byte offsets into one block's text, on character
+  boundaries and at most the text's length. The whole block is 0 and the
+  length. The core knows neither the text nor its length: a `to` past
+  the end gives a last piece past the end, which the shell cannot slice.
+  A selected part comes from gpui-base 1.0.0's text selection
+  (`TextSelectionProjection::ranges()`, read in its `text_selection.rs`
+  on 2026-12-22): one range for a block, or none, with its start before
+  its end, inside the text it was given and on character boundaries. The
+  range arrives when the block is painted, and the callback that copies
+  gets none, so a copy uses the range of the last paint, which may be
+  older than the text;
+- `masks`: the block's spoilers, `Block::spoilers`, where they are
+  masked, and none where the panel has revealed them.
+  **They must be of the text the shell slices, read together with it.**
+  The offsets of the stretch may be older: PC-1 holds for any stretch,
+  so an old one copies the wrong part and leaks nothing, while old masks
+  over a new text would leak. As `push_text` and `trim_end` build them
+  they are non-empty, rising and apart. Two never touch, since
+  `push_text` joins a stretch that runs on from the last one, so two
+  spoilers with nothing drawn between them are one mask and one
+  "(spoiler)". The contract relies on none of this.
+
+For a piece that is not `masked` the shell copies the text at its
+offsets, and for one that is it writes "(spoiler)".
+
+**Properties**, for any `from`, `to` and masks unless one says
+otherwise. PC-1 matters most.
+
+- PC-1. No leak. A text piece holds no offset that any mask hides,
+  however the masks are ordered and whether or not they overlap. Second
+  statement: the literal clause that a text piece ends before each mask
+  or starts after it.
+- PC-2. No text withheld. A masked piece holds only offsets that a mask
+  hides. Second statement: the literal clause on each offset.
+- PC-3. Whole and once. Every offset of the stretch is in exactly one
+  piece, the pieces hold no other offset, none is empty, and they stand
+  in the text's order. Second statement: the literal clauses (an offset
+  is in the stretch exactly when it is in a piece; each piece ends
+  before every later one starts), where `spec_copied` chains the pieces'
+  ends.
+- PC-4. One piece for each spoiler. Where no two masks that hide
+  something overlap, touching ones included, the masked pieces are
+  exactly the parts of the masks that the stretch takes in, one a mask.
+  Second statement: `lemma_pc4_one_piece_for_each_mask`, itself a
+  relation of masks to pieces that `spec_copied` does not speak of.
+- PC-5. Cuts. A copy is cut where text and mask meet and where a mask
+  that hides something starts, and nowhere else. Second statement: the
+  literal clauses (no text piece follows a text piece; a masked piece
+  right after a masked one starts where a mask does; a mask that starts
+  inside the stretch starts a piece).
+- PC-6. Where a piece can end. Each piece starts and ends at `from`, at
+  `to`, or at the start or the end of a mask that hides something. So
+  where all of these are character boundaries every piece can be sliced
+  out of the text. Second statement:
+  `lemma_pc6_pieces_end_on_boundaries`, for any property of offsets.
+- PC-7. Nothing, and text alone. There is no piece exactly when
+  `from >= to`, and exactly one, a text piece of the whole stretch, when
+  it holds something and no mask touches it. Second statement: the
+  literal clauses.
+- PC-8. The list of masks. Their order, repeats, and masks that hide
+  nothing change no answer. Second statement:
+  `lemma_pc8_how_masks_are_listed_is_no_matter`, itself a relation.
+- PC-9. Totality and one answer. The function has no precondition and
+  never panics, and the contract allows exactly one answer. Second
+  statement: the signature and `lemma_pc9_the_answer_is_the_only_one`.
+
+`lemma_pc_spoilers_in_values` (14 stretches, over masks as the shell has
+them) and `lemma_pc_other_masks_in_values` (10, over masks it never has)
+write answers out for PC-1 to PC-5, PC-7 and PC-8.
+
+*Determinacy.* The literal clauses alone fix the answer, without
+`spec_copied`. A stub that gives no piece fails PC-7; one text piece
+fails PC-1; one masked piece fails PC-2; leaving the spoilers out fails
+PC-3.
+
+**Readings chosen**, where D207 is silent:
+
+- **A stretch that ends before it starts holds nothing.** It is not
+  turned round: the shell orders the two ends of a drag, over blocks and
+  messages, before it asks.
+- **An empty stretch inside a spoiler copies nothing**, and not
+  "(spoiler)": the drag took in no part of it.
+- **A masked piece gives the part taken in**, not the whole spoiler's
+  offsets, so that the pieces hold the stretch and nothing else.
+- **Masks that touch are two spoilers**, and give two pieces.
+- **Masks that overlap** are not in the design, and the shell has none.
+  What any of them hides stays hidden, and a new piece starts where a
+  mask starts, so two that overlap give two pieces and two that start
+  together give one.
+- **A mask that ends before it starts hides nothing**, as Rust's `Range`
+  has it. `push_text` makes none.
+
+**The audit's findings.** Two weak and one in doubt, all about what the
+shell is left with:
+
+- *Whether a spoiler is revealed is not an input.* Kept so: a wrong
+  boolean is as easy to pass as a wrong list. The shell reads the masks
+  in one place, `Prepared`'s, for the row's label and for the copy, and
+  a view test copies a masked spoiler and a revealed one.
+- *The assumption about the library named another function, and said the
+  offsets must be new where the masks must.* The text above is the
+  corrected one.
+- *Masks that touch or nest give two pieces where the whole message's
+  copy gives one.* Kept: the shell has neither, and nothing leaks either
+  way.
+
+**Cost.** A note for the prover, no property. `masked_text` runs for a
+row's label and its snapshot, over a body that a stranger wrote: an
+event of 64 KiB has room for about 2,000 spoilers of one letter each
+(estimated from the length of the markup). Looking through all masks for
+each piece would take millions of steps for such a block, where today's
+loop takes one pass. The body should take one pass over masks that are
+rising and apart, and may be slower for others. As proved, it lists the
+masks that hide something in the order of their starts and makes the
+pieces in one pass over that list, up to the first mask that starts at
+`to` or after it. Each mask is put in its place from the list's end, so
+masks that rise take one step each, whether or not they overlap, and
+masks in the opposite order a number of steps that grows with the square
+of their number. Read off the code, not measured. The list is a copy of
+the block's masks, whichever part of the block is asked for.
+
+**Not proved.** That the shell passes the block's spoilers when they are
+masked, offsets of the same text, and no more than the text's length;
+that it writes "(spoiler)" for a masked piece; the space around a pill's
+name, which `push_said` leaves out; the line each block and message
+starts.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 101. Quiet and its reasons
 
 **Purpose.** A room or an account can be muted for a while, quiet hours
@@ -23835,7 +24144,7 @@ flowchart LR
     p0["0. Plumbing<br/>pins, CI, empty trusted.rs,<br/>erasure job (Q13)"]
     lt["1. Workspace and layout tree<br/>LT-0 to LT-57"]
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
-    sr["3. Settings resolver<br/>SR-0 to SR-21"]
+    sr["3. Settings resolver<br/>SR-0 to SR-24"]
     id["4. Identifier parsers<br/>ID-1 to ID-12"]
     ks["5. Key-pool policy<br/>KS-17 to KS-40"]
     dn["6. Device names<br/>DN-1 to DN-13"]
@@ -23933,7 +24242,7 @@ island lands.
 
 | Component | Test crate | What the tests check, written independently of the spec |
 |---|---|---|
-| Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
+| Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check. For SR-23 and SR-24, not built ([TODO.md](../TODO.md)): each row of configuration.md's table of what cannot be read, against the same files made readable with every value the lost place could have held |
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`). Since 2026-12-12 (D79) the tests of `transfer_within` and the transfers of the random runs are gone with the edit, each window is made with its profile, and `open_within` is handed none. For LT-48 to LT-51 (2026-12-14, by neither Verus role): each of the four other checked edits against the table and against the plain edit on a twin, with the plain edit's refusals passed on; random runs of all five checked edits with closes, the histories and `close_account`, after each of which every window holds only its profile's accounts and keeps its profile; each checked loader over descriptions built by hand as the plain loader, and no window a checked loader gives holding a panel of another profile's account; they fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q267](open-questions.md#for-the-user) is answered: what a loader answers for a description holding such a panel, whether pruned panels, replaced regions and unused fallbacks are asked about, and the four edits' order of refusals and their answer for a context open already ([TODO.md](../TODO.md)) |
 | A background open (LT-47, LT-52) | `kyubi-ui` | Built 2026-12-13 by neither Verus role ([D77](architecture.md#decision-records)), from ui-and-keyboard.md, accounts-and-crypto.md and the answer to Q251, in `tests/layout/background.rs`: hand-drawn workspaces with the expected arrangement written out for each case of LT-47 (a tab after the active one, the centre's most recent group with focus in a dock, a zoom, a start panel out of focus replaced and a focused one refusing, an open context left as it is, one undo step); for LT-52 a workspace of each profile with rows the test writes itself; and sixty random runs of edits with a background open after each, after which focus, the focused panel, the zoom and every group's `previous_group` are what they were and the panel is where the test's own record of focus puts it. Not tested, as nothing designs it: which refusal wins when two apply, a start panel's facts, a spent counter |
 | A workspace as its description (LT-53 to LT-55) | `kyubi-ui` | Not built: `describe` is specified and proved, the shell does not call it, and its test that does not come from the specification is an open item of [TODO.md](../TODO.md), by neither Verus role |
@@ -23995,13 +24304,14 @@ island lands.
 | The log table's order, and whether a value holds a secret | `kyubi-ui`, `kyubi` | Built 2026-12-21 by neither Verus role ([D77](architecture.md#decision-records)), from D155, ui-and-keyboard.md and the prose of LO-1 to LO-8, LR-12 and LR-13, without reading the specification functions. In `kyubi-ui`'s `log_order_tests.rs`: four records whose order under each column is written out, both ways (LO-2 to LO-5); every press and step from every sort (LO-7); random rows, some of one number, with short texts of few bytes, against the standard library's stable sort and its order of byte strings (LO-1 to LO-6). In `kyubi`'s `logs/holds_secret_tests.rs`: values read off the design, and all 41,370 values of one to four pieces (both spellings, near misses, and the identifiers whose spans swallow a credential) against a search written with the standard library (LR-13) |
 | Palette expansion | `kyubi-ui` | Built 2026-12-20 in `tests/core/identity_colours.rs`, by neither Verus role (D77): PX-2's cases, and the growth of `kyubi-light`'s anchors and of 12 random themes held to PX-3 to PX-6 in floating-point OKLab and WCAG's ratio (the anchors first, the grid, the least chroma, each surface's floor, the gap within 0.002); `theme.rs` holds every grown colour of both built-in themes to 4.5:1 on eight backgrounds. Open in [TODO.md](../TODO.md) ("Property tests of identity colours"): the fixed-point OKLab against the formula over the grid, and the expansion against a floating-point reimplementation of the mockup's `derivedPalette` |
 | Identifier escapes | `kyubi-ui` | Not built: `escape_identifier` is called by `workspace::id_draw`; its spec was restated for [D130](architecture.md#decision-records) and frozen again on 2026-12-21, and is not proved. Its test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identifier escapes' property test"), for neither Verus role ([D77](architecture.md#decision-records)): every code point at the edges (`0x00`, `0x1F`, `0x20`, `0x7E`, `0x7F`, `0x80`, `0xFF`, `0x7FF`, `0x800`, `0xFFFF`, `0x10000`, `0xFFFFF`, `0x100000`, `0x10FFFF`) alone and between printable ASCII, and random identifiers mixing ASCII, controls and other scripts, against a reference written with the standard library from the sentences of D124 and D130: runs split by `c == ' ' || c.is_ascii_graphic()`, each other character as `format!("U+{:04X}", c as u32)`; the drawn texts all printable ASCII, the originals joined back into the identifier, and each escape read back by `u32::from_str_radix` and `char::from_u32`; the design's `#rооm` example |
-| Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |
+| Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21); `Noto` and `Blobmoji` (D212) are specified, frozen and proved (2026-12-22). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |
 | Settings search | `kyubi-ui` | Not built: `settings_listed` and `nearest_scope` are proved (2026-12-21). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The settings search's property test"), for neither Verus role ([D77](architecture.md#decision-records)): random queries of plain words and `@` words, parted by spaces and tabs, over random settings with small alphabets, against a reference written from D150 with the standard library (`split`, `str::contains`, `str::starts_with`); D150's tags typed one character at a time; and every list of up to five scopes with every edited place, one past the end included, against D150's sentence on the nearest scope that may hold a setting |
 | The log table's order | `kyubi-ui` | Planned, by neither Verus role ([D77](architecture.md#decision-records)): `log_order_tests.rs`, written from D155 and ui-and-keyboard.md's table of columns without reading the specification functions, against the standard library's stable sort: every column both ways, records of no account and of an empty one, equal texts, prefixes, text outside ASCII, equal sequence numbers; and the presses and steps from every sort. An open item of [TODO.md](../TODO.md) ("The second checks of the log table's order and of LR-13") |
 | Docks and the centre's edits | `kyubi-ui` | Built 2026-12-21 in `workspace/sidebar_tests.rs`, by neither Verus role (D77), from D160's text: over 1,000 random runs of the shell's edits, each group's answer against the region whose tree it is found in, through a `match` with no wildcard, and a split and an ID that names nothing any more run; `workspace/context_menu_tests.rs` holds what the shell does with the answer, each action D160 lists in the bottom dock and in the navigator's, and what still works in a dock |
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
+| Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 | Quiet and its reasons | `kyubi-ui` | Not built: `kyubi-core::quiet` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D340 to D342 without reading `quiet`'s specification functions: quiet hours at every minute of a week, for spans within a day, over midnight and of equal times, against a week of 10,080 minutes painted span by span; mutes around their ends and at the largest time; `next_end` against a sorted list; `decide_with_quiet` over every setting, mute and quiet hours on and off, against `decide_notification` and the first line of a table of reasons that holds; `room_outlook` against `decide_with_quiet` for a plain message, for every push rule state, setting and quiet, with settings and a local time that are not known; "do not disturb" as the window passes it, by its own name; `keep_outcome` over every run of three outcomes; `why_message` over every outcome and push rule; and `classify_rule` and `classify_room` over every input and, in `kyubi-matrix`, over rule sets that ruma and matrix-sdk evaluate themselves (the server's defaults, a muted room, mentions only, a muted sender, the master rule on), each list built through a `match` with no wildcard |
 
 Each trusted library specification of a verified island is exercised the

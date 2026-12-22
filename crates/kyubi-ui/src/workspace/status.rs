@@ -49,11 +49,13 @@ impl StatusLine {
         Self::new(text.into(), TextKind::Failed)
     }
 
-    /// What is said of a copy of `what`: a copy not made is a failure.
+    /// What is said of a copy of `what`: a copy not made is a failure, and
+    /// one withheld from automation a refusal.
     pub(super) fn copied(what: &str, outcome: Result<Copied, ClipboardError>) -> Self {
         let kind = match outcome {
             Ok(_) => TextKind::Said,
-            Err(_) => TextKind::Failed,
+            Err(ClipboardError::Withheld) => TextKind::Refused,
+            Err(ClipboardError::Unsupported | ClipboardError::Os) => TextKind::Failed,
         };
         Self::new(clipboard::message(what, outcome), kind)
     }

@@ -2282,8 +2282,8 @@ command, `kyubi-ctl`, that agents and scripts run to drive it
 
 ### Why actions are the automation surface
 
-Kyubi is driven entirely from the keyboard (R2). Every behaviour is a
-named GPUI action, `namespace::Name` with optional JSON arguments,
+Kyubi can be driven entirely from the keyboard (R2). Every behaviour is
+a named GPUI action, `namespace::Name` with optional JSON arguments,
 invoked by a binding, the palette or a menu
 ([glossary](architecture.md#glossary)). GPUI's action registry is
 self-describing: `all_action_names()`, `action_documentation()`,
@@ -3289,7 +3289,10 @@ path, and it is reviewed under
   ([verification.md §19](verification.md#19-data-root-and-the-automation-gate),
   AG-5 to AG-8). The OS-channel subcommands run in `kyubi-ctl`, which
   the permit cannot reach: the endpoint answers them with a flag it
-  derives from a permit for the OS tree.
+  derives from a permit for the OS tree. Since 2026-12-22 the copies
+  that `do`, `keys` and `type` set off ask the same question, since what
+  is copied can be read from the clipboard
+  ([D156](architecture.md#decision-records)).
 - **Never against real accounts.** The endpoint's start gate, the
   isolated data root, the fixture credential store and the harness
   allowlist in the core mean that a dev build under automation does not

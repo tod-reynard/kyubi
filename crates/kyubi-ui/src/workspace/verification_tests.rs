@@ -392,6 +392,49 @@ fn the_recovery_key_is_shown_once_and_never_snapshotted(cx: &mut TestAppContext)
     assert_eq!(seen(&sent), ["enable_recovery", "recover"]);
 }
 
+/// While copies are withheld from automation (D156) the recovery key's copy
+/// is refused and says why; one the user made before is still cleared on
+/// time, and by a clipboard asked for meanwhile too.
+#[gpui::test]
+fn a_withheld_recovery_key_is_refused_and_an_earlier_copy_cleared(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Seen::default(),
+        asked: Arc::default(),
+        alone: false,
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let clipboard = Rc::new(FakeClipboard::default());
+    let installed: Rc<dyn SecretClipboard> = Rc::<FakeClipboard>::clone(&clipboard);
+    cx.update(|_, cx| cx.set_global(SecretClipboardGlobal(installed)));
+    open(&workspace, cx);
+    cx.dispatch_action(verification::SetUpRecovery);
+    cx.run_until_parked();
+    cx.dispatch_action(verification::CopyRecoveryKey);
+    cx.run_until_parked();
+    assert_eq!(clipboard.copies.borrow().len(), 1);
+
+    cx.update(|_, cx| crate::clipboard::withhold(true, cx));
+    cx.dispatch_action(verification::CopyRecoveryKey);
+    cx.run_until_parked();
+    assert_eq!(clipboard.copies.borrow().len(), 1);
+    let status = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));
+    assert_eq!(
+        status.as_deref(),
+        Some("Recovery key not copied: automation may not copy from real accounts")
+    );
+    cx.update(|_, cx| {
+        let secret = crate::secret_clipboard::current(cx);
+        assert_eq!(secret.copy("a key"), Err(ClipboardError::Withheld));
+        assert_eq!(secret.clear_if_current(SecretCopy::new(1)), Ok(true));
+    });
+    assert_eq!(*clipboard.clears.borrow(), 1);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(60));
+    cx.run_until_parked();
+    assert_eq!(*clipboard.clears.borrow(), 2, "the user's copy is cleared");
+}
+
 /// `verification::VerifyDevice` asks the account's own other devices, and
 /// the flow the actor answers with is this device's own, waits for them and
 /// is selected, so the next action is on it.
