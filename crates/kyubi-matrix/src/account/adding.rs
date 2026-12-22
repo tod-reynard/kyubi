@@ -26,7 +26,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_core::add_account::{
-    Left, PageStep, Reached, left_behind, login_page, may_drop, same_user, undo,
+    BrowserMethod, Left, PageStep, Reached, browser_method, left_behind, login_page, may_drop,
+    same_user, undo,
 };
 use kyubi_core::egress::Stage;
 use kyubi_net::SocksSlots;
@@ -963,13 +964,13 @@ impl Kept {
     }
 }
 
-/// Which login through the browser an add takes.
-fn browser_kind(offered: Offered, oauth: bool) -> Result<BrowserKind, AddError> {
-    match (offered.sso, offered.oauth, oauth) {
-        (true, _, _) => Ok(BrowserKind::Sso),
-        (false, true, true) => Ok(BrowserKind::OAuth),
-        (false, true, false) => Err(AddError::NeedsOAuth),
-        (false, false, _) => Err(AddError::NoBrowserLogin),
+/// Which login through the browser an add takes (AA-11).
+fn browser_kind(offered: Offered, agreed: bool) -> Result<BrowserKind, AddError> {
+    match browser_method(offered.sso, offered.oauth, agreed) {
+        BrowserMethod::Sso => Ok(BrowserKind::Sso),
+        BrowserMethod::OAuth => Ok(BrowserKind::OAuth),
+        BrowserMethod::AskOAuth => Err(AddError::NeedsOAuth),
+        BrowserMethod::Nothing => Err(AddError::NoBrowserLogin),
     }
 }
 

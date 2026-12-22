@@ -38,6 +38,7 @@ use matrix_sdk::ruma::api::client::session::login::v3::{
 use matrix_sdk::ruma::api::client::uiaa::{
     AuthData, MatrixUserIdentifier, Password, UserIdentifier,
 };
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::store::RoomLoadSettings;
 use matrix_sdk::utils::UrlOrQuery;
@@ -152,21 +153,32 @@ pub struct Offered {
 /// Asks the server which logins through the browser it offers. The second
 /// question is asked only when the first gives none.
 ///
+/// A login counts as not offered only when the server said so: were a lost
+/// answer about single sign-on read as "none", OAuth would pass for the only
+/// one, and registering tells the server more than single sign-on does
+/// (AA-11).
+///
 /// # Errors
 ///
-/// [`LoginError::Offers`] when the server answered neither.
+/// [`LoginError::Offers`] when the server did not say.
 pub(super) async fn offered(client: &Client) -> Result<Offered, LoginError> {
-    let types = client.matrix_auth().get_login_types().await;
-    let sso = types
-        .as_ref()
-        .is_ok_and(|types| types.flows.iter().any(|f| matches!(f, LoginType::Sso(_))));
+    let sso = match client.matrix_auth().get_login_types().await {
+        Ok(types) => types.flows.iter().any(|f| matches!(f, LoginType::Sso(_))),
+        // A server that leaves every login to OAuth may not have the
+        // endpoint, which it answers with a Matrix error (Client-Server API,
+        // Common error codes: `M_UNRECOGNIZED`, 404 or 405).
+        Err(error) if matches!(error.client_api_error_kind(), Some(ErrorKind::Unrecognized)) => {
+            false
+        }
+        Err(_unknown) => return Err(LoginError::Offers),
+    };
     if sso {
         return Ok(Offered { sso, oauth: false });
     }
     match client.oauth().server_metadata().await {
         Ok(_) => Ok(Offered { sso, oauth: true }),
-        Err(e) if e.is_not_supported() || types.is_ok() => Ok(Offered { sso, oauth: false }),
-        Err(_) => Err(LoginError::Offers),
+        Err(e) if e.is_not_supported() => Ok(Offered { sso, oauth: false }),
+        Err(_unknown) => Err(LoginError::Offers),
     }
 }
 

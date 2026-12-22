@@ -23589,11 +23589,15 @@ its source at 0.20.1 on 2026-12-22:
   user IDs are in one list with an entry for every account kyubi has:
   `None` for one whose user ID cannot be read, as while it is locked
   (D96).
-- The login page's address is the homeserver's own `/login/sso/redirect`
-  endpoint, which `MatrixAuth::get_sso_login_url` builds from the
-  homeserver's URL. Its scheme is therefore the homeserver's, which NP-1
-  has accepted: `http` is a harness's homeserver, or an onion one, whose
-  account has a Tor policy (NP-2).
+- The login page's address is, for single sign-on, the homeserver's own
+  `/login/sso/redirect` endpoint, which `MatrixAuth::get_sso_login_url`
+  builds from the homeserver's URL. Its scheme is therefore the
+  homeserver's, which NP-1 has accepted: `http` is a harness's
+  homeserver, or an onion one, whose account has a Tor policy (NP-2).
+  For OAuth it is the authorization server's page, whose scheme the SDK
+  holds to `https` unless the homeserver's own is `http`; its other
+  endpoints, which kyubi itself sends requests to, pass NP-1 before the
+  first of them.
 - `other_browser_login`: whether another account on this machine has
   already logged in through a browser. Where the shell does not know, it
   says `true`, which costs the user a needless "New Identity".
@@ -23603,13 +23607,17 @@ its source at 0.20.1 on 2026-12-22:
   is not offered, and is `false` where it was not asked, which AA-11
   does not read. `sso` is `false` only where the server is known not to
   offer it: a question that failed is not a "no", or OAuth would be
-  taken for the only login offered where nobody knows that it is. The
-  shell does not hold to that yet: `login::offered` goes on to OAuth
-  when `GET /login` failed for whatever reason (read 2026-12-22).
+  taken for the only login offered where nobody knows that it is. Of a
+  failed `GET /login` only `M_UNRECOGNIZED` is a "no", the answer of a
+  server without the endpoint; any other failure ends the login
+  (`login::offered`, 2026-12-22). A server that also offers a password
+  login is no exception: the user has chosen the browser, and the
+  question tells them that a password login would not name Kyubi (D311).
 - `agreed`: whether the user agreed to OAuth for this server, after
   being told that registering tells its operator that they run Kyubi
-  (D311). Nothing is registered with the authorization server before
-  `browser_method` has answered `OAuth`.
+  (D311). The form gives it only in answer to `AskOAuth`, and drops it
+  when what was typed changes. Nothing is registered with the
+  authorization server before `browser_method` has answered `OAuth`.
 - A proxy's address, split by the URL library (EX-5): the scheme and the
   host as `Url::host_str` gives it, an IPv6 literal in its brackets. The
   library's own kind of host is not asked for: url 2.5.9 calls an IPv4

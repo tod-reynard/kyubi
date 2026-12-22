@@ -91,6 +91,15 @@ impl Server {
             })
             .mount(mock.server())
             .await;
+        // What a server answers for an endpoint it does not have.
+        Mock::given(path_regex("auth_metadata$"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "errcode": "M_UNRECOGNIZED",
+                "error": "synthetic"
+            })))
+            .with_priority(9)
+            .mount(mock.server())
+            .await;
         if lists == Lists::OAuth {
             let oauth = mock.oauth();
             oauth.mock_server_metadata().ok().mount().await;
@@ -366,6 +375,26 @@ fn a_server_without_a_browser_login_is_told() {
         let mut add = begin(&server, "", LoginBy::Browser { oauth: true });
         let refused = add.end().await.expect_err("nothing offered");
         assert_eq!(refused.failure(), AddFailure::NoBrowserLogin);
+        add.assert_no_trace();
+    });
+}
+
+/// AA-11: a server that does not say whether it has single sign-on is not
+/// taken for one that has only OAuth, though the user agreed to that.
+#[test]
+fn a_lost_answer_about_single_sign_on_leads_to_no_registration() {
+    run(async {
+        let server = Server::new(Lists::OAuth).await;
+        Mock::given(method("GET"))
+            .and(path("/_matrix/client/v3/login"))
+            .respond_with(ResponseTemplate::new(403).set_body_string("no answer"))
+            .with_priority(1)
+            .mount(server.mock.server())
+            .await;
+        let mut add = begin(&server, "", LoginBy::Browser { oauth: true });
+        let refused = add.end().await.expect_err("not known");
+        assert_eq!(refused.failure(), AddFailure::Login);
+        assert_eq!(server.bodies("/oauth2/registration").await.len(), 0);
         add.assert_no_trace();
     });
 }
