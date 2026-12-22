@@ -581,7 +581,7 @@ def test_records() -> None:
 
     def merged(ours: str, theirs: str) -> str:
         try:
-            return merge_records.merge(ours.encode(), base.encode(), theirs.encode()).decode()
+            return merge_records.merge("docs/bug-ledger.md", ours.encode(), base.encode(), theirs.encode()).decode()
         except merge_records.Unsettled as why:
             return f"unsettled: {why}"
 
@@ -624,6 +624,76 @@ def test_records() -> None:
             status, box.git("show", "origin/master:docs/bug-ledger.md")), (0, merged(ours, theirs).strip()))
         expect("and holds both sides' other files", box.git("ls-tree", "--name-only", "origin/master").split(),
                ["a", "b", "c", "docs"])
+
+
+def test_additions() -> None:
+    """Additions both sides made to a list, a table, a sentence or code, and
+    what stays a conflict (D223)."""
+    real, merge_records.tidy = merge_records.tidy, lambda data, _kind: data
+
+    def merged(path: str, base: str, ours: str, theirs: str) -> str:
+        """The same from both sides, apart from the order of what has none."""
+        try:
+            return merge_records.merge(path, *(side.encode() for side in (ours, base, theirs))).decode()
+        except merge_records.Unsettled:
+            return "unsettled"
+
+    record, lists, code = "docs/verification.md", "docs/implementation/verus.md", "crates/a/src/lib.rs"
+    top, end = "# Title\n\n", "\nEnd.\n"
+    try:
+        table = top + "| 1 | One |\n"
+        expect("rows both sides added stand by their numbers",
+               merged(record, table + end, table + "| 3 | Three |\n" + end, table + "| 2 | Two |\n" + end),
+               table + "| 2 | Two |\n| 3 | Three |\n" + end)
+        expect("one number for two rows is a conflict",
+               merged(record, table + end, table + "| 2 | Two |\n" + end, table + "| 2 | II |\n" + end), "unsettled")
+        contents = top + "  - [1. One](#1-one)\n"
+        expect("and so do items of a list of contents",
+               merged(record, contents + end, contents + "  - [3. C](#3-c)\n" + end, contents + "  - [2. B](#2-b)\n" + end),
+               contents + "  - [2. B](#2-b)\n  - [3. C](#3-c)\n" + end)
+        expect("both sides' words in one row are kept",
+               merged(record, table.replace("One", "One of a") + end, table.replace("One", "One of a, b") + end,
+                      table.replace("One", "The One of a") + end),
+               table.replace("One", "The One of a, b") + end)
+        expect("a row whose words one side took out is a conflict",
+               merged(record, table + end, table.replace("One", "Uno") + end, table.replace("One", "One, a") + end),
+               "unsettled")
+
+        def sentence(items: str) -> str:
+            return f"{top}The list: {items}. More follows.\n{end}"
+
+        for label, base, ours, theirs, want in (
+                ("with commas", "a (x), b (y)", "a (x), b (y), c (z)", "a (x), b (y), d (w)", "a (x), b (y), c (z), d (w)"),
+                ("with an and", "a (x) and b (y)", "a (x), b (y) and c (z)", "a (x), b (y) and d (w)",
+                 "a (x), b (y), c (z) and d (w)"),
+                ("grown by two and by one", "a (x) and b (y)", "a (x), b (y), c (z) and e (v and u)",
+                 "a (x), b (y) and d (w)", "a (x), b (y), c (z), e (v and u) and d (w)")):
+            expect(f"a sentence's list {label} gets both sides' items",
+                   merged(lists, sentence(base), sentence(ours), sentence(theirs)), sentence(want))
+        expect("a sentence one side reworded is a conflict",
+               merged(lists, sentence("a, b"), sentence("a, c"), sentence("a, b, d")), "unsettled")
+        expect("so is one in any other document",
+               merged("docs/tor.md", sentence("a"), sentence("a, c"), sentence("a, d")), "unsettled")
+
+        lib = "mod a;\n\nfn f() {}\n"
+        expect("declarations both sides added are both kept",
+               merged(code, lib, lib.replace("mod a;\n", "mod a;\nmod b;\n"), lib.replace("mod a;\n", "mod a;\nmod c;\n")),
+               lib.replace("mod a;\n", "mod a;\nmod b;\nmod c;\n"))
+        use = "use a::{B, C};\n"
+        expect("and so are names both sides import",
+               "".join(merged(code, use, use.replace("C", "C, D"), use.replace("C", "C, E")).split()), "usea::{B,C,D,E};")
+        expect("code both sides changed is a conflict",
+               merged(code, "    f(1);\n", "    f(1, 2);\n", "    f(1, 3);\n"), "unsettled")
+        expect("and so is code one side took out",
+               merged(code, "    f(1);\n", "", "    f(1, 3);\n"), "unsettled")
+        call = "    f(a, b);\n"
+        expect("a call is no import", merged(code, call, call.replace("b", "b, c"), call.replace("b", "b, d")), "unsettled")
+        note = "//! The core. It holds a.\nfn f() {}\n"
+        expect("a comment gets both sides' sentences",
+               merged(code, note, note.replace("a.", "a. For b: c."), note.replace("a.", "a. For d: e.")),
+               note.replace("a.", "a. For b: c. For d: e."))
+    finally:
+        merge_records.tidy = real
 
 
 def test_install() -> None:
@@ -844,7 +914,7 @@ def test_local_master() -> None:
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
 TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_batch_of_others, test_leases, test_last_day,
-                                   test_install, test_urls)] + [(test, False) for test in BOTH]
+                                   test_additions, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:

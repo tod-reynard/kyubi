@@ -5966,6 +5966,37 @@ Rejected: optimizing every dependency. The slowest test ran 3.7 times
 faster instead of 2.6, but a build without a cache took 19 minutes
 instead of 7 on the same machine, with other tests running beside it.
 
+### D223. Additions to lists, tables and Rust code merge too (accepted)
+
+[D221](#decision-records) merges whole entries that two features added
+to the records, and still does. But every feature with a new verified
+component also adds its name to the same sentences and tables, so on the
+evening of 2026-12-22 no two of the six that waited could share a run
+(D220). `scripts/merge_records.py` therefore also settles:
+
+- rows both sides added to a table of the records and items they added
+  to a list there, by their numbers;
+- words both sides added to a sentence or a table's row, in
+  `implementation/verus.md`, `ui-and-keyboard.md`, the tables of the
+  records and the comments of Rust code, if neither took a word out;
+- lines both sides added to Rust code where the base has none, and names
+  both added to one import. Each addition stands without the other, so
+  one after the other does too; `rustfmt` puts them in order, also where
+  git saw no conflict, and CI compiles and tests the result like any
+  landing.
+
+A number both sides took, code or words either side changed or took out,
+and every other file stay conflicts. Up to three of those six merge
+together now; what keeps the others apart is code and prose that two of
+them changed. That two features merge does not say that they compile
+together: of the ten that waited, two pairs did not, since one side
+matched on every case of an `enum` to which the other had added one. CI
+finds that, at the cost of a run.
+
+Rejected: compiling each batch before it goes to CI. It would find those
+clashes sooner, but nothing compiles on the user's machine (D93), and a
+cloud session without a warm build can take as long as CI does to fail.
+
 ### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
 
 Until 2026-12-22 the window listed an invitation as a room like any

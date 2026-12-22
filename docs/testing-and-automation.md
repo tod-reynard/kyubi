@@ -3828,7 +3828,7 @@ them, so do not start many together.
 ### CI as the gate
 
 **Decided**
-([D93, D103, D142, D220, D221](architecture.md#decision-records),
+([D93, D103, D142, D220, D221, D223](architecture.md#decision-records),
 2026-12-17 to 2026-12-22, superseding D76 of 2026-12-12 and D72 of
 2026-12-06). Whatever commit `origin/master` is moved to passed `gate`
 as that same commit. A commit below it that landed in the same run was
@@ -3851,12 +3851,12 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    changes to tracked files. It then merges HEAD into the latest
    `origin/master` with `git merge-tree` and makes one commit of the
    result, in the object database alone: the landing worktree and its
-   branch stay as they are. Entries both sides added to TODO.md and the
-   ledgers are merged ([D221](architecture.md#decision-records)). Any
-   other conflict, or a dirty or diverged local `master`, ends it here.
-   The landing is announced as a request, the branch `land/<branch>`: a
-   commit on HEAD with the landing's message and no files, so that no
-   workflow runs for it.
+   branch stay as they are. What both sides only added is merged
+   ([D221, D223](architecture.md#decision-records)). Any other conflict,
+   or a dirty or diverged local `master`, ends it here. The landing is
+   announced as a request, the branch `land/<branch>`: a commit on HEAD
+   with the landing's message and no files, so that no workflow runs for
+   it.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
    request that waits and merges, the oldest first, six features at most
