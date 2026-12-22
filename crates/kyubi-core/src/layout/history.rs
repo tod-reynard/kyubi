@@ -498,8 +498,22 @@ impl Layout {
             // The list is bounded (WF-17).
             r@.len() <= super::JUMPS_MAX,
     {
-        let _ = self.jump_at;
-        Vec::new()
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut contexts: Vec<super::ContextKey> = Vec::with_capacity(self.jumps.len());
+        let mut at: usize = 0;
+        while at < self.jumps.len()
+            invariant
+                at <= self.jumps@.len(),
+                contexts@.len() == at,
+                forall|i: int| 0 <= i < at ==> #[trigger] contexts@[i] == self.jumps@[i].context,
+            decreases self.jumps@.len() - at,
+        {
+            contexts.push(get(&self.jumps, at).context);
+            at += 1;
+        }
+        contexts
     }
 }
 

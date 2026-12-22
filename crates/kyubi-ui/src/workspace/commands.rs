@@ -21,6 +21,7 @@ use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use super::Workspace;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
+use super::switcher::Places;
 use super::zoom::held_by;
 use crate::accounts::Text;
 use crate::actions::{self, RegionArg, Towards, appearance};
@@ -86,6 +87,11 @@ impl Workspace {
             mode: self.mode,
             query: query.map(str::to_owned),
             listing,
+            places: if listing == Listing::Places {
+                self.places()
+            } else {
+                Places::default()
+            },
             accounts,
             browsed: self.nav.account + 1,
             account_known: known.is_some(),

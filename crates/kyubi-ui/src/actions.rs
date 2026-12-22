@@ -165,6 +165,25 @@ pub mod palette {
     );
 }
 
+/// The quick switcher's actions (D370). Moving in it, going to the selected
+/// place and closing it are the palette's.
+pub mod switcher {
+    gpui::actions!(
+        switcher,
+        [
+            /// Go to a room, a space, a panel or a view by name, on any
+            /// account.
+            Open,
+            /// Open the selected room in a tab that is kept.
+            OpenTab,
+            /// Open the selected room in a new group to the right.
+            OpenRight,
+            /// Open the selected room in a new group below.
+            OpenBelow,
+        ]
+    );
+}
+
 actions!(
     app,
     [

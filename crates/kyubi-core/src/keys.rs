@@ -348,11 +348,12 @@ spec fn best_tail(query: Seq<u32>, entry: Seq<u32>, i: int, j: int, after: bool)
     }
 }
 
-/// Whether a table cell the code computed holds the value the table has.
-spec fn agrees(have: Option<u128>, want: Option<int>) -> bool {
-    match have {
-        Some(total) => want == Some(total as int),
-        None => want is None,
+/// Whether a table cell the code computed holds the value the table has:
+/// one more than the total, or 0 for no matching.
+spec fn agrees(have: u128, want: Option<int>) -> bool {
+    match want {
+        Some(total) => 0 <= total && have == total + 1,
+        None => have == 0,
     }
 }
 
@@ -771,32 +772,68 @@ pub fn which_key(
 }
 
 /// A row of the table with no matching in it.
-fn empty_row(len: usize) -> (row: Vec<Option<u128>>)
+fn empty_row(len: usize) -> (row: Vec<u128>)
     ensures
         row@.len() == len,
-        forall|k: int| 0 <= k < len ==> (#[trigger] row@[k]) is None,
+        forall|k: int| 0 <= k < len ==> (#[trigger] row@[k]) == 0,
 {
-    let mut row: Vec<Option<u128>> = Vec::new();
+    let mut row: Vec<u128> = Vec::with_capacity(len);
     let mut filled: usize = 0;
     while filled < len
         invariant
             filled <= len,
             row@.len() == filled,
-            forall|k: int| 0 <= k < filled ==> (#[trigger] row@[k]) is None,
+            forall|k: int| 0 <= k < filled ==> (#[trigger] row@[k]) == 0,
         decreases len - filled,
     {
-        row.push(None);
+        row.push(0);
         filled += 1;
     }
     row
 }
 
+/// Decides whether `query` is a subsequence of `entry` in one pass: each code
+/// point of the query is matched at the first position left that holds it.
+fn is_found(query: &[u32], entry: &[u32]) -> (found: bool)
+    ensures
+        found == is_subsequence(query@, entry@),
+{
+    proof {
+        lemma_score_is_best_tail(query@, entry@);
+    }
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i < query.len() && j < entry.len()
+        invariant
+            i <= query@.len(),
+            j <= entry@.len(),
+            best_tail(query@, entry@, 0, 0, false) is Some <==> best_tail(
+                query@,
+                entry@,
+                i as int,
+                j as int,
+                false,
+            ) is Some,
+        decreases entry@.len() - j,
+    {
+        if entry[j] == query[i] {
+            proof {
+                lemma_best_tail_of_fewer(query@, entry@, i as int, j + 1);
+            }
+            i += 1;
+        }
+        j += 1;
+    }
+    i == query.len()
+}
+
 /// The best total of matching `query` as a subsequence of `entry`, or `None`
-/// when it is not one. It fills the table of `best_tail` from the last
-/// position of `entry` back to the first, keeping one row for each value of
-/// `after`. Totals are `u128`: a total is at most six points a code point, so
-/// it fits whatever the lengths are.
-fn best_total(query: &[u32], entry: &[u32]) -> (r: Option<u128>)
+/// when it is not one, which one pass over the entry tells. It fills the
+/// table of `best_tail` from the last position of `entry` back to the first,
+/// keeping one row for each value of `after`. A cell holds one more than the
+/// total, and 0 where there is no matching. Totals are `u128`: a total is at
+/// most six points a code point, so it fits whatever the lengths are.
+pub(crate) fn best_total(query: &[u32], entry: &[u32]) -> (r: Option<u128>)
     ensures
         r is Some <==> is_subsequence(query@, entry@),
         r matches Some(total) ==> total == score(query@, entry@),
@@ -808,16 +845,15 @@ fn best_total(query: &[u32], entry: &[u32]) -> (r: Option<u128>)
     if query_len == 0 {
         return Some(0);
     }
+    if !is_found(query, entry) {
+        return None;
+    }
     // `plain` and `after` hold the row for position `j`. The row for position
-    // `j - 1` is written into the two `next` vectors, which are then swapped
-    // in. Rows are read as slices and written with `push`, because the
-    // API-safety check refuses `Vec` indexing and `Vec::set`
-    // (verification-ledger.md, 2026-11-29, component 15).
+    // `j - 1` is written over it from the first cell on: a cell reads the
+    // same cell and the next one of the old row.
 
     let mut plain = empty_row(query_len);
     let mut after = empty_row(query_len);
-    let mut next_plain: Vec<Option<u128>> = Vec::new();
-    let mut next_after: Vec<Option<u128>> = Vec::new();
     let mut j: usize = entry.len();
     while j > 0
         invariant
@@ -839,52 +875,47 @@ fn best_total(query: &[u32], entry: &[u32]) -> (r: Option<u128>)
         decreases j,
     {
         j -= 1;
-        next_plain.clear();
-        next_after.clear();
-        let plain_row = plain.as_slice();
-        let after_row = after.as_slice();
+        let here = entry[j];
         let mut i: usize = 0;
         while i < query_len
             invariant
                 query_len == query@.len(),
                 j < entry@.len(),
+                here == entry@[j as int],
                 i <= query_len,
-                plain_row@.len() == query_len,
-                after_row@.len() == query_len,
-                next_plain@.len() == i,
-                next_after@.len() == i,
+                plain@.len() == query_len,
+                after@.len() == query_len,
                 forall|k: int|
-                    0 <= k < query_len ==> agrees(
-                        #[trigger] plain_row@[k],
+                    i <= k < query_len ==> agrees(
+                        #[trigger] plain@[k],
                         best_tail(query@, entry@, k, j + 1, false),
                     ),
                 forall|k: int|
-                    0 <= k < query_len ==> agrees(
-                        #[trigger] after_row@[k],
+                    i <= k < query_len ==> agrees(
+                        #[trigger] after@[k],
                         best_tail(query@, entry@, k, j + 1, true),
                     ),
                 forall|k: int|
                     0 <= k < i ==> agrees(
-                        #[trigger] next_plain@[k],
+                        #[trigger] plain@[k],
                         best_tail(query@, entry@, k, j as int, false),
                     ),
                 forall|k: int|
                     0 <= k < i ==> agrees(
-                        #[trigger] next_after@[k],
+                        #[trigger] after@[k],
                         best_tail(query@, entry@, k, j as int, true),
                     ),
             decreases query_len - i,
         {
-            let skip = plain_row[i];
-            let mut now_plain = skip;
+            let skip = plain[i];
             let mut now_after = skip;
-            if entry[j] == query[i] {
-                let rest: Option<u128> = if i + 1 < query_len {
-                    after_row[i + 1]
+            if here == query[i] {
+                let rest: u128 = if i + 1 < query_len {
+                    after[i + 1]
                 } else {
-                    Some(0)
+                    1
                 };
-                if let Some(rest_total) = rest {
+                if rest > 0 {
                     proof {
                         lemma_best_tail_range(query@, entry@, i + 1, j + 1, true);
                     }
@@ -893,36 +924,20 @@ fn best_total(query: &[u32], entry: &[u32]) -> (r: Option<u128>)
                     } else {
                         0
                     };
-                    let take = rest_total + 1 + first;
-                    now_plain =
-                    match skip {
-                        Some(kept) => if kept >= take {
-                            skip
-                        } else {
-                            Some(take)
-                        },
-                        None => Some(take),
-                    };
-                    now_after =
-                    match skip {
-                        Some(kept) => if kept >= take + 2 {
-                            skip
-                        } else {
-                            Some(take + 2)
-                        },
-                        None => Some(take + 2),
-                    };
+                    let take = rest + 1 + first;
+                    if take > skip {
+                        plain[i] = take;
+                    }
+                    if take + 2 > skip {
+                        now_after = take + 2;
+                    }
                 }
             }
-            next_plain.push(now_plain);
-            next_after.push(now_after);
+            after[i] = now_after;
             i += 1;
         }
-        core::mem::swap(&mut plain, &mut next_plain);
-        core::mem::swap(&mut after, &mut next_after);
     }
-    let first_row = plain.as_slice();
-    first_row[0]
+    Some(plain[0] - 1)
 }
 
 /// The greatest of `totals` that is still to be listed under `ceiling`, if
@@ -1325,6 +1340,34 @@ proof fn lemma_best_tail_range(query: Seq<u32>, entry: Seq<u32>, i: int, j: int,
     }
 }
 
+/// Where the table has a matching from code point `i` on, it has one from the
+/// next code point on.
+proof fn lemma_best_tail_of_fewer(query: Seq<u32>, entry: Seq<u32>, i: int, j: int)
+    requires
+        0 <= i < query.len(),
+        0 <= j <= entry.len(),
+    ensures
+        best_tail(query, entry, i, j, false) is Some ==> best_tail(
+            query,
+            entry,
+            i + 1,
+            j,
+            false,
+        ) is Some,
+        best_tail(query, entry, i + 1, j, true) is Some <==> best_tail(
+            query,
+            entry,
+            i + 1,
+            j,
+            false,
+        ) is Some,
+    decreases entry.len() - j,
+{
+    if j < entry.len() {
+        lemma_best_tail_of_fewer(query, entry, i, j + 1);
+    }
+}
+
 /// The table bounds every matching: one that places code point `i` at
 /// position `j` or later, and code point `i - 1` before `j`, earns from `i` on
 /// no more than the table's value there.
@@ -1489,7 +1532,11 @@ pub proof fn lemma_kt11_prefix_scores_highest(query: Seq<u32>, prefixed: Seq<u32
 
 /// Two lists in the same strict order that have the same members are the
 /// same list.
-proof fn lemma_strictly_ordered_lists_agree<A>(a: Seq<A>, b: Seq<A>, before: spec_fn(A, A) -> bool)
+pub(crate) proof fn lemma_strictly_ordered_lists_agree<A>(
+    a: Seq<A>,
+    b: Seq<A>,
+    before: spec_fn(A, A) -> bool,
+)
     requires
         forall|x: A, y: A| #[trigger] before(x, y) ==> !before(y, x),
         forall|i: int, j: int| 0 <= i < j < a.len() ==> before(#[trigger] a[i], #[trigger] a[j]),
