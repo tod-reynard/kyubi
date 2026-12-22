@@ -1284,6 +1284,17 @@ fn the_switcher_names_its_keys_in_the_frame_that_shows_it() {
     end(running);
 }
 
+/// B315, as the walk found it: the panel the palette was opened from closes
+/// behind it, and the palette went on naming the keys of that panel.
+#[test]
+fn the_palette_drops_the_keys_of_a_panel_that_closes_behind_it() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::SplitRight));
+    act(&mut running, Box::new(crate::actions::palette::Open));
+    act(&mut running, Box::new(crate::actions::Close));
+    end(running);
+}
+
 /// B67, as the walk found it: a press on a new-tab panel away from its
 /// filter left the keys with the panel's own element, which takes no
 /// typing, where they belong to the filter (D112).

@@ -3656,3 +3656,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the keys are read once more when they are drawn; a test
   that opens the switcher as a walk's step.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk on the switcher's landing commit, bug
+
+- **Check**: `cargo test -p kyubi-ui --lib`, 717 of 718 passed, on the
+  commit that landed the switcher together with three other features.
+- **Change under test**: that batch; the switcher's own branch passed.
+- **What failed**: `the_workspace_holds_under_a_random_walk`, "stale
+  frame".
+- **Cause**: the code. The palette read its rows' keys in a frame that
+  still had a panel closed since.
+- **Bug**: B315.
+- **Follow-up**: the keys are read once more when they are drawn, as the
+  switcher's are since B313; a test with the walk's steps.
+- **Model**: `claude-opus-5-6`, in Claude Code.
