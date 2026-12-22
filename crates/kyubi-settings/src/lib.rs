@@ -24,6 +24,7 @@ pub mod jsonc;
 pub mod read;
 mod registry;
 pub mod schema;
+pub mod shape;
 pub mod store;
 pub mod toml;
 pub mod tree;

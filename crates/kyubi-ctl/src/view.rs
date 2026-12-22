@@ -371,6 +371,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             notice,
             editing,
             draft_chars,
+            choosing,
+            search,
+            total,
             message,
             error,
             rows,
@@ -385,6 +388,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("format", format.clone())
                 .flag("editing", *editing)
                 .attr("draft", format!("{draft_chars} chars"))
+                .attr_opt("choosing", choosing.clone())
+                .child(
+                    Node::new("searchbox", "search")
+                        .attr("value", search.clone())
+                        .attr("listed", format!("{} of {total}", rows.len())),
+                )
                 .child(scopes);
             if let Some(notice) = notice {
                 panel = panel.child(Node::new("note", notice.clone()));
@@ -399,8 +408,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .flag("experimental", row.experimental)
                     .flag("next-start", row.next_start)
                     .flag("inactive-here", row.inactive_here)
+                    .attr("title", row.title.clone())
+                    .attr("widget", row.widget.clone())
                     .attr("origin", row.origin.clone())
                     .attr_opt("here", row.here.clone())
+                    .attr_opt("set-in", row.set_in.clone())
                     .attr_opt("refusal", row.refusal.clone())
                     .attr_opt("managed-by", row.managed_by.clone());
                 node.text = Some(row.value.clone());
