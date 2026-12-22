@@ -180,6 +180,13 @@ actions!(
 /// predicate matches its key context.
 const IN_BROWSER: &str = "SpaceBrowser";
 const IN_NAVIGATOR: &str = "Navigator || SpaceBrowser";
+/// The browser while it asks about a join, shows a summary, asks which
+/// rooms to leave, or asks about a change of the space: what answers it is
+/// offered then alone.
+const WHILE_JOINING: &str = "SpaceBrowser && confirming";
+const WHILE_PREVIEWING: &str = "SpaceBrowser && previewing";
+const WHILE_LEAVING: &str = "SpaceBrowser && leaving";
+const WHILE_EDITING: &str = "SpaceBrowser && editing";
 
 /// Every action with its palette entry and the request it hands the host.
 const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
@@ -193,7 +200,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
     ),
     (
         palette(
-            "Select next",
+            "Select next room",
             "Select the next room of the space",
             IN_BROWSER,
         ),
@@ -201,7 +208,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
     ),
     (
         palette(
-            "Select previous",
+            "Select previous room",
             "Select the previous room of the space",
             IN_BROWSER,
         ),
@@ -209,7 +216,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
     ),
     (
         palette(
-            "Open",
+            "Open selected room",
             "Open the selected room or subspace, or ask to join it",
             IN_BROWSER,
         ),
@@ -235,12 +242,12 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
         palette(
             "Confirm join",
             "Join the room the browser asked about",
-            IN_BROWSER,
+            WHILE_JOINING,
         ),
         HostRequest::ConfirmJoinSpaceChild,
     ),
     (
-        palette("Cancel join", "Do not join the room", IN_BROWSER),
+        palette("Cancel join", "Do not join the room", WHILE_JOINING),
         HostRequest::CancelJoinSpaceChild,
     ),
     (
@@ -268,7 +275,11 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
         HostRequest::PreviewSpaceChild,
     ),
     (
-        palette("Close preview", "Close the room's summary", IN_BROWSER),
+        palette(
+            "Close preview",
+            "Close the room's summary",
+            WHILE_PREVIEWING,
+        ),
         HostRequest::CloseSpacePreview,
     ),
     (
@@ -283,7 +294,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
         palette(
             "Toggle room to leave",
             "Leave the selected room with the space, or keep it",
-            IN_BROWSER,
+            WHILE_LEAVING,
         ),
         HostRequest::ToggleLeaveRoom,
     ),
@@ -291,12 +302,12 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
         palette(
             "Confirm leave",
             "Leave the space and the chosen rooms",
-            IN_BROWSER,
+            WHILE_LEAVING,
         ),
         HostRequest::ConfirmLeaveSpace,
     ),
     (
-        palette("Cancel leave", "Do not leave the space", IN_BROWSER),
+        palette("Cancel leave", "Do not leave the space", WHILE_LEAVING),
         HostRequest::CancelLeaveSpace,
     ),
     (
@@ -319,7 +330,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
         palette(
             "Next editing account",
             "Offer the next account that may change this space's rooms",
-            IN_BROWSER,
+            WHILE_EDITING,
         ),
         HostRequest::NextSpaceEditor,
     ),
@@ -327,7 +338,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
         palette(
             "Confirm space change",
             "Choose the room to add, or remove the selected room",
-            IN_BROWSER,
+            WHILE_EDITING,
         ),
         HostRequest::ConfirmSpaceEdit,
     ),
@@ -335,7 +346,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
         palette(
             "Cancel space change",
             "Do not change the space's rooms",
-            IN_BROWSER,
+            WHILE_EDITING,
         ),
         HostRequest::CancelSpaceEdit,
     ),

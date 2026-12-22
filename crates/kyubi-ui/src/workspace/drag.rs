@@ -81,7 +81,7 @@ impl Render for Ghost {
                     .text_color(t.text)
                     .text_size(scaled(12.5))
                     .font_family(crate::assets::SANS)
-                    .child(self.title.clone()),
+                    .child(crate::emoji::text(self.title.clone())),
             )
     }
 }
@@ -452,7 +452,10 @@ impl Workspace {
             .font_weight(FontWeight::SEMIBOLD)
             .max_w_full()
             .truncate()
-            .child(format!("{what} \u{2014} {}", self.drag.title));
+            .child(crate::emoji::text(format!(
+                "{what} \u{2014} {}",
+                self.drag.title
+            )));
         let frame = div()
             .size_full()
             .flex()
@@ -534,6 +537,20 @@ impl Workspace {
             .layout
             .drop_plan(ViewKind::Navigator.key(), dragged, at);
         self.carry_out_drop(plan, room, window, cx);
+    }
+
+    /// Whether `tab_group::MovePanel` moves the focused panel that way.
+    pub(super) fn can_move(&self, to: Towards) -> bool {
+        let plan = self.layout.move_plan(ViewKind::Navigator.key(), toward(to));
+        !matches!(plan, DropPlan::Refused | DropPlan::Nothing)
+    }
+
+    /// Whether `tab_group::MoveGroup` moves the focused group that way.
+    pub(super) fn can_move_group(&self, to: Towards) -> bool {
+        let plan = self
+            .layout
+            .move_group_plan(ViewKind::Navigator.key(), toward(to));
+        !matches!(plan, DropPlan::Refused | DropPlan::Nothing)
     }
 
     /// `tab_group::MovePanel`: moves the focused panel as the core says.

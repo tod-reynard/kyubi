@@ -195,7 +195,7 @@ pub(super) fn listed<'r>(
 
 impl Workspace {
     /// The focused panel, if it is a timeline: its raw ID, account and room.
-    fn focused_timeline(&self) -> Option<(u64, usize, RoomKey)> {
+    pub(super) fn focused_timeline(&self) -> Option<(u64, usize, RoomKey)> {
         let panel = self.layout.focused_panel();
         match self.panel_kind(panel) {
             PanelKind::Timeline(account, room) => Some((panel.raw(), account, room)),
@@ -275,19 +275,21 @@ impl Workspace {
         }
     }
 
-    /// The focused timeline's selected row, or none, with the reason in the
-    /// status line.
+    /// The focused timeline's selected row.
+    pub(super) fn selected_row(&self) -> Option<&TimelineRow> {
+        let (panel, account, room) = self.focused_timeline()?;
+        let selected = self.timeline_ui.get(&panel)?.selected?;
+        self.accounts
+            .get(account)?
+            .timelines
+            .get(&room)?
+            .iter()
+            .find(|r| r.key == selected)
+    }
+
+    /// [`Self::selected_row`], or none, with the reason in the status line.
     pub(super) fn chosen_row(&mut self, cx: &mut Context<'_, Self>) -> Option<TimelineRow> {
-        let row = self.focused_timeline().and_then(|(panel, account, room)| {
-            let selected = self.timeline_ui.get(&panel)?.selected?;
-            self.accounts
-                .get(account)?
-                .timelines
-                .get(&room)?
-                .iter()
-                .find(|r| r.key == selected)
-                .cloned()
-        });
+        let row = self.selected_row().cloned();
         if row.is_none() {
             self.status = Some("Refused: no row selected".into());
             cx.notify();

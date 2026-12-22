@@ -98,11 +98,7 @@ impl Workspace {
         };
         let outcome = settings_editor::act(state, &subject, action, window, cx);
         if outcome.wrote {
-            self.refresh_markers(cx);
-            self.notifications_settings_changed(cx);
-            self.refresh_features(cx);
-            self.apply_appearance(window, cx);
-            self.apply_capture(window, cx);
+            self.settings_written(window, cx);
         }
         if !outcome.in_field {
             self.sync_focus(window, cx);
