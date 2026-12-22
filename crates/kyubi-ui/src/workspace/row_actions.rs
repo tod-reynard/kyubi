@@ -696,6 +696,7 @@ mod tests {
                 shield: Shield::None,
                 html: None,
                 caption_html: None,
+                image: None,
                 utd,
             }));
             row

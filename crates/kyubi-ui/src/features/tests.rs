@@ -1045,6 +1045,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            image: None,
             utd: None,
         })),
         face: kyubi_matrix::account::avatars::Face::default(),

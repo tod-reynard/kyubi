@@ -170,6 +170,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "panel::Close",
+        "closes the panel it names (D160): a middle click on a tab, a tab's X and its menu",
+        &["tab_group::Close", "context_menu::Open"],
+    ),
+    (
         "tab_group::ResizeSplit",
         "a divider's accessibility Increment, Decrement and SetValue",
         RESIZES,

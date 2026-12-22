@@ -202,6 +202,13 @@ pub(crate) const ROWS: &[Row] = &[
         "hint::Start",
         "Press anything on screen by its label",
     ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "context_menu::Open",
+        "Open the menu of what is selected",
+        "context right click",
+    ),
     one(APP, ANYWHERE, "app::Quit", "Quit Kyubi"),
     // The room a timeline shows, and its selected message.
     one(
@@ -232,6 +239,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Copy a link to the selected message",
     ),
     on_message("timeline::OpenLink", "Open the selected message's link"),
+    on_message("timeline::ShowImage", "Load the selected message's image"),
     on_message(
         "timeline::ToggleSpoilers",
         "Reveal or hide the selected message's spoilers",

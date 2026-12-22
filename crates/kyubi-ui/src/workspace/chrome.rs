@@ -20,6 +20,8 @@ use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
 use kyubi_matrix::account::actor::AccountState;
 
+use super::context_menu::actions::Subject;
+use super::context_menu::{HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
@@ -84,6 +86,27 @@ impl Workspace {
             .when(on, |d| d.bg(t.selection))
             .when(!on, |d| d.hover(|d| d.bg(t.hover)))
             .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
+    }
+
+    /// The button that hides dock `dock`, drawn at the end of the tab bar or
+    /// the header of its panel `panel` (D160).
+    pub(super) fn hide_dock_button(&self, dock: Region, panel: u64) -> AnyElement {
+        let (side, which, label) = match dock {
+            Region::Left => (Side::Left, Icon::Sidebar, "Hide the left dock"),
+            Region::Right => (Side::Right, Icon::Expand, "Hide the right dock"),
+            Region::Bottom => (Side::Bottom, Icon::BottomPanel, "Hide the bottom dock"),
+            // The centre is no dock.
+            Region::Centre => return div().into_any_element(),
+        };
+        self.icon_button(
+            format!("kyubi.dock.{}.hide.{panel}", region_name(dock)),
+            which,
+            label,
+            false,
+            None,
+            Box::new(actions::ToggleDock { side }),
+        )
+        .into_any_element()
     }
 
     /// A key, or keys pressed in turn, as a small cap.
@@ -163,6 +186,7 @@ impl Workspace {
                     Box::new(actions::ToggleDock { side }),
                 )
                 .aria_toggled(shown.into())
+                .menu_of(Subject::Dock { side })
             })
         };
         let search = div()
@@ -364,6 +388,7 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let count = panels.len();
+        let dock = self.dock_of(id);
         let drawn = match panels {
             [only] => !matches!(
                 self.panel_kind(*only),
@@ -404,10 +429,10 @@ impl Workspace {
             if !drawn {
                 return tab.into_any_element();
             }
-            // A middle click closes the tab, as `ctrl-w q` on it does.
+            // A middle click closes the tab, a dock's too, and leaves the
+            // focus where it was unless it was there (D160).
             let close = move |window: &mut gpui::Window, cx: &mut App| {
-                window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
-                window.dispatch_action(Box::new(actions::Close), cx);
+                window.dispatch_action(Box::new(actions::panel::Close { panel: p }), cx);
             };
             let avatar = self.tab_avatars(*panel, mixed);
             // A room's tab takes the room's colour on its name and on the
@@ -419,7 +444,8 @@ impl Workspace {
                 .unwrap_or(t.accent);
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
-            tab.on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
+            tab.menu_of(Subject::Panel { panel: p })
+                .on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
                 .tooltip(id_tip(
                     self.title_for(Reader::Eye, *panel),
                     self.panel_account_id(*panel).as_slice(),
@@ -470,7 +496,9 @@ impl Workspace {
                             self.panel_account_id(*panel).as_slice(),
                         )),
                 )
-                .child(
+                // A dock's tabs carry no X: the dock is hidden, and a panel of
+                // it is closed by name, from its menu (D160).
+                .children(dock.is_none().then(|| {
                     div()
                         .id(SharedString::from(format!("tab-close-{p}")))
                         .role(Role::Button)
@@ -490,8 +518,8 @@ impl Workspace {
                         .justify_center()
                         .rounded(scaled(3.))
                         .hover(|d| d.bg(t.surface_raised))
-                        .child(icon(Icon::Close, 10.).text_color(t.text_muted)),
-                )
+                        .child(icon(Icon::Close, 10.).text_color(t.text_muted))
+                }))
                 .into_any_element()
         });
         let bar = div().id(SharedString::from(format!("tabs-{}", node_name(id))));
@@ -514,7 +542,22 @@ impl Workspace {
             .border_b_1()
             .border_color(t.divider)
             .child(bar.h_full().min_w_0().overflow_x_scroll())
-            .child(self.drop_rest(id, panels, active, cx))
+            .map(|d| {
+                let rest = self.drop_rest(id, panels, active, cx);
+                match dock.and_then(|dock| Some((dock, side_of(dock)?))) {
+                    Some((dock, side)) => {
+                        let shown = panels.get(active).map_or(0, PanelId::raw);
+                        d.child(rest.menu_of(Subject::Dock { side })).child(
+                            div()
+                                .flex_none()
+                                .px(scaled(3.))
+                                .child(self.hide_dock_button(dock, shown)),
+                        )
+                    }
+                    None => d.child(rest),
+                }
+            })
+            .items_center()
             .into_any_element()
     }
 

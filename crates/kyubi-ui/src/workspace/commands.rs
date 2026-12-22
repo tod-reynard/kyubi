@@ -243,7 +243,24 @@ impl Workspace {
             &["log::EditSessionFilter", "log::ResetSessionFilter"],
         );
 
+        needs(self.image_waits(), &["timeline::ShowImage"]);
+
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);
+        // Refused in a dock (D160), which its own entry hides.
+        needs(
+            self.dock_of(group).is_none(),
+            &[
+                "tab_group::Close",
+                "tab_group::CloseGroup",
+                "tab_group::CloseOtherTabs",
+                "tab_group::CloseOthers",
+                "tab_group::Collapse",
+                "tab_group::SplitDown",
+                "tab_group::SplitOutDown",
+                "tab_group::SplitOutRight",
+                "tab_group::SplitRight",
+            ],
+        );
         needs(
             self.allows(SidebarEdit::Split(group)),
             &["tab_group::SplitDown", "tab_group::SplitRight"],

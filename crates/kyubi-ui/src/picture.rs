@@ -18,7 +18,7 @@
 //! device size they are drawn at.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -32,8 +32,8 @@ use crate::theme::scaled;
 
 /// How many sizes of one picture are kept: a window moved to a display of
 /// another scale, a zoom, or a picture drawn at two sizes at once (the rail
-/// and a row), makes another.
-const SIZES_KEPT: usize = 4;
+/// and a row, or an image in panels of two widths), makes another.
+const SIZES_KEPT: usize = 8;
 
 /// The longest a module's thumbnail is drawn, in design pixels, as the
 /// widget kit drew it before D143; it grows with the zoom (D170).
@@ -54,17 +54,20 @@ type Sizes = VecDeque<((u32, u32), Arc<RenderImage>)>;
 /// GPUI's main thread, where it is drawn.
 pub(crate) struct Picture {
     /// The pixels, straight (not premultiplied) RGBA.
-    pixels: RgbaImage,
+    pixels: Arc<RgbaImage>,
     /// The sizes made so far.
     sizes: RefCell<Sizes>,
+    /// The sizes being made off the main thread ([`pictured_later`]).
+    making: RefCell<HashSet<(u32, u32)>>,
 }
 
 impl Picture {
     /// The picture of `pixels`.
     pub(crate) fn new(pixels: RgbaImage) -> Self {
         Self {
-            pixels,
+            pixels: Arc::new(pixels),
             sizes: RefCell::default(),
+            making: RefCell::default(),
         }
     }
 
@@ -76,25 +79,72 @@ impl Picture {
     /// The picture covering `width` by `height` device pixels, made once
     /// for each size and kept for the next frame.
     fn at(&self, width: u32, height: u32) -> Arc<RenderImage> {
+        self.made(width, height).unwrap_or_else(|| {
+            let image = rendered(&self.pixels, width, height);
+            self.keep((width, height), Arc::clone(&image));
+            image
+        })
+    }
+
+    /// The picture at this size, if it was made and is still kept.
+    fn made(&self, width: u32, height: u32) -> Option<Arc<RenderImage>> {
         let mut sizes = self.sizes.borrow_mut();
-        if let Some(found) = sizes.iter().position(|(size, _)| *size == (width, height))
-            && let Some(entry) = sizes.remove(found)
-        {
-            let image = Arc::clone(&entry.1);
-            sizes.push_back(entry);
-            return image;
-        }
-        let mut sized = kyubi_media::sized::cover(&self.pixels, width, height);
-        for pixel in sized.pixels_mut() {
-            pixel.0.swap(0, 2);
-        }
-        let image = Arc::new(RenderImage::new(vec![Frame::new(sized)]));
+        let found = sizes
+            .iter()
+            .position(|(size, _)| *size == (width, height))?;
+        let entry = sizes.remove(found)?;
+        let image = Arc::clone(&entry.1);
+        sizes.push_back(entry);
+        Some(image)
+    }
+
+    /// Keeps the picture made at `size`, and drops the one used longest ago
+    /// where there are too many.
+    fn keep(&self, size: (u32, u32), image: Arc<RenderImage>) {
+        let mut sizes = self.sizes.borrow_mut();
         if sizes.len() >= SIZES_KEPT {
             sizes.pop_front();
         }
-        sizes.push_back(((width, height), Arc::clone(&image)));
-        image
+        sizes.push_back((size, image));
     }
+
+    /// The picture at the size used last.
+    fn latest(&self) -> Option<Arc<RenderImage>> {
+        let sizes = self.sizes.borrow();
+        sizes.back().map(|(_, image)| Arc::clone(image))
+    }
+}
+
+/// `pixels` covering `width` by `height` device pixels, in BGRA as GPUI
+/// draws it.
+fn rendered(pixels: &RgbaImage, width: u32, height: u32) -> Arc<RenderImage> {
+    let mut sized = kyubi_media::sized::cover(pixels, width, height);
+    for pixel in sized.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Arc::new(RenderImage::new(vec![Frame::new(sized)]))
+}
+
+/// Makes `picture` at `size` off the main thread, unless that is under way,
+/// and draws the window again once it is made.
+fn make_later(picture: &Rc<Picture>, size: (u32, u32), window: &Window, cx: &App) {
+    if !picture.making.borrow_mut().insert(size) {
+        return;
+    }
+    let pixels = Arc::clone(&picture.pixels);
+    let making = cx
+        .background_executor()
+        .spawn(async move { rendered(&pixels, size.0, size.1) });
+    let picture = Rc::clone(picture);
+    window
+        .spawn(cx, async move |cx| {
+            let image = making.await;
+            picture.keep(size, image);
+            picture.making.borrow_mut().remove(&size);
+            // The window may have closed since; then nothing is drawn.
+            let _closed = cx.update(|window, _| window.refresh());
+        })
+        .detach();
 }
 
 /// How a picture's corners are cut.
@@ -117,20 +167,49 @@ pub(crate) fn pictured(picture: Rc<Picture>, cut: Cut) -> Canvas<()> {
     )
 }
 
-/// Paints `picture` over `bounds`.
-fn paint(picture: &Picture, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
+/// [`pictured`] for a picture too large to resize while a frame waits: a
+/// size that is not made yet is made off the main thread, and until it is
+/// the size made last is drawn in its place, or nothing.
+pub(crate) fn pictured_later(picture: Rc<Picture>, cut: Cut) -> Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, cx| {
+            let Some((width, height)) = covered(bounds, window) else {
+                return;
+            };
+            let made = picture.made(width, height);
+            if made.is_none() {
+                make_later(&picture, (width, height), window, cx);
+            }
+            if let Some(image) = made.or_else(|| picture.latest()) {
+                paint_made(image, cut, bounds, window);
+            }
+        },
+    )
+}
+
+/// The device pixels `bounds` cover, or `None` where they cover none.
+fn covered(bounds: Bounds<Pixels>, window: &Window) -> Option<(u32, u32)> {
     let scale = window.scale_factor();
     let width = device_span(bounds.origin.x.into(), bounds.size.width.into(), scale);
     let height = device_span(bounds.origin.y.into(), bounds.size.height.into(), scale);
-    if width == 0 || height == 0 {
-        return;
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+/// Paints `picture` over `bounds`.
+fn paint(picture: &Picture, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
+    if let Some((width, height)) = covered(bounds, window) {
+        paint_made(picture.at(width, height), cut, bounds, window);
     }
+}
+
+/// Paints `image` over `bounds`, cut to `cut`.
+fn paint_made(image: Arc<RenderImage>, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
     let radius = match cut {
         Cut::Square => px(0.),
         Cut::Rounded(radius) => radius.to_pixels(window.rem_size()),
         Cut::Round => bounds.size.width.min(bounds.size.height) / 2.,
     };
-    let image = picture.at(width, height);
     // An image too large for the atlas is not drawn; nothing else fails.
     let _not_drawn = window.paint_image(bounds, bounds, Corners::all(radius), image, 0, false);
 }

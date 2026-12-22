@@ -1065,8 +1065,8 @@ What M6 built is under Done. What is left of the rules in
       `a11y` tier (`RAN tier=a11y`), dividers in GPUI's tree included,
       and on Linux in a11y-linux run 49316517518. Left: changing a weight
       through UIA on Windows, which waits on Q314 (drop the test's
-      Windows branch when it is settled), and dragging a divider with the
-      mouse, not built
+      Windows branch when it is settled). The mouse drags a divider since
+      2026-12-21
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#reconcile-into-gpui-entities)).
 
 - [ ] Labels that need data the models lack: the time in a timeline
@@ -1393,6 +1393,71 @@ What M6 built is under Done. What is left of the rules in
       misreadings and slips the ledger entry plans. Done when the
       mutation pass has run with each survivor fixed or explained.
 
+- [ ] Image previews, component 82 (PI-1 to PI-9;
+      [verification.md §82](docs/verification.md#82-image-previews)).
+      `kyubi-core::egress`'s `preview_fetch`, `preview_limit` and
+      `preview_over` were specified on 2026-12-21, audited twice by the
+      verus-auditor ([D89](docs/architecture.md#decision-records)), and
+      proved on 2026-12-22 (ledger entry "Image previews, verified").
+      The rule for a sender's thumbnail over 8 MiB was changed and
+      frozen again, audited and proved the same day (ledger entry "Image
+      previews, a large thumbnail comes first on a click, verified").
+      The actor asks the three functions beside `media_loads` since
+      2026-12-22 (`kyubi-matrix`'s `account/previews.rs`,
+      [D190](docs/architecture.md#decision-records)). Left: the
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The limits wait
+      for [Q355](docs/open-questions.md#for-the-user). Done when the
+      mutation pass has run with each survivor fixed or explained.
+
+- [ ] Declare the size and dimensions of the images kyubi sends.
+      `kyubi-matrix`'s `account/attachments.rs` passes no
+      `AttachmentConfig::info`, so matrix-sdk 0.20.1 writes an
+      `ImageInfo` with the MIME type alone (read 2026-12-21): the
+      receiver reserves no box for the image, and cannot tell a small
+      image from one too large to load unasked
+      ([verification.md §82](docs/verification.md#82-image-previews),
+      PI-3). Set `info.size`, `info.w` and `info.h` from the bytes that
+      are sent, after stripping and re-encoding; all three are ordinary
+      fields of the specification, so none names kyubi
+      ([D23](docs/architecture.md#decision-records)). Done when a test
+      reads the three from a sent image's event and they are those of
+      the uploaded file.
+
+- [ ] What the review of the image previews left (`shell-reviewer`,
+      2026-12-22; [D190](docs/architecture.md#decision-records)). The
+      tile of an image that was fetched and found too large still says
+      the size its sender declared, not the measured one: hand the
+      measured one to the window with the answer. And `kyubi-ui`'s
+      `workspace/previews.rs` decides over plain data which answer
+      replaces which, what a new sync asks again and what a click may
+      ask for (`answered`, `ask_again`, `insist`), as `avatars.rs` does:
+      D15 puts such rules in `kyubi-core`. Done when the tile says the
+      measured size, and both windows' rules are a verified step or an
+      exception class covers them.
+
+- [ ] The image preview's property test (PI-1 to PI-6, PI-8 and PI-9;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-matrix`, written from
+      plans/media.md and section 82's properties in prose without
+      reading `egress::preview`'s specification functions: every
+      combination of a pending upload or not, an encrypted image or not,
+      each kind of thumbnail, a click or not, and each size (undeclared,
+      0, 1, each limit and one byte either side of it, the largest
+      `u64`) for the image and for the thumbnail, the inputs built
+      through a `match` with no wildcard; and for each answer, the limit
+      of its body and what a body of each of those lengths over it
+      leaves, with a clicked preview never waiting for a click, and no
+      preview waiting for a click that would refuse the same body.
+      `tests/preview_rules.rs` holds such a test since 2026-12-22, which
+      fails on the frozen spec's stubs and passes on the proved bodies,
+      but the verus-prover wrote it, having read the specification
+      functions. Its expected values are of the rule before the second
+      freeze of 2026-12-22. Left: a second check by neither Verus role,
+      of the rule as it is now: that test rewritten, or checked against
+      the plan and section 82's prose. Done when that is recorded in the
+      test's header, its row in verification.md and the ledger.
+
 - [ ] The emoji presentation's property test (EP-1 to EP-6 and EP-8;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), in `kyubi-ui`, written from D133 and
@@ -1439,6 +1504,21 @@ What M6 built is under Done. What is left of the rules in
       against D150's sentence on the nearest scope that may hold a
       setting. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
+
+- [ ] Docks and the centre's edits, component 61 (DK-1 to DK-5;
+      [verification.md §61](docs/verification.md#61-docks-and-the-centres-edits),
+      [D160](docs/architecture.md#decision-records)): the independent
+      mutation pass. The spec of `Layout::centre_answer` was frozen on
+      2026-12-21 and audited the same day, with nothing that must
+      change; the verus-prover proved the body and DK-4's lemma that day
+      (ledger entry "Docks and the centre's edits, verified"; 5,224
+      verified, 0 errors on `kyubi-core` whole, and the API scan clean).
+      The caller is `kyubi-ui`'s `workspace.rs`, before each edit D160
+      lists. Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      misreadings and slips the ledger entry "Docks and the centre's
+      edits, not verified" plans. Done when it has run with each
+      survivor fixed or explained.
 
 - [ ] The room order's property test, and the tab of direct messages'
       (RO-1 to RO-8, RL-10, RL-11, RL-14, RL-23 and RT-8;
@@ -10356,18 +10436,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       n-th reaction and a picker over a short list. Left of the table,
       each with the action it names: the quick switcher, the help sheet,
       editing and redacting a message, multi-select, a sender's details,
-      mentioning, the first unread message, search, a context menu, the
-      composer's bold, italic and code chords, and the picker's full
-      emoji list. Left of the plan: everything else above. `ctrl-w`'s
-      functions without a chord in `kyubi` (zoom, merge, swap, rotate,
-      equal sizes, collapse, resize) are in the palette alone. *Rebuilt
-      (2026-12-20, [D119](docs/architecture.md#decision-records)):* the
-      `kyubi` preset has no `space` leader. Its panel chords take the
-      panel modifier (`alt` on Windows and Linux, `ctrl-alt` on macOS),
-      and its app chords take `secondary`, holding in text. Added for
-      it: finding a room (`secondary-k`), the rooms outside spaces, and
-      the n-th and last space. The `ctrl-h/j/k/l`, `f4` and `ctrl-b`
-      rows above are gone; the n-th group is in the palette alone
+      mentioning, the first unread message, search, the composer's bold,
+      italic and code chords, and the picker's full emoji list. Left of
+      the plan: everything else above. `ctrl-w`'s functions without a
+      chord in `kyubi` (zoom, merge, swap, rotate, equal sizes,
+      collapse, resize) are in the palette alone. *Rebuilt (2026-12-20,
+      [D119](docs/architecture.md#decision-records)):* the `kyubi`
+      preset has no `space` leader. Its panel chords take the panel
+      modifier (`alt` on Windows and Linux, `ctrl-alt` on macOS), and
+      its app chords take `secondary`, holding in text. Added for it:
+      finding a room (`secondary-k`), the rooms outside spaces, and the
+      n-th and last space. The `ctrl-h/j/k/l`, `f4` and `ctrl-b` rows
+      above are gone; the n-th group is in the palette alone
       ([The kyubi preset](docs/ui-and-keyboard.md#the-kyubi-preset)).
       Tested: `on-ci.yml` runs 50653594426 (Linux, 1344 of 1344) and
       50653597934 (Windows, 1355 of 1355) on `99a3577fc`, with the
@@ -10454,14 +10534,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       lock teardown, and opaque SQLite files on disk.
 
 - [ ] Images in the timeline, at least as previews (the owner,
-      2026-12-18). No media but avatars is fetched yet; the item
-      "Previews and media ask the core first" gates every fetch on
-      `media_loads`. Intended outcome: an image message shows a
-      thumbnail (decoded off the UI thread, passed to `img()` as bytes,
-      never a URL), held back as `privacy.media.autoload` and Q160 say,
-      opening in the media viewer (`timeline::OpenPrimary`). Done when a
-      view test shows a test image's thumbnail, and its placeholder when
-      loads are off.
+      2026-12-18). *Previews built 2026-12-22*
+      ([D190](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#image-previews)): an
+      image message shows its thumbnail, or a tile that says why not,
+      with `privacy.media.autoload` and Q160 asked through
+      `media_loads`; tested by `kyubi-ui`'s `view_tests/previews.rs` and
+      `kyubi-matrix`'s `tests/previews.rs`. Left: opening an image in
+      the media viewer (`timeline::OpenPrimary`), images in rows only
+      the key pool could decrypt (their rows carry no source), a click
+      on the tile in thread and event panels, and animation. Done when
+      the viewer opens a test image and each of the others is built or
+      ruled out.
 
 - [ ] Write the media design (the owner, 2026-12-18) as a design
       document, raising Q-numbers for what it cannot settle (first step
@@ -10477,14 +10561,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the document is linked from architecture.md's requirements table
       and its items are here.
 
-- [ ] Context menus (the owner, 2026-12-18). Nothing opens on a right
-      click (no `MouseButton::Right` handler in `kyubi-ui`); the
-      keybinding item above lists "a context menu" for messages only.
-      Intended outcome: a menu on a message, a room, a space tab, a tab
-      and a member, each listing the actions that already exist for it
-      with their keys, opened by a right click, `shift-f10` and the menu
-      key (D25). Done when a view test opens each by key and by click
-      and runs an action from it.
+- [ ] Settings for one room from its menu
+      ([D161](docs/architecture.md#decision-records)). *Problem:* a
+      room's context menu offers ways to open it and nothing that
+      changes how kyubi treats that room. *Intended outcome:* an entry
+      after a line that opens the settings with that account and room as
+      their scope, by a named action, once the design of what can be set
+      for a room is settled; `Workspace::room_items` in
+      `workspace/context_menu.rs` is the place. Done when a view test
+      sets one setting for one room from its menu, by click and by key,
+      and another room of the same account keeps its own.
 
 - [ ] Spoilers and blur on media ([plan](docs/plans/media.md),
       [Q349, Q350](docs/open-questions.md#for-the-user)). *Problem:* a
@@ -10664,6 +10750,41 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       sized gets 16 lines. Automation protocol 35. Tested:
       `view_tests/log_view.rs`, `log_order_tests.rs`,
       `logs/holds_secret_tests.rs` and `logs.rs`.
+
+- [x] Context menus (the owner, 2026-12-18 and 2026-12-21;
+      [D161](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#context-menus)). Done
+      2026-12-21: a right click on a message, a room, a space's tab, an
+      account, a panel's tab or header, a member or a dock opens a menu
+      of its actions with their keys (`workspace/context_menu.rs`);
+      `shift-f10`, the menu key and `.` open it for what is selected,
+      and `context_menu::Open` for any subject. Tested in
+      `workspace/context_menu_tests.rs`: menus of rooms, messages, tabs,
+      docks, accounts and members by click, by key or by the action, an
+      entry of each but the last two run, a subject that is gone, the
+      focus given back, and the menu kept in the window. A space's tab
+      has no test of its own.
+
+- [x] Dividers and docks' edges dragged by the mouse
+      ([D161](docs/architecture.md#decision-records)). Done 2026-12-21
+      in `workspace/dividers.rs`: each move of the pointer makes one
+      `resize` or `resize_dock` edit, and a dock's drag stops before a
+      dock would yield. Tested in `context_menu_tests.rs`
+      (`a_divider_is_dragged`, `a_docks_edge_is_dragged`,
+      `a_dragged_dock_does_not_yield`). The member list beside a
+      timeline is not resized: its width is no part of the layout.
+
+- [x] The docks' property test (DK-1 to DK-4;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      [D160](docs/architecture.md#decision-records)). Done 2026-12-21,
+      by the session that wrote the shell's side and neither Verus role
+      (D77): `sidebar_tests::a_docks_group_is_answered_by_its_dock`
+      takes 1,000 random runs of the shell's edits from both built-in
+      layouts and compares each group's answer with the region whose
+      tree it is found in; `context_menu_tests` holds what a dock
+      refuses, in the bottom dock and the navigator's, with one tab,
+      several, zoomed and auto-hidden, and what still works there. Not
+      run against the frozen spec's stub.
 
 - [x] The interface zoom and keys in button tooltips
       ([D170](docs/architecture.md#decision-records)). Done 2026-12-21:

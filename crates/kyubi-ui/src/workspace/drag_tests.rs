@@ -41,7 +41,7 @@ pub(super) fn entry(key: u64, space: bool) -> RoomEntry {
 
 /// A workspace with the `kyubi` preset and an account whose navigator lists
 /// rooms 1, 2 and 3, with focus on the navigator and room 1 selected.
-fn rooms(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
+pub(super) fn rooms(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     let (workspace, cx) = workspace_with(cx, KeymapPreset::Kyubi);
     workspace.update(cx, |ws, cx| {
         let model = ws.accounts.first_mut().expect("one account");
@@ -356,7 +356,7 @@ fn a_panel_moves_by_key(cx: &mut TestAppContext) {
 
 /// Rooms 1 and 2 in one group, 2 a preview and active, and room 3 in a
 /// group to its right.
-fn two_and_one(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
+pub(super) fn two_and_one(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     let (workspace, cx) = rooms(cx);
     press(cx, "shift-enter");
     run(cx, actions::OpenNavigator);

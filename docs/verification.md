@@ -97,8 +97,10 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [50. Emoji presentation](#50-emoji-presentation)
   - [55. Settings search](#55-settings-search)
   - [58. The log table's order](#58-the-log-tables-order)
+  - [61. Docks and the centre's edits](#61-docks-and-the-centres-edits)
   - [70. Room order](#70-room-order)
   - [74. Interface zoom](#74-interface-zoom)
+  - [82. Image previews](#82-image-previews)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -173,8 +175,10 @@ attempt, successful or not, is recorded in
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
+| 61 | Docks and the centre's edits | `kyubi-core::layout` | DK-1 to DK-5 | An edit meant for the centre's tab groups runs on no tab group of a dock, and the answer names the dock; on a group of the centre, and on an ID that names no live tab group, the layout's own rules decide ([D160](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-8 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22 |
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
+| 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -483,7 +487,9 @@ existing one:
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
+| Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
+| Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 
 #### Decisions without a section yet
 
@@ -22678,6 +22684,103 @@ decides and D155 describes.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 61. Docks and the centre's edits
+
+**Purpose.** The owner reported on 2026-12-21 that the keys which close
+and split the centre's tab groups do the same in a dock, and that this
+surprises ([D160](architecture.md#decision-records)). While focus is in
+a dock, closing the focused tab, its group, the group's other tabs or
+the region's other groups, splitting, splitting out and collapsing now
+do nothing, and the status line names the dock. This component answers
+the one question behind that, over the layout of
+[component 1](#1-workspace-and-layout-tree): may an edit meant for the
+centre's groups run on this group, or which dock is the group in? It is
+`kyubi-core::layout`'s `docks` module. As with
+[component 43](#43-the-navigators-sidebar), no edit, invariant or proof
+of component 1 changes: `Layout` refuses nothing for a dock's sake, and
+the shell asks first.
+
+**Verified**, 2026-12-21: DK-1 to DK-5, against the spec frozen the same
+day (ledger entries "Docks and the centre's edits, not verified", the
+specification, and "Docks and the centre's edits, verified", the proof).
+
+*Sketch (as frozen):*
+
+```rust
+pub enum CentreAnswer { Run, Dock(Region) }
+
+impl Layout {
+    pub fn centre_answer(&self, group: NodeId) -> (r: CentreAnswer)
+        ensures r == spec_centre_answer(self@.now, group), /* and the clauses below */;
+}
+```
+
+**What a caller must give.** The shell asks about the tab group that
+holds focus, on the layout it runs the edit on, before each of the seven
+kinds of edit D160 lists, and before no other. On `Run` it runs the
+edit, and first asks `sidebar_answer` where it did before. On `Dock` it
+changes nothing and names the dock. `split_out` and the close of the
+focused tab name a panel; the group asked about is the one that holds
+it. An action that names the panel to close (`panel::Close { panel }`)
+does not ask.
+
+**Properties.**
+
+- DK-1. A dock's group is the dock's. The answer is `Dock(d)` exactly
+  when the ID names a live tab group in region `d` and `d` is not the
+  centre. Whether the dock is shown, hidden or set to auto-hide, how
+  many groups it has, and what they show make no difference. Second
+  statement: the clause of `centre_answer` that gives the answer region
+  by region.
+- DK-2. Everything else runs. A tab group of the centre is answered by
+  `Run`, and so is an ID that names no live tab group, a split's
+  included, which the layout then refuses (LT-10). Second statement: the
+  centre's case of the same clause, and the literal clause for an ID
+  that names no tab group.
+- DK-3. As the shell asks it. Asked about the focused group, the answer
+  is `Run` exactly when focus is in the centre: focus is always on a
+  live tab group (WF-8), so `Run` never stands for a stale ID there. Its
+  own literal clause, which follows from DK-1, DK-2 and the layout's
+  invariant.
+- DK-4. The navigator's sidebar is a dock's group. While the sidebar
+  stands (SB-1), its group is answered by the left dock, so the close
+  key in the navigator no longer reaches the answer that hides the dock
+  (SB-4). Stated by `lemma_dk4_the_sidebar_is_a_docks`, a second
+  statement of DK-1 on D160's own example.
+- DK-5. Totality. `centre_answer` has no precondition, changes nothing
+  and does not panic. The signature states it.
+
+**Readings chosen**, where the design is silent:
+
+1. The answer does not depend on which edit is asked about. D160 gives
+   one list, and every edit in it is refused alike, so the function
+   takes no edit, and the shell keeps the list.
+2. An ID that names no live tab group runs, so that the layout says why
+   it refuses it, as in SB-5. The shell asks about the focused group,
+   which is never stale (DK-3).
+3. An edit that would change nothing is refused too: closing the other
+   tabs of a dock's group that has one tab names the dock, where the
+   layout would have succeeded and changed nothing.
+4. A zoomed group of a dock is still the dock's.
+5. The type is named for the centre's edits. The glossary has panels and
+   no panes, so it is not `PaneAnswer`.
+
+**Not proved.**
+
+- That the shell asks before each of the seven kinds of edit and before
+  no other, carries out the answer, and asks about the group that holds
+  focus. The property test is to cover it
+  ([Property tests in the shell](#property-tests-in-the-shell)).
+- That an edit which runs on a group of the centre leaves the docks as
+  they are: that is component 1's (LT-15 for the edits that act on a
+  whole region).
+- That the second question is then settled. For a split, a split-out, a
+  collapse and a close of what is in the centre, `sidebar_answer` always
+  answers `Run`: by its literal clauses (SB-3, SB-4) it does otherwise
+  only for what is in the left dock. No lemma says so.
+
+**Effort.** Small; the ledger entry gives what was measured.
+
 ### 70. Room order
 
 **Purpose.** The navigator's rooms are sorted as the user chooses: by
@@ -22927,6 +23030,320 @@ zoom without the other, and the three constants are held to 50, 300 and
 answer where D170 says; that the setting's type takes its bounds from
 the constants; and the drawing itself.
 
+### 82. Image previews
+
+**Purpose.** The timeline shows a preview of an image message
+([plans/media.md, Image previews](plans/media.md#1-image-previews)). It
+can come from three files: the homeserver's thumbnail of the image, the
+thumbnail the sender attached, or the image itself. Which one, and how
+large it may be, is a choice over plain data, so under D15 the core
+makes it: `kyubi-core::egress::preview_fetch`, `preview_limit` and
+`preview_over`, specified on 2026-12-21 by the verus-specifier, audited
+twice by the verus-auditor and frozen the same day (ledger entry "Image
+previews, not verified"), and proved on 2026-12-22 (ledger entry "Image
+previews, verified"). The rule for a sender's thumbnail over the auto
+limit was changed after two more audits, frozen again, audited and
+proved later that day (ledger entry "Image previews, a large thumbnail
+comes first on a click, verified"). The missing numbers below 82 belong
+to other branches.
+
+It does not decide whether a preview loads without a click. That stays
+`media_loads`'s decision ([Previews and media](#previews-and-media),
+EG-24 and EG-27). The account's actor calls `preview_fetch` with what
+the event says, then `media_loads` about the server of the file it
+names, with the same `clicked`, and fetches only when both allow it.
+After the fetch it refuses a body larger than `preview_limit` of that
+answer and that `clicked`, and `preview_over` of the two and the body's
+length says what the preview then is. For an upload still being sent
+(`Stored`) it reads the account's own media store and does not call
+`media_loads`, since no request goes out.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum SenderThumbnail { Absent, Plain, Encrypted { size: Option<u64> } }
+pub struct PreviewImage { pub pending: bool, pub encrypted: bool,
+                          pub thumbnail: SenderThumbnail,
+                          pub size: Option<u64>, pub clicked: bool }
+pub enum PreviewFile { ServerThumbnail, SenderThumbnail, Image }
+pub enum PreviewFetch { Fetch(PreviewFile), Stored, NeedsClick, TooLarge }
+pub enum PreviewOver { NeedsClick, TooLarge }
+pub const PREVIEW_AUTO_BYTES: u64 = 8 * 1024 * 1024;    // proposed, Q355
+pub const PREVIEW_CLICK_BYTES: u64 = 64 * 1024 * 1024;  // proposed, Q355
+pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
+    ensures answer == spec_preview_fetch(*image), /* and each answer's condition, exactly */;
+pub fn preview_limit(fetch: PreviewFetch, clicked: bool) -> (limit: u64)
+    ensures limit == spec_preview_limit(fetch, clicked), /* and the clauses below */;
+pub fn preview_over(fetch: PreviewFetch, clicked: bool, body: u64) -> (over: PreviewOver)
+    ensures over == spec_preview_over(fetch, clicked, body), /* and each answer's condition */;
+```
+
+**The two limits are proposed values**: 8 MiB without a click (the
+*auto limit*) and 64 MiB on one (the *click limit*). They are the
+subject of [Q355](open-questions.md#for-the-user), which the owner has
+not answered. Another value changes the two constants and the three
+lemmas in values, and no rule.
+
+**What the shell supplies**, read in the locked sources on 2026-12-21
+(ruma-events 0.36.0, js_int 0.2.2, matrix-sdk 0.20.1), and in
+`kyubi-matrix` on 2026-12-22:
+
+- `pending` is true only for a row that is the account's own local echo
+  (`EventTimelineItem::is_local_echo`) **and** whose image source is a
+  local URI, `mxc://send-queue.localhost/<txn>`. It is never set from
+  what a remote event says: an event from the server can name such a URI
+  too, and is then an image like any other. The send queue writes the
+  bytes into the account's media store before it makes the echo, and
+  names them by a plain source also in an encrypted room; when the
+  upload is done it replaces the echo's source by the uploaded one and
+  renames the stored file, so the fact is then false. The SDK reads a
+  local URI from the store alone and sends no request for it
+  (`media.rs`, `get_media_content`).
+- `encrypted` and the kind of `thumbnail` are the variant of ruma's
+  `MediaSource` (`content.source`, `info.thumbnail_source`). When an
+  event has both `file` and `url`, or both `thumbnail_file` and
+  `thumbnail_url`, ruma takes the encrypted one.
+- The sizes are `info.size` and `info.thumbnail_info.size`, each an
+  `Option<UInt>` from 0 to 2^53 - 1. They are the sender's statements
+  and can be false, which is why `preview_limit` exists. The core
+  assumes no range. Many events declare none: kyubi's own uploads do not
+  yet (TODO.md, "Declare the size and dimensions of the images kyubi
+  sends").
+- `size` is the length of the image's body where the shell has measured
+  one, and `info.size` otherwise. It has measured one when it fetched
+  the image itself and refused the body for its size: it remembers that
+  length for the preview, clicked or not, while the account runs, and
+  passes it from then on in place of what the event declares, so that
+  nothing is downloaded again only to be refused again. The
+  *declared size* of an image in the properties below is the value
+  passed. The length of a sender's thumbnail that was refused for its
+  size is remembered in the same way, and passed as the thumbnail's own
+  `size`, never as the image's.
+- The body `preview_limit` is compared with is what
+  `Media::get_media_content` returns, decrypted. The actor calls it with
+  the very source the answer names: the image's for the homeserver's
+  thumbnail and for the image itself, and `info.thumbnail_source`, as a
+  whole file, for the sender's thumbnail. It does not call
+  `Media::get_thumbnail`, which chooses the source itself. matrix-sdk
+  reads the whole body into memory before it returns, and with
+  `use_cache` also stores it first, so the actor passes `false` and
+  keeps the body itself once it is within the limit. So the limit bounds
+  what kyubi keeps, decodes and draws, not what it downloads (see PI-6
+  and *Not proved*).
+- The fetch is bounded in time. The SDK's own media fetcher sets no
+  timeout, but the account's client uses kyubi's (`AuthenticatedMedia`
+  in `account/avatars.rs`), which gives up on an encrypted file after 60
+  seconds, and refuses a homeserver's thumbnail of more than 8 MiB
+  before anything stores it, a limit of its own that equals the auto
+  limit today. And the actor (`account/previews.rs`) gives every
+  preview's request 60 seconds in all, the SDK's retries included. So a
+  file of 64 MiB arrives only over a route that carries about 1.1 MiB a
+  second, and one of 8 MiB over one of about 140 KiB a second. On a
+  slower route, a Tor account's above all, a preview that
+  `preview_fetch` answers with a file can fail each time it is asked
+  for, and a click then leads to a fetch that times out.
+
+**Properties.**
+
+PI-1 to PI-4 are about an image that is not a pending upload; PI-8 is
+about one that is.
+
+- PI-1. An image that is not encrypted. Its preview is always the
+  homeserver's thumbnail of it, never the whole file, whatever thumbnail
+  the sender attached, whatever size the event declares, and clicked or
+  not. No encrypted image's preview is the homeserver's thumbnail, since
+  a server can make none. Second statements: the literal clause on
+  `ServerThumbnail`; `lemma_pi1_a_plain_image_is_never_fetched_whole`,
+  the relation that two such images always get one answer; and the plain
+  cases of `lemma_pi3_previews_in_values`.
+- PI-2. The sender's thumbnail. It is fetched only when the image is
+  encrypted and the thumbnail is encrypted too: clicked or not when the
+  thumbnail's declared size is absent or at most the auto limit; and on
+  a click also when that is above the auto limit and at most the click
+  limit, unless the image's own declared size is known and at most the
+  auto limit; and in no other case. A thumbnail of an encrypted image
+  that is not encrypted itself is never used: the homeserver could swap
+  its bytes, and kyubi would draw them as part of an encrypted message.
+  Second statements: the literal clause on `SenderThumbnail`;
+  `lemma_pi2_a_plain_thumbnail_counts_for_nothing`, the relation that a
+  plain thumbnail is answered as no thumbnail, and that an encrypted
+  image is fetched from an encrypted file only: the image itself, or a
+  thumbnail that is encrypted;
+  `lemma_pi2_the_image_is_never_the_larger_download`, the relation that
+  beside an encrypted thumbnail the image itself is fetched only where
+  the thumbnail is declared larger than the image is, and that nothing
+  is too large while such a thumbnail is not;
+  `lemma_pi2_large_thumbnails_in_values`, thumbnails of one byte over
+  the auto limit, of the click limit and of one byte over that, beside
+  small, larger, too large and undeclared images, clicked and not; and
+  the thumbnail cases of `lemma_pi3_previews_in_values`.
+- PI-3. The encrypted image itself, where PI-2 gives no thumbnail. It is
+  fetched, clicked or not, when its declared size is at most the auto
+  limit. Where there is also no encrypted thumbnail that PI-2 would give
+  on a click, it is fetched, clicked or not, when its declared size is
+  absent, and on a click when that is at most the click limit. It is
+  fetched in no other case. Second statements: the literal clause on
+  `Image`, and `lemma_pi3_previews_in_values` and
+  `lemma_pi2_large_thumbnails_in_values`, with the sizes on either side
+  of both limits written as numbers.
+- PI-4. What is not fetched. Where neither PI-2 nor PI-3 names a file,
+  the answer is `NeedsClick` exactly when they would name one on a
+  click: the thumbnail, declared above the auto limit and at most the
+  click limit beside an image that is not known to be within the auto
+  limit; or else the image, declared above the auto limit and at most
+  the click limit. Otherwise it is `TooLarge`, clicked or not: the image
+  is declared above the click limit, and so is its thumbnail where it
+  has an encrypted one. Second statements: the literal clauses on the
+  two answers, and the same two values lemmas.
+- PI-5. A click only adds. What is fetched without a click is fetched
+  with one, from the same file; what is read from the store is read from
+  it either way; what waits for a click is fetched on it, as the
+  sender's thumbnail where that is encrypted and declared at most the
+  click limit, and else as the image itself; what is too large stays too
+  large; and a clicked preview never answers `NeedsClick`. As a click
+  also always satisfies `media_loads` (EG-24), a click on a preview that
+  is not `TooLarge` always leads to a fetch or a read. The property is a
+  relation: `lemma_pi5_a_click_only_adds`.
+- PI-6. The limits. No encrypted image and no sender's thumbnail
+  *declared* above the click limit is fetched, nor one declared above
+  the auto limit without a click (PI-2 to PI-4). A file of undeclared or
+  falsely declared size is downloaded whole, and refused before it is
+  kept or decoded when its body is over its limit. That limit,
+  `preview_limit`, is the click limit for the sender's thumbnail and the
+  image itself on a click, and for a pending upload always; the auto
+  limit for those two without a click, and for the homeserver's
+  thumbnail always; and 0 for the two answers that fetch nothing. A body
+  of exactly the limit is accepted. Second statements: the literal
+  clauses; `lemma_pi6_limits_in_values`, the limits as numbers; and
+  `lemma_pi6_a_declared_size_is_within_the_limit`, the relation that a
+  file chosen by a true declared size is never refused after its fetch,
+  and that a click never lowers a limit.
+- PI-7. Determinism and totality. The three functions take every input,
+  have no precondition and never panic; the answers depend on the
+  arguments alone. Carried by the signatures and by the clauses, which
+  give each answer its condition.
+- PI-8. An upload still being sent. The answer is `Stored` exactly for a
+  pending upload, whatever its source, thumbnail and declared size are
+  and clicked or not: the image is read from the account's own store, no
+  request goes out, and the body is held to the click limit. Every other
+  image is answered by PI-1 to PI-4 as if the fact did not exist. Second
+  statements: the literal clause on `Stored`, and `!image.pending` in
+  each other answer's clause;
+  `lemma_pi8_a_pending_upload_is_read_from_the_store`, the relation that
+  any two pending uploads have one answer, one limit and one refusal,
+  and that no other image shares the answer; and the last cases of
+  `lemma_pi3_previews_in_values`.
+- PI-9. A body over its limit. It waits for a click exactly when it was
+  not clicked, the body is the sender's thumbnail or the encrypted image
+  itself, and the body is at most the click limit; otherwise it is too
+  large. So after a click the answer is always `TooLarge`, no loop of
+  clicks arises, and no click is asked for that could only be refused.
+  Second statements: the literal clauses of `preview_over`, which name
+  the files and the click limit where the specification function
+  compares limits; `lemma_pi9_a_click_is_asked_for_once`, the relation
+  that a clicked refusal is final and that where an unclicked one waits,
+  the click fetches the same file under a higher limit, which accepts a
+  body of that length;
+  `lemma_pi9_a_refused_body_is_answered_as_if_declared`, the relation to
+  `preview_fetch`: an image fetched itself whose body is over its limit
+  is answered, `NeedsClick` or `TooLarge`, as the same image with that
+  length as its size is, clicked or not, but for the one case of the
+  reading on a falsely declared image below, which the lemma states; and
+  `lemma_pi6_limits_in_values`, with the lengths on either side of the
+  click limit.
+
+**Readings**, where the design is silent:
+
+- `encrypted` is a fact about the image's file, not about the room. An
+  image sent by `url` in an encrypted room is not encrypted here, so its
+  preview is the homeserver's thumbnail, whose bytes the homeserver
+  chooses. PI-2's reason speaks against that as well, but the image
+  itself is no better a source: the homeserver can swap its bytes too.
+  Whether kyubi draws such an image, marks it or waits for a click is
+  [Q482](open-questions.md#for-the-user).
+- The plan puts the sender's thumbnail first "when there is one". PI-2
+  narrows that to an encrypted one, and departs from the order in one
+  case: a thumbnail over the auto limit beside an image known to be
+  within it. The image is then the smaller download and needs no click,
+  so it is fetched, clicked or not. Where neither may load without a
+  click, the click fetches the thumbnail, whatever the image's size is
+  or whether it is known, and so also a thumbnail declared larger than
+  its image, which no honest sender makes. (Until 2026-12-22 a thumbnail
+  over the auto limit counted as none, and a click fetched the larger
+  image or nothing.)
+- An undeclared size is no reason to wait, for the image as for its
+  thumbnail. An image of undeclared size does wait where it has an
+  encrypted thumbnail over the auto limit that a click may fetch: that
+  thumbnail comes before it. The first frozen spec had an image of
+  undeclared size wait for a click; changed after the audit. kyubi's own
+  uploads declare no size, so every image one kyubi user sends another
+  in an encrypted room would have waited, and the wait protected
+  nothing: a hostile sender declares a false small size, and the SDK
+  downloads the body whole either way. So a sender can have kyubi
+  download a large file unasked, where `media_loads` allows the preview
+  (Q355).
+- Where the body of an unclicked image or sender's thumbnail turns out
+  larger than the auto limit and at most the click limit, the click
+  downloads it again, since a refused body is not kept. For an image
+  with an encrypted thumbnail over the auto limit that a click may
+  fetch, the click fetches that thumbnail in place of the image, once
+  the image's measured length is known. A body over the click limit too
+  is too large at once, and no click downloads it again.
+- A measured length counts over the declared one, since it is the true
+  one. An image whose body was refused is answered from it without a
+  fetch, until a click that would accept the body.
+- An image falsely declared to be within the auto limit, whose body is
+  over the click limit, is `TooLarge` (PI-9), also when it has an
+  encrypted thumbnail that a click may fetch: `preview_over` is not told
+  of the thumbnail. That answer stands while the window that asked is
+  open. Only an ask made anew, as by another window, is answered from
+  the measured length, `NeedsClick`, and fetches the thumbnail on a
+  click. Only a sender who states a false size gets this, so
+  `preview_over` keeps its arguments.
+- The measured length of a refused thumbnail counts over the declared
+  one too, so the next ask is answered as if it had been declared: a
+  thumbnail within the click limit waits for a click with no fetch, or
+  gives way to an image known to be within the auto limit; and one over
+  the click limit counts as none, so that the image itself is considered
+  next, one of undeclared size also without a click. `preview_over`,
+  which is told of neither, answers for the body at hand only.
+- A pending upload's own thumbnail is not used, since the image itself
+  is as near. A body over the click limit is too large, though it is
+  already in the store, so that the decoder is held to one bound.
+- When a pending upload of more than the auto limit has been sent, its
+  row is answered as any other: an encrypted one waits for a click,
+  which downloads it, since the shell keeps a decrypted preview under a
+  hash of its keys and not where the SDK put the upload
+  ([D190](architecture.md#decision-records)). So the user's own image,
+  shown while it was being sent, can go back to waiting for a click, and
+  does also under `privacy.media.autoload = never`. Whether the
+  account's own sent images should stay shown is
+  [Q480](open-questions.md#for-the-user).
+- An encrypted thumbnail declared above the click limit is treated as no
+  thumbnail, clicked or not; the image itself may still be fetched.
+- An image declared above the click limit still shows the sender's
+  thumbnail, since only the image itself is too large.
+- A size of exactly a limit is within it, and a declared size of 0 is a
+  known size.
+- When a fetch fails, no other file takes its place: `preview_fetch` is
+  not told of it. An image whose encrypted thumbnail is broken has no
+  preview, also on a click. The media viewer, which fetches the image
+  itself, is the way to see it.
+
+**Not proved.** That the shell asks `media_loads` too, about the right
+server and with the same `clicked`, refuses a body over the limit, and
+calls `preview_limit` and `preview_over` with the answer, the click and
+the body of the same preview. That a fetch succeeds: on a slow route it
+times out. That it sets `pending` for nothing but the account's own
+local echo. That it passes as `size` the length it measured of a refused
+image body in place of `info.size`, as the thumbnail's `size` that of a
+refused thumbnail, and never the one for the other or another image's.
+That the declared sizes are true. That the download stops at the limit:
+it does not, see *What the shell supplies*. What the decoder does with a
+body within the limit (`image::Limits`, Q355).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -23113,7 +23530,9 @@ island lands.
 | Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |
 | Settings search | `kyubi-ui` | Not built: `settings_listed` and `nearest_scope` are proved (2026-12-21). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The settings search's property test"), for neither Verus role ([D77](architecture.md#decision-records)): random queries of plain words and `@` words, parted by spaces and tabs, over random settings with small alphabets, against a reference written from D150 with the standard library (`split`, `str::contains`, `str::starts_with`); D150's tags typed one character at a time; and every list of up to five scopes with every edited place, one past the end included, against D150's sentence on the nearest scope that may hold a setting |
 | The log table's order | `kyubi-ui` | Planned, by neither Verus role ([D77](architecture.md#decision-records)): `log_order_tests.rs`, written from D155 and ui-and-keyboard.md's table of columns without reading the specification functions, against the standard library's stable sort: every column both ways, records of no account and of an empty one, equal texts, prefixes, text outside ASCII, equal sequence numbers; and the presses and steps from every sort. An open item of [TODO.md](../TODO.md) ("The second checks of the log table's order and of LR-13") |
+| Docks and the centre's edits | `kyubi-ui` | Built 2026-12-21 in `workspace/sidebar_tests.rs`, by neither Verus role (D77), from D160's text: over 1,000 random runs of the shell's edits, each group's answer against the region whose tree it is found in, through a `match` with no wildcard, and a split and an ID that names nothing any more run; `workspace/context_menu_tests.rs` holds what the shell does with the answer, each action D160 lists in the bottom dock and in the navigator's, and what still works in a dock |
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
+| Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

@@ -1864,6 +1864,9 @@ mod copies;
 /// (`view_tests/rich.rs`).
 mod rich;
 
+/// The previews of images in messages (`view_tests/previews.rs`, D190).
+mod previews;
+
 /// The source panel, and a fallback row's formatted text
 /// (`view_tests/source.rs`).
 mod source;
@@ -2626,7 +2629,7 @@ fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppConte
 
 /// Sends `diffs` of room 1's timeline through account 0's mirror and the
 /// lists of the panels that show it, as one batch from the actor would.
-fn feed(
+pub(super) fn feed(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     diffs: Vec<VectorDiff<kyubi_matrix::account::rows::TimelineRow>>,

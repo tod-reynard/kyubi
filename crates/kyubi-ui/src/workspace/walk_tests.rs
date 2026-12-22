@@ -50,6 +50,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use eyeball_im::VectorDiff;
@@ -457,9 +458,9 @@ pub(super) fn settings(case: u64) -> Settings {
     .expect("the settings load")
 }
 
-thread_local! {
-    static CASE: Cell<u64> = const { Cell::new(0) };
-}
+/// The next run's number. The tests of one process share it, so that no
+/// two running at once are given one settings directory.
+static CASE: AtomicU64 = AtomicU64::new(0);
 
 /// A record of the walk, at `level`, in no account's span.
 pub(super) fn record(n: u64) -> Record {
@@ -477,10 +478,7 @@ pub(super) fn record(n: u64) -> Record {
 
 impl Running {
     fn start(preset: KeymapPreset, seed: u64) -> Self {
-        let case = CASE.with(|c| {
-            c.set(c.get() + 1);
-            c.get()
-        });
+        let case = CASE.fetch_add(1, Ordering::Relaxed);
         let app = TestAppContext::build(TestDispatcher::new(seed), None);
         let faults = Rc::new(Faults::default());
         let ring = LogRing::default();

@@ -4990,6 +4990,72 @@ beside the log already show, and made the log useless for telling which
 room or server a failure was about. Keeping the redacted form as the
 default one means a new reader of the ring cannot leak by omission.
 
+### D160. A dock is not closed or split as the centre's groups are (accepted; the choices listed as proposed are proposed)
+
+The owner reported on 2026-12-21 that the navigator's sidebar and the
+bottom dock are special but are still treated as the centre's tab groups
+are, and that the close key closing them is surprising. D94 had made
+that true of the navigator only in part: closing it hid its dock. This
+narrows D17 and D94 for the keys that act on "the focused group".
+
+- **What a dock refuses.** While focus is in a dock, closing the focused
+  tab, its group, the group's other tabs or the region's other groups,
+  splitting, splitting out and collapsing do nothing but say so in the
+  status line, which names the dock and the key that hides it. The close
+  key in the navigator therefore no longer hides it.
+- **What stays.** Showing, hiding, auto-hiding, resizing and focusing a
+  dock, switching between its tabs, zooming, and moving panels into a
+  dock and out of one work as before, within what D94 leaves the
+  navigator.
+- **Closing a dock's panel names the panel** (**proposed**).
+  `panel::Close { panel }` closes the panel it names wherever it is: the
+  context menu of a tab offers it and a middle click on a tab does it.
+  On the navigator it still hides the dock (D94), so there is always one
+  navigator.
+- **A dock looks like one** (**proposed**). Its tabs carry no X. Its tab
+  bar ends in a button that hides the dock.
+- **Where the rule lives.** `kyubi-core::layout` answers whether an edit
+  meant for the centre's groups may run on a group
+  ([component 61](verification.md#61-docks-and-the-centres-edits)); the
+  shell asks before it runs one. The layout's own rules and proofs do
+  not change, as with D94.
+
+Reason: the owner's report. A dock is furniture that is shown and
+hidden, and what the user opens and closes all day is in the centre, so
+one key press too many must not take a dock's view away.
+
+### D161. Context menus, and dividers the mouse drags (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21, and for the menus on 2026-12-18, for
+menus on a right click and for groups and docks that the mouse resizes.
+
+- **One menu, many subjects.** A right click on a message, a room, a
+  space's tab, an account, a panel's tab, a member or a dock opens a
+  menu of the actions that exist for it, with their keys. `shift-f10`
+  and the menu key open it for what is selected (D25), at the selected
+  row. `context_menu::Open { on, at }` names the subject by the interned
+  keys the other actions use, so `kyubi-ctl do` opens it too.
+- **A menu runs actions and holds no rule.** An entry dispatches a named
+  action that a key or the palette also reaches. Before it does, the
+  menu selects its subject again by key, and says so and does nothing
+  when the subject is gone: a sync may have moved or removed the row
+  while the menu was open. A feature module's action is listed only
+  where the palette would list it.
+- **Settings for one room** are to be reached from the room's menu. How
+  settings are scoped is being designed apart, so the menu has the place
+  and no entry yet.
+- **Dragging resizes as it goes** (**proposed**). Each move of the
+  pointer makes one core `resize` or `resize_dock` edit, so the user
+  sees the result, and the core clamps it. It replaces the plan of one
+  edit when the drag ends. Consecutive resizes of one split are already
+  one step of undo (LT-36), and a dock's size is no part of undo. The
+  part that takes the pointer is wider than the line that is drawn, and
+  belongs to the pointer only: the `Splitter` keeps the role, the label
+  and the keyboard path. The pixel arithmetic is EX-1.
+
+Reason: the owner's request, and D25's rule that a mouse affordance and
+a named action ship together.
+
 ### D195. Opus reviews risky changes to unverified code (accepted)
 
 The owner chose it on 2026-12-22. It supersedes the model D90 names; the
@@ -5179,6 +5245,62 @@ Reason: the owner's request. Text units rather than a changed scale
 factor because GPUI lets an application set the first (`set_rem_size`)
 and not the second, and because docks are sized in text units already
 (D17).
+
+### D190. Images in messages show a preview the verified core chose (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for basic image previews in the timeline,
+where an image message showed only its file's name. This builds the
+first part of [plans/media.md](plans/media.md) §1; the viewer, video,
+spoilers, galleries and downloads stay in the plan.
+
+- **The core chooses the file.** `kyubi_core::egress::preview_fetch`
+  ([verification.md §82](verification.md#82-image-previews)) answers
+  which one file a preview is fetched from, that it waits for a click,
+  or that it is too large; `preview_limit` says how large the fetched
+  body may be, and `preview_over` what a larger one means. An encrypted
+  image is never previewed from a file the homeserver could read or
+  swap. The limits of 8 MiB, and 64 MiB on a click, are **proposed**
+  ([Q355](open-questions.md#for-the-user)).
+- **The media rules stay the avatars'.** `media_loads` is asked for the
+  server of the very file that would be fetched, before the wait and
+  again just before the request. Avatars and previews share the code
+  that reads the settings, the membership and the homeserver's
+  configuration (`kyubi-matrix`, `media_rules.rs`).
+- **The actor hands over pixels.** Fetching, decrypting, decoding and
+  shrinking are the account actor's. The decode reads the four formats
+  avatars may have, under limits of 8192 pixels a side, 192 MiB of
+  pixels and 16 MiB for what a PNG packs beside them, one at a time over
+  all accounts. The window gets RGBA of at most 640 pixels a side, which
+  fills 320 design pixels at 200 % scale, and an interned key in place
+  of the URI.
+- **What is kept.** A file goes to the account's own media store only
+  after it was decoded, so one that breaks the decoder is not read again
+  at the next start. The store tells files apart by URI, and a server
+  chooses the URIs of the files it has; so a decrypted file is kept
+  under a hash of its keys and its own hash, and one message's image is
+  never drawn as another's.
+- **Drawing.** At the declared size within 320 by 320 design pixels
+  (**proposed**), one pixel to one device pixel as D143 has it. A
+  timeline scrolls while images come, so a preview is resized on GPUI's
+  background executor, unlike an avatar, and its last size stands in
+  until the new one is made. A window keeps 128 MiB of them
+  (**proposed**; Q355's budget).
+- **Asking for one.** A tile stands for an image that is not shown and
+  says why. `timeline::ShowImage` (`g i`, or a click on the tile) loads
+  it.
+- **Egress (D16).** No new host and no new kind of request: inventory
+  row 3 in [privacy-and-security.md](privacy-and-security.md) now names
+  previews. What is new is when requests go out, which the row and the
+  section on media say.
+
+Not decided here: whether an unencrypted image in an encrypted room gets
+a mark ([Q482](open-questions.md#for-the-user)), and whether the
+account's own images stay shown once sent
+([Q480](open-questions.md#for-the-user)).
+
+Reason: the owner's request. Previews by the server's thumbnail cost the
+least to fetch, and where encryption rules them out the file's size
+decides, since a download cannot be stopped at a limit today.
 
 ### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed)
 
