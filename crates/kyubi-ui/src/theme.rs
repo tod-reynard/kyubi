@@ -26,6 +26,10 @@ pub const RADIUS_ACCOUNT: Rems = scaled(7.);
 /// The corner radius of a floating sheet: the palette, a popover.
 pub const RADIUS_OVERLAY: Rems = scaled(8.);
 
+/// The size of the workspace's text, a message's body among it, in design
+/// pixels.
+pub const TEXT: f32 = 13.5;
+
 /// A length the design gives in pixels at the default text size, as a
 /// multiple of the text size, so it scales with it, and with the interface
 /// zoom (D170). Everything but a hairline is sized by this, never by `px`.
