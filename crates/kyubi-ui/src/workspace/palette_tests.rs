@@ -24,18 +24,18 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
+use super::Workspace;
 use super::drift_tests::{self, PRESETS};
 use super::preset_tests::workspace_with;
 use super::view_tests::workspace_in;
 use super::walk_tests::{fill, record, settings};
-use super::{PanelKind, Workspace};
 use crate::accounts::navigator::BrowseAccount;
 use crate::accounts::{FocusComposer, SelectNewestRow};
 use crate::actions;
 use crate::logs::{LogRing, LogRingGlobal};
+use crate::palette::Listing;
 use crate::palette::catalogue::ROWS;
 use crate::settings::SettingsGlobal;
-use crate::views::ViewKind;
 
 /// The actions the palette never offers. One with no name beside it is a
 /// step of a list, a field, a dialog or of the focus, which every keymap
@@ -64,6 +64,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("create_join::ToggleEncryption", &[]),
     ("create_join::Submit", &[]),
     ("create_join::Cancel", &[]),
+    ("leave_room::Confirm", &[]),
+    ("leave_room::Cancel", &[]),
     ("navigator::OpenNthRoom", &["navigator::FindRoom"]),
     ("navigator::FocusFilter", &["navigator::FindRoom"]),
     ("timeline::React", &["timeline::PickReaction"]),
@@ -79,6 +81,9 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("context_menu::Confirm", &[]),
     ("context_menu::Close", &[]),
     ("palette::Open", &[]),
+    ("switcher::OpenTab", &[]),
+    ("switcher::OpenRight", &[]),
+    ("switcher::OpenBelow", &[]),
     ("palette::Close", &[]),
     ("palette::SelectNext", &[]),
     ("palette::SelectPrev", &[]),
@@ -104,6 +109,20 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("event::SelectPrevRow", &[]),
     ("event::SelectOldestRow", &[]),
     ("event::SelectNewestRow", &[]),
+    ("media_viewer::Previous", &[]),
+    ("media_viewer::Next", &[]),
+    ("media_viewer::ZoomIn", &[]),
+    ("media_viewer::ZoomOut", &[]),
+    ("media_viewer::Fit", &[]),
+    ("media_viewer::ActualSize", &[]),
+    ("media_viewer::ToggleSize", &[]),
+    ("media_viewer::PanLeft", &[]),
+    ("media_viewer::PanRight", &[]),
+    ("media_viewer::PanUp", &[]),
+    ("media_viewer::PanDown", &[]),
+    ("media_viewer::Save", &[]),
+    ("media_viewer::Retry", &[]),
+    ("media_viewer::Close", &[]),
     ("source::ScrollDown", &[]),
     ("source::ScrollUp", &[]),
     ("source::ScrollToTop", &[]),
@@ -544,7 +563,7 @@ fn the_first_entries_are_the_ones_everyone_needs(cx: &mut TestAppContext) {
     assert_eq!(
         first,
         [
-            "Find a room",
+            "Go to a room, a space or a view",
             "Open settings",
             "Open a new tab",
             "Create or join a room or space",
@@ -661,15 +680,11 @@ fn the_selection_goes_through_the_whole_list(cx: &mut TestAppContext) {
     cx.dispatch_action(actions::palette::SelectNext);
     cx.dispatch_action(actions::palette::Confirm);
     cx.run_until_parked();
-    let (open, focused) = cx.update(|_, cx| {
-        let ws = workspace.read(cx);
-        (
-            ws.palette.is_some(),
-            ws.panel_kind(ws.layout.focused_panel()),
-        )
+    let listing = cx.update(|_, cx| {
+        let palette = workspace.read(cx).palette.as_ref()?;
+        Some(palette.read(cx).listing())
     });
-    assert!(!open);
-    assert_eq!(focused, PanelKind::View(ViewKind::Navigator), "find a room");
+    assert!(listing == Some(Listing::Places), "the quick switcher");
 }
 
 /// The palette is as tall as the entries in view, however many it lists,

@@ -23,6 +23,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
+pub use kyubi_core::room_list::Membership;
+use kyubi_core::room_list::room_facts;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
@@ -38,6 +40,7 @@ use matrix_sdk_ui::timeline::{
 };
 
 use super::avatars::{AvatarKey, Face, seed};
+use super::downloads::{FileKey, SentFile};
 use super::latest::{Latest, latest};
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
@@ -77,7 +80,12 @@ pub struct RoomEntry {
     /// The room's unread notifying messages, counted the same way
     /// (`num_unread_notifications`).
     pub notifications: u64,
-    /// Whether the room is a space.
+    /// The account's membership of the room: joined, invited, or asking to
+    /// join.
+    pub membership: Membership,
+    /// Whether the room is a space the account has joined. One it is only
+    /// invited to is listed and drawn as a room (the core's `room_facts`,
+    /// RL-24).
     pub space: bool,
     /// Whether the room is encrypted, as the client holds its state; a room
     /// whose state is not known counts as not.
@@ -489,6 +497,9 @@ pub struct RowSource {
     /// The image of an image message (`m.image`), as its preview is asked
     /// for and drawn (`previews.rs`).
     pub image: Option<RowImage>,
+    /// The file of a media message (audio, file, image, video), as it is
+    /// asked for to be saved or viewed (`downloads.rs`).
+    pub file: Option<RowFile>,
     /// Why the account's own client could not decrypt it, for an
     /// undecryptable event; `None` for any other.
     pub utd: Option<Utd>,
@@ -507,6 +518,45 @@ pub struct RowImage {
     pub bytes: Option<u64>,
     /// Whether the message's body is a caption, and not the file's name.
     pub captioned: bool,
+}
+
+/// A media message's file, by what the event declares of it. The sender sets
+/// it all, so it is a label, never trusted.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RowFile {
+    /// Which file, for asking for it.
+    pub file: FileKey,
+    /// What the message says it is.
+    pub kind: FileKind,
+    /// Its name: the user's content.
+    pub name: Arc<str>,
+    /// Its declared size in bytes.
+    pub bytes: Option<u64>,
+    /// Whether the message's body is a caption, and not the file's name.
+    pub captioned: bool,
+}
+
+impl std::fmt::Debug for RowFile {
+    /// Without the name.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RowFile")
+            .field("file", &self.file)
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a media message says its file is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    /// `m.image`.
+    Image,
+    /// `m.video`.
+    Video,
+    /// `m.audio`.
+    Audio,
+    /// `m.file`.
+    File,
 }
 
 /// Why an event could not be decrypted, as matrix-sdk-ui's `UtdCause`
@@ -901,6 +951,9 @@ struct KeysInner {
     /// name one file with other keys or sizes are two previews.
     previews: HashMap<String, PreviewKey>,
     preview_files: HashMap<PreviewKey, Arc<PreviewFiles>>,
+    /// By everything the event says of the file, as `previews` is.
+    files: HashMap<String, FileKey>,
+    sent_files: HashMap<FileKey, Arc<SentFile>>,
     /// The account's own user, whose reactions are marked.
     own: Option<OwnedUserId>,
     /// Per room: a timeline item's unique ID is unique within its
@@ -989,6 +1042,24 @@ impl Keys {
         self.inner.lock().unwrap().preview_files.get(&key).cloned()
     }
 
+    /// The key of a message's `file`, made on first sight.
+    pub fn file(&self, file: SentFile) -> FileKey {
+        let named = file.named();
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(key) = inner.files.get(&named) {
+            return *key;
+        }
+        let key = FileKey(inner.fresh());
+        inner.files.insert(named, key);
+        inner.sent_files.insert(key, Arc::new(file));
+        key
+    }
+
+    /// The file a key names, if it was made here.
+    pub(crate) fn sent_file(&self, key: FileKey) -> Option<Arc<SentFile>> {
+        self.inner.lock().unwrap().sent_files.get(&key).cloned()
+    }
+
     /// Names the account's own user.
     pub(crate) fn set_own(&self, user: &UserId) {
         self.inner.lock().unwrap().own = Some(user.to_owned());
@@ -1062,16 +1133,21 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
     let avatar = item
         .avatar_url()
         .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
+    let room = keys.room(item.room_id());
+    let direct = item.direct_targets_length() != 0;
+    let membership = super::actor::membership(item.state());
+    let facts = room_facts(room.0, membership, item.is_space(), direct);
     RoomEntry {
-        room: keys.room(item.room_id()),
+        room,
         name: item
             .cached_display_name()
             .map_or_else(String::new, |name| name.to_string()),
-        direct: item.direct_targets_length() != 0,
+        direct,
         highlights: item.num_unread_mentions(),
         messages: item.num_unread_messages(),
         notifications: item.num_unread_notifications(),
-        space: item.is_space(),
+        membership,
+        space: facts.is_space,
         encrypted: item.encryption_state().is_encrypted(),
         topic: item.topic().filter(|topic| !topic.trim().is_empty()),
         face: keys.room_face(item.room_id(), avatar.as_deref()),
@@ -1162,6 +1238,7 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         html: html_body(event),
         caption_html: caption_html(event),
         image: image(keys, event),
+        file: file(keys, event),
         shield: shield_of(event.get_shield(false)),
         utd: event.content().as_unable_to_decrypt().map(utd_of),
     }
@@ -1234,6 +1311,55 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
         size: info.and_then(|info| side(info.width).zip(side(info.height))),
         bytes,
         captioned: content.caption().is_some(),
+    })
+}
+
+/// The file of a media message.
+fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
+    let message = event.content().as_message()?;
+    let (kind, source, name, bytes, captioned) = match message.msgtype() {
+        MessageType::Image(content) => (
+            FileKind::Image,
+            &content.source,
+            content.filename(),
+            content.info.as_deref().and_then(|info| info.size),
+            content.caption().is_some(),
+        ),
+        MessageType::Video(content) => (
+            FileKind::Video,
+            &content.source,
+            content.filename(),
+            content.info.as_deref().and_then(|info| info.size),
+            content.caption().is_some(),
+        ),
+        MessageType::Audio(content) => (
+            FileKind::Audio,
+            &content.source,
+            content.filename(),
+            content.info.as_deref().and_then(|info| info.size),
+            content.caption().is_some(),
+        ),
+        MessageType::File(content) => (
+            FileKind::File,
+            &content.source,
+            content.filename(),
+            content.info.as_deref().and_then(|info| info.size),
+            content.caption().is_some(),
+        ),
+        _ => return None,
+    };
+    let bytes = bytes.map(u64::from);
+    Some(RowFile {
+        file: keys.file(SentFile {
+            source: source.clone(),
+            name: name.to_owned(),
+            bytes,
+            pending: event.is_local_echo() && unsent(source),
+        }),
+        kind,
+        name: Arc::from(name),
+        bytes,
+        captioned,
     })
 }
 

@@ -1574,6 +1574,31 @@ impl Workspace {
         Ok(())
     }
 
+    /// `room::Leave` and `room::LeaveSpace` on a space of the navigator:
+    /// opens its browser with the leave question, which lists the rooms
+    /// under it (D280). A question that is open already stays as it is.
+    pub(super) fn leave_space_of(
+        &mut self,
+        account: usize,
+        space: RoomKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let from = self.layout.focused_panel();
+        if self.open_browser(from, account, space, window, cx).is_err() {
+            return;
+        }
+        let context = self
+            .browsers
+            .iter()
+            .find(|(_, ui)| ui.account == account && ui.room == Some(space))
+            .filter(|(_, ui)| ui.leave.is_none())
+            .map(|(context, _)| *context);
+        if let Some(context) = context {
+            let _asked = self.browser_leave(context, cx);
+        }
+    }
+
     /// `spaces::Leave`: asks the browser's own account which rooms under
     /// its space it has joined, and opens the leave question with them,
     /// only the space chosen.
@@ -1742,7 +1767,7 @@ impl Workspace {
             let _sent = model.handle.command(Command::BrowseTab { tab });
         }
         self.nav.tab = tab;
-        self.nav.selection = 0;
+        self.set_nav_selection(0);
     }
 
     /// `spaces::CancelLeave`: drops the leave question here and on the

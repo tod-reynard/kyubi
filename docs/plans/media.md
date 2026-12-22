@@ -4,9 +4,14 @@ Status: **proposed** (researched 2026-12-18), except the image previews
 of §1, which are built in a first form since 2026-12-22
 ([D190](../architecture.md#decision-records),
 [ui-and-keyboard.md](../ui-and-keyboard.md#image-previews)): no
-animation, no viewer, and the server's thumbnail always at 800×600. No
-other code depends on this plan. It is the first step of the TODO item
-"Write the media design" under
+animation, and the server's thumbnail always at 800×600; and, since the
+same day, saving (§3, [D300](../architecture.md#decision-records)) and
+the viewer for images (§6, [D301](../architecture.md#decision-records)),
+which [ui-and-keyboard.md](../ui-and-keyboard.md#files-in-messages)
+describes as built. Where this plan differs, they decide: a save is
+shown on its message and not as a transfer, and the viewer steps through
+what its panel has loaded. No other code depends on this plan. It is the
+first step of the TODO item "Write the media design" under
 [Planned features and exploratory plans](../../TODO.md#planned-features-and-exploratory-plans):
 once the owner answers its questions, the design moves into a design
 document linked from

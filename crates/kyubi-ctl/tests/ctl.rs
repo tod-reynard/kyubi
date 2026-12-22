@@ -55,6 +55,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         label: "Rooms".to_owned(),
         preview: false,
         model: Some(PanelModel::Navigator {
+            leaving: None,
             account: Some("acct:1".to_owned()),
             rail: vec![RailSnapshot {
                 reference: "acct:1".to_owned(),
@@ -90,6 +91,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     unread: true,
                     count: 3,
                     mentions: 1,
+                    membership: None,
                     latest: Some(text("You: hello")),
                 },
                 EntrySnapshot {
@@ -103,6 +105,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     unread: false,
                     count: 0,
                     mentions: 0,
+                    membership: None,
                     latest: None,
                 },
             ],
@@ -134,6 +137,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     thread: None,
                     time: Some(1_797_152_730_250),
                     rich: Some(RichSnapshot {
+                        file: None,
                         shortened: true,
                         spoilers: Some("masked".to_owned()),
                         details: vec!["closed".to_owned()],
@@ -183,6 +187,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             attachment: None,
             invite: None,
             failed_invites: Vec::new(),
+            invitation: None,
+            leaving: None,
             members: None,
         }),
     };
@@ -231,6 +237,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         hints: Vec::new(),
         announcement: None,
         notifications: NotificationsSnapshot::default(),
+        viewer: None,
     }
 }
 

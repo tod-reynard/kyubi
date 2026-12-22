@@ -1308,9 +1308,11 @@ condition facts, and the child and parent edges, memberships,
 and sends them to the lookup route the `kyubi` binary serves on the
 window's thread, where `Settings::room_values` resolves them through the
 settings store and the core (the space chain is `kyubi-core`'s). The
-actor reports the values by `RoomKey` (`AccountEvent::RoomSettings`):
-when the watch starts, when the room's inputs change (its own info, or a
-sync that touches any room, which may change the space graph), and after
+same route carries the account's sealed room settings
+([configuration.md](configuration.md#sealed-room-settings)). The actor
+reports the values by `RoomKey` (`AccountEvent::RoomSettings`): when the
+watch starts, when the room's inputs change (its own info, or a sync
+that touches any room, which may change the space graph), and after
 `RefreshRoomSettings`. `kyubi-ui` keeps them by `RoomKey` and evaluates
 a room only once both its facts and its settings arrived: no module is
 active in a room on the strength of another scope's value. It keeps a
@@ -2045,24 +2047,29 @@ first, each with whether the account is its last owner. The handle stays
 in the actor until the question is answered, cancelled or the browser
 closes. The leave question shows them with only the space chosen;
 `spaces::ToggleLeaveRoom` chooses a room or not, the space always stays
-chosen, and `spaces::ConfirmLeave` leaves the space and the chosen rooms
-through `LeaveSpaceHandle::leave`, which stops at the first failure, so
-the status line then says that the rooms before it were left. The last
-owner mark is shown and never acted on. A space the account has not
-joined has no question. Both are requests to the account's own
-homeserver (egress inventory rows 1 and 29). Tests: `kyubi-matrix`'s
-`spaces` tests (the summary is the only request and carries the child's
-`via`; leaving with no room chosen leaves the space alone; a chosen room
-is left before the space; no question, a cancelled one or an unjoined
-space leaves nothing), the browser's leave-question and key-context
-tests in `kyubi-ui`, and the GUI tier's space browser scenario against
-tuwunel ([testing-and-automation.md](testing-and-automation.md)). When
-the space left was the navigator's browsed tab through the same account,
-the navigator browses its pinned tab once the leave succeeds, as a tab
-that is gone lists nothing. It does so there, not when the account's
-tabs change, because matrix-sdk-ui 0.20.0 replaces the list of joined
-spaces with a `clear` and an `append` (`update_space_state_if_needed`),
-which a batch of diffs may deliver apart.
+chosen, and `spaces::ConfirmLeave` leaves the space and the chosen
+rooms, the space last. Since 2026-12-22 each goes through the core's
+rule for leaving a room and not through `LeaveSpaceHandle::leave`, which
+could leave other rooms than those shown
+([D281](architecture.md#decision-records)). It stops at the first
+failure, and the status line then says that the rooms before it were
+left. The room menu's "Leave space" and `room::LeaveSpace` open this
+question for the space the navigator shows. The last owner mark is shown
+and never acted on. A space the account has not joined has no question.
+Both are requests to the account's own homeserver (egress inventory rows
+1 and 29). Tests: `kyubi-matrix`'s `spaces` tests (the summary is the
+only request and carries the child's `via`; leaving with no room chosen
+leaves the space alone; a chosen room is left before the space; no
+question, a cancelled one or an unjoined space leaves nothing), the
+browser's leave-question and key-context tests in `kyubi-ui`, and the
+GUI tier's space browser scenario against tuwunel
+([testing-and-automation.md](testing-and-automation.md)). When the space
+left was the navigator's browsed tab through the same account, the
+navigator browses its pinned tab once the leave succeeds, as a tab that
+is gone lists nothing. It does so there, not when the account's tabs
+change, because matrix-sdk-ui 0.20.0 replaces the list of joined spaces
+with a `clear` and an `append` (`update_space_state_if_needed`), which a
+batch of diffs may deliver apart.
 
 **Space browser.** View *space browser*, context (account, space), key
 context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces

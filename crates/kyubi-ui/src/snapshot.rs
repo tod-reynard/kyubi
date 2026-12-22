@@ -37,6 +37,27 @@ pub struct WorkspaceSnap {
     pub announcement: Option<String>,
     /// The process's desktop notifications.
     pub notifications: NotificationsSnap,
+    /// The media viewer, while it is open (D301).
+    pub viewer: Option<ViewerSnap>,
+}
+
+/// The open media viewer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewerSnap {
+    /// The panel whose image it shows.
+    pub panel: u64,
+    /// The row the image is in, by its interned key.
+    pub row: u64,
+    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    pub image: &'static str,
+    /// The scale in thousandths of a device pixel for each image pixel; none
+    /// while the image is fitted to the window.
+    pub scale: Option<u32>,
+    /// The image's place among the panel's, from 1; none once its row has
+    /// left the loaded ones.
+    pub nth: Option<usize>,
+    /// How many images the panel has loaded.
+    pub count: usize,
 }
 
 /// How the process delivers desktop notifications, and how many went
@@ -166,6 +187,8 @@ pub enum ModelSnap {
         /// The dialog that creates or joins, while it is open in place of
         /// the rows (D177).
         create: Option<crate::workspace::CreateJoinSnap>,
+        /// The question before a room is left, while it waits (D280).
+        leaving: Option<crate::workspace::LeavingSnap>,
         /// The rows shown: the chosen tab's rooms and subspaces as a tree,
         /// or what the filter lists.
         entries: Vec<EntrySnap>,
@@ -215,6 +238,11 @@ pub enum ModelSnap {
         /// The room's failed invites through the panel's account, oldest
         /// first, each waiting for the user's choice (Q70).
         failed_invites: Vec<crate::workspace::FailedInviteSnap>,
+        /// The invitation the panel shows in the place of its rows, or the
+        /// account's request to join (D280).
+        invitation: Option<Box<crate::workspace::InvitationSnap>>,
+        /// The question before the room is left, while it waits.
+        leaving: Option<Box<crate::workspace::LeavingSnap>>,
         /// The member sidebar, while it is shown: the `Members` model of
         /// the panel's room, without the report dialog, which is the
         /// panel's.
@@ -770,6 +798,9 @@ pub struct EntrySnap {
     pub count: u64,
     /// The badge's unread mentions (TH-6).
     pub mentions: u64,
+    /// The account's membership of it: `joined`, `invited` or `asked`, for
+    /// a request to join.
+    pub membership: &'static str,
     /// The line under the name, where the rows show the latest message
     /// (D175).
     pub latest: Option<String>,
@@ -826,6 +857,10 @@ pub struct RichSnap {
     /// What stands for an image message's image: `loading`, `shown`,
     /// `held`, `too_large` or `failed`; none for any other row (D190).
     pub image: Option<&'static str>,
+    /// Where the save of the message's file is: `here` while there is none,
+    /// `fetching`, `asking` while the save dialog is open, or `writing`; none
+    /// for a row without a file (D300).
+    pub file: Option<&'static str>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

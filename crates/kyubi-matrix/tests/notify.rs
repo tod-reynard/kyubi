@@ -21,11 +21,12 @@
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::notify::{
-    AccountCounts, ContentLevel, Delivery, DoNotDisturb, EventFacts, FlaggedAs, ListState, Named,
-    Notification, NotifyAnswer, NotifyReads, NotifySession, NotifySettings, Passed, Read,
-    RoomEncryption, Shown, Silence, ThreadReply, account_counts, badge_total, counts_as_encrypted,
-    decide_notification, delivery_for, delivery_of, dnd_holds, muted_as_read, muted_for_badge,
-    posted_text, settings_as_read, thread_rules_apply,
+    AccountCounts, AccountNames, ContentLevel, Delivery, DoNotDisturb, EventFacts, FlaggedAs,
+    ListState, Named, Notification, NotifyAnswer, NotifyReads, NotifySession, NotifySettings,
+    Passed, Read, RoomEncryption, SharedEvent, Shown, Silence, ThreadReply, TitleReader,
+    account_counts, badge_total, counts_as_encrypted, decide_notification, delivery_for,
+    delivery_of, dnd_holds, muted_as_read, muted_for_badge, posted_text, settings_as_read,
+    thread_rules_apply,
 };
 use kyubi_core::thread_rules::{Subscription, ThreadNotify};
 
@@ -46,7 +47,7 @@ fn event() -> EventFacts<'static> {
     EventFacts {
         account: AcctRef::new(1),
         room: 10,
-        event: 7,
+        event: SharedEvent { room: 40, id: 7 },
         sender: 500,
         encrypted: false,
         push_notify: true,
@@ -297,7 +298,7 @@ fn nt4_nt8_a_shared_event_shows_one_notification_for_both_accounts() {
     }
     // Another event is a notification of its own.
     let other = EventFacts {
-        event: 8,
+        event: SharedEvent { room: 40, id: 8 },
         ..event()
     };
     let n = shown(decide_notification(&other, first_settings, &OWN, &already));
@@ -792,15 +793,88 @@ fn nt13_the_thread_rules_apply_where_the_module_is_active() {
     }
 }
 
+/// The names of an account whose user ID is not known.
+fn labelled(label: Option<&str>) -> AccountNames {
+    AccountNames {
+        drawn: None,
+        label: label.map(str::to_owned),
+    }
+}
+
+/// NT-25, by D96: the desktop reads an account's user ID in the title of a
+/// notification that names it alone, and its label where the ID is not
+/// known or several accounts share the notification; a snapshot reads
+/// labels only. An account that hides its name has none in any title.
+#[test]
+fn nt25_a_user_id_stands_only_in_the_desktop_title_of_one_account() {
+    let names = |n: u32| AccountNames {
+        drawn: Some(format!("@user{n}:hs.test")),
+        label: Some(format!("Account {n}")),
+    };
+    let first = shown(decide_notification(&event(), defaults(), &OWN, &[]));
+    let title =
+        |n: &Notification<'_>, all: &[AccountNames], reader| posted_text(n, all, reader).title;
+    let one = [names(1)];
+    assert_eq!(title(&first, &one, TitleReader::Desktop), "@user1:hs.test");
+    assert_eq!(title(&first, &one, TitleReader::Snapshot), "Account 1");
+    let unknown = [labelled(Some("Account 1"))];
+    assert_eq!(title(&first, &unknown, TitleReader::Desktop), "Account 1");
+
+    let second = EventFacts {
+        account: AcctRef::new(2),
+        room: 20,
+        ..event()
+    };
+    for (show_account, expected) in [(true, "Account 1, Account 2"), (false, "Account 1")] {
+        let settings = NotifySettings {
+            show_account,
+            ..defaults()
+        };
+        let both = merged(decide_notification(
+            &second,
+            settings,
+            &OWN,
+            &[first.record],
+        ));
+        for reader in [TitleReader::Desktop, TitleReader::Snapshot] {
+            assert_eq!(title(&both, &[names(1), names(2)], reader), expected);
+        }
+    }
+}
+
+/// NT-4 (bug B63): one event is an event ID in one room. The same ID in
+/// another room, and another ID in the same room, are shown apart.
+#[test]
+fn nt4_an_event_id_in_another_room_is_another_event() {
+    let first = shown(decide_notification(&event(), defaults(), &OWN, &[]));
+    for room in [40, 41] {
+        for id in [7, 8] {
+            for account in [1, 2] {
+                let ev = EventFacts {
+                    account: AcctRef::new(account),
+                    event: SharedEvent { room, id },
+                    ..event()
+                };
+                let answer = decide_notification(&ev, defaults(), &OWN, &[first.record]);
+                match (room == 40 && id == 7, account) {
+                    (true, 1) => assert!(matches!(answer, NotifyAnswer::Silent(_))),
+                    (true, _) => assert!(matches!(answer, NotifyAnswer::Merge(_))),
+                    (false, _) => assert!(matches!(answer, NotifyAnswer::Show(_))),
+                }
+            }
+        }
+    }
+}
+
 /// NT-15: the title is the labels of the accounts named with their label,
 /// in the order named and separated by a comma and a space; the body is
 /// the text, behind the sender and a colon when the sender is named.
 #[test]
 fn nt15_the_posted_text_holds_what_the_notification_names() {
-    let label = |n: u32| Some(format!("Account {n}"));
+    let label = |n: u32| labelled(Some(&format!("Account {n}")));
     let first = shown(decide_notification(&event(), defaults(), &OWN, &[]));
     let record = first.record;
-    let posted = posted_text(&first, &[label(1)]);
+    let posted = posted_text(&first, &[label(1)], TitleReader::Desktop);
     assert_eq!(posted.title, "Account 1");
     assert_eq!(posted.body, "New message", "`generic` names no sender");
     let full = NotifySettings {
@@ -809,7 +883,7 @@ fn nt15_the_posted_text_holds_what_the_notification_names() {
     };
     let alone = shown(decide_notification(&event(), full, &OWN, &[]));
     assert_eq!(
-        posted_text(&alone, &[label(1)]).body,
+        posted_text(&alone, &[label(1)], TitleReader::Desktop).body,
         format!("{SENDER}: {BODY}")
     );
     let sender = NotifySettings {
@@ -818,7 +892,7 @@ fn nt15_the_posted_text_holds_what_the_notification_names() {
     };
     let named = shown(decide_notification(&event(), sender, &OWN, &[]));
     assert_eq!(
-        posted_text(&named, &[label(1)]).body,
+        posted_text(&named, &[label(1)], TitleReader::Desktop).body,
         format!("{SENDER}: New message")
     );
     // A second account merged in: both labels, in the order named.
@@ -829,20 +903,29 @@ fn nt15_the_posted_text_holds_what_the_notification_names() {
     };
     let both = merged(decide_notification(&second, full, &OWN, &[record]));
     assert_eq!(
-        posted_text(&both, &[label(1), label(2)]).title,
+        posted_text(&both, &[label(1), label(2)], TitleReader::Desktop).title,
         "Account 1, Account 2"
     );
     // An account the window has no label for is left out, and so is one
     // whose context hides its label.
-    assert_eq!(posted_text(&both, &[None, label(2)]).title, "Account 2");
-    assert_eq!(posted_text(&both, &[label(1)]).title, "Account 1");
-    assert_eq!(posted_text(&both, &[]).title, "");
+    assert_eq!(
+        posted_text(&both, &[labelled(None), label(2)], TitleReader::Desktop).title,
+        "Account 2"
+    );
+    assert_eq!(
+        posted_text(&both, &[label(1)], TitleReader::Desktop).title,
+        "Account 1"
+    );
+    assert_eq!(posted_text(&both, &[], TitleReader::Desktop).title, "");
     let hidden = NotifySettings {
         show_account: false,
         ..full
     };
     let both = merged(decide_notification(&second, hidden, &OWN, &[record]));
-    assert_eq!(posted_text(&both, &[label(1), label(2)]).title, "Account 1");
+    assert_eq!(
+        posted_text(&both, &[label(1), label(2)], TitleReader::Desktop).title,
+        "Account 1"
+    );
 }
 
 // ---- The two notification settings (NT-21 to NT-24), D77 ----
@@ -1030,7 +1113,6 @@ fn nt24_the_posted_text_carries_the_room_it_names() {
         room_name: ROOM_NAME,
         ..event()
     };
-    let label = Some("Account 1".to_owned());
     for show_room in BOOLS {
         let s = NotifySettings {
             content: ContentLevel::Full,
@@ -1038,8 +1120,12 @@ fn nt24_the_posted_text_carries_the_room_it_names() {
             ..defaults()
         };
         let n = shown(decide_notification(&ev, s, &OWN, &[]));
-        for labels in [vec![label.clone()], vec![None], vec![]] {
-            let posted = posted_text(&n, &labels);
+        for labels in [
+            vec![labelled(Some("Account 1"))],
+            vec![labelled(None)],
+            vec![],
+        ] {
+            let posted = posted_text(&n, &labels, TitleReader::Desktop);
             let carried = posted.title.contains(ROOM_NAME) || posted.body.contains(ROOM_NAME);
             assert_eq!(carried, show_room, "setting={show_room} labels={labels:?}");
         }
@@ -1069,7 +1155,7 @@ mod facts {
     use matrix_sdk::Client;
     use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
     use matrix_sdk::ruma::serde::Raw;
-    use matrix_sdk::ruma::{RoomId, room_id, user_id};
+    use matrix_sdk::ruma::{RoomId, event_id, room_id, user_id};
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use matrix_sdk_test::JoinedRoomBuilder;
     use serde_json::{Value, json};
@@ -1125,7 +1211,10 @@ mod facts {
     fn lookups(values: HashMap<&'static str, Value>) -> RoomSettingsLookups {
         let (route, mut asked) = RoomSettingsLookups::channel();
         tokio::spawn(async move {
-            while let Some(lookup) = asked.recv().await {
+            while let Some(request) = asked.recv().await {
+                let Some(lookup) = request.into_lookup() else {
+                    continue;
+                };
                 let answer = lookup
                     .keys
                     .iter()
@@ -1274,6 +1363,20 @@ mod facts {
         let own = client.user_id().expect("logged in");
         assert_eq!(facts.own, [ids.user(own)]);
         assert_eq!(facts.sender, ids.user(user_id!("@carol:hs.test")));
+    }
+
+    /// Bug B63: the profile's name for an event is its room's and its own.
+    #[test]
+    fn an_event_id_in_two_rooms_is_two_events_of_the_profile() {
+        let ids = ProfileIds::default();
+        let (here, there) = (room_id!("!here:hs.test"), room_id!("!there:hs.test"));
+        let event = event_id!("$one:hs.test");
+        assert_eq!(ids.event(here, event), ids.event(here, event));
+        assert_ne!(ids.event(here, event), ids.event(there, event));
+        assert_ne!(
+            ids.event(here, event),
+            ids.event(here, event_id!("$two:hs.test"))
+        );
     }
 
     /// The settings come from the room-scope route; a setting the route

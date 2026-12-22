@@ -69,6 +69,7 @@ pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> Timeli
             html: Some(Arc::from(html)),
             caption_html: None,
             image: None,
+            file: None,
             utd: None,
         })),
         fallback: None,
@@ -186,6 +187,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         Some(RichSnap {
             shortened: false,
             image: None,
+            file: None,
             spoilers: Some("masked"),
             details: Vec::new(),
         })
@@ -195,6 +197,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         Some(RichSnap {
             shortened: true,
             image: None,
+            file: None,
             spoilers: None,
             details: Vec::new(),
         })

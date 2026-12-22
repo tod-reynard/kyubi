@@ -61,7 +61,10 @@ fn lookups(values: &[(&str, Value)]) -> RoomSettingsLookups {
         .collect();
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
-        while let Some(lookup) = asked.recv().await {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
             let answer = lookup.keys.iter().map(|k| values.get(k).cloned()).collect();
             let _answered = lookup.reply.send(answer);
         }

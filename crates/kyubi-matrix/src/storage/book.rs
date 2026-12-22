@@ -7,7 +7,7 @@
 //! [accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#the-account-registry-and-acct-ids)).
 //!
 //! What to do about the state key at startup is the core's
-//! `state_key_action` (ST-8); a new account's label number and order are
+//! `state_key_action` (ST-8, ST-18); a new account's label number and order are
 //! the core's `next_account_label` (ST-6) and `next_order` (ST-7). This
 //! module reads the facts, asks, and carries out the answers. Writes are
 //! serialized by one lock, held from reading the registry in memory to
@@ -41,6 +41,13 @@ pub enum BookError {
     /// A registry that only a lost key opened could not be set aside.
     #[error("the unreadable account registry could not be set aside")]
     SetAside(#[source] std::io::Error),
+    /// The root held accounts before the harness file was put there, or the
+    /// fixture store lost its key: nothing was changed (ST-18).
+    #[error(
+        "this data root has a harness file and an account registry the harness did not write; \
+         nothing in it was changed"
+    )]
+    NotTheHarnessRegistry,
     /// Every label number or every order is taken (ST-6, ST-7).
     #[error("no label number or order is left for a new account")]
     Exhausted,
@@ -76,15 +83,17 @@ impl std::fmt::Debug for AccountBook {
 
 impl AccountBook {
     /// Opens the book of `data`: asks the core what to do about the state
-    /// key, given whether the store holds one and whether a registry file
-    /// exists, and does it. A registry that only a lost key opened is
+    /// key, given which store it is, whether it holds one and whether a
+    /// registry file exists, and does it. Nothing on the disk or in the store
+    /// is created or changed before the core has answered. A registry that only a lost key opened is
     /// renamed aside untouched (`accounts.enc.set-aside-<n>`) and a fresh
     /// one started; [`Self::set_aside`] then names it, so the caller can
     /// tell the user.
     ///
     /// # Errors
     ///
-    /// When the store or the file system fails, or when the registry is
+    /// [`BookError::NotTheHarnessRegistry`] when the core refuses, with
+    /// nothing changed; when the store or the file system fails; or when the registry is
     /// there with its key but does not open, which this module never
     /// replaces.
     pub fn open(store: &dyn SecretStore, data: &Path) -> Result<Self, BookError> {
@@ -92,7 +101,8 @@ impl AccountBook {
         let file = data.join(REGISTRY_FILE);
         let exists = file.exists();
         let (key, registry, set_aside) =
-            match kyubi_core::storage::state_key_action(key.is_some(), exists) {
+            match kyubi_core::storage::state_key_action(store.kind(), key.is_some(), exists) {
+                StateKeyAction::Refuse => return Err(BookError::NotTheHarnessRegistry),
                 StateKeyAction::UseExisting => {
                     let key = key.ok_or(BookError::Key(StoreError::BadName))?;
                     let registry = Registry::load(data, &key)
