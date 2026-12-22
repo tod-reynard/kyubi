@@ -6,10 +6,11 @@
 //! the account's rooms (D147), the window says so, and
 //! `workspace::DiscardUnreadRoomSettings` starts again without them.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use gpui::Context;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::room_settings::Discarded;
 use kyubi_settings::store::FileId;
 use tokio::sync::oneshot;
 
@@ -17,33 +18,22 @@ use super::Workspace;
 use super::status::StatusLine;
 use crate::settings::SettingsGlobal;
 
-/// Said when an account's sealed room settings are lost.
-const LOST: &str = "An account's room settings could not be read, so its rooms use the safest \
-                    values. The command \u{201c}Discard unread room settings\u{201d} starts again \
-                    without them.";
+/// Said when an account's sealed room settings, or a part of them, are lost.
+const LOST: &str = "An account's room settings could not all be read, so the safest values are \
+                    in use. The command \u{201c}Discard unread room settings\u{201d} starts \
+                    again without them.";
 
-/// Said when only some of them are, such as a value of a newer kyubi.
-const SOME_LOST: &str = "Some of an account's room settings could not be read, so the safest \
-                         values are in use for them.";
-
-/// The accounts, by `acct-id`, whose sealed room settings could not be read,
-/// and whether none of them could.
-fn lost(cx: &gpui::App) -> BTreeMap<String, bool> {
+/// The accounts, by `acct-id`, whose sealed room settings could not be read
+/// in full.
+fn lost(cx: &gpui::App) -> BTreeSet<String> {
     let Some(settings) = cx.try_global::<SettingsGlobal>() else {
-        return BTreeMap::new();
+        return BTreeSet::new();
     };
-    settings
-        .0
-        .unread_files()
-        .filter_map(|id| match id {
-            FileId::Rooms(account) => Some(account),
-            _ => None,
-        })
-        .filter_map(|account| {
-            let file = settings.0.rooms(account)?;
-            Some((account.clone(), file.read.unread.file))
-        })
-        .collect()
+    let account = |id: &FileId| match id {
+        FileId::Rooms(account) => Some(account.clone()),
+        _ => None,
+    };
+    settings.0.unread_files().filter_map(account).collect()
 }
 
 impl Workspace {
@@ -52,20 +42,11 @@ impl Workspace {
     /// whenever the settings change.
     pub(super) fn say_lost_rooms(&mut self, cx: &mut Context<'_, Self>) {
         let lost = lost(cx);
-        let new = |(account, whole): &(&String, &bool)| {
-            self.lost_rooms.get(*account).copied() != Some(**whole)
-        };
-        // The one the user can act on comes first.
-        let text = lost
-            .iter()
-            .filter(new)
-            .max_by_key(|(_, whole)| **whole)
-            .map(|(_, whole)| if *whole { LOST } else { SOME_LOST });
-        if let Some(text) = text {
+        if !lost.is_subset(&self.lost_rooms) {
             self.notice = Some(match self.notice.take() {
-                None => text.into(),
-                Some(said) if said.contains(text) => said,
-                Some(said) => format!("{text} {said}").into(),
+                None => LOST.into(),
+                Some(said) if said.contains(LOST) => said,
+                Some(said) => format!("{LOST} {said}").into(),
             });
             cx.notify();
         }
@@ -74,13 +55,14 @@ impl Workspace {
 
     /// `workspace::DiscardUnreadRoomSettings`: sets the room settings that
     /// could not be read aside, for each account of the window, so that its
-    /// rooms take the account's values again. Ones that can be read stay.
+    /// rooms take the account's values again. Settings that can be read in
+    /// full stay, and so do ones that open when they are tried once more.
     pub(super) fn discard_lost_rooms(&mut self, cx: &mut Context<'_, Self>) {
         let lost = lost(cx);
         let mut answers = Vec::new();
         let mut asked = 0_usize;
         for model in self.accounts.iter().filter(|a| !a.removed) {
-            if lost.get(&model.acct.to_string()) != Some(&true) {
+            if !lost.contains(&model.acct.to_string()) {
                 continue;
             }
             asked += 1;
@@ -98,17 +80,19 @@ impl Workspace {
             return;
         }
         cx.spawn(async move |this, cx| {
-            let mut discarded = 0_usize;
+            let mut done = Vec::new();
             for answer in answers {
-                if matches!(answer.await, Ok(Ok(()))) {
-                    discarded += 1;
+                if let Ok(Ok(discarded)) = answer.await {
+                    done.push(discarded);
                 }
             }
             let _updated = this.update(cx, |ws, cx| {
-                ws.status = Some(if discarded == asked {
+                ws.status = Some(if done.len() != asked {
+                    StatusLine::failed("The room settings could not be discarded")
+                } else if done.contains(&Discarded::SetAside) {
                     "Room settings discarded; rooms use their account's settings".into()
                 } else {
-                    StatusLine::failed("The room settings could not be discarded")
+                    "The room settings could be read this time and are in use again".into()
                 });
                 ws.data_revision += 1;
                 cx.notify();
@@ -134,7 +118,7 @@ mod tests {
     use crate::actions::DiscardUnreadRoomSettings;
 
     /// An actor that discards its room settings when told to.
-    struct Discarding(AcctId);
+    struct Discarding(AcctId, Discarded);
 
     impl AccountHandle for Discarding {
         fn acct(&self) -> AcctId {
@@ -143,7 +127,7 @@ mod tests {
 
         fn command(&self, command: Command) -> Result<(), ActorGone> {
             if let Command::DiscardRoomSettings { done } = command {
-                let _gone = done.send(Ok(()));
+                let _gone = done.send(Ok(self.1));
             }
             Ok(())
         }
@@ -201,7 +185,7 @@ mod tests {
         ws.update(cx, |ws, _| {
             let mut model = account_one();
             model.acct = acct;
-            model.handle = Arc::new(Discarding(acct));
+            model.handle = Arc::new(Discarding(acct, Discarded::SetAside));
             ws.accounts.push(model);
         });
         let acct = acct.to_string();
@@ -214,20 +198,19 @@ mod tests {
 
         let part = r#"{ "rooms": { "!r:example.org": { "privacy.receipts.public": 3 } } }"#;
         give(cx, &acct, RoomsText::Text(part.to_owned()));
-        assert!(said(&ws, cx).0.starts_with(SOME_LOST));
-        cx.dispatch_action(DiscardUnreadRoomSettings);
-        assert!(
-            said(&ws, cx).1.starts_with("Refused"),
-            "the rest can be read"
-        );
-
-        give(cx, &acct, RoomsText::Unread);
         let once = said(&ws, cx).0;
         assert!(once.starts_with(LOST));
         give(cx, &acct, RoomsText::Unread);
         assert_eq!(said(&ws, cx).0, once, "said once");
         cx.dispatch_action(DiscardUnreadRoomSettings);
         assert!(said(&ws, cx).1.starts_with("Room settings discarded"));
+
+        ws.update(cx, |ws, _| {
+            let id = ws.accounts[0].acct;
+            ws.accounts[0].handle = Arc::new(Discarding(id, Discarded::ReadAgain));
+        });
+        cx.dispatch_action(DiscardUnreadRoomSettings);
+        assert!(said(&ws, cx).1.contains("in use again"));
         let _removed = std::fs::remove_dir_all(&dir);
     }
 }

@@ -421,7 +421,7 @@ pub struct Workspace {
     session: session::SessionUi,
     /// The accounts whose room settings the window said could not be read
     /// (`room_settings.rs`, D146).
-    lost_rooms: std::collections::BTreeMap<String, bool>,
+    lost_rooms: std::collections::BTreeSet<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -540,7 +540,7 @@ impl Workspace {
             title: None,
             window: window.window_handle().window_id(),
             session: session::SessionUi::default(),
-            lost_rooms: std::collections::BTreeMap::new(),
+            lost_rooms: std::collections::BTreeSet::new(),
             _subscriptions: vec![appearance, dnd_end, keystrokes, quit, moved, settings],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);

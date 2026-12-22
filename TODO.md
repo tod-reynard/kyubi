@@ -9310,6 +9310,14 @@ What is left:
       own value, and a test shows that no file under `<config>` holds a
       room ID after a room edit.
 
+- [ ] A lint for settings read in too broad a place (B98,
+      [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is
+      `room` can be read for `Place::Account` alone, and a room's own
+      value is then ignored without a word. Wanted: a check, in the
+      registry's tests or `just lint`, that each such read outside the
+      account actors is on a list with its reason. Done when removing an
+      entry of the list fails the check.
+
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope
       file with the core's `permits`, builds a context's layers for

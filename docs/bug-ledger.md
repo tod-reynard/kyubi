@@ -82,6 +82,7 @@ found is answered under I or V, which would have come before it.
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
 | V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one; a sequence with text presentation is drawn in the text face | 2: B89, B94 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 1: B95 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
+| X. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 1: B98 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
 
@@ -2582,6 +2583,28 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `kyubi-settings`' `tests/unread.rs`,
   `a_name_that_leads_to_no_file_counts_as_the_safest`.
 - **Fixed by**: this entry's commit.
+
+### B98. 2026-12-22, marking a thread read ignores the room's receipt setting
+
+- **Found by**: the `shell-reviewer`, reading every consumer of a room's
+  settings for the sealed room settings (D146).
+- **Where**: `kyubi-ui`'s `workspace/threads.rs`, unverified shell.
+- **What goes wrong**: `threads::MarkRead` resolved
+  `privacy.receipts.public` for the account, not for the room. In a room
+  or space with its own `false`, and public receipts on for the account,
+  it sent a public receipt. The automatic receipts asked for the room
+  and were right.
+- **Since**: 2026-12-18.
+- **Would have caught it first**: the read scopes check
+  ([X](#checks-the-entries-call-for)): a setting whose max scope is
+  `room` is read for `Place::Account` only at listed sites, each with a
+  reason. The registry knows every setting's scope. That lint does not
+  exist yet ([TODO.md](../TODO.md)).
+- **Regression test**: `kyubi-matrix`'s
+  `threads::a_threads_receipt_follows_the_rooms_setting`.
+- **Fixed by**: this entry's commit: the account's actor reads the
+  setting for the room just before it sends, as for the automatic
+  receipts.
 
 ### B100. 2026-12-21, the settings editor does not scroll
 

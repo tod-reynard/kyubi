@@ -6,15 +6,17 @@
 //! room's settings, a change is on disk before the store takes it, one the
 //! store refuses writes nothing, and discarded settings are set aside.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_matrix::account::actor::{self, AccountEvent, AccountHandle, Command, Options};
 use kyubi_matrix::account::room_settings::{
-    RoomChange, RoomRequest, RoomSettingsError, RoomSettingsLookups,
+    Discarded, RoomChange, RoomRequest, RoomSettingsError, RoomSettingsLookups,
 };
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::rooms::{self, RoomsRead};
+use kyubi_matrix::storage::{AcctId, StoreKey};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use serde_json::json;
 use tokio::sync::oneshot;
@@ -36,8 +38,9 @@ fn text(of: &str) -> RoomsRead {
 type Asked = Arc<Mutex<Vec<Option<RoomsRead>>>>;
 
 /// A store whose text after an edit is the first change's key, and which
-/// refuses the key `refused`.
-fn store() -> (RoomSettingsLookups, Asked) {
+/// refuses the key `refused`. It fails when it is given a text that the
+/// account's file does not hold yet.
+fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookups, Asked) {
     let (route, mut requests) = RoomSettingsLookups::channel();
     let asked = Asked::default();
     let log = Arc::clone(&asked);
@@ -49,17 +52,16 @@ fn store() -> (RoomSettingsLookups, Asked) {
                     let _gone = lookup.reply.send(vec![None; lookup.keys.len()]);
                 }
                 RoomRequest::Given(given) => {
+                    assert_eq!(rooms::read(&data, acct, &key), given.rooms);
                     log.lock().expect("the log").push(Some(given.rooms));
                     let _gone = given.taken.send(());
                 }
                 RoomRequest::Edit(edit) => {
                     assert_eq!(edit.room_id.as_str(), ROOM);
                     assert!(!edit.space);
-                    let key = edit.changes[0].key.clone();
-                    let answer = if key == "refused" {
-                        Err("a reason".to_owned())
-                    } else {
-                        Ok(Zeroizing::new(key))
+                    let answer = match edit.changes[0].key.as_str() {
+                        "refused" => Err("a reason".to_owned()),
+                        text => Ok(Zeroizing::new(text.to_owned())),
                     };
                     let _gone = edit.reply.send(answer);
                 }
@@ -91,6 +93,76 @@ async fn change(
         .expect("the actor answers")
 }
 
+async fn discard(handle: &dyn AccountHandle) -> Discarded {
+    let (done, answer) = oneshot::channel();
+    handle
+        .command(Command::DiscardRoomSettings { done })
+        .expect("the actor runs");
+    tokio::time::timeout(STEP, answer)
+        .await
+        .expect("an answer in time")
+        .expect("the actor answers")
+        .expect("discarded")
+}
+
+/// A file that does not open is given as unread and stays where it is. One
+/// that opens when the user discards it comes back into force instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_file_is_unread_until_it_opens_or_is_discarded() {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    server
+        .mock_sliding_sync()
+        .ok_json(json!({ "pos": "0" }))
+        .mount()
+        .await;
+    let (client, dir, writer) = client_and_writer(&server, "damaged-rooms").await;
+    let (data, acct, key) = (writer.data.clone(), writer.acct, Arc::clone(&writer.key));
+    rooms::write(&data, acct, &key, "good").expect("written");
+    let file = data
+        .join("accounts")
+        .join(acct.to_string())
+        .join(rooms::ROOMS_FILE);
+    let good = std::fs::read(&file).expect("the file");
+    std::fs::write(&file, b"damaged").expect("damaged");
+    let (route, asked) = store(data.clone(), acct, Arc::clone(&key));
+    let options = Options {
+        room_settings: Some(route),
+        ..Options::default()
+    };
+    let (handle, _events) = actor::start_with(acct, client, writer, options)
+        .await
+        .expect("the actor starts");
+    let given = || {
+        let asked = asked.lock().expect("the log");
+        asked.iter().flatten().last().cloned()
+    };
+    assert_eq!(given(), Some(RoomsRead::Unread));
+    assert_eq!(std::fs::read(&file).expect("still there"), b"damaged");
+
+    std::fs::write(&file, good).expect("repaired");
+    assert_eq!(discard(&handle).await, Discarded::ReadAgain);
+    assert_eq!(given(), Some(text("good")));
+    // Now that it was read, discarding is what the user asks for.
+    assert_eq!(discard(&handle).await, Discarded::SetAside);
+    assert_eq!(given(), Some(RoomsRead::Missing));
+
+    let (done, stopped) = oneshot::channel();
+    handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    tokio::time::timeout(STEP, stopped)
+        .await
+        .expect("the actor stops in time")
+        .expect("the actor stopped");
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
     let server = MatrixMockServer::new().await;
@@ -115,7 +187,7 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
     let (client, dir, writer) = client_and_writer(&server, "room-settings").await;
     let (data, acct, key) = (writer.data.clone(), writer.acct, Arc::clone(&writer.key));
     rooms::write(&data, acct, &key, "at the start").expect("written");
-    let (route, asked) = store();
+    let (route, asked) = store(data.clone(), acct, Arc::clone(&key));
     let options = Options {
         room_settings: Some(route),
         ..Options::default()
@@ -159,15 +231,22 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
     assert!(matches!(unknown, Err(RoomSettingsError::UnknownRoom)));
     assert_eq!(rooms::read(&data, acct, &key), text("first"));
 
-    let (done, answer) = oneshot::channel();
-    handle
-        .command(Command::DiscardRoomSettings { done })
-        .expect("the actor runs");
-    tokio::time::timeout(STEP, answer)
-        .await
-        .expect("an answer in time")
-        .expect("the actor answers")
-        .expect("discarded");
+    // A write that fails leaves the settings in force: a directory that is
+    // not empty stands in the file's place.
+    let file = data
+        .join("accounts")
+        .join(acct.to_string())
+        .join(rooms::ROOMS_FILE);
+    let good = std::fs::read(&file).expect("the file");
+    std::fs::remove_file(&file).expect("removed");
+    std::fs::create_dir_all(file.join("in the way")).expect("a directory");
+    let failed = change(&handle, room, "second").await;
+    assert!(matches!(failed, Err(RoomSettingsError::NotSaved)));
+    assert_eq!(given(), Some(text("first")));
+    std::fs::remove_dir_all(&file).expect("removed");
+    std::fs::write(&file, good).expect("put back");
+
+    assert_eq!(discard(&handle).await, Discarded::SetAside);
     assert_eq!(rooms::read(&data, acct, &key), RoomsRead::Missing);
     assert_eq!(given(), Some(RoomsRead::Missing));
 

@@ -49,12 +49,14 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, SendError};
 use super::polls::PollWatch;
+use super::receipts;
+use super::room_settings::RoomSettingsLookups;
 use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
 use super::send_as::{SendAs, Target};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
-use crate::storage::StoreKey;
 use crate::storage::sealed::{Purpose, open, seal};
+use crate::storage::{AcctId, StoreKey};
 
 /// A thread, as the UI names it: an interned key for (room, root event),
 /// never the root's event ID.
@@ -354,15 +356,13 @@ pub enum ThreadCommand {
         done: oneshot::Sender<ThreadOutcome>,
     },
     /// Send a threaded read receipt on an open thread's latest event
-    /// (MSC3771): the receipt's thread follows the timeline's focus.
+    /// (MSC3771): the receipt's thread follows the timeline's focus. It is
+    /// public or private as `privacy.receipts.public` resolves for the room.
     MarkRead {
         /// The room.
         room: RoomKey,
         /// The thread.
         thread: ThreadKey,
-        /// `privacy.receipts.public` for the room: a public receipt, else
-        /// a private one.
-        public: bool,
         /// Answered when sent, or when there was nothing to mark.
         done: oneshot::Sender<ThreadOutcome>,
     },
@@ -586,6 +586,9 @@ pub struct Threads {
     /// The account's seat in the key pool (D46), which a thread timeline's
     /// rows are marked from, as a room timeline's are.
     seat: Option<Seat>,
+    /// The account's `acct-id` and its room-scope settings route, through
+    /// which `privacy.receipts.public` is read.
+    settings: Option<(String, RoomSettingsLookups)>,
 }
 
 impl Threads {
@@ -610,6 +613,7 @@ impl Threads {
             lists: HashMap::new(),
             polls: None,
             seat: None,
+            settings: None,
         }
     }
 
@@ -625,6 +629,14 @@ impl Threads {
     /// named and found through (`super::saved`).
     pub(crate) fn ids(&self) -> &ThreadKeys {
         &self.ids
+    }
+
+    /// Reads `privacy.receipts.public` for a room through `lookups` before a
+    /// thread's receipt. Without a route every receipt is private.
+    #[must_use]
+    pub fn with_settings(mut self, acct: AcctId, lookups: Option<RoomSettingsLookups>) -> Self {
+        self.settings = lookups.map(|lookups| (acct.to_string(), lookups));
+        self
     }
 
     /// Gives the thread timelines' poll rows their relations from `polls`,
@@ -697,13 +709,8 @@ impl Threads {
                 };
                 let _answered = done.send(logged("thread_send", result));
             }
-            ThreadCommand::MarkRead {
-                room,
-                thread,
-                public,
-                done,
-            } => {
-                let result = self.mark_read(room, thread, public).await;
+            ThreadCommand::MarkRead { room, thread, done } => {
+                let result = self.mark_read(room, thread).await;
                 let _answered = done.send(logged("thread_mark_read", result));
             }
             ThreadCommand::SetSubscription {
@@ -928,11 +935,13 @@ impl Threads {
         key_pool::provenance_of(self.seat.as_ref(), Some(root), found.unwrap_or(true))
     }
 
-    async fn mark_read(&self, room: RoomKey, thread: ThreadKey, public: bool) -> ThreadOutcome {
+    async fn mark_read(&self, room: RoomKey, thread: ThreadKey) -> ThreadOutcome {
         let open = self
             .timelines
             .get(&(room, thread))
             .ok_or(ThreadError::NotOpen)?;
+        let public =
+            receipts::public_in(&self.client, self.settings.as_ref(), open.timeline.room()).await;
         let receipt = if public {
             ReceiptType::Read
         } else {

@@ -4854,7 +4854,7 @@ in its place, so that every start finds it and the safest values hold,
 until the user discards it; setting it aside at once would loosen the
 rooms silently at the next start. And where an old table and the sealed
 file both hold a room, the sealed values are set over the old ones key
-by key.
+by key; where one of the two is lost, the room takes the safest values.
 
 This supersedes the part of D32 that leaves the room IDs of an account's
 room tables readable, and narrows D9 and R7: room and space values are

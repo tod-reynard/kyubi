@@ -78,7 +78,7 @@ use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::room_settings::{
-    RoomChange, RoomSettingValues, RoomSettingsError, RoomSettingsLookups, SealedRooms,
+    Discarded, RoomChange, RoomSettingValues, RoomSettingsError, RoomSettingsLookups, SealedRooms,
 };
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
@@ -452,8 +452,8 @@ pub enum Command {
     /// Set the account's room settings aside and start again without any:
     /// what the user does about ones that cannot be read.
     DiscardRoomSettings {
-        /// Told once none is in force.
-        done: oneshot::Sender<Result<(), RoomSettingsError>>,
+        /// Told once none is in force, or the file could be read after all.
+        done: oneshot::Sender<Result<Discarded, RoomSettingsError>>,
     },
     /// Resolve every watched room's settings again: the settings changed.
     RefreshRoomSettings,
@@ -1507,7 +1507,8 @@ pub async fn start_prepared(
     )
     .with_active(threads_active)
     .with_polls(polls.watch())
-    .with_seat(seat.clone());
+    .with_seat(seat.clone())
+    .with_settings(acct, options.room_settings.clone());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let focused =

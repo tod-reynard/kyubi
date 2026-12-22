@@ -28,6 +28,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
@@ -177,6 +178,16 @@ pub enum RoomSettingsError {
     NotSaved,
 }
 
+/// What [`SealedRooms::discard`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Discarded {
+    /// The file was set aside; no room has settings of its own.
+    SetAside,
+    /// The file opened this time, so its settings are in force and nothing
+    /// was set aside.
+    ReadAgain,
+}
+
 /// An account's sealed room settings: the file, its key and the store that
 /// reads its text. The actor's command loop makes one change at a time, so
 /// each starts from the text the last one left.
@@ -185,6 +196,8 @@ pub(crate) struct SealedRooms {
     data: PathBuf,
     acct: AcctId,
     key: Arc<StoreKey>,
+    /// Whether the last read of the file gave no text.
+    unopened: AtomicBool,
 }
 
 impl SealedRooms {
@@ -199,7 +212,19 @@ impl SealedRooms {
             data,
             acct,
             key,
+            unopened: AtomicBool::new(false),
         }
+    }
+
+    async fn read(&self) -> RoomsRead {
+        let (data, acct, key) = (self.data.clone(), self.acct, Arc::clone(&self.key));
+        let rooms = tokio::task::spawn_blocking(move || storage::rooms::read(&data, acct, &key))
+            .await
+            .unwrap_or(RoomsRead::Unread);
+        tracing::info!(name: log_events::ACCOUNT_ROOMS_READ, outcome = rooms.name());
+        self.unopened
+            .store(rooms == RoomsRead::Unread, Ordering::Relaxed);
+        rooms
     }
 
     /// Reads the file and gives the store what it holds. Called before
@@ -209,12 +234,7 @@ impl SealedRooms {
         let Some(lookups) = &self.lookups else {
             return;
         };
-        let (data, acct, key) = (self.data.clone(), self.acct, Arc::clone(&self.key));
-        let rooms = tokio::task::spawn_blocking(move || storage::rooms::read(&data, acct, &key))
-            .await
-            .unwrap_or(RoomsRead::Unread);
-        tracing::info!(name: log_events::ACCOUNT_ROOMS_READ, outcome = rooms.name());
-        let _taken = lookups.give(acct, rooms).await;
+        let _taken = lookups.give(self.acct, self.read().await).await;
     }
 
     /// Makes `changes` to the own settings of a room, or of a space: the
@@ -258,9 +278,21 @@ impl SealedRooms {
             .ok_or(RoomSettingsError::NoStore)
     }
 
-    /// Sets the file aside and starts again with no room settings.
-    pub(crate) async fn discard(&self) -> Result<(), RoomSettingsError> {
+    /// Sets the file aside and starts again with no room settings. A file
+    /// that did not open is read once more first, since what stopped it may
+    /// have passed, such as another program holding it.
+    pub(crate) async fn discard(&self) -> Result<Discarded, RoomSettingsError> {
         let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
+        if self.unopened.load(Ordering::Relaxed) {
+            let rooms = self.read().await;
+            if matches!(rooms, RoomsRead::Text(_)) {
+                return lookups
+                    .give(self.acct, rooms)
+                    .await
+                    .map(|()| Discarded::ReadAgain)
+                    .ok_or(RoomSettingsError::NoStore);
+            }
+        }
         let (data, acct) = (self.data.clone(), self.acct);
         let set_aside =
             tokio::task::spawn_blocking(move || storage::rooms::discard(&data, acct)).await;
@@ -270,6 +302,7 @@ impl SealedRooms {
         lookups
             .give(self.acct, RoomsRead::Missing)
             .await
+            .map(|()| Discarded::SetAside)
             .ok_or(RoomSettingsError::NoStore)
     }
 }

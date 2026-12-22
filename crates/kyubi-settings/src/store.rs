@@ -1052,7 +1052,9 @@ impl Settings {
     /// The layers of one file table, as the core's layers beside the
     /// store's record of them. Of two files that hold the table, the later
     /// one's values are set over the earlier one's, as an edit of it would
-    /// be.
+    /// be. Where one of the two lost the whole table, the other says nothing
+    /// certain: a condition block nobody knows of might have applied after
+    /// its values. So every section then holds the safest values (D147).
     fn table_layers(
         &self,
         id: &FileId,
@@ -1080,6 +1082,11 @@ impl Settings {
                     .cloned(),
             );
         }
+        let plain = Section {
+            table: table.clone(),
+            condition: None,
+        };
+        let one_lost = files.len() > 1 && files.iter().any(|f| f.read.unread.whole(&plain));
         for section in &sections {
             let condition = match &section.condition {
                 None => None,
@@ -1102,6 +1109,11 @@ impl Settings {
                 }
                 for name in file.read.unread.keys_of(section) {
                     layer.lose(self.meta_of(name)?, &key)?;
+                }
+            }
+            if one_lost {
+                for meta in self.registry.settings() {
+                    layer.lose(meta, &key)?;
                 }
             }
             plain_seen |= condition.is_none();

@@ -369,7 +369,6 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
         .command(Command::Threads(ThreadCommand::MarkRead {
             room,
             thread,
-            public: true,
             done,
         }))
         .expect("the actor takes commands");

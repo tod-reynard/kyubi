@@ -328,13 +328,17 @@ writes holds one.
   [unreadable](#what-cannot-be-read), the window says so, and changes
   are refused, since they would lose what it holds. The file stays where
   it is, so the next start finds the same. The command "Discard unread
-  room settings" (`workspace::DiscardUnreadRoomSettings`) renames it to
-  `rooms.enc.rejected-N`, of which three are kept, and starts again
-  without room settings.
+  room settings" (`workspace::DiscardUnreadRoomSettings`) first tries a
+  file that did not open once more, since what stopped it may have
+  passed. If it still does not open, or its text could not be read in
+  full, the command renames it to `rooms.enc.rejected-N`, of which three
+  are kept, and starts again without room settings.
 - **Old tables.** `rooms` and `spaces` tables in an account's settings
   file still apply, with the warning `unsealed-rooms`. Where both hold a
-  room, the sealed values are set over the plain ones, key by key. No
-  action moves them yet ([TODO.md](../TODO.md)).
+  room, the sealed values are set over the plain ones, key by key. Where
+  one of the two is lost, the other no longer counts for that room or
+  space: the lost one may have had a stricter condition block. No action
+  moves the old tables yet ([TODO.md](../TODO.md)).
 
 Q422 asks which text editing of these values the app should offer.
 

@@ -63,6 +63,11 @@ fn give(settings: &mut Settings, rooms: RoomsText) {
 
 /// `key` in [`ROOM`], which is in [`SPACE`], as the actor asks for it.
 fn at(settings: &Settings, key: &str) -> Option<Value> {
+    at_when(settings, key, false)
+}
+
+/// As [`at`], in a room that is encrypted and a favourite when `marked`.
+fn at_when(settings: &Settings, key: &str, marked: bool) -> Option<Value> {
     let room = |id: &str, joined_space, children, parents| RoomFacts {
         id: id.as_bytes().to_vec(),
         joined_space,
@@ -84,11 +89,11 @@ fn at(settings: &Settings, key: &str) -> Option<Value> {
     };
     let facts = Facts {
         direct: false,
-        encrypted: false,
+        encrypted: marked,
         join_rule: JoinRule::Invite,
         membership: Membership::Join,
         low_priority: false,
-        favourite: false,
+        favourite: marked,
         thread: false,
     };
     settings
@@ -232,6 +237,40 @@ fn a_plain_table_applies_beneath_the_sealed_one() {
     assert_eq!(at(&settings, AUTOLOAD), Some(json!("never")));
     give(&mut settings, sealed(r#""privacy.media.autoload": "all""#));
     assert_eq!(at(&settings, AUTOLOAD), Some(json!("all")));
+}
+
+/// Where one of the two files is lost, no value and no condition block of
+/// the other loosens the room: the lost one may have held a stricter block.
+#[test]
+fn neither_file_loosens_a_room_the_other_lost() {
+    let table = |inner: &str| format!(r#"{{ "rooms": {{ "{ROOM}": {{ {inner} }} }} }}"#);
+    let sealed = |inner: &str| RoomsText::Text(table(inner));
+    let all = r#""privacy.media.autoload": "all""#;
+    let block = |name: &str, value: &str| {
+        format!(r#""[{name}]": {{ "privacy.media.autoload": "{value}" }}"#)
+    };
+
+    let mut settings = load("beside", &table(&block("encrypted", "never")));
+    give(&mut settings, sealed(all));
+    assert_eq!(at_when(&settings, AUTOLOAD, true), Some(json!("never")));
+    assert_eq!(at(&settings, AUTOLOAD), Some(json!("all")));
+    for (n, lost) in ["{ not JSON", r#"{ "rooms": 1 }"#].into_iter().enumerate() {
+        let mut settings = load(&format!("beside-lost-{n}"), lost);
+        for text in [all, &block("favourite", "all")] {
+            give(&mut settings, sealed(text));
+            assert_eq!(
+                at_when(&settings, AUTOLOAD, true),
+                Some(json!("never")),
+                "{lost} beside {text}"
+            );
+        }
+    }
+
+    let mut settings = load("beside-block", &table(&block("favourite", "all")));
+    give(&mut settings, RoomsText::Missing);
+    assert_eq!(at_when(&settings, AUTOLOAD, true), Some(json!("all")));
+    give(&mut settings, RoomsText::Unread);
+    assert_eq!(at_when(&settings, AUTOLOAD, true), Some(json!("never")));
 }
 
 /// An edit is checked as every other one is, and is for a room or a space of
