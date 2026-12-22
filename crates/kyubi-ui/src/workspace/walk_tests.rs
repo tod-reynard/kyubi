@@ -1289,8 +1289,10 @@ fn the_switcher_names_its_keys_in_the_frame_that_shows_it() {
 #[test]
 fn the_palette_drops_the_keys_of_a_panel_that_closes_behind_it() {
     let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    take(&mut running, &Step::Press(151, 35));
     act(&mut running, Box::new(crate::actions::SplitRight));
-    act(&mut running, Box::new(crate::actions::palette::Open));
+    take(&mut running, &Step::Key("alt-4"));
+    take(&mut running, &Step::Key("ctrl-shift-p"));
     act(&mut running, Box::new(crate::actions::Close));
     end(running);
 }
