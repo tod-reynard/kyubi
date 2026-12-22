@@ -2708,9 +2708,10 @@ Backfilled on 2026-12-19 (issue 2).
 - **What failed**: the test timed out "waiting for the incoming
   request": kyubi's side never saw the peer device's verification
   request.
-- **Cause**: not found. Landed again unchanged, as AGENTS.md allows once
-  for a test the change cannot reach, the same test passed
-  (`ec4b654b8`).
+- **Cause**: found on 2026-12-22: matrix-sdk drops a request whose
+  sending device it has not stored yet (Q247). Landed again unchanged,
+  as AGENTS.md allows once for a test the change cannot reach, the same
+  test passed (`ec4b654b8`).
 - **Bug**: none known.
 - **Follow-up**: the [TODO.md](../TODO.md) item on this test's timeout.
 - **Model**: `claude-opus-5-5`, in Claude Code.
@@ -2923,9 +2924,11 @@ Backfilled on 2026-12-19 (issue 2).
 - **What failed**: the test timed out after 60 s "waiting for the
   request at the first device": the first device never saw the second
   one's verification request. The other 37 tests of the tier passed.
-- **Cause**: not found. The SAS test with a peer device failed the same
-  way earlier the same day (job 156837694474, above), before the move to
-  0.20.1, so both may have one cause.
+- **Cause**: most likely that of the SAS test with a peer device, which
+  failed the same way earlier the same day (job 156837694474, above),
+  before the move to 0.20.1, and whose cause was found on 2026-12-22:
+  matrix-sdk drops a request whose sending device it has not stored yet
+  (Q247).
 - **Bug**: none known.
 - **Follow-up**: landed again once with only this record and the TODO
   item's change added. The [TODO.md](../TODO.md) item on the other
@@ -3586,11 +3589,18 @@ Backfilled on 2026-12-19 (issue 2).
   Matrix layer reaches.
 - **What failed**: the test timed out "waiting for the incoming
   request", as on 2026-12-21; the 37 others passed.
-- **Cause**: not found.
-- **Bug**: none known.
-- **Follow-up**: landed again once, unchanged, as AGENTS.md allows; the
-  [TODO.md](../TODO.md) item on this test's timeout names this failure
-  too.
+- **Cause**: matrix-sdk drops a verification request whose sending
+  device it has not stored yet (Q247). The test's peer asks as soon as
+  it has logged in, and at times kyubi's key query for the new device
+  returns only after the request. Seen once in 120 local runs, twelve at
+  a time: the SDK logged that it ignored the request, and the query
+  returned 460 ms later.
+- **Bug**: none of kyubi's; a user who asks from a device that has just
+  logged in can meet it too, which Q247 now says.
+- **Follow-up**: landed again once, unchanged, as AGENTS.md allows. The
+  test, and the one of a second device, now ask again when no request
+  has arrived after 40 s. Of 560 local runs of the two, four lost the
+  first request and all passed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `land-test` on a fast machine, wrong check
