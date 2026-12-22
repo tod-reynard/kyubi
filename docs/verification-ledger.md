@@ -43505,12 +43505,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   Code harness, cloud container), at a reasoning-effort setting of 8. No
   switch of model; no subagent was started. Prover: not yet.
 
-- **Size**: `status_bar.rs`: one constant, one enum, one struct, six
-  closed specification functions, three lemmas with empty bodies and
-  five exec functions, each a stub. Two `Debug` impls in `fmt.rs`.
+- **Size**: `status_bar.rs`, 349 lines: one constant, one enum, one
+  struct, six closed specification functions, three lemmas with empty
+  bodies and five exec functions, each a stub. Two `Debug` impls in
+  `fmt.rs`.
 
-- **Effort**: one session. The Verus run on the frozen text is not in
-  yet.
+- **Effort**: one session. One Verus run on the frozen text, commit
+  `196d0c29`, `check-verus.yml` run 51145660583, the whole crate with
+  `--no-cheating`: 5,581 verified, 7 errors, each a postcondition of one
+  of the five stubs or of `lemma_ba5_routes_in_values` and
+  `lemma_ba8_drawn_in_values`, whose bodies are empty, and none of
+  names, types or triggers. `lemma_ba2_times_in_values` went through as
+  it stands. The `check.yml` run of the same commit, 51145660560, was
+  clean, the format check and clippy included.
 
 - **Exec bugs a failed proof exposed**: none. The bodies are not
   written.
