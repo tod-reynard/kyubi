@@ -511,6 +511,7 @@ debug_variants!(crate::dirs::Reveal {
     LogField,
     Pixels,
     OsTree,
+    StatusText,
 });
 
 impl fmt::Debug for crate::dirs::RevealPermit {
@@ -579,7 +580,8 @@ debug_variants!(crate::storage::SecretStore {
 debug_variants!(crate::storage::StateKeyAction {
     UseExisting,
     CreateFresh,
-    SetAsideRegistry
+    SetAsideRegistry,
+    Refuse
 });
 debug_variants!(crate::storage::SessionPlace {
     Keyring,
@@ -1872,6 +1874,19 @@ debug_variants!(crate::settings::SyncMode {
     Default
 });
 debug_variants!(crate::settings::MediaPreviews { Off, Private, On });
+
+/// The text of a setting is what a homeserver sent, so its length alone is
+/// printed.
+impl fmt::Debug for crate::settings::RawSetting<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unset => f.write_str("Unset"),
+            Self::Text(text) => f.debug_tuple("Text").field(&text.len()).finish(),
+            Self::NotText => f.write_str("NotText"),
+            Self::Unread => f.write_str("Unread"),
+        }
+    }
+}
 debug_variants!(crate::settings::InviteAvatars { Off, On });
 debug_variants!(crate::settings::Autoload { Never, Joined, All });
 
@@ -3998,6 +4013,23 @@ impl fmt::Debug for crate::notify::Named {
             .field("room", &self.room)
             .field("label", &self.label)
             .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::SharedEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SharedEvent")
+            .field("room", &self.room)
+            .field("id", &self.id)
+            .finish()
+    }
+}
+
+debug_variants!(crate::notify::TitleReader { Desktop, Snapshot });
+
+impl fmt::Debug for crate::notify::AccountNames {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountNames").finish_non_exhaustive()
     }
 }
 

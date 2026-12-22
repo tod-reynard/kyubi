@@ -28,7 +28,8 @@
 //! - [`thread_rules_apply`] says whether a reply in a thread is put to the
 //!   thread rules: where the threads module is active for the room, and
 //!   where the room's own answer is not known, for the account.
-//! - [`posted_text`] puts a notification's title and body together; the
+//! - [`posted_text`] puts a notification's title and body together, and
+//!   picks which of an account's two names the title takes (NT-25); the
 //!   title holds the room's name where the notification names its room
 //!   (NT-24).
 use super::{ContentLevel, Notification, NotifySettings};
@@ -181,12 +182,41 @@ pub closed spec fn spec_joined(parts: Seq<Seq<char>>) -> Seq<char>
     }
 }
 
-/// NT-15. The labels a notification's title shows, over the first `n`
-/// accounts it names: the label of each account named with `label` for
-/// which the shell has one, in the order named.
+/// NT-25. The name a title takes for one account, of the two the window has
+/// for it. The operating system is given the drawn name, the account's user
+/// ID, only by a notification that names one account; one that names several
+/// gives it their labels, and a text kept inside kyubi has the label always.
+/// The label also stands in for a user ID that is not known yet (D96).
+pub closed spec fn spec_name_for(reader: TitleReader, count: nat, names: NamesModel) -> Option<
+    Seq<char>,
+> {
+    if reader is Desktop && count == 1 && names.drawn is Some {
+        names.drawn
+    } else {
+        names.label
+    }
+}
+
+/// NT-25. The name a title takes for each account a notification names, in
+/// the order named.
+pub closed spec fn spec_names_for(reader: TitleReader, count: nat, names: Seq<NamesModel>) -> Seq<
+    Option<Seq<char>>,
+> {
+    names.map_values(|one: NamesModel| spec_name_for(reader, count, one))
+}
+
+/// The names the window passes, as the specification reads them.
+pub open spec fn names_model(names: Seq<AccountNames>) -> Seq<NamesModel> {
+    names.map_values(|one: AccountNames| one@)
+}
+
+/// NT-15. The names a notification's title shows, over the first `n`
+/// accounts it names: the name of each account named with `label` for
+/// which the shell has one, in the order named. `labels` holds the name for
+/// each account, which [`spec_names_for`] picks (NT-25).
 pub closed spec fn spec_title_labels(
     accounts: Seq<Named>,
-    labels: Seq<Option<String>>,
+    labels: Seq<Option<Seq<char>>>,
     n: nat,
 ) -> Seq<Seq<char>>
     decreases n,
@@ -197,7 +227,7 @@ pub closed spec fn spec_title_labels(
         let before = spec_title_labels(accounts, labels, (n - 1) as nat);
         if accounts[n - 1].label && n - 1 < labels.len() {
             match labels[n - 1] {
-                Some(label) => before.push(label@),
+                Some(label) => before.push(label),
                 None => before,
             }
         } else {
@@ -634,113 +664,127 @@ pub fn thread_rules_apply(in_thread: bool, room_active: Option<bool>, account_ac
     in_thread && room_active.unwrap_or(account_active)
 }
 
+/// Who reads a notification's title and body (NT-25).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TitleReader {
+    /// The operating system, which shows them on the desktop, records them
+    /// and may hand them on.
+    Desktop,
+    /// Kyubi itself: a snapshot, which carries no Matrix identifier.
+    Snapshot,
+}
+
+/// The two names the window has for an account, each `None` where it has
+/// none.
+pub struct AccountNames {
+    /// The account's user ID, which the window draws as its name; `None`
+    /// while it is not known.
+    pub drawn: Option<String>,
+    /// The account's label, which holds no Matrix identifier.
+    pub label: Option<String>,
+}
+
+/// An account's two names, as the specification reads them.
+pub ghost struct NamesModel {
+    /// The account's user ID.
+    pub drawn: Option<Seq<char>>,
+    /// The account's label.
+    pub label: Option<Seq<char>>,
+}
+
+impl View for AccountNames {
+    type V = NamesModel;
+
+    open spec fn view(&self) -> NamesModel {
+        NamesModel {
+            drawn: match self.drawn {
+                Some(name) => Some(name@),
+                None => None,
+            },
+            label: match self.label {
+                Some(name) => Some(name@),
+                None => None,
+            },
+        }
+    }
+}
+
 /// The text of a notification as it is posted.
 pub struct Posted {
-    /// The title: the labels of the accounts the notification names, and
+    /// The title: the names of the accounts the notification names, and
     /// the room's name where it names its room.
     pub title: String,
     /// The body.
     pub body: String,
 }
 
-/// Puts a notification's title and body together. `labels` holds, for each
-/// account the notification names and in that order, the label the window
-/// has for it, or `None` where it has none.
+/// Puts a notification's title and body together, for `reader`. `names`
+/// holds, for each account the notification names and in that order, the two
+/// names the window has for it.
 ///
-/// NT-15: the title holds the label of each account the notification names
+/// NT-25: the title takes an account's drawn name, its user ID, exactly when
+/// the operating system reads it, the notification names one account and the
+/// ID is known. Otherwise it takes the account's label, so that no text the operating
+/// system is given ties two user IDs together (D96), and none kept in kyubi
+/// holds one.
+///
+/// NT-15: the title holds the name of each account the notification names
 /// with `label`, in the order named, separated by a comma and a space. The
 /// body is the notification's text, behind the sender's name and a colon
 /// exactly when the notification names the sender. So what is posted holds
 /// no more than the notification does (NT-2, NT-7).
 ///
 /// NT-24: where the notification names its room, the title holds the
-/// room's name too: alone where the title shows no label, and behind the
-/// labels, a colon and a space otherwise. Where it names none, the title is
-/// the labels and nothing else. The function has no precondition and never
+/// room's name too: alone where the title shows no account, and behind the
+/// accounts, a colon and a space otherwise. Where it names none, the title is
+/// the accounts and nothing else. The function has no precondition and never
 /// panics.
-pub fn posted_text(notification: &Notification<'_>, labels: &[Option<String>]) -> (posted: Posted)
+pub fn posted_text(
+    notification: &Notification<'_>,
+    names: &[AccountNames],
+    reader: TitleReader,
+) -> (posted: Posted)
     ensures
         posted.title@ == spec_title(
-            spec_title_labels(notification@.accounts, labels@, notification@.accounts.len()),
+            spec_title_labels(
+                notification@.accounts,
+                spec_names_for(reader, notification@.accounts.len(), names_model(names@)),
+                notification@.accounts.len(),
+            ),
             notification@.room,
         ),
-        // NT-15. Without a room the title is the labels and nothing else.
-        notification@.room is None ==> posted.title@ == spec_joined(
-            spec_title_labels(notification@.accounts, labels@, notification@.accounts.len()),
+        // NT-25. With several accounts, or for kyubi's own reading, the
+        // title is made of the labels.
+        notification@.accounts.len() > 1 || reader is Snapshot ==> posted.title@ == spec_title(
+            spec_title_labels(
+                notification@.accounts,
+                names_model(names@).map_values(|one: NamesModel| one.label),
+                notification@.accounts.len(),
+            ),
+            notification@.room,
         ),
-        // NT-24. A room with no label before it is the whole title.
-        notification@.room matches Some(name) ==> (spec_title_labels(
-            notification@.accounts,
-            labels@,
-            notification@.accounts.len(),
-        ).len() == 0 ==> posted.title@ == name),
+        // NT-25, NT-15. One account alone, on the desktop: its user ID, or
+        // its label while that is not known, where it is named with `label`,
+        // and otherwise nothing of it.
+        reader is Desktop && notification@.accounts.len() == 1 && names@.len() == 1
+            && notification@.room is None ==> posted.title@ == (if notification@.accounts[0].label {
+            match (names@[0].drawn, names@[0].label) {
+                (Some(id), _) => id@,
+                (None, Some(label)) => label@,
+                (None, None) => Seq::empty(),
+            }
+        } else {
+            Seq::empty()
+        }),
+        // NT-24. A room with no account before it is the whole title.
+        notification@.room matches Some(name) ==> ((forall|i: int|
+            0 <= i < notification@.accounts.len() ==> !(#[trigger] notification@.accounts[i]).label)
+            ==> posted.title@ == name),
         posted.body@ == spec_body(notification@.sender, notification@.text),
         notification@.sender is None ==> posted.body@ == notification@.text,
 {
-    let mut title = String::new();
-    let mut any = false;
-    let ghost mut shown: Seq<Seq<char>> = Seq::empty();
-    let accounts = notification.accounts.as_slice();
-    let mut at: usize = 0;
-    while at < accounts.len()
-        invariant
-            at <= accounts@.len(),
-            accounts@ == notification@.accounts,
-            shown == spec_title_labels(accounts@, labels@, at as nat),
-            title@ == spec_joined(shown),
-            any <==> shown.len() > 0,
-        decreases accounts@.len() - at,
-    {
-        // The label shown for this account, where one is.
-        let label = if accounts[at].label && at < labels.len() {
-            labels[at].as_ref()
-        } else {
-            None
-        };
-        if let Some(label) = label {
-            proof {
-                let next = shown.push(label@);
-                assert(next.drop_last() == shown);
-                assert(next.last() == label@);
-                if shown.len() == 0 {
-                    assert(spec_joined(next) == label@);
-                    assert(Seq::<char>::empty() + label@ == label@);
-                }
-                shown = next;
-            }
-            if any {
-                title.push_str(", ");
-            }
-            title.push_str(label.as_str());
-            any = true;
-        }
-        at += 1;
-    }
-    // NT-24. The room's name, behind the labels where there are any.
-    if let Some(name) = notification.room {
-        proof {
-            if shown.len() == 0 {
-                assert(Seq::<char>::empty() + name@ == name@);
-            }
-        }
-        if any {
-            title.push_str(": ");
-        }
-        title.push_str(name);
-    }
-    let mut body = String::new();
-    if let Some(name) = notification.sender {
-        body.push_str(name);
-        body.push_str(": ");
-    }
-    body.push_str(notification.text);
-    proof {
-        assert(Seq::<char>::empty() + notification@.text == notification@.text);
-        if let Some(name) = notification@.sender {
-            assert(Seq::<char>::empty() + name == name);
-        }
-    }
-    Posted { title, body }
+    // A stub (D77): the code and its proof are the verus-prover's.
+    Posted { title: String::new(), body: String::new() }
 }
 
 /// A sync has completed after the first `n` things heard exactly when one
@@ -1037,13 +1081,13 @@ pub proof fn lemma_nt13_the_rooms_answer_decides_when_known(
 {
 }
 
-/// NT-15. What is posted: joining adds one label and its separator at a
-/// time; a title shows one label for each account named with `label` that
-/// the shell has a label for, so none for an account named without; and the
+/// NT-15. What is posted: joining adds one name and its separator at a
+/// time; a title shows one name for each account named with `label` that
+/// the shell has a name for, so none for an account named without; and the
 /// body is the text alone exactly when no sender is named.
 pub proof fn lemma_nt15_what_is_posted(
     accounts: Seq<Named>,
-    labels: Seq<Option<String>>,
+    labels: Seq<Option<Seq<char>>>,
     parts: Seq<Seq<char>>,
     part: Seq<char>,
     name: Seq<char>,
@@ -1063,11 +1107,11 @@ pub proof fn lemma_nt15_what_is_posted(
     lemma_title_shows_labelled_accounts(accounts, labels, accounts.len());
 }
 
-/// A title shows at most one label an account, and none where no account
+/// A title shows at most one name an account, and none where no account
 /// is named with `label` (NT-15).
 proof fn lemma_title_shows_labelled_accounts(
     accounts: Seq<Named>,
-    labels: Seq<Option<String>>,
+    labels: Seq<Option<Seq<char>>>,
     n: nat,
 )
     requires
@@ -1084,6 +1128,100 @@ proof fn lemma_title_shows_labelled_accounts(
     if n > 0 {
         lemma_title_shows_labelled_accounts(accounts, labels, (n - 1) as nat);
     }
+}
+
+/// NT-15. Each account's own flag decides whether its name is in the title,
+/// whatever the others' say. `other` differs from `labels` in the name of
+/// account `i` alone. Where that account is named without `label`, the two
+/// give one title, so the name of an account that hides it reaches no title.
+/// Where it is named with `label` and has a name, the title shows it.
+pub proof fn lemma_nt15_each_accounts_own_flag_decides(
+    accounts: Seq<Named>,
+    labels: Seq<Option<Seq<char>>>,
+    other: Seq<Option<Seq<char>>>,
+    i: int,
+)
+    requires
+        0 <= i < accounts.len(),
+        labels.len() == accounts.len(),
+        other.len() == accounts.len(),
+        forall|j: int| 0 <= j < labels.len() && j != i ==> labels[j] == other[j],
+    ensures
+        !accounts[i].label ==> spec_title_labels(accounts, labels, accounts.len())
+            == spec_title_labels(accounts, other, accounts.len()),
+        accounts[i].label && labels[i] is Some ==> spec_title_labels(
+            accounts,
+            labels,
+            accounts.len(),
+        ).contains(labels[i]->0),
+{
+}
+
+/// NT-25. A title holds no user ID but that of an account that stands alone
+/// in it, and only on the desktop. Two windows that have the same labels for
+/// the accounts, and any user IDs, give one title wherever the notification
+/// names several accounts, and one for kyubi's own reading always.
+pub proof fn lemma_nt25_a_shared_title_reads_no_user_id(
+    accounts: Seq<Named>,
+    names: Seq<NamesModel>,
+    other: Seq<NamesModel>,
+    reader: TitleReader,
+)
+    requires
+        names.len() == other.len(),
+        forall|i: int| 0 <= i < names.len() ==> (#[trigger] names[i]).label == other[i].label,
+        accounts.len() > 1 || reader is Snapshot,
+    ensures
+        spec_title_labels(accounts, spec_names_for(reader, accounts.len(), names), accounts.len())
+            == spec_title_labels(
+            accounts,
+            spec_names_for(reader, accounts.len(), other),
+            accounts.len(),
+        ),
+{
+}
+
+/// NT-15, NT-24, NT-25 in values, for the accounts `@a:x` and `@b:y`,
+/// labelled "Account 1" and "Account 2". Alone on the desktop the first is
+/// "@a:x", and in a snapshot "Account 1"; the two together are "Account 1,
+/// Account 2" for either; with the second hiding its name the title is
+/// "Account 1", and with the first hiding it "Account 2". Hidden alone, the
+/// title is empty, or the room's name. While its user ID is not known, the
+/// first alone is "Account 1" on the desktop too.
+pub proof fn lemma_nt25_titles_in_values(a: Named, b: Named)
+    requires
+        a.label,
+        b.label,
+    ensures
+        ({
+            let first = NamesModel { drawn: Some("@a:x"@), label: Some("Account 1"@) };
+            let second = NamesModel { drawn: Some("@b:y"@), label: Some("Account 2"@) };
+            let title = |reader: TitleReader, accounts: Seq<Named>, names: Seq<NamesModel>, room|
+                spec_title(
+                    spec_title_labels(
+                        accounts,
+                        spec_names_for(reader, accounts.len(), names),
+                        accounts.len(),
+                    ),
+                    room,
+                );
+            let hidden_a = Named { label: false, ..a };
+            let hidden_b = Named { label: false, ..b };
+            let both = seq![first, second];
+            let unknown = NamesModel { drawn: None, label: Some("Account 1"@) };
+            &&& title(TitleReader::Desktop, seq![a], seq![first], None) == "@a:x"@
+            &&& title(TitleReader::Snapshot, seq![a], seq![first], None) == "Account 1"@
+            &&& title(TitleReader::Desktop, seq![a, b], both, None) == "Account 1, Account 2"@
+            &&& title(TitleReader::Snapshot, seq![a, b], both, None) == "Account 1, Account 2"@
+            &&& title(TitleReader::Desktop, seq![a, hidden_b], both, None) == "Account 1"@
+            &&& title(TitleReader::Desktop, seq![hidden_a, b], both, None) == "Account 2"@
+            &&& title(TitleReader::Desktop, seq![hidden_a], seq![first], None) == ""@
+            &&& title(TitleReader::Desktop, seq![hidden_a], seq![first], Some("Den"@)) == "Den"@
+            &&& title(TitleReader::Desktop, seq![a, b], both, Some("Den"@))
+                == "Account 1, Account 2: Den"@
+            &&& title(TitleReader::Desktop, seq![a], seq![unknown], None) == "Account 1"@
+        }),
+{
 }
 
 } // verus!

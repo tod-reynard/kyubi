@@ -2002,9 +2002,11 @@ Its rules:
 - Each property resolves independently: the room event's value, else the
   global event's, else `on`. A room value overrides the global one in
   either direction.
-- Unrecognised values are treated as `off`. `private` permits previews
-  only in rooms whose join rule is `invite`, `knock`, `restricted` or
-  `knock_restricted`.
+- Unrecognised values are treated as `off`. That includes a value that
+  is not text, such as `false` or `null`: the property is there, so it
+  does not pass to the global event or to `on` (SR-19). `private`
+  permits previews only in rooms whose join rule is `invite`, `knock`,
+  `restricted` or `knock_restricted`.
 
 In matrix-sdk 0.20.0, `Account` reads the stable global event first and
 falls back to the unstable `io.element.msc4278.media_preview_config`
