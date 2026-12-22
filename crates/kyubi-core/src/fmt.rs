@@ -5651,3 +5651,14 @@ impl fmt::Debug for crate::add_account::HopWarnings {
             .finish()
     }
 }
+
+impl fmt::Debug for crate::add_account::BrowserMethod {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Sso => "Sso",
+            Self::OAuth => "OAuth",
+            Self::AskOAuth => "AskOAuth",
+            Self::Nothing => "Nothing",
+        })
+    }
+}

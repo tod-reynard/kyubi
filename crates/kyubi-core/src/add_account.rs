@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Adding an account: what a stopped or failed add undoes and leaves behind,
-//! which accounts are the user who logs in, what kyubi does with the page of a
-//! login through the browser, and what the form warns of about a proxy.
+//! which accounts are the user who logs in, which login through the browser is
+//! taken and what kyubi does with its page, and what the form warns of about a
+//! proxy.
 //!
 //! Component 98 of [verification.md](../../../docs/verification.md),
-//! properties AA-1 to AA-10 (D310;
+//! properties AA-1 to AA-11 (D310, D311;
 //! [accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#adding-an-account)).
 //! The shell carries the add out and keeps how far it got as a [`Reached`]:
 //!
@@ -28,8 +29,9 @@
 //! may be published.
 //!
 //! The form asks [`held_as`] before a login, and the login [`same_user`] after
-//! it (D96). A login through the browser asks [`login_page`], and the field
-//! for a proxy's address [`hop_warnings`].
+//! it (D96). A login through the browser asks [`browser_method`] which one it
+//! is and [`login_page`] about its page, and the field for a proxy's address
+//! asks [`hop_warnings`].
 //!
 //! User IDs, server names and proxy hosts pass through here and are never in
 //! a `Debug` output: no type of this module holds one.
@@ -256,6 +258,23 @@ pub closed spec fn spec_hop_warnings(
     }
 }
 
+/// AA-11. Which login through the browser an add takes, of those the server
+/// offers: single sign-on before OAuth, and OAuth only with the user's
+/// agreement, which is asked for where it is missing.
+pub closed spec fn spec_browser_method(sso: bool, oauth: bool, agreed: bool) -> BrowserMethod {
+    if sso {
+        BrowserMethod::Sso
+    } else if oauth {
+        if agreed {
+            BrowserMethod::OAuth
+        } else {
+            BrowserMethod::AskOAuth
+        }
+    } else {
+        BrowserMethod::Nothing
+    }
+}
+
 /// A URL of which only the scheme matters, for the lemmas in values.
 pub open spec fn scheme_only(scheme: Seq<u8>) -> UrlModel {
     UrlModel { scheme, host: Seq::<u8>::empty(), port: None }
@@ -357,6 +376,20 @@ pub struct HopWarnings {
     pub clear_hop: bool,
 }
 
+/// Which login through the browser an add takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BrowserMethod {
+    /// The server's single sign-on, `m.login.sso`.
+    Sso,
+    /// The server's OAuth 2.0 authorization server, with which kyubi registers.
+    OAuth,
+    /// None yet: OAuth is the only one offered, and the user is asked first,
+    /// since registering tells the server's operator that they run Kyubi.
+    AskOAuth,
+    /// None: the server offers no login through the browser.
+    Nothing,
+}
+
 /// Says whether a stop by the user may drop an add at once, at the stage it
 /// reached.
 ///
@@ -409,7 +442,9 @@ pub fn undo(reached: Reached) -> (steps: Undo)
 /// Says what is left of an add that stopped or failed, once [`undo`]'s steps
 /// are over. `answer` is the HTTP status of the answer to the login when that
 /// answer carried a Matrix error (`errcode`), and `None` when there was no
-/// answer or any other. `signed_out` says whether the server confirmed the
+/// answer or any other. A token endpoint's answers carry none: for an OAuth
+/// login, an error that RFC 6749, section 5.2, names is given as 400, and any
+/// other as `None`. `signed_out` says whether the server confirmed the
 /// sign-out.
 ///
 /// AA-3: the account itself exactly from `Published` on; a device exactly when
@@ -650,6 +685,36 @@ pub fn hop_warnings(
     HopWarnings {
         resolves_name: !quad && !is_ipv6_literal(host),
         clear_hop: !exempt && !on_machine(host, quad),
+    }
+}
+
+/// Says which login through the browser an add takes. `sso` and `oauth` say
+/// whether the server offers single sign-on and an OAuth 2.0 authorization
+/// server, and `agreed` whether the user agreed to OAuth for this server, told
+/// that it tells the server's operator that they run Kyubi (D311).
+///
+/// AA-11: single sign-on exactly when the server offers it; OAuth exactly when
+/// it is the only one offered and the user agreed to it; the question exactly
+/// when it is the only one offered and the user has not agreed; and none
+/// exactly when the server offers neither. Where single sign-on is offered,
+/// `oauth` is not read, so the shell need not ask the server for it. AA-10: the
+/// function has no precondition and never panics.
+pub fn browser_method(sso: bool, oauth: bool, agreed: bool) -> (method: BrowserMethod)
+    ensures
+        method == spec_browser_method(sso, oauth, agreed),
+        method is Sso <==> sso,
+        method is OAuth <==> !sso && oauth && agreed,
+        method is AskOAuth <==> !sso && oauth && !agreed,
+        method is Nothing <==> !sso && !oauth,
+{
+    if sso {
+        BrowserMethod::Sso
+    } else if oauth && agreed {
+        BrowserMethod::OAuth
+    } else if oauth {
+        BrowserMethod::AskOAuth
+    } else {
+        BrowserMethod::Nothing
     }
 }
 
@@ -1487,6 +1552,27 @@ pub proof fn lemma_aa9_hops_in_values()
     );
     lemma_other_name(name);
     lemma_aa9_hosts_in_values();
+}
+
+/// AA-11. OAuth comes only of the user's agreement. Without it no server leads
+/// to OAuth, whatever it offers. The agreement turns the question into OAuth and
+/// changes no other answer. And offering OAuth beside single sign-on changes
+/// nothing, agreed to or not.
+pub proof fn lemma_aa11_oauth_only_by_agreement(sso: bool, oauth: bool, agreed: bool)
+    ensures
+        !(spec_browser_method(sso, oauth, false) is OAuth),
+        spec_browser_method(sso, oauth, false) is AskOAuth <==> spec_browser_method(
+            sso,
+            oauth,
+            true,
+        ) is OAuth,
+        !(spec_browser_method(sso, oauth, false) is AskOAuth) ==> spec_browser_method(
+            sso,
+            oauth,
+            true,
+        ) == spec_browser_method(sso, oauth, false),
+        spec_browser_method(true, oauth, agreed) == spec_browser_method(true, false, false),
+{
 }
 
 /// The digits of a dotted quad's number, read in the host.

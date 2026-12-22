@@ -182,7 +182,7 @@ attempt, successful or not, is recorded in
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
-| 98 | Adding an account | `kyubi-core::add_account` | AA-1 to AA-10 | A stop drops an add at once only while no login has been sent; an add that stopped or failed signs the new device out exactly when the server accepted the login, removes the registry entry exactly when it was written and deletes the stores exactly when they were made, and undoes nothing once an identity or a backup may be published; what is left of it is no device, possibly a device, a device or the account itself, by the stage and the server's answer; two user IDs are one user exactly when they are equal up to the case of ASCII letters; a login page goes to the system browser at once only under `direct` and after a warning only under `proxy`, never under a Tor policy or `network.require_tor`, and only where a click on a link to it could; which account is a user already is a place, none, or not known; a proxy's name and a clear hop to it are warned of, by a host the core classifies ([D310](architecture.md#decision-records)); proved 2026-12-22 |
+| 98 | Adding an account | `kyubi-core::add_account` | AA-1 to AA-11 | A stop drops an add at once only while no login has been sent; an add that stopped or failed signs the new device out exactly when the server accepted the login, removes the registry entry exactly when it was written and deletes the stores exactly when they were made, and undoes nothing once an identity or a backup may be published; what is left of it is no device, possibly a device, a device or the account itself, by the stage and the server's answer; two user IDs are one user exactly when they are equal up to the case of ASCII letters; a login page goes to the system browser at once only under `direct` and after a warning only under `proxy`, never under a Tor policy or `network.require_tor`, and only where a click on a link to it could; which account is a user already is a place, none, or not known; a proxy's name and a clear hop to it are warned of, by a host the core classifies; a login through the browser is single sign-on wherever the server offers it, and OAuth only where that is the only one offered and the user agreed to it, who is asked first ([D310, D311](architecture.md#decision-records)); AA-1 to AA-10 proved 2026-12-22, AA-11 specified the same day and not yet run through Verus |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -495,7 +495,7 @@ existing one:
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
-| Whether a stopped add may be dropped at once, what an add that is not kept undoes, and what it may leave on the server; whether two user IDs are one user, and which account is a user already; whether the page of a login through the browser is opened, asked about, shown or refused; what is warned of about a proxy's address | [98. Adding an account](#98-adding-an-account) | [accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account), [privacy-and-security.md](privacy-and-security.md#dns), [D96, D310](architecture.md#decision-records) |
+| Whether a stopped add may be dropped at once, what an add that is not kept undoes, and what it may leave on the server; whether two user IDs are one user, and which account is a user already; which login through the browser is taken, and whether OAuth is asked about first; whether the page of a login through the browser is opened, asked about, shown or refused; what is warned of about a proxy's address | [98. Adding an account](#98-adding-an-account) | [accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account), [privacy-and-security.md](privacy-and-security.md#dns), [D96, D310, D311](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -23501,11 +23501,16 @@ in it are the core's under D15, and are `kyubi-core::add_account`,
 specified and frozen on 2026-12-22 by the verus-specifier (ledger entry
 "Adding an account"), audited, amended the same day (entry "Adding an
 account, amended after the audit") and proved the same day by the
-verus-prover (entry "Adding an account, verified"). Which policies an
-account may have, and which proxy URLs, stays with component 13's
+verus-prover (entry "Adding an account, verified"). AA-11, which login
+through the browser an add takes, was added after that proof, on
+2026-12-22 (entry "Adding an account, the browser's login"), for
+[D311](architecture.md#decision-records), and Verus has not been run on
+it yet. Which policies an account may have, and which proxy URLs, stays
+with component 13's
 [account policy](#account-policy-and-accepted-urls).
 
-*Sketch (as frozen and proved; each contract also has literal clauses):*
+*Sketch (as frozen, and proved but for `browser_method`; each contract
+also has literal clauses):*
 
 ```rust
 pub enum Reached { Nothing, Stores, Sent, Accepted, Recorded, Published }
@@ -23514,6 +23519,7 @@ pub enum Left { Nothing, Unknown, Device, Kept }
 pub enum HeldAs { At(usize), NotHeld, CannotTell }
 pub enum PageStep { Open, AskFirst, ShowOnly { new_identity: bool }, Refuse }
 pub struct HopWarnings { pub resolves_name: bool, pub clear_hop: bool }
+pub enum BrowserMethod { Sso, OAuth, AskOAuth, Nothing }
 pub fn may_drop(reached: Reached) -> (drops: bool)
     ensures drops == spec_may_drop(reached);
 pub fn undo(reached: Reached) -> (steps: Undo)
@@ -23530,6 +23536,8 @@ pub fn login_page(policy: NetworkPolicy, require_tor: bool, other_browser_login:
 pub fn hop_warnings(policy: NetworkPolicy, proxy: &UrlParts, env: Environment, unchanged: bool)
     -> (warnings: HopWarnings)
     ensures warnings == spec_hop_warnings(policy, proxy@, env, unchanged);
+pub fn browser_method(sso: bool, oauth: bool, agreed: bool) -> (method: BrowserMethod)
+    ensures method == spec_browser_method(sso, oauth, agreed);
 ```
 
 **What the shell supplies**, and what is assumed of matrix-sdk, read in
@@ -23569,8 +23577,13 @@ its source at 0.20.1 on 2026-12-22:
   no device.
 - `answer` is the HTTP status of the answer to that one request when its
   body was a Matrix error, with an `errcode`, and `None` for no answer
-  and for any other, a proxy's or a gateway's error page among them.
-  Which of them refuse the login is the core's (AA-3).
+  and for any other, a proxy's or a gateway's error page among them. For
+  an OAuth login, whose one request goes to the token endpoint, the
+  errors that RFC 6749, section 5.2, names are given as status 400,
+  which that section has the server answer them with, since they carry
+  no Matrix `errcode` (`login::refusal_status`), and an extension error
+  counts as no answer. Which of them refuse the login is the core's
+  (AA-3).
 - `signed_out` is true only when the server confirmed the sign-out.
 - `typed` and `given` are whole user IDs, `@name:example.org`. The held
   user IDs are in one list with an entry for every account kyubi has:
@@ -23584,6 +23597,19 @@ its source at 0.20.1 on 2026-12-22:
 - `other_browser_login`: whether another account on this machine has
   already logged in through a browser. Where the shell does not know, it
   says `true`, which costs the user a needless "New Identity".
+- `sso` and `oauth`: whether the server's answer to `GET /login` lists
+  `m.login.sso`, and whether it names an OAuth 2.0 authorization server
+  (`OAuth::server_metadata`). The second is asked only where the first
+  is not offered, and is `false` where it was not asked, which AA-11
+  does not read. `sso` is `false` only where the server is known not to
+  offer it: a question that failed is not a "no", or OAuth would be
+  taken for the only login offered where nobody knows that it is. The
+  shell does not hold to that yet: `login::offered` goes on to OAuth
+  when `GET /login` failed for whatever reason (read 2026-12-22).
+- `agreed`: whether the user agreed to OAuth for this server, after
+  being told that registering tells its operator that they run Kyubi
+  (D311). Nothing is registered with the authorization server before
+  `browser_method` has answered `OAuth`.
 - A proxy's address, split by the URL library (EX-5): the scheme and the
   host as `Url::host_str` gives it, an IPv6 literal in its brackets. The
   library's own kind of host is not asked for: url 2.5.9 calls an IPv4
@@ -23681,6 +23707,18 @@ function; the second statements are named here.
   `lemma_aa9_hosts_by_their_bytes`, on the kinds for every host;
   `lemma_aa9_hosts_in_values`; and `lemma_aa9_hops_in_values`.
 - AA-10. Totality. The functions have no precondition and never panic.
+- AA-11. Which login through the browser. Single sign-on is taken
+  exactly when the server offers it, whatever else it offers and
+  whatever the user agreed to. OAuth is taken exactly when it is the
+  only one offered and the user has agreed to it, since registering
+  names Kyubi to the server's operator (D311, the one exception to D23).
+  Where it is the only one offered and the user has not agreed, the user
+  is asked first; and where the server offers neither, there is no login
+  through the browser. Second statements: the literal clauses, one for
+  each answer, and `lemma_aa11_oauth_only_by_agreement`, a relational
+  property: without the agreement no server leads to OAuth, the
+  agreement turns the question into OAuth and changes no other answer,
+  and OAuth offered beside single sign-on changes nothing.
 
 The literal clauses determine each answer without the specification
 functions the contracts' first clauses name, given what `spec_same_user`
@@ -23750,6 +23788,9 @@ says of two IDs, `same_folded` of a scheme, and `spec_address` and
   which is the one the URL library writes, and an IPv4 loopback address
   mapped into IPv6 does not. A name below `localhost` (`tor.localhost`)
   is a name like any other.
+- An agreement given before the server was asked what it offers counts,
+  and is not used where the server offers single sign-on (AA-11). The
+  user is not asked where there is no OAuth to agree to.
 
 **Cost.** `held_as` compares one ID with each account's, and
 `hop_warnings` reads the host a fixed number of times. The rest are
@@ -23759,9 +23800,12 @@ comparisons.
 waits where `may_drop` says no, carries `undo`'s steps out, and says
 what was left. That no add runs without them. That the login leaves
 once, that nothing but the device is published before `Published`, and
-that the account stays from then on. The splitting of an address (EX-5).
-What is assumed of the SDK above. What the system resolver answers for
-`localhost`. The wording and the drawing of the warnings.
+that the account stays from then on. That nothing is registered with an
+authorization server unless `browser_method` answered `OAuth`, that the
+user was told what they agreed to, and that the server offers what the
+shell says it does. The splitting of an address (EX-5). What is assumed
+of the SDK above. What the system resolver answers for `localhost`. The
+wording and the drawing of the warnings.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -23955,7 +23999,7 @@ island lands.
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
-| Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback` |
+| Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified (2026-12-22), and proved but for AA-11. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

@@ -43141,3 +43141,83 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_aa9_hosts_by_their_bytes` proves to be the same as a first
   number of 127. AA-8 follows from LA-6's and LA-7's lemmas alone. No
   slip or misreading was noticed that the spec lets through.
+
+### 2026-12-22, Adding an account, the browser's login, not verified
+
+- **Component and properties**:
+  [98. Adding an account](verification.md#98-adding-an-account), one new
+  property, AA-11, in `kyubi-core::add_account`: `BrowserMethod`,
+  `spec_browser_method`, `browser_method` and
+  `lemma_aa11_oauth_only_by_agreement`. Specified with a complete body.
+  Verus has not been run on it, so it is not proved, and it is not
+  audited. AA-1 to AA-10 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the body,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds the form in the shell (Claude Code harness). The agent
+  definition names Opus 5.5 at `high`; the session ran as Opus 5.6 and
+  is not shown its effort setting. No switch of model; no subagent was
+  started.
+
+- **Size**: one type, one specification function, one exec function of
+  nine lines and one lemma with an empty body; and `Debug` of the type
+  in `fmt.rs`.
+
+- **Effort**: one session, no Verus run: the container has no
+  cargo-verus, and the task was not to push. The plain build and clippy
+  of `kyubi-core` pass.
+
+- **Exec bugs a failed proof exposed**: none; no proof was run.
+
+- **Second statements**: AA-11: the four literal clauses of
+  `browser_method`, one for each answer, and the relational
+  `lemma_aa11_oauth_only_by_agreement`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  through Verus. Misreadings, applied to the specification function and
+  the body together, with what is to reject each: (a) OAuth is taken
+  where both are offered and the user agreed: the clauses on `Sso` and
+  `OAuth`, the lemma; (b) OAuth is taken without the question: the
+  clauses on `OAuth` and `AskOAuth`, the lemma; (c) the user is asked
+  where both are offered: the clauses on `Sso` and `AskOAuth`, the
+  lemma; (d) the agreement stands for the offer: the clauses on `OAuth`
+  and `Nothing`, the lemma; (e) single sign-on waits for the agreement
+  too: the clauses on `Sso`, `AskOAuth` and `Nothing`, the lemma; (f)
+  without the agreement there is no login: the clauses on `AskOAuth` and
+  `Nothing`, the lemma. Slips, the body alone: (g) `agreed` negated; (h)
+  `sso` and `oauth` swapped. A script outside the tree took all eight
+  inputs: each of (a) to (h) breaks the clauses named, (a) to (f) the
+  lemma as well, and the literal clauses leave exactly one answer for
+  each input, the specification function's.
+
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* names it, for neither Verus role (D77).
+
+- **Human help**: none. **Unsupported features met**: none.
+  **Trusted assumptions added**: none. **Upgrade breakage**: none yet.
+
+- **Spec review**: checked by the specifier against the decision as the
+  task gave it; D311 was not written yet. The body came with the
+  specification, from one mind, where the roles of
+  [D71](architecture.md#decision-records) keep them apart: the task
+  allowed it for so small a function. The shell's `browser_kind`, which
+  this replaces, was named in the task and read before the property was
+  written; the two agree on every input. The caller is
+  `Adding::browser`. Reading it and `login::offered` gave one difference
+  from what AA-11 assumes: a `GET /login` that failed is taken for a
+  server without single sign-on, so OAuth can pass for the only login
+  offered. It is stated with the assumption in section 98. AA-11 decides
+  what leaves the machine, so it belongs with the component's
+  high-stakes properties, and the owner has not read its statement.
+
+- **Left unverified**: the function and the lemma, until the gate has
+  run on them; what the server offers and what the user was told, which
+  the shell supplies.
+
+- **Notes**: section 98 also says since this entry how an OAuth login's
+  refusal is given to `left_behind`. No contract changed for it.
