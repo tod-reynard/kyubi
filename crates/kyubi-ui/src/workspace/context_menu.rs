@@ -1,0 +1,948 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Context menus
+//! ([D161](../../../../docs/architecture.md#decision-records);
+//! [ui-and-keyboard.md, Context menus](../../../../docs/ui-and-keyboard.md#context-menus)).
+//!
+//! A right click on a message, a room, a space's tab, an account, a panel's
+//! tab, a member or a dock dispatches `context_menu::Open` with that
+//! subject and the pointer's place; `shift-f10` and the menu key dispatch
+//! it with neither, for what is selected. The menu lists actions that a key
+//! or the palette also reaches, each with its key, and holds no rule of its
+//! own: an entry dispatches its action, and what the action may do is
+//! decided where it always is.
+//!
+//! Most of those actions act on what is selected or focused, and a sync may
+//! move or remove a row while the menu is open. So the menu keeps its
+//! subject by the interned keys the select actions use, and selects it again
+//! before the action runs ([`Workspace::choose`]). A subject that is gone
+//! stops the action.
+
+use gpui::{
+    Action, AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, InteractiveElement,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, anchored, div,
+    point, prelude::FluentBuilder as _, px,
+};
+use kyubi_core::layout::{NodeView, Region, Visibility};
+use kyubi_matrix::account::rows::{RowContent, RowKey};
+
+use self::actions::{At, Subject};
+use super::navigator::tab_key;
+use super::{PanelKind, Workspace, region_name};
+use crate::a11y::{self, Pressable as _, Pressables};
+use crate::accounts::{self, navigator};
+use crate::actions::{self as workspace_actions, RegionArg, Side, panel};
+use crate::assets::MONO;
+use crate::features::{self, PaletteOffer};
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::views::ViewKind;
+
+/// The context menu's actions (D25).
+pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers, strings and enums"
+    )]
+
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    use crate::actions::Side;
+
+    /// What a menu is of. Each is named as the actions that select it name
+    /// it, and by nothing of Matrix.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum Subject {
+        /// A message of a timeline panel.
+        Row {
+            /// The timeline panel's number.
+            panel: u64,
+            /// The row's interned key, as in its `.row.<k>` ID.
+            row: u64,
+        },
+        /// A room or a subspace of the navigator.
+        Room {
+            /// The entry's interned (account, room) key, as in its
+            /// `.entry.<k>` ID.
+            entry: u64,
+            /// The subspace it stands under, by its interned key.
+            #[serde(default)]
+            under: Option<u64>,
+        },
+        /// A tab of the navigator's strip of spaces.
+        Space {
+            /// The account whose strip it is, by its position on the rail
+            /// from 1.
+            account: usize,
+            /// `outside`, `direct` or the space's interned key, as in its
+            /// `.tab.<k>` ID.
+            tab: String,
+        },
+        /// An account of the navigator's rail.
+        Account {
+            /// Its position on the rail, from 1.
+            account: usize,
+        },
+        /// An open panel, by its tab, its header or its row under *On
+        /// screen*.
+        Panel {
+            /// The panel's number.
+            panel: u64,
+        },
+        /// A member of a members view or of a timeline's member sidebar.
+        Member {
+            /// The panel's number.
+            panel: u64,
+            /// The member's interned key, as in their `.member.<k>` ID.
+            member: u64,
+        },
+        /// A dock.
+        Dock {
+            /// Which.
+            side: Side,
+        },
+    }
+
+    /// A place in the window, in pixels from its top left corner.
+    #[derive(Clone, Copy, PartialEq, Debug, Deserialize, JsonSchema)]
+    pub struct At {
+        /// From the left.
+        pub x: f32,
+        /// From the top.
+        pub y: f32,
+    }
+
+    /// Open the menu of what is selected: the actions that exist for it.
+    /// What a right click does for what lies under it.
+    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = context_menu)]
+    pub struct Open {
+        /// What the menu is of; what is selected in the focused panel when
+        /// absent, or the panel where it selects nothing.
+        #[serde(default)]
+        pub on: Option<Subject>,
+        /// Where the menu opens; at its subject when absent.
+        #[serde(default)]
+        pub at: Option<At>,
+    }
+
+    gpui::actions!(
+        context_menu,
+        [
+            /// Select the next entry of the open context menu.
+            SelectNext,
+            /// Select the previous entry of the open context menu.
+            SelectPrev,
+            /// Run the selected entry of the open context menu.
+            Confirm,
+            /// Close the context menu and do nothing.
+            Close,
+        ]
+    );
+}
+
+/// The key context of an open menu.
+pub(super) const CONTEXT: &str = "ContextMenu";
+/// The least and the greatest width of a menu, in pixels.
+const WIDTH: (f32, f32) = (200., 360.);
+/// How far a menu stays from the window's edges.
+const MARGIN: f32 = 8.;
+/// How far into its subject a menu opened by a key stands.
+const INSET: f32 = 24.;
+
+/// The feature modules' actions a menu offers, where their module does.
+const THREAD: &str = "threads::Open";
+const PIN: &str = "pins::Pin";
+const UNPIN: &str = "pins::Unpin";
+const REPORT_EVENT: &str = "reporting::ReportEvent";
+const REPORT_USER: &str = "reporting::ReportUser";
+const BROWSE_SPACE: &str = "spaces::OpenBrowser";
+
+/// One entry of a menu.
+struct Item {
+    /// Names it in its accessibility ID, `kyubi.menu.item.<id>`.
+    id: &'static str,
+    label: &'static str,
+    action: Box<dyn Action>,
+    /// Whether the action acts on what is selected or focused, so that the
+    /// subject is chosen again before it runs. Otherwise the action names
+    /// its object itself.
+    on_chosen: bool,
+    /// Whether a line stands above it.
+    starts_group: bool,
+}
+
+/// The entries of a menu as they are gathered.
+#[derive(Default)]
+struct Items {
+    all: Vec<Item>,
+    /// Whether the next entry starts a group.
+    line: bool,
+}
+
+impl Items {
+    fn push(&mut self, id: &'static str, label: &'static str, action: Box<dyn Action>, on: bool) {
+        self.all.push(Item {
+            id,
+            label,
+            action,
+            on_chosen: on,
+            starts_group: std::mem::take(&mut self.line) && !self.all.is_empty(),
+        });
+    }
+
+    /// An action on the menu's subject once that is chosen.
+    fn on_chosen(&mut self, id: &'static str, label: &'static str, action: impl Action) {
+        self.push(id, label, Box::new(action), true);
+    }
+
+    /// An action that names its object itself.
+    fn named(&mut self, id: &'static str, label: &'static str, action: impl Action) {
+        self.push(id, label, Box::new(action), false);
+    }
+
+    /// A feature module's action on the chosen subject, where the palette
+    /// would list it too: its module is active and answers it from the
+    /// focused panel.
+    fn module(
+        &mut self,
+        id: &'static str,
+        label: &'static str,
+        name: &str,
+        window: &Window,
+        cx: &App,
+    ) {
+        if let PaletteOffer::Module { .. } = features::palette_offer(name, window, cx)
+            && let Ok(action) = cx.build_action(name, None)
+        {
+            self.push(id, label, action, true);
+        }
+    }
+
+    /// What follows stands apart from what came before.
+    fn line(&mut self) {
+        self.line = true;
+    }
+}
+
+/// The side of the window a dock is on, as an action names it.
+pub(super) const fn side_of(dock: Region) -> Option<Side> {
+    match dock {
+        Region::Left => Some(Side::Left),
+        Region::Right => Some(Side::Right),
+        Region::Bottom => Some(Side::Bottom),
+        Region::Centre => None,
+    }
+}
+
+/// Opens the menu of a subject on a right click.
+pub(super) trait HasMenu: InteractiveElement + Sized {
+    /// A right click opens the menu of `subject` at the pointer.
+    fn menu_of(self, subject: Subject) -> Self {
+        self.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            // The innermost subject under the pointer is meant.
+            cx.stop_propagation();
+            let at = At {
+                x: event.position.x.into(),
+                y: event.position.y.into(),
+            };
+            let open = actions::Open {
+                on: Some(subject.clone()),
+                at: Some(at),
+            };
+            window.dispatch_action(Box::new(open), cx);
+        })
+    }
+}
+
+impl<E: InteractiveElement> HasMenu for E {}
+
+/// The open context menu.
+pub(super) struct ContextMenu {
+    workspace: WeakEntity<Workspace>,
+    subject: Subject,
+    label: &'static str,
+    items: Vec<Item>,
+    selected: usize,
+    at: Point<Pixels>,
+    tokens: Tokens,
+    focus: FocusHandle,
+    /// What had the focus when the menu opened, and gets it back.
+    back: Option<FocusHandle>,
+    _blur: Subscription,
+}
+
+impl Workspace {
+    /// `context_menu::Open`: opens the menu of `on`, or of what is selected,
+    /// at `at`, or at its subject. What the menu is of is selected first, as
+    /// a click on it selects it, where a menu's actions act on a selection.
+    pub(super) fn open_menu(
+        &mut self,
+        open: &actions::Open,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        // Opened over another menu, it takes that one's place: the focus is
+        // to come back to where it was before either.
+        if let Some(back) = self.menu.take().and_then(|m| m.read(cx).back.clone()) {
+            window.focus(&back, cx);
+        }
+        let subject = open.on.clone().unwrap_or_else(|| self.selected_subject());
+        // A panel's tab, an account, a space's tab and a dock are shown by a
+        // click, which the menu is not.
+        let selects = matches!(
+            subject,
+            Subject::Row { .. } | Subject::Room { .. } | Subject::Member { .. }
+        );
+        if selects && !self.choose(&subject, window, cx) {
+            return;
+        }
+        let (label, items) = self.menu_items(&subject, window, cx);
+        if items.is_empty() {
+            self.status = Some("Refused: there is nothing to do with that".into());
+            cx.notify();
+            return;
+        }
+        let at = open.at.map_or_else(
+            || self.menu_place(&subject, window, cx),
+            |at| point(px(at.x), px(at.y)),
+        );
+        let workspace = cx.entity().downgrade();
+        let tokens = self.tokens.clone();
+        let menu = cx.new(|cx| {
+            let focus = cx.focus_handle();
+            // A menu that lost the keys, to the palette or a dialog, is over.
+            let blur = cx.on_blur(&focus, window, |this: &mut ContextMenu, _, cx| {
+                let menu = cx.entity_id();
+                let _gone = this.workspace.update(cx, |w, cx| {
+                    if w.menu.as_ref().is_some_and(|m| m.entity_id() == menu) {
+                        w.menu = None;
+                        cx.notify();
+                    }
+                });
+            });
+            ContextMenu {
+                workspace,
+                subject,
+                label,
+                items,
+                selected: 0,
+                at,
+                tokens,
+                back: window.focused(cx),
+                focus,
+                _blur: blur,
+            }
+        });
+        let focus = menu.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.menu = Some(menu);
+        cx.notify();
+    }
+
+    /// What the focused panel has selected, or the panel.
+    fn selected_subject(&self) -> Subject {
+        let focused = self.layout.focused_panel();
+        let p = focused.raw();
+        let panel = Subject::Panel { panel: p };
+        let member = || {
+            self.members_selected(p).map(|member| Subject::Member {
+                panel: p,
+                member: member.0,
+            })
+        };
+        match self.panel_kind(focused) {
+            PanelKind::View(ViewKind::Navigator) => self.selected_place().unwrap_or(panel),
+            PanelKind::Timeline(..) if self.active_sidebar(p).is_some() => {
+                member().unwrap_or(panel)
+            }
+            PanelKind::Timeline(..) => {
+                self.timeline_ui
+                    .get(&p)
+                    .and_then(|ui| ui.selected)
+                    .map_or(panel, |row| Subject::Row {
+                        panel: p,
+                        row: row.0,
+                    })
+            }
+            PanelKind::Members(..) => member().unwrap_or(panel),
+            _ => panel,
+        }
+    }
+
+    /// The navigator's selected entry, or the space it shows where that has
+    /// none.
+    fn selected_place(&self) -> Option<Subject> {
+        let account = self.nav.account;
+        let key = |room| self.interned_context(account, room);
+        if let Some(row) = self.nav_rows().get(self.nav.selection) {
+            return key(row.room).map(|entry| Subject::Room {
+                entry,
+                under: row.parent.and_then(key),
+            });
+        }
+        self.accounts.get(account).map(|_| Subject::Space {
+            account: account + 1,
+            tab: tab_key(self.nav.tab),
+        })
+    }
+
+    /// Selects or shows `subject`, as a click on it does, so that the
+    /// actions on what is selected or focused act on it. False, with the
+    /// reason in the status line, when it is gone.
+    fn choose(
+        &mut self,
+        subject: &Subject,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        self.status = None;
+        match subject {
+            Subject::Row { panel, row } => {
+                self.activate_sidebar(*panel, false);
+                self.activate_panel(*panel, window, cx);
+                if self.status.is_none() {
+                    self.select_row(*row, cx);
+                }
+            }
+            Subject::Room { entry, under } => {
+                self.focus_navigator(window, cx);
+                if self.status.is_none() {
+                    self.select_entry(*entry, *under, cx);
+                }
+            }
+            Subject::Space { account, tab } => {
+                if self.nav.account + 1 == *account {
+                    self.focus_navigator(window, cx);
+                    if self.status.is_none() {
+                        self.show_tab(tab, cx);
+                    }
+                } else {
+                    self.status = Some("Refused: the navigator shows another account".into());
+                }
+            }
+            Subject::Panel { panel } => self.activate_panel(*panel, window, cx),
+            Subject::Member { panel, member } => {
+                self.activate_sidebar(*panel, true);
+                self.activate_panel(*panel, window, cx);
+                if self.status.is_none() {
+                    self.select_member(*member, cx);
+                }
+            }
+            // Their actions name them.
+            Subject::Account { .. } | Subject::Dock { .. } => {}
+        }
+        cx.notify();
+        self.status.is_none()
+    }
+
+    /// Focuses the navigator, whose actions act from there.
+    fn focus_navigator(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let navigator = PanelKind::View(ViewKind::Navigator);
+        let panel = self
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| self.panel_kind(*p) == navigator);
+        match panel {
+            Some(panel) => self.activate_panel(panel.raw(), window, cx),
+            None => self.status = Some("Refused: the navigator is not open".into()),
+        }
+    }
+
+    /// The entries of `subject`'s menu, and what a screen reader calls it.
+    /// None for a subject that is gone.
+    fn menu_items(
+        &self,
+        subject: &Subject,
+        window: &Window,
+        cx: &App,
+    ) -> (&'static str, Vec<Item>) {
+        let mut items = Items::default();
+        let label = match subject {
+            Subject::Row { panel, row } => {
+                self.row_items(&mut items, *panel, RowKey(*row), window, cx);
+                "Message"
+            }
+            Subject::Room { entry, under } => {
+                if self.room_items(&mut items, *entry, *under) {
+                    "Space"
+                } else {
+                    "Room"
+                }
+            }
+            Subject::Space { tab, .. } => {
+                let show = navigator::ShowTab { tab: tab.clone() };
+                items.on_chosen("show", "Show its rooms", show);
+                // The pinned tabs are no space, and a space's is its key.
+                if tab.parse::<u64>().is_ok() {
+                    items.module("browse", "Browse space", BROWSE_SPACE, window, cx);
+                }
+                "Space"
+            }
+            Subject::Account { account } => {
+                self.account_items(&mut items, *account);
+                "Account"
+            }
+            Subject::Panel { panel } => {
+                self.panel_items(&mut items, *panel);
+                "Panel"
+            }
+            Subject::Member { .. } => {
+                use super::members::actions as members;
+                use super::verification::actions as verification;
+                items.on_chosen("chat", "Open direct chat", members::OpenChat);
+                items.on_chosen("verify", "Verify", verification::RequestVerification);
+                "Member"
+            }
+            Subject::Dock { side } => {
+                self.dock_items(&mut items, *side);
+                "Dock"
+            }
+        };
+        (label, items.all)
+    }
+
+    /// The entries of a message: those of its row buttons, and the rest of
+    /// what the timeline's keys do with the selected message.
+    fn row_items(&self, items: &mut Items, panel: u64, key: RowKey, window: &Window, cx: &App) {
+        let row = self
+            .panel_numbered(panel)
+            .and_then(|panel| match self.panel_kind(panel) {
+                PanelKind::Timeline(account, room) => Some((account, room)),
+                _ => None,
+            })
+            .and_then(|(account, room)| self.accounts.get(account)?.timelines.get(&room))
+            .and_then(|rows| rows.iter().find(|r| r.key == key));
+        let Some(row) = row else {
+            return;
+        };
+        items.on_chosen("reply", "Reply", accounts::Reply);
+        items.module("thread", "Reply in thread", THREAD, window, cx);
+        items.on_chosen("react", "React", accounts::PickReaction);
+        let readable = !matches!(row.content, RowContent::Undecryptable);
+        if readable {
+            items.on_chosen("quote", "Quote", accounts::Quote);
+        }
+        items.line();
+        if readable {
+            items.on_chosen("copy", "Copy text", accounts::CopyText);
+        }
+        items.on_chosen(
+            "link",
+            "Copy link",
+            super::link_opener::actions::CopyPermalink,
+        );
+        items.on_chosen("source", "View source", accounts::ViewSource);
+        items.line();
+        if row.pinned {
+            items.module("unpin", "Unpin", UNPIN, window, cx);
+        } else {
+            items.module("pin", "Pin", PIN, window, cx);
+        }
+        if !row.own {
+            items.module("report", "Report message", REPORT_EVENT, window, cx);
+            items.module("report_sender", "Report sender", REPORT_USER, window, cx);
+        }
+    }
+
+    /// The entries of a room of the navigator, or of a subspace. Whether it
+    /// is a subspace.
+    ///
+    /// The settings of one room are to be opened from here (D161): an entry
+    /// after a line, once settings have a scope for a room that a panel can
+    /// show (TODO.md, "Settings for one room from its menu").
+    fn room_items(&self, items: &mut Items, entry: u64, under: Option<u64>) -> bool {
+        let account = self.nav.account;
+        let key = |room| self.interned_context(account, room);
+        let rows = self.nav_rows();
+        let Some(row) = rows
+            .iter()
+            .find(|r| key(r.room) == Some(entry) && r.parent.and_then(key) == under)
+        else {
+            return false;
+        };
+        if row.space {
+            let label = if row.open { "Fold" } else { "Unfold" };
+            items.on_chosen("fold", label, navigator::ToggleFold);
+            return true;
+        }
+        items.on_chosen("open", "Open", navigator::Open);
+        items.on_chosen("open_tab", "Open in new tab", navigator::OpenTab);
+        items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
+        items.on_chosen("open_below", "Open below", navigator::OpenBelow);
+        false
+    }
+
+    /// The entries of the account at `account` on the rail, from 1.
+    fn account_items(&self, items: &mut Items, account: usize) {
+        let signed_in = account
+            .checked_sub(1)
+            .and_then(|i| self.accounts.get(i))
+            .is_some_and(|a| !a.removed);
+        if !signed_in {
+            return;
+        }
+        let verify = super::verification::actions::Open {
+            account: Some(account),
+        };
+        items.named(
+            "browse",
+            "Show its rooms",
+            navigator::BrowseAccount { account },
+        );
+        items.named("verify", "Verification and recovery", verify);
+        items.line();
+        items.named(
+            "manage",
+            "Manage accounts",
+            workspace_actions::OpenAccountManager,
+        );
+    }
+
+    /// The entries of panel `raw`, by where it is: a dock's panel is not
+    /// split and has the dock's own entries (D160).
+    fn panel_items(&self, items: &mut Items, raw: u64) {
+        let Some(panel) = self.panel_numbered(raw) else {
+            return;
+        };
+        let Some(group) = self.layout.group_of(panel) else {
+            return;
+        };
+        let kind = self.panel_kind(panel);
+        let dock = self.dock_of(group).and_then(side_of);
+        // The navigator is only shown and hidden (D94), and the start panel
+        // only gives way to what is opened.
+        if kind == PanelKind::View(ViewKind::Navigator) {
+            if let Some(side) = dock {
+                self.dock_items(items, side);
+            }
+            return;
+        }
+        if kind == PanelKind::View(ViewKind::Start) {
+            return;
+        }
+        let tabs = match self.layout.node(group) {
+            Some(NodeView::TabGroup { panels, .. }) => panels.len(),
+            _ => 0,
+        };
+        if self.layout.is_preview(panel) {
+            let keep = panel::KeepOpen { panel: Some(raw) };
+            items.named("keep", "Keep open", keep);
+        }
+        items.named("close", "Close", panel::Close { panel: raw });
+        if dock.is_none() {
+            use workspace_actions as ws;
+            if tabs > 1 {
+                items.on_chosen("close_others", "Close other tabs", ws::CloseOtherTabs);
+                items.on_chosen("close_group", "Close the group", ws::CloseGroup);
+                items.line();
+                items.on_chosen("split_right", "Move to a split right", ws::SplitOutRight);
+                items.on_chosen("split_down", "Move to a split below", ws::SplitOutDown);
+            }
+            items.line();
+            let zoomed = self.layout.zoomed() == Some(group);
+            let label = if zoomed { "Unzoom" } else { "Zoom" };
+            items.on_chosen("zoom", label, ws::ToggleZoom);
+        }
+        items.line();
+        // Nothing moves to the left dock, which is the navigator's (D94).
+        for (region, here, id, label) in [
+            (RegionArg::Centre, None, "to_centre", "Move to the centre"),
+            (
+                RegionArg::Right,
+                Some(Side::Right),
+                "to_right",
+                "Move to the right dock",
+            ),
+            (
+                RegionArg::Bottom,
+                Some(Side::Bottom),
+                "to_bottom",
+                "Move to the bottom dock",
+            ),
+        ] {
+            if here != dock {
+                items.on_chosen(id, label, workspace_actions::MoveToRegion { region });
+            }
+        }
+        if let Some(side) = dock {
+            items.line();
+            self.dock_items(items, side);
+        }
+    }
+
+    /// The entries of the dock at `side`.
+    fn dock_items(&self, items: &mut Items, side: Side) {
+        let visibility = self.layout.dock_visibility(Self::dock(side));
+        let toggle = if visibility == Visibility::Hidden {
+            "Show the dock"
+        } else {
+            "Hide the dock"
+        };
+        let auto = if visibility == Visibility::AutoHide {
+            "Stop auto-hiding the dock"
+        } else {
+            "Auto-hide the dock"
+        };
+        items.named("toggle", toggle, workspace_actions::ToggleDock { side });
+        items.named(
+            "auto_hide",
+            auto,
+            workspace_actions::ToggleDockAutoHide { side },
+        );
+    }
+
+    /// Where the menu of `subject` opens without a pointer: just inside what
+    /// the last frame drew for it, or else inside its panel.
+    fn menu_place(&self, subject: &Subject, window: &Window, cx: &App) -> Point<Pixels> {
+        const NAVIGATOR: &str = "kyubi.panel.navigator.";
+        let mut in_panel = self.layout.focused_panel();
+        let mut of = |panel: u64| {
+            in_panel = self.panel_numbered(panel).unwrap_or(in_panel);
+        };
+        // The start and the end of the ID it was drawn with.
+        let (start, end) = match subject {
+            Subject::Row { panel, row } => {
+                of(*panel);
+                ("kyubi.panel.timeline.", format!(".{panel}.row.{row}"))
+            }
+            Subject::Room { entry, under } => {
+                let under = under.map_or_else(String::new, |s| format!(".under.{s}"));
+                (NAVIGATOR, format!(".entry.{entry}{under}"))
+            }
+            Subject::Space { tab, .. } => (NAVIGATOR, format!(".tab.{tab}")),
+            Subject::Account { account } => (NAVIGATOR, format!(".account.{account}")),
+            Subject::Panel { panel } => {
+                of(*panel);
+                ("kyubi.tab", format!(".{panel}"))
+            }
+            Subject::Member { panel, member } => {
+                of(*panel);
+                ("kyubi.panel.", format!(".member.{member}"))
+            }
+            Subject::Dock { side } => {
+                let name = region_name(Self::dock(*side));
+                ("kyubi.bar.dock", format!(".{name}"))
+            }
+        };
+        let inside = |b: Bounds<Pixels>| {
+            let inset = px(INSET);
+            point(
+                b.left() + inset.min(b.size.width / 2.),
+                b.top() + inset.min(b.size.height),
+            )
+        };
+        Pressables::drawn(window, cx)
+            .into_iter()
+            .find(|drawn| {
+                // The panel's number may be the ID's own end and the start's.
+                let id = drawn.id.as_ref();
+                id.starts_with(start) && format!(".{id}").ends_with(&end)
+            })
+            .map(|drawn| drawn.bounds)
+            .or_else(|| self.hints.panel_bounds(in_panel))
+            .map_or_else(|| point(px(INSET), px(INSET)), inside)
+    }
+
+    /// Closes the menu and gives the focus back to where it was.
+    fn close_menu(
+        &mut self,
+        back: Option<&FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.menu = None;
+        match back {
+            Some(back) => window.focus(back, cx),
+            None => self.sync_focus(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Runs `action`, which was chosen in the menu of `subject`, from where
+    /// the subject is, or else from `back`, where the focus was.
+    fn run_from_menu(
+        &mut self,
+        subject: &Subject,
+        (action, on_chosen): (Box<dyn Action>, bool),
+        back: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if on_chosen && !self.choose(subject, window, cx) {
+            return;
+        }
+        // A panel that was not drawn yet, a tab behind another, has no place
+        // in the last frame to dispatch from.
+        let from = [window.focused(cx), back]
+            .into_iter()
+            .flatten()
+            .find(|focus| window.is_action_available_in(action.as_ref(), focus, cx));
+        let Some(from) = from else {
+            self.status = Some("Refused: that cannot be done from here".into());
+            cx.notify();
+            return;
+        };
+        window.defer(cx, move |window, cx| {
+            from.dispatch_action(action.as_ref(), window, cx);
+        });
+    }
+}
+
+impl ContextMenu {
+    fn step(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+        let n = self.items.len().max(1);
+        self.selected = (self.selected + if forward { 1 } else { n - 1 }) % n;
+        cx.notify();
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let back = self.back.clone();
+        let _gone = self
+            .workspace
+            .update(cx, |w, cx| w.close_menu(back.as_ref(), window, cx));
+    }
+
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(item) = self.items.get(self.selected) else {
+            return self.close(window, cx);
+        };
+        let run = (item.action.boxed_clone(), item.on_chosen);
+        let (subject, back) = (self.subject.clone(), self.back.clone());
+        let _gone = self.workspace.update(cx, |w, cx| {
+            w.close_menu(back.as_ref(), window, cx);
+            w.run_from_menu(&subject, run, back, window, cx);
+        });
+    }
+
+    /// The entries' IDs, and the selected one's place.
+    #[cfg(test)]
+    pub(super) fn shown(&self) -> (Vec<&'static str>, usize) {
+        (self.items.iter().map(|i| i.id).collect(), self.selected)
+    }
+
+    fn render_item(
+        &self,
+        ix: usize,
+        item: &Item,
+        window: &Window,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let selected = ix == self.selected;
+        // The binding in force where the focus was, as the palette has it.
+        let keys = self
+            .back
+            .as_ref()
+            .and_then(|back| a11y::shortcut(item.action.as_ref(), back, window, cx));
+        let menu = cx.entity().downgrade();
+        div()
+            .id(SharedString::from(format!("menu-item-{}", item.id)))
+            .role(Role::MenuItem)
+            .aria_label(item.label)
+            .aria_selected(selected)
+            .aria_position_in_set(ix + 1)
+            .aria_size_of_set(self.items.len())
+            .when_some(
+                keys.clone(),
+                gpui::StatefulInteractiveElement::aria_keyshortcuts,
+            )
+            .pressable(
+                format!("kyubi.menu.item.{}", item.id),
+                cx.listener(move |this, _, window, cx| {
+                    this.selected = ix;
+                    this.confirm(window, cx);
+                }),
+            )
+            // As the palette's entries have it, and for the same reason.
+            .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                let _gone = menu.update(cx, |this, cx| {
+                    this.selected = ix;
+                    this.confirm(window, cx);
+                });
+            })
+            // The pointer and the keys move one selection.
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                if *over && this.selected != ix {
+                    this.selected = ix;
+                    cx.notify();
+                }
+            }))
+            .cursor_pointer()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(20.))
+            .px(scaled(9.))
+            .py(scaled(4.))
+            .rounded(RADIUS_CONTROL)
+            .text_size(scaled(12.5))
+            .text_color(t.text)
+            .when(selected, |d| d.bg(t.selection))
+            .child(div().flex_1().min_w_0().truncate().child(item.label))
+            .children(keys.map(|keys| {
+                div()
+                    .flex_none()
+                    .font_family(MONO)
+                    .text_size(scaled(10.5))
+                    .text_color(t.text_muted)
+                    .child(keys)
+            }))
+            .into_any_element()
+    }
+}
+
+impl Render for ContextMenu {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let t = &self.tokens;
+        let mut rows = Vec::with_capacity(self.items.len());
+        for (ix, item) in self.items.iter().enumerate() {
+            if item.starts_group {
+                let line = div().flex_none().h(px(1.)).mx(scaled(4.)).my(scaled(4.));
+                rows.push(line.bg(t.divider).into_any_element());
+            }
+            rows.push(self.render_item(ix, item, window, cx));
+        }
+        let height = window.viewport_size().height - px(2. * MARGIN);
+        let menu = div()
+            .id("context-menu")
+            .role(Role::Menu)
+            .aria_label(self.label)
+            .accessibility_id("kyubi.menu")
+            .debug_selector(|| "context-menu".to_owned())
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .relative()
+            .child(crate::paint::overlay_mark())
+            .occlude()
+            .min_w(scaled(WIDTH.0))
+            .max_w(scaled(WIDTH.1))
+            .max_h(height)
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .p(scaled(5.))
+            .bg(t.overlay)
+            .border_1()
+            .border_color(t.border)
+            .rounded(RADIUS_OVERLAY)
+            .shadow_lg()
+            // A press outside closes the menu and then acts where it fell,
+            // as it does for the palette (B70).
+            .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::SelectNext, _, cx| this.step(true, cx)))
+            .on_action(cx.listener(|this, _: &actions::SelectPrev, _, cx| this.step(false, cx)))
+            .on_action(cx.listener(|this, _: &actions::Confirm, w, cx| this.confirm(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
+            .children(rows);
+        anchored()
+            .position(self.at)
+            .snap_to_window_with_margin(px(MARGIN))
+            .child(menu)
+    }
+}

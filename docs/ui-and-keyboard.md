@@ -159,7 +159,17 @@ flowchart LR
   ([Directional focus](#directional-focus), **proposed**). Docks are
   also entered with their own bindings ([Workspace](#workspace),
   [TabGroup](#tabgroup)). With focus in a dock, the region-wide
-  operations act on that dock's own tree (**proposed**).
+  operations that are not refused there act on that dock's own tree
+  (**proposed**).
+- **A dock is shown and hidden, not closed and split**
+  ([D160](architecture.md#decision-records)). The keys that close the
+  active panel, its group, the group's other tabs or the region's other
+  groups, that split, split out or collapse, act on the centre only.
+  With focus in a dock they change nothing, and the status line names
+  the dock and the key that hides it. A dock's tabs have no X, and its
+  tab bar ends in a button that hides the dock. One of its panels is
+  closed by name (`panel::Close { panel }`): from its tab's
+  [menu](#context-menus) or by a middle click on the tab.
 - **Zoom** makes one tab group fill the window and hides every other
   group, docks included, until unzoom. Focus stays on the zoomed group:
   an edit that focuses any other group clears the zoom first
@@ -186,7 +196,7 @@ resizes and centre edits never change it.
 | Dock | Unit | Default | Minimum | Step |
 |---|---|---|---|---|
 | Left, right | em of the UI font at the current UI scale | 28 (left), 32 (right) | 12 | 2 |
-| Bottom | line height of the UI font | 12 | 4 | 1 |
+| Bottom | line height of the UI font | 16 | 4 | 1 |
 
 The side docks run the full height of the window, and the bottom dock
 spans the width between them. The centre gets what the shown docks
@@ -206,7 +216,7 @@ geometry, a D15 exception), and `kyubi-core` decides which docks yield.
 *which views go where*. Every view but the navigator can live in a dock
 or in the centre: the account list, room list, thread list, member list,
 search results and timelines included. Any panel moves by keyboard
-between the centre and any dock, and within a region it can be split,
+between the centre and any dock, and within the centre it can be split,
 merged into a tab group, split out again, collapsed, zoomed or moved to
 another window ([Edit operations](#edit-operations),
 [TabGroup](#tabgroup)). A view may have several panels at once, for
@@ -218,7 +228,8 @@ the navigator is its one panel. It is shown, hidden, set to auto-hide,
 resized and focused as any dock is, and nothing else is done to it: it
 is not split, split out, zoomed, collapsed or moved, no other panel
 moves into the left dock, and no target link names its group. Each of
-these says "Refused" in the status line. `ctrl-w q` on the navigator
+these says "Refused" in the status line, and so does closing it with
+`ctrl-w q` or `secondary-w` (D160). `panel::Close` on the navigator
 hides the dock, and `space o r` brings the same navigator back. The core
 decides it
 ([verification.md](verification.md#43-the-navigators-sidebar)), and
@@ -1344,12 +1355,18 @@ reconciles the trees into GPUI entities each frame they change.
    `PanelId`, so IDs are stable across frames, which accessibility needs
    ([Accessibility](#accessibility)).
 
-Dragging a divider with the mouse turns the pixel delta into a weight
-delta, rounded to an integer, and makes one `resize` edit when the drag
-ends. Dragging a dock's edge turns the delta into whole text units and
-makes one `resize_dock` edit. The conversions are floating-point pixel
-geometry, one of D15's exceptions. The clamping is the core's. The core
-workspace stays the only source of truth.
+Dragging a divider with the mouse makes one `resize` edit for each move
+of the pointer, so the groups follow it
+([D161](architecture.md#decision-records)). Each edit's weight delta is
+worked out from where the split is drawn in that frame, never from where
+the drag began, and rounded to an integer. Dragging a dock's inner edge
+does the same in whole text units with `resize_dock`, and stops before
+the dock, or another, would no longer fit beside the centre and yield.
+The conversions are floating-point pixel geometry, one of D15's
+exceptions. The clamping is the core's. The core workspace stays the
+only source of truth. The part of a divider that takes the pointer is 7
+pixels wide and of a dock's edge 5, wider than the line drawn, and it
+shows a line in the accent colour while the pointer is on it.
 
 ### What gpui-component's dock is and is not used for
 
@@ -1798,7 +1815,7 @@ The single chords at the end of the table (`ctrl-tab`, `alt-1..9`,
 | `ctrl-w w` / `ctrl-w shift-w` | focus next / previous group of the region in reading order | `focus` | yes |
 | `ctrl-w p` | focus the region's previous group (its most recent other group in `mru`) | `focus` | yes |
 | `ctrl-w d` | focus the most recent dock (else the first non-empty one: left, right, bottom), showing it if hidden; from a dock, back to the centre | `toggle_dock_focus` | yes |
-| `ctrl-w v` | split right; the new group shows a new-tab panel (D105), where choosing the room the active panel shows makes the one deliberate duplicate (both share one draft) | `split` | yes |
+| `ctrl-w v` | split right, in the centre only (D160); the new group shows a new-tab panel (D105), where choosing the room the active panel shows makes the one deliberate duplicate (both share one draft) | `split` | yes |
 | `ctrl-w s` | split below, likewise | `split` | yes |
 | `ctrl-w shift-v` / `ctrl-w shift-s` | split the active panel out into a new group right / below | `split_out` | yes |
 | `ctrl-w shift-h` / `shift-j` / `shift-k` / `shift-l` | move the active panel into the neighbouring group as a tab, or to a new group at the region's edge | `move` | yes |
@@ -1806,11 +1823,11 @@ The single chords at the end of the table (`ctrl-tab`, `alt-1..9`,
 | `ctrl-w x` | swap with the next group of the region in reading order (the previous one when last) | `swap_next` | yes |
 | `ctrl-w shift-x` | flip the parent split between side by side and stacked | `flip_axis` | yes |
 | `ctrl-w r` / `ctrl-w shift-r` | rotate the groups of the parent split forward / back | `rotate` | yes |
-| `ctrl-w q`, `ctrl-w c` | close the active panel | `close` | yes |
+| `ctrl-w q`, `ctrl-w c` | close the active panel; refused in a dock (D160), as the next two are | `close` | yes |
 | `ctrl-w shift-q` | close the group, every tab in it | `close_group` | yes |
-| `ctrl-w shift-o` | close every other group of the region (other regions are untouched) | `close_others` | yes |
+| `ctrl-w shift-o` | close every other group of the centre | `close_others` | yes |
 | `ctrl-w o`, `ctrl-w z` | toggle zoom | `toggle_zoom` | yes |
-| `ctrl-w shift-c` | collapse the group to a strip, focusing the region's previous group, or expand it | `collapse`, `restore` | yes |
+| `ctrl-w shift-c` | collapse the group to a strip, focusing the region's previous group, or expand it; not in a dock (D160) | `collapse`, `restore` | yes |
 | `ctrl-w shift-t` | move the active panel to a new window | `transfer_within` | yes |
 | `ctrl-w u` / `ctrl-w shift-u` | undo / redo the last layout change | `undo`, `redo` | yes |
 | `ctrl-w =` | equalize every split of the region | `equalize` | yes |
@@ -1824,25 +1841,25 @@ The single chords at the end of the table (`ctrl-tab`, `alt-1..9`,
 
 `ctrl-w o` toggles zoom rather than closing the other windows as in vim:
 zoom is reversible, and it hides the docks without touching them.
-Close-others is `ctrl-w shift-o`, and it closes only the focused
-region's other groups, never a dock's (D17). `ctrl-w =` equalizes the
-whole region, as vim's `CTRL-W =` equalizes all windows. Whether
-`alt-digit` reaches the binding on macOS, where Option-digit types a
-character, is [Q45](open-questions.md#settled-by-a-test-or-prototype).
-The group order behind `ctrl-w w` and `secondary-1..9` (reading order:
-top to bottom, then left to right, on the region's integer geometry) is
-computed in `kyubi-core::layout`, like directional focus. `ctrl-w x`
-exchanges with the next group in reading order rather than only within
-the current row or column, which is where vim's `CTRL-W x` stops (Vim's
-`windows.txt`). The `ctrl-w`, dock, move, link and layout bindings all
-work only outside text; from the composer, press `escape` first, or use
-the palette. The which-key group names are `space d` "Docks", `space m`
-"Move to", `space l` "Links" and `space w` "Layouts and windows". These
-tables are the vim-like preset. The `kyubi` preset, the default, has
-single chords in place of the `ctrl-w` and the `space` sequences, and
-the palette for the rest ([The kyubi preset](#the-kyubi-preset), D101,
-D119). The chord-only preset gives the common `space`-prefixed actions
-single shifted chords and leaves the rest to the palette
+Close-others is `ctrl-w shift-o`, and it closes only the centre's other
+groups, never a dock's (D17, D160). `ctrl-w =` equalizes the whole
+region, as vim's `CTRL-W =` equalizes all windows. Whether `alt-digit`
+reaches the binding on macOS, where Option-digit types a character, is
+[Q45](open-questions.md#settled-by-a-test-or-prototype). The group order
+behind `ctrl-w w` and `secondary-1..9` (reading order: top to bottom,
+then left to right, on the region's integer geometry) is computed in
+`kyubi-core::layout`, like directional focus. `ctrl-w x` exchanges with
+the next group in reading order rather than only within the current row
+or column, which is where vim's `CTRL-W x` stops (Vim's `windows.txt`).
+The `ctrl-w`, dock, move, link and layout bindings all work only outside
+text; from the composer, press `escape` first, or use the palette. The
+which-key group names are `space d` "Docks", `space m` "Move to",
+`space l` "Links" and `space w` "Layouts and windows". These tables are
+the vim-like preset. The `kyubi` preset, the default, has single chords
+in place of the `ctrl-w` and the `space` sequences, and the palette for
+the rest ([The kyubi preset](#the-kyubi-preset), D101, D119). The
+chord-only preset gives the common `space`-prefixed actions single
+shifted chords and leaves the rest to the palette
 ([The standard preset](#the-standard-preset), D50).
 
 #### Navigation panels
@@ -2792,7 +2809,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-9` | everywhere, text too | show the strip's last space (`navigator::ShowLastSpace`) |
 | `secondary-shift-1` … `secondary-shift-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`) |
 | `secondary-t` | everywhere, text too | open a new-tab panel after the focused group's active tab (`workspace::NewTab`, D104, D112) |
-| `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`) |
+| `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`); refused in a dock, which `P-n`, `P-r` and `P-b` hide (D160) |
 | `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | everywhere, text too | draw everything larger / smaller / at its usual size (`app::ZoomIn`, `ZoomOut`, `ResetZoom`; [Interface zoom](#interface-zoom)) |
 | `secondary-j` | everywhere, text too, and in hint mode, which starts again | hint mode over every element that can be pressed (`hint::Start`, [D122](architecture.md#decision-records)); a label finished with `shift` opens its target in a split where it can be |
 | `ctrl-tab` / `ctrl-shift-tab` | in a group | the next / previous tab |
@@ -2907,14 +2924,27 @@ preset entries reach the dock toggles, the moves and
 `secondary-1` to `-9`, `secondary-shift-t` and `shift-enter` too, as the
 other presets do.
 
+#### Context menu
+
+Context `ContextMenu`, in every preset
+([Context menus](#context-menus)).
+
+| Keys | Where | Action |
+|---|---|---|
+| `shift-f10`, `menu` | the workspace, outside text | open the menu of what is selected (`context_menu::Open`) |
+| `.` | a selected message, the navigator and a member list, outside text; not in `standard` | the same |
+| `up` / `down`, `ctrl-p` / `ctrl-n`, `k` / `j` (not in `standard`) | the menu | previous / next entry |
+| `enter` | the menu | run the entry |
+| `escape` | the menu | close it |
+
 ### Held keys
 
 A key held down repeats. That moves a selection on, and runs an action
 that sends, answers a question or starts a reply only once: its repeats
 do nothing until the key is released (built 2026-12-17). So holding `l`
-reacts once, and holding `enter` starts a reply without sending the
-draft. Keystrokes from `kyubi-ctl` have no release and always count as
-presses.
+reacts once, and holding `enter` starts a reply, from a menu too,
+without sending the draft. Keystrokes from `kyubi-ctl` have no release
+and always count as presses.
 
 ## Keyboard tools: which-key, palette, switcher, hints
 
@@ -3123,16 +3153,17 @@ below lists the ones that most often lack one.
 
 | Mouse gesture | Keyboard equivalent |
 |---|---|
-| Drag a split divider | `ctrl-w <`, `>`, `-`, `+`, `=`; the divider is also an accessibility `Splitter` with increment and decrement actions |
+| Drag a split divider (built 2026-12-21, D161) | `ctrl-w <`, `>`, `-`, `+`, `=`; the divider is also an accessibility `Splitter` with increment and decrement actions |
 | Drag a tab, a lone room's header or an *On screen* row to another group or an edge | `alt-shift-h/j/k/l` (`ctrl-alt-shift` on macOS) in the `kyubi` preset; `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
 | Drag a group by the free part of its tab bar | `alt-shift` and an arrow (`ctrl-alt-shift` on macOS) in the `kyubi` preset; `ctrl-w m` to join the group before it; `space m shift-l`/`j`/`c` for a dock |
 | Drag a room from the navigator | `shift-enter` for a tab, `v` or `s` for a new group |
 | Press the X of a tab, or of a lone room's header | `secondary-w` in the `kyubi` preset; `ctrl-w q` |
+| Middle-click a tab, a dock's too | the same in the centre; in a dock, *Close* in the panel's menu |
 | Double-click a tab, or press the pin in a lone preview's header | `shift-p` |
 | Drag a tab into a dock or out of one | `space m l`/`j`/`c`; `space m shift-l`/`j`/`c` for the whole group |
 | Drag a tab out of the window | `ctrl-w shift-t`, `space m w` |
-| Drag a dock's edge | `space d <`/`>`/`-`/`+` from anywhere outside text; `ctrl-w <`/`>` in a side dock, `ctrl-w -`/`+` in the bottom dock |
-| Click a dock's show/hide or pin button | `space d shift-h/l/j`, `space d a h/l/j` |
+| Drag a dock's inner edge (built 2026-12-21, D161) | `space d <`/`>`/`-`/`+` from anywhere outside text; `ctrl-w <`/`>` in a side dock, `ctrl-w -`/`+` in the bottom dock |
+| Click a dock's show/hide or pin button, or the hide button at the end of its tab bar | `P-n`, `P-r`, `P-b` in the `kyubi` preset; `space d shift-h/l/j`, `space d a h/l/j` |
 | Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode (`secondary-j`) |
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
 | Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode, `secondary-j`) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
@@ -3141,13 +3172,58 @@ below lists the ones that most often lack one.
 | Click a timeline's members button | `m` |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
 | Select part of a message's text | `shift-v` opens the text read-only; select with `shift`+arrows and copy |
-| Right-click context menu | `.`, `shift-f10` or the `menu` key on the selected item |
+| Right-click a message, a room, a space's tab, an account, a panel's tab, a member or a dock | `.`, `shift-f10` or the `menu` key for what is selected ([Context menus](#context-menus)) |
 | Hover to see a timestamp, read receipts or a reaction's senders | Shown on the selected event: selection reveals everything hover reveals |
 | Click a link, mention or avatar | `o` on the event, hint mode (`secondary-j`), `u` for the sender |
 | Click anything else that can be pressed: a button, a tab, a room, a member, a reaction, a field | hint mode (`secondary-j`): its label does what the click does, and with `shift` on the last letter opens it in a split where it can be (D122) |
 | Click a reaction | `1` … `9` on the selected event, `+` for the picker |
 | Drop a file on the composer | `secondary-u`, or paste an image from the clipboard |
 | Double-click a room in the list | `shift-enter` in the navigator, the quick switcher |
+
+### Context menus
+
+**Decided** ([D161](architecture.md#decision-records)), built on
+2026-12-21 (`kyubi-ui` `workspace/context_menu.rs`).
+
+A right click opens a menu of what lies under the pointer. `shift-f10`
+and the `menu` key open it outside text, and `.` where bare keys act on
+a list, for what the focused panel has selected, or for the panel when
+it selects nothing. All of them dispatch
+`context_menu::Open { on, at }`, which `kyubi-ctl do` can run too: `on`
+names the subject by its per-process key and `at` a place in the window.
+
+| Subject | Entries |
+|---|---|
+| A message | reply, reply in thread, react, quote; copy text, copy link, view source; pin or unpin, report message, report sender |
+| A room | open, open in a new tab, to the right, below |
+| A subspace | fold or unfold |
+| A space's tab | show its rooms, browse space |
+| An account of the rail | show its rooms, verification and recovery, manage accounts |
+| A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
+| The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
+| A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
+| A member | open direct chat, verify |
+
+- **An entry is a named action** with its key beside it, which a key or
+  the palette also reaches. The menu decides nothing: what the action
+  may do is decided where it always is. A feature module's entry
+  (threads, pins, reporting, spaces) is listed only where the palette
+  would list its action.
+- **Its subject is chosen again** before an entry runs, by its key,
+  since a sync may move or remove a row while the menu is open. When it
+  is gone, the status line says "Refused" and nothing is done to what
+  took its place.
+- **Keys in it:** `up` and `down`, `ctrl-p` and `ctrl-n`, and in the
+  presets with bare keys `k` and `j` move and wrap; `enter` runs the
+  entry; `escape` closes it. The focus goes back to where it was, a
+  composer's too. A press elsewhere closes it and then does what it does
+  there, and opening the palette closes it. No tooltip is drawn while a
+  menu is open.
+- **A space's tab and an account** are not selected by any key, so their
+  menus open by a right click or by the action. When the navigator has
+  no entry selected, the keys open the menu of the space it shows.
+- **Settings of one room** are to be an entry of the room's menu, once
+  settings can be scoped to a room there ([TODO.md](../TODO.md)).
 
 ### Drag and drop
 
@@ -4628,8 +4704,14 @@ above, with the gaps listed below. The roles in use:
   `is_read_only_supported`), and UI Automation then refuses SetValue
   before it reaches kyubi (CI run 49297622598,
   [Q314](open-questions.md#waiting-on-upstream)), so on Windows a
-  divider moves only through the keyboard. The divider is a line one
-  pixel wide that the mouse cannot drag yet.
+  divider moves only through the keyboard and the mouse. What the mouse
+  drags is a handle laid over the line, with no role of its own
+  (2026-12-21, D161).
+- An open context menu is a `Menu`, `kyubi.menu`, labelled with what it
+  is of ("Message", "Room"), and its entries are `MenuItem`s,
+  `kyubi.menu.item.<id>`, with their place, their selected state, their
+  key and a Click (2026-12-21, D161). A dock's hide button is
+  `kyubi.dock.<region>.hide.<p>`, with `<p>` the panel it is drawn with.
 - The start panel has an "Open accounts" `Button` (2026-12-07, M6 R11-C)
   that dispatches `workspace::OpenAccountManager`, as `space o a` does.
   It is the first control invocable in AccessKit's sense (clickable,

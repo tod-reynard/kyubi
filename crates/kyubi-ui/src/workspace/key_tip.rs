@@ -14,7 +14,7 @@ use gpui_component::tooltip::Tooltip;
 
 use super::Workspace;
 use super::id_draw::{self, Drawn};
-use super::navigator_view::id_ranges;
+use super::navigator_view::{Tip, id_ranges};
 use crate::a11y::shortcut;
 use crate::assets::MONO;
 use crate::theme::{Tokens, scaled};
@@ -106,7 +106,7 @@ impl Workspace {
                 (Words::OnButton(_), None) => return cx.new(|_| EmptyView).into(),
             };
             let tokens = tokens.clone();
-            Tooltip::element(move |_, _| {
+            let tooltip = Tooltip::element(move |_, _| {
                 div()
                     .flex()
                     .flex_row()
@@ -117,7 +117,8 @@ impl Workspace {
                         key_cap(&tokens, keys).debug_selector(|| format!("tip-key-{keys}"))
                     }))
             })
-            .build(window, cx)
+            .build(window, cx);
+            cx.new(|_| Tip(tooltip)).into()
         }
     }
 }

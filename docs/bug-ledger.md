@@ -73,7 +73,7 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 3: B16, B93, B126 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 2: B49, B110 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 3: B56, B71, B120 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
@@ -2578,6 +2578,32 @@ found is answered under I or V, which would have come before it.
   ASCII in it. It did not exist.
 - **Regression test**: `a_look_alike_and_a_line_feed_are_drawn_escaped`
   in `log_view.rs`.
+
+### B110. 2026-12-21, the log opens four lines high, and the right dock 12 em wide
+
+- **Found by**: a view test of dragging a dock's edge (D161), which
+  could not make the bottom dock smaller.
+- **Where**: the built-in layouts (`kyubi-ui` `workspace/layouts.rs`),
+  unverified shell.
+- **What goes wrong**: the hidden right and bottom dock start at the
+  least size a dock may have, 12 em and 4 lines, where the design's
+  table ([ui-and-keyboard.md](ui-and-keyboard.md#regions)) has 32 em and
+  12 lines. The log, which opens in the bottom dock (D108), then has
+  room for its tab and its fields and hardly a record, until the dock is
+  resized. The session keeps the size, so an existing window keeps its
+  own.
+- **Since**: `f69baa1` (2026-12-18), the first `layouts.rs`.
+- **Would have caught it first**: a test of each built-in layout's sizes
+  against the design's table, written with the change
+  ([E](#checks-the-entries-call-for)). The golden test of the default
+  layout pinned the least sizes instead of asking whether they were the
+  design's.
+- **Regression test**: `golden_tests::the_default_layout_is_pinned`,
+  whose snapshot now has the design's sizes.
+- **Fixed by**: this entry's commit. The bottom dock starts at 16 lines,
+  not 12, the height D155 gives the log's table, and the design's table
+  now says so. D155's own rule still raises a dock that an older session
+  saved at 4 lines.
 - **Fixed by**: this entry's commit.
 
 ### B125. 2026-12-22, a late answer to the create or join dialog takes the focus

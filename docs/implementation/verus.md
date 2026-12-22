@@ -213,8 +213,9 @@ From
   (the navigator's sidebar), `DP-` (drops), `SY-` (sync restarts; `SR-`
   is the settings resolver's), `LV-` (the log viewer's query), `LO-`
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
-  presentation), `SE-` (settings search), `ZM-` (interface zoom). The
-  ranges are in the [summary table](../verification.md#summary).
+  presentation), `SE-` (settings search), `DK-` (docks and the centre's
+  edits), `ZM-` (interface zoom). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a

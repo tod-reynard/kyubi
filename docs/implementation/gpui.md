@@ -281,11 +281,14 @@ What an implementer must hold to:
   what size come from the core's `dock_extents`, in text units that
   `kyubi-ui` converts to pixels. Auto-hide, the narrow-window yield and
   zoom are core answers ([Regions](../ui-and-keyboard.md#regions)).
-- **Drags make one edit at the end.** A divider drag rounds its pixel
-  delta to an integer weight delta and makes one `resize` edit. A
-  dock-edge drag converts to whole text units and makes one
-  `resize_dock` edit. The conversion is EX-1 and the clamping is the
-  core's.
+- **Drags that resize make an edit for each move**
+  ([D161](../architecture.md#decision-records)). A divider drag turns
+  where the pointer is in the split's drawn bounds into a weight and
+  makes one `resize` edit; a dock-edge drag turns it into whole text
+  units and makes one `resize_dock` edit (`workspace/dividers.rs`).
+  Neither keeps where the drag began. The conversion is EX-1 and the
+  clamping is the core's. The handle is a GPUI drag (`on_drag` with an
+  empty view), so `escape` ends it, at the size it has reached.
 - **Module views follow the gate.** A feature module's view is offered
   only while the core's gate evaluation says the module's gate is open
   for the panel's context.

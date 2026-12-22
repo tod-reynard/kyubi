@@ -65,11 +65,16 @@ impl Layout {
             group == self@.now.focus ==> (r is Run <==> self@.now.region_of(self@.now.focus)
                 == Region::Centre),
     {
-        // A stub (D71): the verus-prover writes the body. It lets every edit
-        // run, which DK-1 refuses.
-        let _ = self;
-        let _ = group;
-        CentreAnswer::Run
+        proof {
+            use_type_invariant(self);
+        }
+        if !self.arena.is_group(group) {
+            return CentreAnswer::Run;
+        }
+        match self.arena.region(group) {
+            Region::Centre => CentreAnswer::Run,
+            dock => CentreAnswer::Dock(dock),
+        }
     }
 }
 
@@ -83,6 +88,7 @@ pub proof fn lemma_dk4_the_sidebar_is_a_docks(m: LayoutModel, navigator: Context
         spec_sidebar(m, navigator) matches Some(g) ==> spec_centre_answer(m, g)
             == CentreAnswer::Dock(Region::Left),
 {
+    lemma_sb1_the_left_docks_only_panel(m, navigator);
 }
 
 } // verus!

@@ -31,6 +31,8 @@ use kyubi_matrix::account::rows::{
     TimelineRow,
 };
 
+use super::context_menu::HasMenu as _;
+use super::context_menu::actions::Subject;
 use super::head_line::{self, HeadText};
 use super::id_draw;
 use super::id_words::id_halves;
@@ -362,6 +364,10 @@ impl Workspace {
             )
         };
         let shown = self.members_shown(p);
+        let dock = self
+            .layout
+            .group_of(panel)
+            .and_then(|group| self.dock_of(group));
         let keep = actions::panel::KeepOpen { panel: Some(p) };
         // The buttons are no part of it: a press that slips a little on one
         // is still a click.
@@ -459,7 +465,11 @@ impl Workspace {
                 )
                 .debug_selector(|| format!("timeline-header-{p}-accent")),
             )
-            .child(grip.child(heading).child(topic))
+            .child(
+                grip.menu_of(Subject::Panel { panel: p })
+                    .child(heading)
+                    .child(topic),
+            )
             .child(
                 // Always in the accessibility tree, drawn only when there
                 // is something to say.
@@ -492,28 +502,32 @@ impl Workspace {
                         )
                         .aria_toggled(shown.into()),
                     )
-                    .child(button(
-                        "split_right",
-                        Icon::SplitRight,
-                        "Split right",
-                        false,
-                        Box::new(actions::SplitRight),
-                    ))
-                    .child(button(
-                        "split_down",
-                        Icon::SplitDown,
-                        "Split down",
-                        false,
-                        Box::new(actions::SplitDown),
-                    ))
+                    .children(dock.map(|dock| self.hide_dock_button(dock, p)))
+                    // A dock is not split or closed as a group is (D160).
+                    .when(dock.is_none(), |d| {
+                        d.child(button(
+                            "split_right",
+                            Icon::SplitRight,
+                            "Split right",
+                            false,
+                            Box::new(actions::SplitRight),
+                        ))
+                        .child(button(
+                            "split_down",
+                            Icon::SplitDown,
+                            "Split down",
+                            false,
+                            Box::new(actions::SplitDown),
+                        ))
+                    })
                     // With a tab bar, the tab has it.
-                    .when(alone, |d| {
+                    .when(alone && dock.is_none(), |d| {
                         d.child(button(
                             "close",
                             Icon::Close,
                             "Close",
                             false,
-                            Box::new(actions::Close),
+                            Box::new(actions::panel::Close { panel: p }),
                         ))
                     }),
             )
@@ -1384,6 +1398,9 @@ impl Workspace {
                 d.aria_position_in_set(at + 1).aria_size_of_set(of)
             })
             .selectable(format!("kyubi.panel.{view}.{p}.row.{key}"), Some(p), select)
+            .when(view == "timeline", |d| {
+                d.menu_of(Subject::Row { panel: p, row: key })
+            })
             .relative()
             .w_full()
             .px(scaled(10.))

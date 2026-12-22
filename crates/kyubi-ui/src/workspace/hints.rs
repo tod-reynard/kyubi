@@ -137,6 +137,13 @@ impl HintUi {
         Pressables::begin_frame(window, cx);
     }
 
+    /// Where the last frame drew panel `panel`.
+    pub(super) fn panel_bounds(&self, panel: PanelId) -> Option<Bounds<Pixels>> {
+        let seen = self.seen.borrow();
+        let found = seen.panels.iter().find(|(p, _)| *p == panel);
+        found.map(|(_, bounds)| *bounds)
+    }
+
     /// The labels on screen, for the snapshot.
     pub(super) fn snap(&self) -> Vec<HintSnap> {
         let Some(active) = &self.active else {
