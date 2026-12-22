@@ -103,6 +103,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [82. Image previews](#82-image-previews)
   - [78. Row readers](#78-row-readers)
   - [86. Copied text](#86-copied-text)
+  - [109. The status bar](#109-the-status-bar)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -183,6 +184,7 @@ attempt, successful or not, is recorded in
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -491,6 +493,7 @@ existing one:
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Which parts of a selected stretch of a message's text are copied as text, and which as "(spoiler)" | [86. Copied text](#86-copied-text) | [D207](architecture.md#decision-records) |
+| How long a message stays in the status bar, whether the bar is drawn, how an account's state counts in it, whether the accounts' routes are said, and which accounts are drawn | [109. The status bar](#109-the-status-bar) | [D420](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
@@ -23794,6 +23797,135 @@ starts.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 109. The status bar
+
+**Purpose.** What the bar at the window's foot shows, and for how long
+([D420](architecture.md#decision-records);
+[ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar)). Five decisions
+over plain data, which under [D15](architecture.md#decision-records) are
+the core's, in `kyubi-core::status_bar`. Specified on 2026-12-22 by the
+verus-specifier (ledger entry "The status bar"); not audited and not
+proved yet. The timings, the count of accounts and what is said when are
+proposed values of D420.
+
+*Sketch (as frozen):*
+
+```rust
+pub const MAX_DRAWN: usize = 6;
+pub enum Tone { Fine, Waiting, Trouble }
+pub struct DrawnAccounts { pub places: Vec<usize>, pub more: usize }
+pub fn message_time(kind: TextKind, chars: u32, keep: bool) -> (time: Option<u32>)
+    ensures time == spec_message_time(kind, chars, keep), /* and the clauses below */;
+pub fn bar_drawn(shown: bool, message: bool) -> (drawn: bool)
+    ensures drawn == (shown || message), /* and the clauses below */;
+pub fn state_tone(state: AccountState) -> (tone: Tone)
+    ensures tone == spec_state_tone(state), /* and the clauses below */;
+pub fn routes_said(routes: &[NetworkPolicy]) -> (said: bool)
+    ensures said == spec_routes_said(routes@), /* and the clauses below */;
+pub fn drawn_accounts(states: &[AccountState]) -> (drawn: DrawnAccounts)
+    ensures drawn.places@ == spec_places(states@, states@.len() as int), /* and the clauses below */;
+```
+
+**What the shell supplies** (`kyubi-ui`'s status bar, written in the
+same change):
+
+- `kind`, the `TextKind` that the place which put the text stated
+  (component 19, AG-9). The shell calls a text a refusal when it starts
+  with "Refused" and otherwise a result, unless the place says it is a
+  failure ([Q331](open-questions.md#for-the-user)), so a failure put as
+  plain text has a time limit;
+- `chars`, the number of characters of the message, or the largest `u32`
+  when there are more: from 334 on the answer is the same;
+- `keep` and `shown`, the settings `appearance.status_bar.keep_messages`
+  and `appearance.status_bar.shown`;
+- `states` and `routes`, one entry for each account of the bar's list,
+  those not drawn included, both in the order the accounts are drawn in.
+
+The time is counted by the shell: while the window is active, and from
+the start again when it becomes active or the message is uncovered.
+
+**Properties.**
+
+- BA-1. What has no limit. A message stays until it is dismissed or
+  replaced exactly when it says a failure or messages are kept. Second
+  statements: the literal clauses (a failure, `keep`, and neither) and
+  `lemma_ba2_times_in_values`.
+- BA-2. How long. Any other message stays 60 ms for each character, at
+  least 6,000 ms and at most 20,000. Second statements: the literal
+  clauses by length (up to 100 characters, 100 to 333, from 334), which
+  alone fix the time, and `lemma_ba2_times_in_values`.
+- BA-3. Whether the bar is drawn. It is, exactly when the setting shows
+  it or it has a message. Second statement: the literal clauses, one for
+  each of the four cases.
+- BA-4. How a state counts. An account that syncs is `Fine`; one that
+  connects, waits for Tor or is paused is `Waiting`; one that is
+  offline, on a sync error, locked, on an unsupported server, to sign in
+  again, signed out or stopped is `Trouble`. Second statement: the
+  literal clauses, the states of each tone listed as "exactly when".
+- BA-5. Whether routes are said. They are, exactly when some account's
+  network policy is not `direct`. Second statements: the literal clause
+  that some account goes over Tor, the user's Tor or a proxy, where
+  `spec_routes_said` denies that all go directly, and
+  `lemma_ba5_routes_in_values`.
+- BA-6. How many are drawn. All of up to six accounts, and exactly six
+  of more; `more` is the number of the others. Second statements: the
+  literal clauses, with the number written out, and
+  `lemma_ba8_drawn_in_values`.
+- BA-7. The order. The accounts drawn stand in the order of the list,
+  each once. Second statements: the literal clauses (places in the list,
+  rising) and `lemma_ba8_drawn_in_values`.
+- BA-8. Which are drawn. An account in trouble comes before one that
+  waits, one that waits before one that syncs, and of two that count
+  alike the earlier. Second statements: the literal clauses on an
+  account left out (if it does not sync, none drawn syncs; if it is in
+  trouble, all drawn are; it comes after every one drawn that counts
+  alike), where `spec_ahead` counts the accounts ahead of one; and
+  `lemma_ba8_drawn_in_values`.
+- BA-9. Totality. The five functions have no precondition and never
+  panic, for any length and any number of accounts. Second statement:
+  the signatures.
+
+*Determinacy.* The literal clauses alone fix each answer: those of BA-6
+to BA-8 leave one list of places, which was tried for every list of up
+to nine accounts (ledger entry). The stubs of the frozen spec fail their
+contracts: no limit for a result, a bar never drawn, every state fine,
+routes never said, no account drawn.
+
+**Readings chosen**, where D420 is silent or says two things:
+
+- **A refusal has a time limit.** "What failed stays" is said of
+  failures alone, as in ui-and-keyboard.md; a refusal leaves as a result
+  does.
+- **The least time holds for an empty message too**, and the time is
+  exact, not rounded to seconds. What a character is, is the shell's: a
+  count of Unicode scalar values gives an emoji of several more time.
+- **Offline is trouble.** D420 gives the warning colour to an account
+  that "needs the user", which one that is offline may not;
+  ui-and-keyboard.md lists it, and the list is followed.
+- **A paused account does not sync**, though the user paused it, so it
+  is drawn before one that syncs.
+- **"Those that do not sync are never the ones left out" cannot hold for
+  more than six.** Then those in trouble are drawn first and those that
+  wait after them. Up to six are always drawn: when one that does not
+  sync is left out, the six drawn do not sync either.
+- **The count is not one of the six.** Seven accounts are six and a
+  count of one.
+- **Which are drawn does not change their order.** An account in trouble
+  stays at its place in the list and does not move to the front.
+- **Routes are read of every account**, also of one that is not drawn,
+  and are said where all accounts go the same way that is not direct,
+  and for a single one. A proxy and the user's own Tor count as Tor
+  does. Without an account nothing is said.
+- **Any message draws a hidden bar**, a result as much as a refusal. An
+  account in trouble does not: whether one is, is not an input.
+
+**Not proved.** That the shell counts the time as said above, takes the
+message away when it is up, and draws what is answered; the words for a
+state, which name it in full; that `routes` and `states` speak of the
+same accounts.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -23985,6 +24117,7 @@ island lands.
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
+| The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

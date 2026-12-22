@@ -50,7 +50,9 @@
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
-//! their order and how many are avatars ([`readers`]).
+//! their order and how many are avatars ([`readers`]). For the status bar:
+//! how long a message stays, whether the bar and the accounts' routes are
+//! drawn, and which accounts are ([`status_bar`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -167,6 +169,8 @@ pub mod settings_search;
 pub mod settle;
 
 pub mod space;
+
+pub mod status_bar;
 
 pub mod storage;
 

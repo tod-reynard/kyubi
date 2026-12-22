@@ -69,10 +69,10 @@ and time is never read.
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, `copied`, plus `trusted`. The names for components 8 to 18
-are **proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it.
+`room_order`, `copied`, `status_bar`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -215,8 +215,9 @@ From
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
-  previews, in `egress`), `PC-` (the pieces of a copied stretch). The
-  ranges are in the [summary table](../verification.md#summary).
+  previews, in `egress`), `PC-` (the pieces of a copied stretch), `BA-`
+  (the status bar). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
