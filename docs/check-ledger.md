@@ -3400,20 +3400,6 @@ Backfilled on 2026-12-19 (issue 2).
   permits, in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
-
-- **Check**: the same end-to-end test, the `e2e` job (mock tier) of CI
-  run 51060432757 on `ci/emoji-everywhere` at `bfd3aabd`: 29 of 30
-  passed.
-- **Change under test**: the emoji fixes (D211): `kyubi-ui`, its bundled
-  fonts and documents. Nothing the test runs.
-- **What failed**: "no Syncing within 20s: []" at `outage.rs:136`, the
-  message of the earlier entries.
-- **Cause**: inferred, as there: the order D111 leaves open.
-- **Bug**: none new; the open limit of B2's remainder.
-- **Follow-up**: none; the same commits went on to their landing.
-- **Model**: none; the test's code predates this change.
-
 ### 2026-12-22, every click handler a hint target, slip
 
 - **Check**: `a11y::tests::every_click_handler_is_a_hint_target`,
@@ -3428,6 +3414,35 @@ Backfilled on 2026-12-19 (issue 2).
   this entry; on Windows the system takes the press (`TODO.md`, "Named
   actions for the window's own buttons").
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the format check at a landing, slip
+
+- **Check**: the `fmt` job of this change's first landing, whose commit
+  is on no branch.
+- **Change under test**: kyubi's own window buttons (B123).
+- **What failed**: `mod window_buttons;` stood after
+  `mod window_geometry;` in `workspace.rs`.
+- **Cause**: the session has no `just fmt`, and ran `rustfmt` on the
+  files it had written but not on `workspace.rs`, where it added one
+  line.
+- **Bug**: none.
+- **Follow-up**: `cargo fmt --all --check` before a landing from the
+  cloud, in the project's notes on it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
+
+- **Check**: the same end-to-end test, the `e2e` job (mock tier) of CI
+  run 51060432757 on `ci/emoji-everywhere` at `bfd3aabd`: 29 of 30
+  passed.
+- **Change under test**: the emoji fixes (D211): `kyubi-ui`, its bundled
+  fonts and documents. Nothing the test runs.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:136`, the
+  message of the earlier entries.
+- **Cause**: inferred, as there: the order D111 leaves open.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: none; the same commits went on to their landing.
+- **Model**: none; the test's code predates this change.
 
 ### 2026-12-22, the tests of what cannot be read of the settings, slip
 
