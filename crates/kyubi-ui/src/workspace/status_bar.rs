@@ -84,6 +84,10 @@ pub(crate) mod actions {
     /// file of the window's profile.
     #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = status_bar)]
+    #[expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "gpui's Action derive writes the unsafe code, not these fields"
+    )]
     pub(crate) struct Toggle {
         /// Which part.
         pub(crate) part: Part,

@@ -1983,8 +1983,10 @@ The navigator asks `nav_tabs` for its tabs over the spaces its tab strip
 shows, which the core's `strip_after` holds while the SDK replaces the
 list (RL-20). Nothing is requested from the server to browse. The core's
 rule lists a room unless the account has left it or is banned from it,
-so an invited room is listed
-([Q137](open-questions.md#for-the-user)).
+so an invited room is listed ([Q137](open-questions.md#for-the-user)),
+and since 2026-12-22 an invitation to a space too, as a room on the
+Rooms tab (RL-24). Such a row says "Invited" or "Asked to join"
+([Invitations and leaving](#invitations-and-leaving)).
 Every entry carries the browsed account's marker and opens through that
 account alone. When a space browser leaves the space whose tab the
 navigator browses, through the browsed account, the navigator browses
@@ -2059,6 +2061,8 @@ rooms are a tree.
 | `/` | put focus in the filter (`navigator::FocusFilter`); there `down` and `up` move the selection, `enter` opens and `escape` clears the filter and goes back to the tree | yes |
 | `v` / `s` | open it in a new group right of / below the target (`navigator::OpenRight`, `OpenBelow`) | yes |
 | `space r r` | report the selected room to the browsed account's homeserver, through the report dialog (`reporting::ReportRoom`; reporting module, 2026-12-06) | yes |
+| `space i a` / `space i d` / `space i c` | accept the selected invitation, decline it, or withdraw the request to join ([Invitations and leaving](#invitations-and-leaving)) | yes |
+| `space i l` / `space i s` | ask to leave the selected room, or the space the navigator shows | yes |
 
 `space o r` opens or focuses the navigator (`workspace::OpenNavigator`),
 and `space n r` reveals the room in view in it, from any panel
@@ -2098,6 +2102,51 @@ the field:
 | `secondary-e` | turn a new room's encryption off, or on again (`create_join::ToggleEncryption`) | |
 | `enter` | create, join or start the chat (`create_join::Submit`) | |
 | `escape` | close the dialog; what was sent goes on (`create_join::Cancel`) | |
+
+#### Invitations and leaving
+
+**Built on 2026-12-22** ([D280, D281](architecture.md#decision-records);
+the core's rule is
+[verification.md §95](verification.md#95-joining-and-leaving-a-room)).
+
+A room the account is invited to, or has asked to join, is a row of the
+navigator like any other, marked "Invited" or "Asked to join". Opening
+it opens a timeline panel whose place for messages and composer is taken
+by the **invitation's page**: the room's avatar, name, address, topic
+and member count, who sent the invitation and the reason they gave, the
+invited account's marker in bold, and the buttons "Accept" and
+"Decline", or "Withdraw request". The key context is `Invitation` in
+place of `Timeline`. When the account has joined, the same panel shows
+the timeline. Declining asks nothing more. An invitation that is taken
+back, or answered from another device, leaves a page that says so.
+
+**Leaving asks first**, in the panel it was asked from. The question
+names the room and the account, and says how the account could come back
+(at any time, while it is in another room that lets it in, by asking, or
+only with a new invitation), and where it is so, that the room is empty
+afterwards or loses its last administrator. While it waits, the panel's
+key context is `LeavingRoom`. The room's panels close once it is left,
+in that account alone. Leaving a space opens the leave question of its
+[browser](#spacebrowser).
+
+| Keys | Where | Action | Not in text |
+|---|---|---|---|
+| `a`, `secondary-enter` | the invitation's page | accept (`room::AcceptInvitation`) | yes |
+| `d`, `secondary-backspace` | the invitation's page | decline (`room::DeclineInvitation`) | yes |
+| `space i a` / `space i d` / `space i c` | the page, the navigator | accept / decline / withdraw a request to join (`room::WithdrawRequest`) | yes |
+| `space i l` | a timeline, the navigator | ask to leave the room (`room::Leave`) | yes |
+| `space i s` | the navigator | ask to leave the space it shows (`room::LeaveSpace`) | yes |
+| `y`, `secondary-enter` | the question | leave (`leave_room::Confirm`) | yes |
+| `n`, `escape` | the question | stay (`leave_room::Cancel`) | yes |
+
+`enter` alone neither joins nor leaves, so a key pressed a moment too
+long on the navigator does not answer an invitation. When another entry
+has moved under the navigator's selection since the user chose, an
+answer is refused once and says so. The palette offers each action where
+it would do something, and the room's [menu](#context-menus) lists them.
+A snapshot gives the page as `invitation` and the question as `leaving`,
+with the names of its warnings; of the inviter's name and reason, which
+other people wrote, it says only that there is one and how long it is.
 
 #### SpaceBrowser
 
@@ -3265,9 +3314,10 @@ names the subject by its per-process key and `at` a place in the window.
 | Subject | Entries |
 |---|---|
 | A message | reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; pin or unpin, report message, report sender |
-| A room | open, open in a new tab, to the right, below |
+| A room | open, open in a new tab, to the right, below; leave |
+| An invitation or a request to join | open and its places; accept and decline, or withdraw |
 | A subspace | fold or unfold |
-| A space's tab | show its rooms, browse space |
+| A space's tab | show its rooms, browse space, leave space |
 | An account of the rail | show its rooms, verification and recovery, manage accounts |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |

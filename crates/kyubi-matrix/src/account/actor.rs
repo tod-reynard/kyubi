@@ -68,6 +68,7 @@ use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::links::{self, LinkCommand};
 use super::members::{Members, MembersCommand, MembersEvent};
+use super::membership::{self as room_membership, ChangeMembership, Invitation};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
 use super::own_users::ProfileUsers;
@@ -591,6 +592,18 @@ pub enum Command {
     Links(LinkCommand),
     /// Create a room or a space the user named (`super::new_room`, D177).
     CreateRoom(CreateRoom),
+    /// Accept or decline an invitation, leave a room or withdraw a request
+    /// to join (`super::membership`, D280).
+    ChangeMembership(ChangeMembership),
+    /// Read a room's invitation from the account's store
+    /// (`super::membership::Invitation`).
+    ReadInvitation {
+        /// The room.
+        room: RoomKey,
+        /// Answered with the invitation, or with none where the account is
+        /// not invited.
+        done: oneshot::Sender<Option<Invitation>>,
+    },
     /// Name rooms and threads for a saved layout, or find a saved layout's
     /// again, from local state alone (`super::saved`, D110).
     Saved(super::saved::SavedCommand),
@@ -2181,7 +2194,10 @@ async fn serve(mut actor: Actor) {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = actor.hierarchies.leave(&actor.keys, browser, &rooms).await;
+                let result = actor
+                    .hierarchies
+                    .leave(&actor.client, &actor.keys, browser, &rooms)
+                    .await;
                 hierarchy_logged("leave_space", &result);
                 let _answered = done.send(result);
             }
@@ -2381,6 +2397,12 @@ async fn serve(mut actor: Actor) {
             Command::CreateRoom(command) => {
                 let _busy = actor.busy.raise();
                 new_room::create(&actor.client, &actor.keys, command).await;
+            }
+            Command::ChangeMembership(command) => actor.change_membership(command),
+            Command::ReadInvitation { room, done } => {
+                let _busy = actor.busy.raise();
+                let read = room_membership::invitation(&actor.client, &actor.keys, room).await;
+                let _answered = done.send(read);
             }
             Command::ReadKeyLoss { done } => {
                 let _busy = actor.busy.raise();
@@ -2773,11 +2795,28 @@ impl Actor {
 
     async fn join(&self, room: RoomKey) -> CryptoOutcome {
         let room_id = self.keys.room_id(room).ok_or(CryptoError::UnknownRoom)?;
-        self.client
-            .join_room_by_id(&room_id)
+        room_membership::join(&self.client, &room_id)
             .await
             .map(|_room| ())
             .map_err(CryptoError::at("join"))
+    }
+
+    /// [`Command::ChangeMembership`], on a task of its own that the actor
+    /// keeps, so a `Stop` ends it: joining a large room can take a
+    /// homeserver half a minute, and the account's other commands do not
+    /// wait for it.
+    fn change_membership(&mut self, command: ChangeMembership) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                room_membership::run(&client, &keys, command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
     }
 
     /// The flow `key` names, if the core permits `action` at the step it
@@ -3018,6 +3057,13 @@ impl Actor {
         let Some(sdk_room) = self.client.get_room(&room_id) else {
             return;
         };
+        // An invitation has no timeline to open (D280). A window whose list
+        // is not here yet may ask for one, and asks again once the account
+        // has joined.
+        let offered = kyubi_core::membership::offers(Some(membership(sdk_room.state())));
+        if offered.accept || offered.withdraw {
+            return;
+        }
         // Every option explicit (skill gotcha 10): live focus, hiding thread
         // replies where the threads module is active for the account (its
         // hook says so); other people's receipts at the message-like events
