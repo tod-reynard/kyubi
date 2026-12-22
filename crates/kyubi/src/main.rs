@@ -907,6 +907,10 @@ fn main() -> ExitCode {
         gpui_tokio::init_from_handle(cx, handle.clone());
         cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
+        if let Some(user) = directories::UserDirs::new() {
+            let folder = user.download_dir().unwrap_or_else(|| user.home_dir());
+            cx.set_global(kyubi_ui::workspace::SaveFolder(folder.to_path_buf()));
+        }
         cx.set_global(kyubi_ui::logs::FilterReloadGlobal(
             std::rc::Rc::clone(&reloader) as _,
         ));

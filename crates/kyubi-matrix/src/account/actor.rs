@@ -63,6 +63,7 @@ use super::crypto::{
     VerificationStep,
 };
 use super::device::{self, RenameCommand};
+use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
@@ -517,6 +518,26 @@ pub enum Command {
         room: RoomKey,
         /// Answered when joined, or with why not.
         done: oneshot::Sender<Result<(), HierarchyError>>,
+    },
+    /// Fetch a message's file whole, because the user wants to save it
+    /// (D300). Dropping the receiver of `done` gives it up.
+    FetchFile {
+        /// The file.
+        file: FileKey,
+        /// The room it is shown in.
+        room: RoomKey,
+        /// Answered with the file, or with why not.
+        done: oneshot::Sender<Result<ReceivedFile, NotFetched>>,
+    },
+    /// Fetch a message's image whole, to look at it in the media viewer
+    /// (D301). Dropping the receiver of `done` gives it up.
+    ViewImage {
+        /// The image.
+        file: FileKey,
+        /// The room it is shown in.
+        room: RoomKey,
+        /// Answered with its pixels, or with why there are none.
+        done: oneshot::Sender<PreviewAnswer>,
     },
     /// A summary of a child a browser lists, through this account
     /// (`spaces::Preview`).
@@ -1576,6 +1597,13 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
     );
+    let downloads = Downloads::new(
+        client.clone(),
+        acct,
+        keys.clone(),
+        busy.clone(),
+        options.room_settings.clone(),
+    );
     tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
     tokio::spawn(
         serve(Actor {
@@ -1619,6 +1647,7 @@ pub async fn start_prepared(
             send_checks,
             avatars,
             previews,
+            downloads,
             items: Items::default(),
             own_users: options.own_users.clone(),
             finds: super::saved::Finds::default(),
@@ -1707,6 +1736,8 @@ struct Actor {
     avatars: Avatars,
     /// The image previews the UI asks for.
     previews: Previews,
+    /// The files the user saves or views.
+    downloads: Downloads,
     /// The prepared attachments, by handle.
     items: Items,
     /// The user IDs of the profile's accounts, read at each verification
@@ -1950,6 +1981,8 @@ async fn serve(mut actor: Actor) {
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
+            Command::FetchFile { file, room, done } => actor.downloads.fetch(file, room, done),
+            Command::ViewImage { file, room, done } => actor.downloads.view(file, room, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
@@ -2475,6 +2508,7 @@ async fn serve(mut actor: Actor) {
     actor.focused.stop();
     actor.avatars.stop().await;
     actor.previews.stop().await;
+    actor.downloads.stop().await;
     actor.gate.stop_all();
     stop_sync(&actor.sync).await;
     // The session task is stopped, and waited for, before the pool hears of

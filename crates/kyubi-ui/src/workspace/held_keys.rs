@@ -25,8 +25,9 @@ use gpui::{Action, App, InputPreference, Keystroke, Subscription, Window};
 use super::{
     account_removal_actions as removal, attachment_review_actions as review,
     context_menu_actions as menu, device_rename_actions as rename, invite_actions as invite,
-    link_actions as link, members_actions as members, poll_dialog_actions as poll,
-    report_dialog_actions as report, verification_actions as verification,
+    link_actions as link, media_actions as media, media_viewer_actions as viewer,
+    members_actions as members, poll_dialog_actions as poll, report_dialog_actions as report,
+    verification_actions as verification,
 };
 use crate::accounts::{self, composer, pooled_row, send_as};
 use crate::actions::{palette, switcher};
@@ -130,6 +131,9 @@ fn once_a_press(action: &dyn Action) -> bool {
             report::Send::name_for_type(),
             invite::Send::name_for_type(),
             poll::Send::name_for_type(),
+            media::Save::name_for_type(),
+            media::Open::name_for_type(),
+            viewer::Save::name_for_type(),
             review::Send::name_for_type(),
             members::StartDm::name_for_type(),
             verification::Confirm::name_for_type(),

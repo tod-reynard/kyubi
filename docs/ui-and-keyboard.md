@@ -2397,7 +2397,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `+` | open the reaction picker | yes |
 | `1` … `9` | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
-| `enter`, `o` | open: the media viewer, the event's one link, or link hints when there are several | yes |
+| `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
+| `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-v` | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
@@ -3334,6 +3335,8 @@ mouse must reach by itself, is in
 | Right-click a message, a room, a space's tab, an account, a panel's tab, a member or a dock | `.`, `shift-f10` or the `menu` key for what is selected ([Context menus](#context-menus)) |
 | Hover to see a timestamp, read receipts or a reaction's senders | Shown on the selected event: selection reveals everything hover reveals |
 | Click a link, mention or avatar | `o` on the event, hint mode (`secondary-j`), `u` for the sender |
+| Click an image, or *Save* on a file (built 2026-12-22, D300, D301) | `o` (or `enter`, by preset); `s` |
+| In the media viewer: click the image, drag it, turn the wheel, click a side or beside the image | `enter`; `shift` and an arrow; `+` and `-`; the arrows; `escape` |
 | Click anything else that can be pressed: a button, a tab, a room, a member, a reaction, a field | hint mode (`secondary-j`): its label does what the click does, and with `shift` on the last letter opens it in a split where it can be (D122) |
 | Click a reaction | `1` … `9` on the selected event, `+` for the picker |
 | Drop a file on the composer | `secondary-u`, or paste an image from the clipboard |
@@ -3354,7 +3357,7 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; pin or unpin, report message, report sender |
+| A message | open image and save file, where it holds one; reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; pin or unpin, report message, report sender |
 | A room | open, open in a new tab, to the right, below; leave |
 | An invitation or a request to join | open and its places; accept and decline, or withdraw |
 | A subspace | fold or unfold |
@@ -3899,9 +3902,8 @@ image is freed when its panel closes is
 
 *Built (2026-12-22, [D190](architecture.md#decision-records)).* An image
 message (`m.image`) shows its image in the timeline, a thread panel and
-an event panel. Only its preview is fetched; the media viewer is not
-built
-([plans/media.md](plans/media.md)).
+an event panel. Only its preview is fetched here; a click on it opens
+the [media viewer](#media-viewer), which fetches the image itself.
 
 - **Which file.** The core's `preview_fetch`
   ([verification.md §82](verification.md#82-image-previews)) names the
@@ -3955,6 +3957,94 @@ Not drawn as previews: videos, stickers, images inside a formatted body,
 and the images of messages that only the key pool could decrypt. A
 spoiler mark on an image is not read
 ([Q350](open-questions.md#for-the-user)).
+
+### Files in messages
+
+*Built (2026-12-22, [D300](architecture.md#decision-records)).* An
+image, a video, a sound or another file can be saved from a message in a
+timeline, a thread panel and an event panel.
+
+- **What a message shows.** A message with a file other than an image
+  shows a card: a symbol, the file's name, its declared size and *Save*.
+  An image shows its preview, with *Save* among the message's buttons
+  and in its menu. The name and the size are the sender's words and
+  decide nothing.
+- **Saving.** `media::Save` (`s`, `secondary-s`, the button, *Save file*
+  in the menu and in the palette, and the same in the media viewer). The
+  account's actor fetches the file whole and decrypts it. Then the
+  system's save dialog opens with the name `saved_name` allows
+  ([Saved files](privacy-and-security.md#saved-files)), in the folder
+  last saved to, or the downloads folder at first. Then it is written to
+  a new file beside the chosen one, which takes the name last.
+- **Meanwhile** the button says "Fetching", and the same key or button
+  gives the file up. Nothing gives it up once the dialog is open, but
+  the dialog. Several files may be fetched at once.
+- **What is replaced.** A file that was there when the dialog answered,
+  which the dialog asked about, and no other. A window saves at most
+  eight files at once. Quitting removes what is half written.
+- **At the end** the status line says that the file was saved, that the
+  disk could not mark it as coming from the internet, or why it was not
+  saved. It names neither the file nor the folder.
+- **For scripts** the action takes a `path`, which skips the dialog and
+  never replaces a file that is there. A log or a snapshot never holds
+  the path. The snapshot's row says `rich.file` (`here`, `fetching`,
+  `asking` or `writing`, automation protocol 40). The log has
+  `account.file` with the outcome alone.
+
+Not built: opening a saved file with another program, a list of
+transfers with their progress, and saving the file of a message that
+only the key pool could decrypt.
+
+### Media viewer
+
+*Built for images (2026-12-22,
+[D301](architecture.md#decision-records)).* `media::Open` on a message
+with an image, by a click on its preview, `o`, or `enter` in the
+vim-like and standard presets, covers the window with the image. It is
+an overlay: no tab opens, nothing under it moves, and the focus goes
+back to the panel it came from.
+
+| Keys (context `MediaViewer`) | Action |
+|---|---|
+| `left`, `h` / `right`, `l` | the image before / after it among those the panel has loaded; at either end it stays |
+| `+`, `=`, `up`, `k` / `-`, `down`, `j` | closer / farther, by fixed steps |
+| `0`, `home` / `1`, `end` | the whole image / one pixel of the image for one of the screen |
+| `enter` | between those two |
+| `shift` with an arrow or `h`, `j`, `k`, `l` | move a larger image |
+| `s`, `secondary-s` | save the file |
+| `r`, `f5` | fetch it again, after it failed |
+| `escape`, `q` | close |
+
+The `standard` preset has no bare letters. With the mouse, a click on
+the image does what `enter` does, a drag moves it, the wheel zooms round
+the pointer, the sides of the window step, and a click beside the image
+closes the viewer.
+
+- **What it draws.** The preview stands in, stretched to the image's
+  place, until the whole image is there. The actor fetches that up to 64
+  MiB, decodes it as it does a preview and hands over at most 4096
+  pixels a side. The scale in the head counts those pixels, so a larger
+  photo at 100 % is not drawn at its camera's pixels; saving it gives
+  the file as it was sent. An animation shows its first frame.
+- **What it fetches** is the image it shows and never its neighbours.
+- **Who sent it,** when, the file's name, and which of how many images
+  it is stand at the top, a caption at the bottom.
+- **When it closes by itself:** its message is deleted, its account is
+  removed, the palette opens, or something it covers takes the focus. A
+  message that only left the loaded rows is still shown. Hint mode and a
+  menu's key are refused while it is open.
+- **Which scale comes next** and what a message opens are the core's
+  ([verification.md §97](verification.md#97-received-files)). Where the
+  image is drawn is pixel geometry (`kyubi-ui`
+  `workspace/view_place.rs`).
+- **Without pixels.** The viewer is a `Dialog` (`kyubi.media_viewer`)
+  with the image (`.image`) and its buttons (`.previous`, `.next`,
+  `.zoom_out`, `.toggle_size`, `.zoom_in`, `.save`, `.retry`, `.close`).
+  The snapshot's `viewer` names the panel, the row, the image's state,
+  the scale and which of how many it is (automation protocol 40).
+
+Not built: videos, sounds and animations, a room's media apart from its
+messages, and a strip of thumbnails.
 
 ### Keyboard selection and focusable rows
 
@@ -4078,7 +4168,8 @@ handling, and stable accessibility IDs.
 
   *Built (2026-12-07, M6 R11-B):* every link the sanitizer keeps is
   drawn clickable, and a click on it, or `o` on the selected message
-  (its first link), runs `timeline::OpenLink`, which asks the core's
+  where it holds no file (its first link; `media::Open` since
+  2026-12-22), runs `timeline::OpenLink`, which asks the core's
   `link_action_for` with the panel's policy as `PanelPolicy::Known`: the
   workspace keeps the policy each account was started under and reads
   the resolved `network.require_tor` for it, and where that cannot be

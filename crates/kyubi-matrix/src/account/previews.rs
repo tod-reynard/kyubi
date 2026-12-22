@@ -201,7 +201,7 @@ pub enum PreviewAnswer {
 }
 
 impl PreviewAnswer {
-    const fn name(&self) -> &'static str {
+    pub(super) const fn name(&self) -> &'static str {
         match self {
             Self::Loaded(_) => "loaded",
             Self::Held => "held",
@@ -411,7 +411,7 @@ impl Loader {
         let bytes = Arc::new(bytes);
         let answer = self.made(want, fetch, &bytes).await;
         if matches!(answer, PreviewAnswer::Loaded(_)) {
-            self.keep(&kept, &bytes).await;
+            keep(&self.client, &kept, &bytes).await;
         }
         answer
     }
@@ -425,7 +425,7 @@ impl Loader {
         request: &MediaRequestParameters,
     ) -> Option<PreviewAnswer> {
         let _turn = self.reads.acquire().await.ok()?;
-        let bytes = Arc::new(self.cached(request).await?);
+        let bytes = Arc::new(cached(&self.client, request).await?);
         Some(self.made(want, fetch, &bytes).await)
     }
 
@@ -438,7 +438,7 @@ impl Loader {
         bytes: &Arc<Vec<u8>>,
     ) -> PreviewAnswer {
         if len(bytes) <= preview_limit(fetch, want.clicked) {
-            let answer = decoded(Arc::clone(bytes)).await;
+            let answer = decoded(Arc::clone(bytes), SIDE).await;
             if answer == PreviewAnswer::Refused {
                 self.learn(want, |learnt| learnt.no_image = true);
             }
@@ -468,21 +468,21 @@ impl Loader {
         self.gate
             .allows(MediaKind::Media, uri(&request.source), rules, clicked)
     }
+}
 
-    /// The file in the account's own media cache, if it is there.
-    async fn cached(&self, request: &MediaRequestParameters) -> Option<Vec<u8>> {
-        let store = self.client.media_store().lock().await.ok()?;
-        store.get_media_content(request).await.ok().flatten()
-    }
+/// The file in the account's own media cache, if it is there.
+pub(super) async fn cached(client: &Client, request: &MediaRequestParameters) -> Option<Vec<u8>> {
+    let store = client.media_store().lock().await.ok()?;
+    store.get_media_content(request).await.ok().flatten()
+}
 
-    /// Keeps a fetched file in the account's own media cache, as the SDK
-    /// keeps what it fetches. One that is not kept is fetched again later.
-    async fn keep(&self, request: &MediaRequestParameters, bytes: &[u8]) {
-        if let Ok(store) = self.client.media_store().lock().await {
-            let _not_kept = store
-                .add_media_content(request, bytes.to_vec(), IgnoreMediaRetentionPolicy::No)
-                .await;
-        }
+/// Keeps a fetched file in the account's own media cache, as the SDK keeps
+/// what it fetches. One that is not kept is fetched again later.
+pub(super) async fn keep(client: &Client, request: &MediaRequestParameters, bytes: &[u8]) {
+    if let Ok(store) = client.media_store().lock().await {
+        let _not_kept = store
+            .add_media_content(request, bytes.to_vec(), IgnoreMediaRetentionPolicy::No)
+            .await;
     }
 }
 
@@ -501,7 +501,7 @@ fn over(fetch: PreviewFetch, clicked: bool, body: u64) -> PreviewAnswer {
 /// drawn from the store unchecked. So a decrypted file is kept under a hash
 /// of its keys and its own hash, which it was checked against. The name is no
 /// server's (RFC 6761), and nothing is ever fetched by it.
-fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameters {
+pub(super) fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameters {
     let MediaSource::Encrypted(file) = &request.source else {
         return request.clone();
     };
@@ -516,24 +516,25 @@ fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameters {
 }
 
 /// What `lock` guards, whatever a thread that held it did.
-fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// How many bytes there are.
-fn len(bytes: &[u8]) -> u64 {
+pub(super) fn len(bytes: &[u8]) -> u64 {
     u64::try_from(bytes.len()).unwrap_or(u64::MAX)
 }
 
-/// The preview's pixels, made of `bytes` on a blocking thread.
-async fn decoded(bytes: Arc<Vec<u8>>) -> PreviewAnswer {
+/// The pixels of the image in `bytes`, at most `side` on either side, made
+/// on a blocking thread.
+pub(super) async fn decoded(bytes: Arc<Vec<u8>>, side: u32) -> PreviewAnswer {
     let Ok(turn) = DECODES.acquire().await else {
         return PreviewAnswer::Failed;
     };
     // The turn is the blocking work's: it goes on when this load is ended.
     let made = tokio::task::spawn_blocking(move || {
         let _turn = turn;
-        kyubi_media::sized::preview(&bytes, SIDE)
+        kyubi_media::sized::preview(&bytes, side)
     });
     match made.await {
         Ok(Ok(image)) => PreviewAnswer::Loaded(PreviewPixels {
@@ -547,7 +548,7 @@ async fn decoded(bytes: Arc<Vec<u8>>) -> PreviewAnswer {
 }
 
 /// The URI of a file.
-fn uri(source: &MediaSource) -> &MxcUri {
+pub(super) fn uri(source: &MediaSource) -> &MxcUri {
     match source {
         MediaSource::Plain(uri) => uri,
         MediaSource::Encrypted(file) => &file.url,

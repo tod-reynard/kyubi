@@ -70,6 +70,8 @@ pub(super) const LAYOUT: &str = "Layout";
 
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
+/// Every panel that shows messages.
+const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
 /// Where a room the account is not in is shown or selected.
 const NOT_JOINED: &str = "Invitation || Navigator";
@@ -252,6 +254,19 @@ pub(crate) const ROWS: &[Row] = &[
     on_message(
         "timeline::CopyPermalink",
         "Copy a link to the selected message",
+    ),
+    one(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::Open",
+        "Open the selected message's image, file or link",
+    ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::Save",
+        "Save the selected message's file",
+        "download",
     ),
     on_message("timeline::OpenLink", "Open the selected message's link"),
     on_message("timeline::ShowImage", "Load the selected message's image"),
