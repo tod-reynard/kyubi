@@ -3832,3 +3832,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none on master; fixed before the first commit of the code.
 - **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `gui::the_form_for_a_new_account_logs_in`, bug
+
+- **Check**: end-to-end, the gui tier on Linux, job 158026643199 of the
+  shared landing run on a96bcc36.
+- **Change under test**: settings and accounts as previews (D205),
+  landing beside other features.
+- **What failed**: `account_manager::RenameDevice` was refused with
+  "select an account first" after the test had been to the settings.
+- **Cause**: the selection was kept by panel, and the settings now
+  replace the account manager's panel.
+- **Bug**: B163.
+- **Follow-up**: the fix in this entry's commit. The gui tier runs on no
+  push to a branch, so a change to how views open has to run it on
+  demand before it asks to land.
+- **Model**: `claude-opus-5-6`, in Claude Code.

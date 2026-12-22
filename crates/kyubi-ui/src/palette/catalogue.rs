@@ -446,6 +446,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
+        "navigator::Write",
+        "Write in the selected room",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
         "navigator::OpenRight",
         "Open the selected room in a split to the right",
     ),

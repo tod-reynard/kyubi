@@ -128,6 +128,8 @@ mod new_tab;
 mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 #[cfg(test)]
+mod open_by_mouse_tests;
+#[cfg(test)]
 mod palette_tests;
 mod people;
 mod pins;
@@ -164,6 +166,7 @@ mod slash;
 mod source;
 mod space_browser;
 mod space_edit;
+mod start;
 mod status;
 pub(crate) mod switcher;
 mod text_dialog;
@@ -1386,10 +1389,12 @@ impl Workspace {
     /// since the last frame does not have yet.
     fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
-        // The page of an invitation has no composer to write in.
+        // The page of an invitation has no composer to write in, so the page
+        // takes the keys.
         if let PanelKind::Timeline(account, room) = self.panel_kind(panel)
             && self.not_joined_yet(account, room)
         {
+            self.sync_focus(window, cx);
             return;
         }
         self.activate_sidebar(panel.raw(), false);
@@ -1730,7 +1735,7 @@ impl Workspace {
                 facts
             }
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_in_preview(facts, window, cx);
         // The editor's state exists from its opening, not from its first
         // frame: a minimized window may not draw before the next action.
         self.reconcile_composers(window, cx);
@@ -2030,6 +2035,28 @@ impl Workspace {
     fn open_view(&mut self, kind: ViewKind, window: &mut Window, cx: &mut Context<'_, Self>) {
         let from = self.layout.focused_panel();
         self.edit(window, cx, |l| l.open(from, kind.facts(), OpenKind::Target));
+    }
+
+    /// Opens the view of `facts` as the navigator's preview and focuses it,
+    /// so that it takes the place of the room last looked at and the next
+    /// room takes its place (D205). A view that is open is brought forward
+    /// and focused. In a window without a navigator it lands where any open
+    /// from the focused panel does.
+    fn open_in_preview(
+        &mut self,
+        facts: PanelFacts,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let focused = self.layout.focused_panel();
+        let navigator = self.layout.find(ViewKind::Navigator.key());
+        self.edit(window, cx, |l| {
+            let Some(navigator) = navigator else {
+                return l.open(focused, facts, OpenKind::Target).map(|_| ());
+            };
+            let panel = l.open(navigator, facts, OpenKind::Preview)?;
+            l.group_of(panel).map_or(Ok(()), |g| l.focus_group(g))
+        });
     }
 
     /// One `RESIZE_STEP` (5 % of the parent) toward `dir` (LT-41).
@@ -2799,47 +2826,6 @@ impl Workspace {
             group = group.child(body.children(self.render_landing(id)));
         }
         group.into_any_element()
-    }
-
-    /// The start panel's accounts button, which opens the account manager
-    /// through `workspace::OpenAccountManager`, as `space o a` does. It is
-    /// invocable in AccessKit's sense (clickable, with no selected,
-    /// toggled or expanded state), so UIA gives it `InvokePattern`; it
-    /// registers no accessibility Click handler of its own, so Invoke
-    /// takes GPUI's fallback, a mouse click synthesized at the node's
-    /// centre, which reaches `on_click` (Q88).
-    fn render_start_accounts(&self, p: u64) -> AnyElement {
-        div()
-            .id(SharedString::from(format!("start-accounts-{p}")))
-            .role(Role::Button)
-            .aria_label("Open accounts")
-            .when_some(
-                self.frame_keys.start_accounts(p),
-                StatefulInteractiveElement::aria_keyshortcuts,
-            )
-            .mt(scaled(6.))
-            .px(scaled(14.))
-            .py(scaled(6.))
-            .rounded(crate::theme::RADIUS_CONTROL)
-            .border_1()
-            .border_color(self.tokens.divider)
-            .bg(self.tokens.surface_raised)
-            .hover(|d| d.border_color(self.tokens.border))
-            .cursor_pointer()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .pressable(
-                format!("kyubi.panel.start.{p}.accounts"),
-                |_, window, cx| {
-                    window.dispatch_action(Box::new(actions::OpenAccountManager), cx);
-                },
-            )
-            .tooltip(self.key_tip(
-                key_tip::Words::OnButton("Open accounts".into()),
-                Some(p),
-                Box::new(actions::OpenAccountManager),
-            ))
-            .child("Open accounts")
-            .into_any_element()
     }
 
     /// Account `account`'s marker (accounts-and-crypto.md, Account
@@ -3658,7 +3644,7 @@ impl Render for Workspace {
             )
             .on_action(
                 cx.listener(|this, _: &crate::features::actions::Open, w, cx| {
-                    this.open_view(ViewKind::Features, w, cx);
+                    this.open_in_preview(ViewKind::Features.facts(), w, cx);
                 }),
             )
             .on_action(cx.listener(|this, a: &actions::OpenLayout, w, cx| {
@@ -3766,10 +3752,13 @@ impl Render for Workspace {
                 this.find_room(w, cx);
             }))
             .on_action(cx.listener(|this, a: &nav_actions::Select, _, cx| {
-                this.select_entry(a.entry, a.under, cx);
+                let _listed = this.select_entry(a.entry, a.under, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::Open, w, cx| {
                 this.open_selected_room(OpenRoom::Read, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::Write, w, cx| {
+                this.open_selected_room(OpenRoom::Write, w, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::OpenTab, w, cx| {
                 this.open_selected_room(OpenRoom::Keep(OpenKind::Target), w, cx);
@@ -4325,6 +4314,7 @@ impl Render for Workspace {
                     this.review_step(attachment_review::ReviewStep::ConfirmFindings, w, cx);
                 },
             ))
+            .child(Self::side_buttons(cx))
             .child(self.render_window_bar(window, cx))
             .child(
                 div()
