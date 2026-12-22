@@ -40877,14 +40877,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Size**: `settings/unread.rs` 503 lines, 377 without blank and
   comment lines: seven specification functions (one for the examples),
-  10 lemmas with empty bodies and one exec function; in
+  11 lemmas with empty bodies and one exec function; in
   `settings/profile.rs` one specification function, one exec function
   and one lemma, 91 lines. The stubs name no value and no lost base.
 
-- **Effort**: one session. Verus ran on CI only; the result is under
-  *Notes*. Clippy and rustdoc of `kyubi-core` are clean with warnings
-  denied, verusfmt 0.7.4 is clean on the three files, and the API scan
-  has 0 findings.
+- **Effort**: one session, 07:55 to 08:50 UTC. Verus ran on CI only. The
+  gate on the frozen text, commit `356d97cc` (run 51007731680, job
+  `verus`): 5,265 verified and 11 errors, each a postcondition not
+  satisfied in the two stubs or in nine of the 12 lemmas, well formed at
+  the first try. Three lemmas verify with the empty body already:
+  `lemma_sr23_the_value_is_the_safest`,
+  `lemma_sr23_no_value_loses_nothing` and
+  `lemma_sr23_an_allow_list_in_values`. Two focused runs with scratch
+  edits, not kept: the `requires` of the three lemmas in values do not
+  prove `false`, and a wrong last case of the allow-list one fails (run
+  51008988426); and with fuel for the recursive functions
+  `lemma_sr23_require_tor_in_values`, `lemma_sr23_autoload_in_values`
+  and, with `key_rank` revealed, `lemma_sr24_the_place_of_the_base` are
+  proved (run 51009421690). Clippy and rustdoc of `kyubi-core` are clean
+  with warnings denied, verusfmt 0.7.4 is clean on the three files, and
+  the API scan has 0 findings.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -40949,7 +40961,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none.
 
-- **Left unverified**: the bodies of the two functions and the 11
+- **Left unverified**: the bodies of the two functions and the 12
   lemmas, the verus-prover's; which layers, keys and `extends` names
   could not be read, and that each gets its stand-in, the shell's.
 
