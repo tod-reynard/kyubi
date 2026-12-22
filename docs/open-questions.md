@@ -4354,6 +4354,8 @@ document in brackets at the end of an entry is the one that raised it.
   spaces leaves them out, so no room outside a space is on both pinned
   tabs. The other way would keep that tab complete, and show such a room
   twice. [verification.md §14](verification.md#14-room-list), RL-11.
+  *Answered by the user, 2026-12-22:* it leaves them out, as built
+  (approved with the landing).
 
 - **Q461. Which settings file do the navigator's buttons write?**
   (Raised 2026-12-21, [D175](architecture.md#decision-records).) The
@@ -4368,6 +4370,30 @@ document in brackets at the end of an entry is the one that raised it.
   Recommended, since writing the base would change every profile that
   extends it. The price is that a later change of the base no longer
   shows in that profile until the setting is reset there.
+  *Answered by the user, 2026-12-22:* the profile's file, unless the
+  account's own sets the value, as built (approved with the landing).
+  What was asked did not mention a profile that extends another, so that
+  part stays a recommendation.
+
+- **Q500. Where a click leaves the keyboard, and what keeps a preview.**
+  (Raised 2026-12-22, [D200](architecture.md#decision-records).) Under
+  [D99](architecture.md#decision-records) a click on a room left the
+  keyboard in the navigator, a click on a message moves it to the
+  timeline's rows, where bare keys act (in the `kyubi` preset, `h`, `l`
+  and `d` each send a reaction), and a draft or a sent message turns a
+  preview into a kept tab. Should a click on either leave the keyboard
+  in the composer, and should writing stop keeping a preview?
+  *Answered by the user, 2026-12-22:* D99's rules stay, with one change:
+  a click on a room in the navigator focuses that room's composer. A
+  click on a message still goes to the rows, and writing still keeps a
+  preview. Recorded in D200.
+
+- **Q501. Are the gaps for mouse-only use part of M6?** (Raised
+  2026-12-22, [D200](architecture.md#decision-records).) M6 is the first
+  usable release, and its list was written before D200. Recommended:
+  yes, the items "One place that a click opens into" and "What the mouse
+  cannot do yet" in [TODO.md](../TODO.md), since a newcomer meets each
+  of them in the first minutes. [milestones.md]
 
 - **Q480. Does the account's own image stay shown once it is sent?**
   (Raised 2026-12-21 by the second audit of the image previews' spec,

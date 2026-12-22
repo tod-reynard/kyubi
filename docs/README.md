@@ -11,7 +11,7 @@ questions are numbered Q1, Q2, ... in
 | [architecture.md](architecture.md) | Requirements R1–R11, system shape, crate map, runtimes, data flow, on-disk layout, glossary, decision records |
 | [accounts-and-crypto.md](accounts-and-crypto.md) | R4: several live accounts in one window, per-account encryption, sharing room keys between own accounts |
 | [privacy-and-security.md](privacy-and-security.md) | R5, R10: threat model, Tor, Matrix leak controls and defaults, the egress inventory and third-party egress review, real-address leaks (WebRTC, IPv6, DNS), fingerprinting, metadata in content, protection at rest, logs |
-| [ui-and-keyboard.md](ui-and-keyboard.md) | R2, R3, R11: regions (docks and the free centre), the layout tree, links and previews, views, the keyboard model and default keymap, themes and appearance, accessibility |
+| [ui-and-keyboard.md](ui-and-keyboard.md) | R2, R3, R11: regions (docks and the free centre), the layout tree, links and previews, views, designing for mouse and keyboard alike (D200), the keyboard model and default keymap, themes and appearance, accessibility |
 | [design/](design/README.md) | R3: living visual specification, brand marks (`brand/`), canonical theme files (`themes/`), token showcase (`index.html`), and interactive offline workspace mockup (`mockups/workspace.html`), edited in place |
 | [design-language.md](design-language.md) | R3: how `crates/kyubi-ui` implements Suzuri (D91, D92), what remains unimplemented from [design/](design/README.md), and the frozen historical proposals in [design/proposals/](design/proposals/) |
 | [configuration.md](configuration.md) | R7: scopes, profiles, condition blocks, the setting registry, the three file formats and lossless editing, validation, the settings UI |
