@@ -45902,7 +45902,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Model and effort**: `claude-opus-5-6`, in Claude Code; one run of
   `cargo verus verify -p kyubi-core` in the cloud container, 5,812
-  verified, 0 errors. No spec, proof or body changed.
+  verified, 0 errors. No spec, proof or body changed. Run again the same
+  evening on the merge with components 98, 100 and others that waited to
+  land with it, 5,875 and 5,992 verified, and on the merge with
+  component 101, 6,029 verified, each with 0 errors.
 
 - **Exec bugs a failed proof exposed**: none.
 
