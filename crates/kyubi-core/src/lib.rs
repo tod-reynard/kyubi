@@ -49,6 +49,8 @@
 //! setting is set in ([`settings_search`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]).
+//! Against acting as the wrong account: what an account may do where it is
+//! read-only, and when a paste asks first ([`wrong_account`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -177,5 +179,7 @@ pub mod timeline;
 pub mod timeline_list;
 
 pub mod timing;
+
+pub mod wrong_account;
 
 } // verus!
