@@ -36,14 +36,22 @@
 use crate::egress::NetworkPolicy;
 #[cfg(verus_only)]
 use crate::egress::{
-    Destination, EgressSettings, LinkAction, LinkModel, OsFetch, Stage, Transport, spec_allowed,
-    spec_link_action, spec_permit,
+    Destination, EgressSettings, LinkAction, LinkModel, OsFetch, Stage, Transport,
+    lemma_la6_confirm_agrees_with_the_route, lemma_la7_the_answer_is_a_function_of_the_link,
+    spec_allowed, spec_link_action, spec_permit,
 };
+use crate::ids::{decimal_at, digit, ipv6_char};
 #[cfg(verus_only)]
-use crate::ids::{decimal_value, ipv4_split, ipv6_literal_ok};
-use crate::network::{Environment, UrlParts};
+use crate::ids::{decimal_value, ipv4_split, ipv6_literal_ok, is_digit, is_ipv6_char, octet_ok};
+use crate::network::{Environment, UrlParts, eq_folded, is_http, is_https, is_same_host, utf8};
 #[cfg(verus_only)]
-use crate::network::{UrlModel, http, https, same_folded, same_host};
+use crate::network::{
+    UrlModel, dotless, fold, http, https, lemma_np1_comparison_is_an_equivalence,
+    lemma_np1_comparison_is_ascii_case_insensitive, lemma_np1_same_host_is_an_equivalence,
+    lemma_np1_trailing_dots_are_ignored, lemma_np1_words_are_their_ascii_bytes, same_folded,
+    same_host,
+};
+use crate::settings::bytes_eq;
 use vstd::prelude::*;
 #[cfg(verus_only)]
 use vstd::utf8::encode_utf8;
@@ -363,10 +371,7 @@ pub fn may_drop(reached: Reached) -> (drops: bool)
         drops == spec_may_drop(reached),
         drops <==> reached is Nothing || reached is Stores,
 {
-    // A stub (D71): the verus-prover writes the body. No add may be dropped,
-    // which AA-1 refuses before the login is sent.
-    let _ = reached;
-    false
+    matches!(reached, Reached::Nothing | Reached::Stores)
 }
 
 /// Says what an add undoes that stopped or failed at the stage it reached.
@@ -387,10 +392,20 @@ pub fn undo(reached: Reached) -> (steps: Undo)
         reached is Recorded ==> steps.sign_out && steps.remove_entry && steps.delete_stores,
         reached is Published ==> !steps.sign_out && !steps.remove_entry && !steps.delete_stores,
 {
-    // A stub (D71): the verus-prover writes the body. Nothing is undone, which
-    // AA-2 refuses once anything is made.
-    let _ = reached;
-    Undo { sign_out: false, remove_entry: false, delete_stores: false }
+    match reached {
+        Reached::Nothing | Reached::Published => Undo {
+            sign_out: false,
+            remove_entry: false,
+            delete_stores: false,
+        },
+        Reached::Stores | Reached::Sent => Undo {
+            sign_out: false,
+            remove_entry: false,
+            delete_stores: true,
+        },
+        Reached::Accepted => Undo { sign_out: true, remove_entry: false, delete_stores: true },
+        Reached::Recorded => Undo { sign_out: true, remove_entry: true, delete_stores: true },
+    }
 }
 
 /// Says what is left of an add that stopped or failed, once [`undo`]'s steps
@@ -414,10 +429,20 @@ pub fn left_behind(reached: Reached, answer: Option<u16>, signed_out: bool) -> (
             == 408 || answer->0 > 499),
         left is Device <==> (reached is Accepted || reached is Recorded) && !signed_out,
 {
-    // A stub (D71): the verus-prover writes the body. Nothing is ever left,
-    // which AA-3 refuses of a login with no answer.
-    let _ = (reached, answer, signed_out);
-    Left::Nothing
+    match reached {
+        Reached::Nothing | Reached::Stores => Left::Nothing,
+        Reached::Sent => if refused(answer) {
+            Left::Nothing
+        } else {
+            Left::Unknown
+        },
+        Reached::Accepted | Reached::Recorded => if signed_out {
+            Left::Nothing
+        } else {
+            Left::Device
+        },
+        Reached::Published => Left::Kept,
+    }
 }
 
 /// Says whether two whole user IDs are one user: the one typed and the one the
@@ -442,10 +467,10 @@ pub fn same_user(typed: &str, given: &str) -> (same: bool)
                 }
         }),
 {
-    // A stub (D71): the verus-prover writes the body. No two are one user,
-    // which AA-5 refuses of an ID and itself.
-    let _ = (typed, given);
-    false
+    proof {
+        lemma_np1_comparison_is_ascii_case_insensitive(encode_utf8(typed@), encode_utf8(given@));
+    }
+    eq_folded(utf8(typed), utf8(given))
 }
 
 /// Finds the account that is the user `typed` already, among the user IDs of
@@ -489,10 +514,43 @@ pub fn held_as(typed: &str, held: &[Option<String>]) -> (answer: HeldAs)
                 encode_utf8(held@[j]->0@),
             )),
 {
-    // A stub (D71): the verus-prover writes the body. It can never tell, which
-    // AA-6 refuses where an account is held, and where all are known.
-    let _ = (typed, held);
-    HeldAs::CannotTell
+    let ghost wanted = encode_utf8(typed@);
+    let ghost model = held_model(held@);
+    let mut at: usize = 0;
+    let mut all_known = true;
+    while at < held.len()
+        invariant
+            at <= held@.len(),
+            wanted == encode_utf8(typed@),
+            model == held_model(held@),
+            spec_held_from(wanted, model, at as int) == spec_held_as(wanted, model),
+            all_known <==> forall|j: int| 0 <= j < at ==> (#[trigger] held@[j]) is Some,
+            forall|j: int|
+                0 <= j < at && (#[trigger] held@[j]) is Some ==> !spec_same_user(
+                    wanted,
+                    encode_utf8(held@[j]->0@),
+                ),
+        decreases held@.len() - at,
+    {
+        match &held[at] {
+            Some(id) => if same_user(typed, id.as_str()) {
+                return HeldAs::At(at);
+            },
+            None => all_known = false,
+        }
+        at += 1;
+    }
+    proof {
+        if !all_known {
+            let unknown = choose|j: int| 0 <= j < held@.len() && (#[trigger] held@[j]) is None;
+            assert(model[unknown] is None);
+        }
+    }
+    if all_known {
+        HeldAs::NotHeld
+    } else {
+        HeldAs::CannotTell
+    }
 }
 
 /// Says what kyubi does with the address of the page a login through the
@@ -526,10 +584,20 @@ pub fn login_page(
         }),
         step is ShowOnly ==> (step->new_identity <==> other_browser_login),
 {
-    // A stub (D71): the verus-prover writes the body. Every page is refused,
-    // which AA-7 refuses of a web page.
-    let _ = (policy, require_tor, other_browser_login, page);
-    PageStep::Refuse
+    let scheme = utf8(&page.scheme);
+    if !is_https(scheme) && !is_http(scheme) {
+        PageStep::Refuse
+    } else if require_tor {
+        PageStep::ShowOnly { new_identity: other_browser_login }
+    } else {
+        match policy {
+            NetworkPolicy::Tor | NetworkPolicy::TorExternal => PageStep::ShowOnly {
+                new_identity: other_browser_login,
+            },
+            NetworkPolicy::Proxy => PageStep::AskFirst,
+            NetworkPolicy::Direct => PageStep::Open,
+        }
+    }
 }
 
 /// Says what the form warns of about the address of a proxy, or of the user's
@@ -571,10 +639,199 @@ pub fn hop_warnings(
         policy is Proxy && !same_folded(proxy@.scheme, https()) ==> (warnings.clear_hop
             <==> !spec_on_machine(proxy@.host)),
 {
-    // A stub (D71): the verus-prover writes the body. It warns of nothing,
-    // which AA-9 refuses of a name.
-    let _ = (policy, proxy, env, unchanged);
-    HopWarnings { resolves_name: false, clear_hop: false }
+    let exempt = match policy {
+        NetworkPolicy::Tor | NetworkPolicy::Direct => return HopWarnings {
+            resolves_name: false,
+            clear_hop: false,
+        },
+        NetworkPolicy::TorExternal => unchanged && !matches!(env, Environment::Plain),
+        NetworkPolicy::Proxy => is_https(utf8(&proxy.scheme)),
+    };
+    let host = utf8(&proxy.host);
+    let quad = is_quad(host);
+    HopWarnings {
+        resolves_name: !quad && !is_ipv6_literal(host),
+        clear_hop: !exempt && !on_machine(host, quad),
+    }
+}
+
+/// Whether the answer to a login refuses it.
+fn refused(answer: Option<u16>) -> (r: bool)
+    ensures
+        r == spec_refused(answer),
+{
+    match answer {
+        Some(status) => status / 100 == 4 && status != 408,
+        None => false,
+    }
+}
+
+/// Whether `h[start..end]` is one of a dotted quad's four numbers: 0 to 255 in
+/// decimal, without a zero it does not need.
+spec fn number_at(h: Seq<u8>, start: int, end: int) -> bool {
+    octet_ok(h.subrange(start, end)) && (end == start + 1 || h[start] != 0x30u8)
+}
+
+/// Whether the digits that begin at `start` end at `end`, and are one of a
+/// dotted quad's numbers.
+spec fn number_ends(h: Seq<u8>, start: int, end: int) -> bool {
+    &&& start < end <= h.len()
+    &&& number_at(h, start, end)
+    &&& end == h.len() || !is_digit(h[end])
+}
+
+/// Where the digits that begin at `start` end, if they are one of a dotted
+/// quad's numbers.
+fn number_end(h: &[u8], start: usize) -> (found: Option<usize>)
+    requires
+        start <= h@.len(),
+    ensures
+        found matches Some(end) ==> number_ends(h@, start as int, end as int),
+        found is None ==> forall|end: int| !number_ends(h@, start as int, end),
+{
+    let mut end = start;
+    while end < h.len() && digit(h[end])
+        invariant
+            start <= end <= h@.len(),
+            forall|k: int| start <= k < end ==> is_digit(#[trigger] h@[k]),
+        decreases h@.len() - end,
+    {
+        end += 1;
+    }
+    proof {
+        assert forall|other: int| number_ends(h@, start as int, other) implies other == end by {
+            lemma_digits_of(h@, start as int, other);
+        }
+    }
+    if decimal_at(h, start, end, 3, 255).is_some() && (end - start == 1 || h[start] != b'0') {
+        Some(end)
+    } else {
+        None
+    }
+}
+
+/// Where the number that begins at `start` ends, if it is one of a dotted
+/// quad's and a dot follows it.
+fn number_and_dot(h: &[u8], start: usize) -> (found: Option<usize>)
+    requires
+        start <= h@.len(),
+    ensures
+        found matches Some(end) ==> number_ends(h@, start as int, end as int) && end < h@.len()
+            && h@[end as int] == b'.',
+        found is None ==> forall|end: int| #[trigger]
+            number_ends(h@, start as int, end) && end < h@.len() ==> h@[end] != b'.',
+{
+    let found = number_end(h, start);
+    proof {
+        if let Some(end) = found {
+            assert forall|other: int| #[trigger]
+                number_ends(h@, start as int, other) implies other == end by {
+                lemma_one_end(h@, start as int, end as int, other);
+            }
+        }
+    }
+    match found {
+        Some(end) if end < h.len() && h[end] == b'.' => Some(end),
+        _ => None,
+    }
+}
+
+/// Whether a host is a dotted quad.
+fn is_quad(h: &[u8]) -> (r: bool)
+    ensures
+        r == spec_quad(h@),
+{
+    proof {
+        assert forall|a: int, b: int, c: int| #[trigger] quad_at(h@, a, b, c) implies number_ends(
+            h@,
+            0,
+            a,
+        ) && number_ends(h@, a + 1, b) && number_ends(h@, b + 1, c) && number_ends(
+            h@,
+            c + 1,
+            h@.len() as int,
+        ) by {}
+    }
+    let Some(a) = number_and_dot(h, 0) else {
+        return false;
+    };
+    proof {
+        assert forall|end: int| #[trigger] number_ends(h@, 0, end) implies end == a by {
+            lemma_one_end(h@, 0, a as int, end);
+        }
+    }
+    let Some(b) = number_and_dot(h, a + 1) else {
+        return false;
+    };
+    proof {
+        assert forall|end: int| #[trigger] number_ends(h@, a + 1, end) implies end == b by {
+            lemma_one_end(h@, a + 1, b as int, end);
+        }
+    }
+    let Some(c) = number_and_dot(h, b + 1) else {
+        return false;
+    };
+    proof {
+        assert forall|end: int| #[trigger] number_ends(h@, b + 1, end) implies end == c by {
+            lemma_one_end(h@, b + 1, c as int, end);
+        }
+    }
+    match number_end(h, c + 1) {
+        Some(end) => {
+            proof {
+                if number_ends(h@, c + 1, h@.len() as int) {
+                    lemma_one_end(h@, c + 1, end as int, h@.len() as int);
+                }
+                if end == h@.len() {
+                    assert(quad_at(h@, a as int, b as int, c as int));
+                }
+            }
+            end == h.len()
+        },
+        None => false,
+    }
+}
+
+/// Whether a host is an IPv6 literal in brackets.
+fn is_ipv6_literal(h: &[u8]) -> (r: bool)
+    ensures
+        r == ipv6_literal_ok(h@),
+{
+    if h.len() < 4 || h.len() > 47 || h[0] != b'[' || h[h.len() - 1] != b']' {
+        return false;
+    }
+    let mut at: usize = 1;
+    while at < h.len() - 1
+        invariant
+            4 <= h@.len(),
+            1 <= at <= h@.len() - 1,
+            forall|k: int| 1 <= k < at ==> is_ipv6_char(#[trigger] h@[k]),
+        decreases h@.len() - at,
+    {
+        if !ipv6_char(h[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether a host is this machine. `quad` says whether it is a dotted quad.
+fn on_machine(h: &[u8], quad: bool) -> (r: bool)
+    requires
+        quad == spec_quad(h@),
+    ensures
+        r == spec_on_machine(h@),
+{
+    let v6: [u8; 5] = [b'[', b':', b':', b'1', b']'];
+    let name: [u8; 9] = [b'l', b'o', b'c', b'a', b'l', b'h', b'o', b's', b't'];
+    proof {
+        lemma_aa9_hosts_by_their_bytes(h@);
+    }
+    (quad && h[0] == b'1' && h[1] == b'2' && h[2] == b'7' && h[3] == b'.') || bytes_eq(
+        h,
+        v6.as_slice(),
+    ) || is_same_host(h, name.as_slice())
 }
 
 /// AA-3, in values. A Matrix error with the status 400, 401, 403, 404, 429 or
@@ -699,6 +956,22 @@ pub proof fn lemma_aa5_user_ids_in_values()
         !spec_same_user(seq![0x5bu8], seq![0x7bu8]),
         !spec_same_user(seq![0xc3u8, 0x89u8], seq![0xc3u8, 0xa9u8]),
 {
+    let ann = seq![0x40u8, 0x41u8, 0x6eu8, 0x6eu8, 0x3au8, 0x78u8, 0x2eu8, 0x6fu8, 0x72u8, 0x67u8];
+    let upper = seq![0x40u8, 0x61u8, 0x6eu8, 0x6eu8, 0x3au8, 0x58u8, 0x2eu8, 0x4fu8, 0x52u8, 0x47u8];
+    let other = seq![0x40u8, 0x41u8, 0x6eu8, 0x6eu8, 0x3au8, 0x79u8, 0x2eu8, 0x6fu8, 0x72u8, 0x67u8];
+    lemma_same_user_by_bytes(ann, upper);
+    lemma_same_user_by_bytes(ann, other);
+    lemma_same_user_by_bytes(ann, seq![0x40u8, 0x41u8, 0x6eu8, 0x6eu8, 0x3au8, 0x78u8, 0x2eu8, 0x6fu8, 0x72u8]);
+    lemma_same_user_by_bytes(ann, seq![0x41u8, 0x6eu8, 0x6eu8]);
+    lemma_same_user_by_bytes(ann, Seq::<u8>::empty());
+    let at = seq![0x40u8];
+    let bracket = seq![0x5bu8];
+    let accented = seq![0xc3u8, 0x89u8];
+    lemma_same_user_by_bytes(at, seq![0x60u8]);
+    assert(fold(at[0]) != 0x60);
+    lemma_same_user_by_bytes(bracket, seq![0x7bu8]);
+    assert(fold(bracket[0]) != 0x7b);
+    lemma_same_user_by_bytes(accented, seq![0xc3u8, 0xa9u8]);
 }
 
 /// AA-6, in values: of the accounts `@b`, one that is not known, `@A` and
@@ -728,6 +1001,20 @@ pub proof fn lemma_aa6_accounts_in_values()
         spec_held_as(seq![0x40u8, 0x61u8], seq![None::<Seq<u8>>]) is None,
         spec_some_unknown(seq![None::<Seq<u8>>]),
 {
+    reveal_with_fuel(spec_held_from, 5);
+    let at_a = Some(seq![0x40u8, 0x61u8]);
+    let at_upper_a = Some(seq![0x40u8, 0x41u8]);
+    let at_b = Some(seq![0x40u8, 0x62u8]);
+    let held = seq![at_b, None, at_upper_a, at_a];
+    let known = seq![at_b, at_upper_a, at_a];
+    lemma_one_letter_ids(0x61, 0x62);
+    lemma_one_letter_ids(0x61, 0x41);
+    lemma_one_letter_ids(0x41, 0x62);
+    lemma_one_letter_ids(0x41, 0x41);
+    lemma_one_letter_ids(0x62, 0x62);
+    lemma_one_letter_ids(0x63, 0x62);
+    lemma_one_letter_ids(0x63, 0x41);
+    lemma_one_letter_ids(0x63, 0x61);
 }
 
 /// AA-5 and AA-6. The warning before a login holds for the user it signs in:
@@ -744,6 +1031,11 @@ pub proof fn lemma_aa6_the_warning_is_about_the_user_signed_in(
         spec_same_user(typed, given) <==> spec_same_user(given, typed),
         spec_same_user(typed, given) ==> spec_held_as(typed, held) == spec_held_as(given, held),
 {
+    lemma_np1_comparison_is_an_equivalence(typed, given, typed);
+    lemma_np1_comparison_is_an_equivalence(given, typed, given);
+    if spec_same_user(typed, given) {
+        lemma_held_from_agrees(typed, given, held, 0);
+    }
 }
 
 /// AA-7, in values, under `direct`: pages of `https`, `HTTPS` and `http` are
@@ -777,6 +1069,14 @@ pub proof fn lemma_aa7_pages_in_values()
             &&& spec_login_page(NetworkPolicy::Tor, false, false, ftp) is Refuse
         }),
 {
+    let ftp = seq![0x66u8, 0x74u8, 0x70u8];
+    let file = seq![0x66u8, 0x69u8, 0x6cu8, 0x65u8];
+    lemma_scheme(seq![0x68u8, 0x74u8, 0x74u8, 0x70u8, 0x73u8]);
+    lemma_scheme(seq![0x48u8, 0x54u8, 0x54u8, 0x50u8, 0x53u8]);
+    lemma_scheme(seq![0x68u8, 0x74u8, 0x74u8, 0x70u8]);
+    lemma_scheme(ftp);
+    lemma_scheme(file);
+    lemma_scheme(Seq::<u8>::empty());
 }
 
 /// AA-8. A login page and a link agree. Take a link to the page: no Matrix
@@ -820,6 +1120,17 @@ pub proof fn lemma_aa8_a_page_opens_only_where_a_link_does(
             &&& step is AskFirst ==> permit.bypasses_proxy
         }),
 {
+    let link = LinkModel { scheme: page.scheme, matrix: false, unc_path: false };
+    lemma_la7_the_answer_is_a_function_of_the_link(link, policy, require_tor);
+    lemma_la6_confirm_agrees_with_the_route(
+        link,
+        policy,
+        require_tor,
+        Stage::Onboarding,
+        true,
+        third_party_on,
+        ipv4_only,
+    );
 }
 
 /// Whether `h` is an IP literal exactly if `address`, and this machine exactly
@@ -863,6 +1174,47 @@ pub proof fn lemma_aa9_hosts_in_values()
         host_is(seq![b'l', b'o', b'c', b'a', b'l', b'h', b'o', b's', b't', b'.', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'], false, false),
         host_is(Seq::<u8>::empty(), false, false),
 {
+    lemma_quad_from_its_bytes(seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'1'], 3, 5, 7);
+    lemma_quad_from_its_bytes(seq![b'1', b'2', b'7', b'.', b'2', b'5', b'5', b'.', b'0', b'.', b'9'], 3, 7, 9);
+    lemma_quad_from_its_bytes(seq![b'1', b'0', b'.', b'0', b'.', b'0', b'.', b'1'], 2, 4, 6);
+    lemma_quad_from_its_bytes(seq![b'1', b'2', b'8', b'.', b'0', b'.', b'0', b'.', b'1'], 3, 5, 7);
+    lemma_quad_from_its_bytes(seq![b'1', b'2', b'.', b'7', b'.', b'0', b'.', b'1'], 2, 4, 6);
+    lemma_quad_from_its_bytes(seq![b'0', b'.', b'0', b'.', b'0', b'.', b'0'], 1, 3, 5);
+    let zero = seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'0', b'1'];
+    let great = seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'2', b'5', b'6'];
+    let few = seq![b'1', b'2', b'7', b'.', b'0', b'.', b'1'];
+    let dot = seq![b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'1', b'.'];
+    // 256 is greater than 255.
+    lemma_number_value(great, 8, 11);
+    lemma_other_name(zero);
+    lemma_other_name(great);
+    lemma_other_name(few);
+    lemma_other_name(dot);
+    // IPv6 literals.
+    let v6_here = seq![b'[', b':', b':', b'1', b']'];
+    let v6_any = seq![b'[', b':', b':', b']'];
+    let v6_long = seq![b'[', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'0', b':', b'1', b']'];
+    lemma_aa9_hosts_by_their_bytes(v6_here);
+    lemma_aa9_hosts_by_their_bytes(v6_any);
+    lemma_aa9_hosts_by_their_bytes(v6_long);
+    // `localhost`.
+    let local = seq![b'l', b'o', b'c', b'a', b'l', b'h', b'o', b's', b't'];
+    let mixed = seq![b'L', b'o', b'c', b'a', b'l', b'H', b'o', b's', b't'];
+    lemma_like_localhost(local);
+    lemma_np1_trailing_dots_are_ignored(local);
+    lemma_np1_comparison_is_ascii_case_insensitive(local, localhost());
+    lemma_np1_trailing_dots_are_ignored(mixed);
+    assert(mixed.push(b'.') =~= seq![b'L', b'o', b'c', b'a', b'l', b'H', b'o', b's', b't', b'.']);
+    lemma_like_localhost(mixed.push(b'.'));
+    lemma_np1_comparison_is_ascii_case_insensitive(mixed, localhost());
+    // Names.
+    let name = seq![b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'];
+    let digits_first = seq![b'1', b'2', b'7', b'.', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'];
+    let below = seq![b'l', b'o', b'c', b'a', b'l', b'h', b'o', b's', b't', b'.', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g'];
+    lemma_other_name(name);
+    lemma_other_name(digits_first);
+    lemma_other_name(below);
+    lemma_other_name(Seq::<u8>::empty());
 }
 
 /// AA-9. The kinds of host by their bytes, for every host. A dotted quad has 7
@@ -887,6 +1239,17 @@ pub proof fn lemma_aa9_hosts_by_their_bytes(h: Seq<u8>)
             && h.last() == 0x5du8),
         spec_on_machine(h) && !spec_address(h) <==> same_host(h, localhost()),
 {
+    assert forall|a: int, b: int, c: int| #[trigger] quad_at(h, a, b, c) implies {
+        &&& 7 <= h.len() <= 15
+        &&& is_digit(h[0]) && is_digit(h.last())
+        &&& forall|i: int| 0 <= i < h.len() ==> is_digit(#[trigger] h[i]) || h[i] == 0x2eu8
+        &&& decimal_value(h.subrange(0, a)) == 127 <==> h[0] == 0x31u8 && h[1] == 0x32u8 && h[2]
+            == 0x37u8 && h[3] == 0x2eu8
+    } by {
+        lemma_quad_bytes(h, a, b, c);
+        lemma_number_value(h, 0, a);
+    }
+    lemma_like_localhost(h);
 }
 
 /// AA-9, in values. A `tor-external` account's `socks5h` endpoint: a name is
@@ -951,6 +1314,212 @@ pub proof fn lemma_aa9_hops_in_values()
             &&& spec_hop_warnings(proxy, no_port(socks5h, address), tails, true) == hop
         }),
 {
+    let socks5h = seq![0x73u8, 0x6fu8, 0x63u8, 0x6bu8, 0x73u8, 0x35u8, 0x68u8];
+    let https_upper = seq![0x48u8, 0x54u8, 0x54u8, 0x50u8, 0x53u8];
+    let http_lower = seq![0x68u8, 0x74u8, 0x74u8, 0x70u8];
+    let name = seq![0x74u8, 0x6fu8, 0x72u8, 0x2eu8, 0x6cu8, 0x61u8, 0x6eu8];
+    lemma_scheme(socks5h);
+    lemma_scheme(https_upper);
+    lemma_scheme(http_lower);
+    lemma_quad_from_its_bytes(seq![0x31u8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x31u8], 2, 4, 6);
+    lemma_quad_from_its_bytes(seq![0x31u8, 0x32u8, 0x37u8, 0x2eu8, 0x30u8, 0x2eu8, 0x30u8, 0x2eu8, 0x31u8], 3, 5, 7);
+    lemma_other_name(name);
+    lemma_aa9_hosts_in_values();
+}
+
+/// The digits of a dotted quad's number, read in the host.
+proof fn lemma_digits_of(h: Seq<u8>, start: int, end: int)
+    requires
+        0 <= start < end <= h.len(),
+        number_at(h, start, end),
+    ensures
+        end <= start + 3,
+        forall|k: int| start <= k < end ==> is_digit(#[trigger] h[k]),
+{
+    assert forall|k: int| start <= k < end implies is_digit(#[trigger] h[k]) by {
+        assert(h.subrange(start, end)[k - start] == h[k]);
+    }
+}
+
+/// The digits that begin at a place end in one place only.
+proof fn lemma_one_end(h: Seq<u8>, start: int, one: int, other: int)
+    requires
+        0 <= start,
+        number_ends(h, start, one),
+        number_ends(h, start, other),
+    ensures
+        one == other,
+{
+    lemma_digits_of(h, start, one);
+    lemma_digits_of(h, start, other);
+}
+
+/// The number that one to three digits write.
+spec fn number_value(h: Seq<u8>, start: int, end: int) -> int {
+    if end == start + 1 {
+        h[start] - 48
+    } else if end == start + 2 {
+        (h[start] - 48) * 10 + (h[start + 1] - 48)
+    } else {
+        (h[start] - 48) * 100 + (h[start + 1] - 48) * 10 + (h[start + 2] - 48)
+    }
+}
+
+/// [`number_value`] is what `decimal_value` says of the digits.
+proof fn lemma_number_value(h: Seq<u8>, start: int, end: int)
+    requires
+        0 <= start < end <= h.len(),
+        end <= start + 3,
+    ensures
+        decimal_value(h.subrange(start, end)) == number_value(h, start, end),
+{
+    reveal_with_fuel(decimal_value, 4);
+}
+
+/// The dots of a dotted quad are its bytes at `a`, `b` and `c`, and every other
+/// byte is a digit.
+proof fn lemma_quad_bytes(h: Seq<u8>, a: int, b: int, c: int)
+    requires
+        quad_at(h, a, b, c),
+    ensures
+        0 < a <= 3,
+        a + 1 < b <= a + 4,
+        b + 1 < c <= b + 4,
+        c + 1 < h.len() <= c + 4,
+        h[a] == 0x2eu8 && h[b] == 0x2eu8 && h[c] == 0x2eu8,
+        forall|k: int|
+            0 <= k < h.len() && k != a && k != b && k != c ==> is_digit(#[trigger] h[k]),
+{
+    lemma_digits_of(h, 0, a);
+    lemma_digits_of(h, a + 1, b);
+    lemma_digits_of(h, b + 1, c);
+    lemma_digits_of(h, c + 1, h.len() as int);
+}
+
+/// A dotted quad, from its bytes.
+proof fn lemma_quad_from_its_bytes(h: Seq<u8>, a: int, b: int, c: int)
+    requires
+        0 < a <= 3,
+        a + 1 < b <= a + 4,
+        b + 1 < c <= b + 4,
+        c + 1 < h.len() <= c + 4,
+        h[a] == 0x2eu8 && h[b] == 0x2eu8 && h[c] == 0x2eu8,
+        forall|k: int|
+            0 <= k < h.len() && k != a && k != b && k != c ==> is_digit(#[trigger] h[k]),
+        number_value(h, 0, a) <= 255 && (a == 1 || h[0] != 0x30u8),
+        number_value(h, a + 1, b) <= 255 && (b == a + 2 || h[a + 1] != 0x30u8),
+        number_value(h, b + 1, c) <= 255 && (c == b + 2 || h[b + 1] != 0x30u8),
+        number_value(h, c + 1, h.len() as int) <= 255 && (h.len() == c + 2 || h[c + 1] != 0x30u8),
+    ensures
+        spec_quad(h),
+        host_is(h, true, h[0] == 0x31u8 && h[1] == 0x32u8 && h[2] == 0x37u8 && h[3] == 0x2eu8),
+{
+    lemma_number_value(h, 0, a);
+    lemma_number_value(h, a + 1, b);
+    lemma_number_value(h, b + 1, c);
+    lemma_number_value(h, c + 1, h.len() as int);
+    assert(quad_at(h, a, b, c));
+    lemma_like_localhost(h);
+}
+
+/// A host that is this machine by the name `localhost` begins with an `l`.
+proof fn lemma_like_localhost(h: Seq<u8>)
+    ensures
+        same_host(h, localhost()) <==> same_folded(dotless(h), localhost()),
+        same_host(h, localhost()) ==> h.len() >= 9 && (h[0] == 0x6cu8 || h[0] == 0x4cu8),
+{
+    lemma_np1_same_host_is_an_equivalence(h, localhost(), h);
+    lemma_np1_trailing_dots_are_ignored(h);
+    lemma_np1_trailing_dots_are_ignored(localhost());
+    lemma_np1_comparison_is_ascii_case_insensitive(dotless(h), localhost());
+    if same_host(h, localhost()) {
+        assert(fold(dotless(h)[0]) == fold(localhost()[0]));
+    }
+}
+
+/// A host that is neither a dotted quad nor in brackets, and has another length
+/// than `localhost`, is a name of another machine.
+proof fn lemma_other_name(h: Seq<u8>)
+    requires
+        !spec_quad(h),
+        h.len() == 0 || h[0] != 0x5bu8 && (h[0] != 0x6cu8 && h[0] != 0x4cu8 || h.last() != 0x2eu8
+            && h.len() != 9),
+    ensures
+        host_is(h, false, false),
+{
+    lemma_like_localhost(h);
+    lemma_np1_trailing_dots_are_ignored(h);
+    lemma_np1_comparison_is_ascii_case_insensitive(dotless(h), localhost());
+}
+
+/// AA-5. One user, with the letters' cases written out.
+proof fn lemma_same_user_by_bytes(a: Seq<u8>, b: Seq<u8>)
+    ensures
+        spec_same_user(a, b) <==> a.len() == b.len() && forall|i: int|
+            0 <= i < a.len() ==> fold(#[trigger] a[i]) == fold(b[i]),
+        forall|byte: u8| #[trigger]
+            fold(byte) == if 0x41 <= byte <= 0x5a {
+                (byte + 0x20) as u8
+            } else {
+                byte
+            },
+{
+    lemma_np1_comparison_is_ascii_case_insensitive(a, b);
+}
+
+/// The first account that is a user is the same for two spellings of the user.
+proof fn lemma_held_from_agrees(
+    typed: Seq<u8>,
+    given: Seq<u8>,
+    held: Seq<Option<Seq<u8>>>,
+    from: int,
+)
+    requires
+        spec_same_user(typed, given),
+    ensures
+        spec_held_from(typed, held, from) == spec_held_from(given, held, from),
+    decreases held.len() - from,
+{
+    if 0 <= from < held.len() {
+        if held[from] is Some {
+            lemma_np1_comparison_is_an_equivalence(typed, given, held[from]->0);
+            lemma_np1_comparison_is_an_equivalence(given, typed, held[from]->0);
+        }
+        lemma_held_from_agrees(typed, given, held, from + 1);
+    }
+}
+
+/// Two one-letter user IDs are one user exactly when their letters are.
+proof fn lemma_one_letter_ids(x: u8, y: u8)
+    ensures
+        spec_same_user(seq![0x40u8, x], seq![0x40u8, y]) <==> fold(x) == fold(y),
+        fold(x) == if 0x41 <= x <= 0x5a { (x + 0x20) as u8 } else { x },
+        fold(y) == if 0x41 <= y <= 0x5a { (y + 0x20) as u8 } else { y },
+{
+    let a = seq![0x40u8, x];
+    let b = seq![0x40u8, y];
+    lemma_same_user_by_bytes(a, b);
+}
+
+/// Which schemes of the lemmas in values are `https`, and which `http`.
+proof fn lemma_scheme(scheme: Seq<u8>)
+    ensures
+        https() == seq![0x68u8, 0x74u8, 0x74u8, 0x70u8, 0x73u8],
+        http() == seq![0x68u8, 0x74u8, 0x74u8, 0x70u8],
+        same_folded(scheme, https()) <==> scheme.len() == 5 && forall|i: int|
+            0 <= i < 5 ==> fold(#[trigger] scheme[i]) == fold(https()[i]),
+        same_folded(scheme, http()) <==> scheme.len() == 4 && forall|i: int|
+            0 <= i < 4 ==> fold(#[trigger] scheme[i]) == fold(http()[i]),
+        forall|byte: u8| #[trigger]
+            fold(byte) == if 0x41 <= byte <= 0x5a {
+                (byte + 0x20) as u8
+            } else {
+                byte
+            },
+{
+    lemma_np1_words_are_their_ascii_bytes();
+    lemma_np1_comparison_is_ascii_case_insensitive(scheme, https());
+    lemma_np1_comparison_is_ascii_case_insensitive(scheme, http());
 }
 
 } // verus!
