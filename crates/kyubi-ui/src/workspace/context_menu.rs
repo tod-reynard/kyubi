@@ -27,9 +27,10 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::{NodeView, Region, Visibility};
-use kyubi_matrix::account::rows::{RowContent, RowKey};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey};
 
 use self::actions::{At, Subject};
+use super::membership::actions as membership;
 use super::navigator::tab_key;
 use super::{PanelKind, Workspace, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
@@ -483,6 +484,8 @@ impl Workspace {
                 if tab.parse::<u64>().is_ok() {
                     items.module("browse", "Browse space", BROWSE_SPACE, window, cx);
                     Self::settings_items(&mut items, true);
+                    items.line();
+                    items.on_chosen("leave", "Leave space", membership::LeaveSpace);
                 }
                 "Space"
             }
@@ -507,6 +510,18 @@ impl Workspace {
             }
         };
         (label, items.all)
+    }
+
+    /// The IDs of the entries `subject`'s menu would have.
+    #[cfg(test)]
+    pub(super) fn menu_entries(
+        &self,
+        subject: &Subject,
+        window: &Window,
+        cx: &App,
+    ) -> Vec<&'static str> {
+        let (_, items) = self.menu_items(subject, window, cx);
+        items.into_iter().map(|item| item.id).collect()
     }
 
     /// The entries of a message: those of its row buttons, and the rest of
@@ -560,11 +575,7 @@ impl Workspace {
     }
 
     /// The entries of a room of the navigator, or of a subspace. Whether it
-    /// is a subspace.
-    ///
-    /// The settings of one room are to be opened from here (D161): an entry
-    /// after a line, once settings have a scope for a room that a panel can
-    /// show (TODO.md, "Settings for one room from its menu").
+    /// is a subspace. An invitation has no settings of its own yet.
     fn room_items(&self, items: &mut Items, entry: u64, under: Option<u64>) -> bool {
         let account = self.nav.account;
         let key = |room| self.interned_context(account, room);
@@ -579,13 +590,19 @@ impl Workspace {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
             Self::settings_items(items, false);
+            items.line();
+            items.on_chosen("leave", "Leave space", membership::Leave);
             return true;
         }
         items.on_chosen("open", "Open", navigator::Open);
         items.on_chosen("open_tab", "Open in new tab", navigator::OpenTab);
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
-        Self::settings_items(items, false);
+        if !self.not_joined_yet(account, row.room) {
+            Self::settings_items(items, false);
+        }
+        items.line();
+        self.membership_items(items, account, row.room);
         false
     }
 
@@ -601,6 +618,32 @@ impl Workspace {
         items.line();
         items.on_chosen("settings", open, room::OpenSettings { space: tab });
         items.on_chosen("reset_settings", reset, room::ResetSettings { space: tab });
+    }
+
+    /// What the account can do about its membership of `room`, as the core
+    /// offers it (D280).
+    fn membership_items(&self, items: &mut Items, account: usize, room: RoomKey) {
+        let offered = self.offers_for(account, room);
+        if offered.accept {
+            items.on_chosen("accept", "Accept invitation", membership::AcceptInvitation);
+        }
+        if offered.decline {
+            items.on_chosen(
+                "decline",
+                "Decline invitation",
+                membership::DeclineInvitation,
+            );
+        }
+        if offered.withdraw {
+            items.on_chosen(
+                "withdraw",
+                "Withdraw request to join",
+                membership::WithdrawRequest,
+            );
+        }
+        if offered.leave {
+            items.on_chosen("leave", "Leave room", membership::Leave);
+        }
     }
 
     /// The entries of the account at `account` on the rail, from 1.
@@ -698,6 +741,10 @@ impl Workspace {
         if let Some(side) = dock {
             items.line();
             self.dock_items(items, side);
+        }
+        if let PanelKind::Timeline(account, room) = kind {
+            items.line();
+            self.membership_items(items, account, room);
         }
     }
 

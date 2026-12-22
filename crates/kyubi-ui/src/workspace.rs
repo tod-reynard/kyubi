@@ -97,9 +97,12 @@ mod id_words;
 mod identity;
 mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
+mod membership;
+pub use membership::actions as membership_actions;
+pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
 mod invite_tests;
-mod key_tip;
+pub(crate) mod key_tip;
 mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
@@ -107,6 +110,9 @@ mod layouts_tests;
 mod link_opener;
 mod log_view;
 mod members;
+#[cfg(test)]
+mod membership_tests;
+mod membership_view;
 #[cfg(test)]
 mod mouse_tests;
 mod nav_keys;
@@ -159,6 +165,7 @@ mod source;
 mod space_browser;
 mod space_edit;
 mod status;
+pub(crate) mod switcher;
 mod text_dialog;
 mod text_select;
 mod thread_rows;
@@ -345,6 +352,9 @@ pub struct Workspace {
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
+    /// What had the focus when the palette opened, which has it again once
+    /// the palette closes.
+    palette_back: Option<FocusHandle>,
     /// The open context menu (D161).
     menu: Option<Entity<context_menu::ContextMenu>>,
     which_key: Entity<WhichKey>,
@@ -442,6 +452,8 @@ pub struct Workspace {
     /// The invite dialogs of timeline panels and the failed invites
     /// (`invites.rs`).
     invites: invites::InvitesUi,
+    /// Invitations, and rooms being joined or left (`membership.rs`).
+    membership: membership::MembershipUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
     /// The message texts open for selecting by key (`text_dialog.rs`).
@@ -539,6 +551,7 @@ impl Workspace {
             notice: None,
             revision: 0,
             palette: None,
+            palette_back: None,
             menu: None,
             which_key,
             accounts: Vec::new(),
@@ -585,6 +598,7 @@ impl Workspace {
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
             invites: invites::InvitesUi::default(),
+            membership: membership::MembershipUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
             text_dialogs: text_dialog::TextDialogs::default(),
             review_dialogs: attachment_review::ReviewDialogs::default(),
@@ -799,6 +813,7 @@ impl Workspace {
             + self.verification.pending()
             + self.members.pending()
             + self.invites.pending()
+            + self.membership.pending()
             + self.manager.pending
             + self.removal.pending
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
@@ -1381,10 +1396,20 @@ impl Workspace {
         }
     }
 
-    /// Focuses the focused timeline panel's composer.
+    /// Focuses the focused timeline panel's composer, which a panel opened
+    /// since the last frame does not have yet.
     fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
+        // The page of an invitation has no composer to write in.
+        if let PanelKind::Timeline(account, room) = self.panel_kind(panel)
+            && self.not_joined_yet(account, room)
+        {
+            return;
+        }
         self.activate_sidebar(panel.raw(), false);
+        if !self.composers.contains_key(&panel.raw()) {
+            self.reconcile_composers(window, cx);
+        }
         if let Some(composer) = self.composers.get(&panel.raw()) {
             let handle = composer.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
@@ -1631,6 +1656,7 @@ impl Workspace {
         self.keep_pinned(&live);
         self.keep_reports(&live);
         self.keep_invites(&live);
+        self.keep_membership(&live, cx);
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
@@ -1771,6 +1797,7 @@ impl Workspace {
         all.extend(self.pins.panel_keys());
         all.extend(self.reports.panel_keys());
         all.extend(self.invites.panel_keys());
+        all.extend(self.membership.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
         all.extend(self.review_dialogs.panel_keys());
@@ -1821,6 +1848,7 @@ impl Workspace {
             || self.text_dialogs.is_open(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
+            || self.membership.question(panel).is_some()
     }
 
     /// Runs one core edit, as [`Self::edited`] does.
@@ -2006,19 +2034,28 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.palette.is_some() {
-            return;
+        if let Some(open) = self.palette.as_ref().map(|p| p.read(cx).listing()) {
+            // The switcher's key closes it, and each of the two changes to
+            // the other (D370).
+            if open == listing && listing != Listing::Places {
+                return;
+            }
+            self.close_palette(window, cx);
+            if open == listing {
+                return;
+            }
         }
         self.menu = None;
         let workspace = cx.entity().downgrade();
+        self.palette_back = window.focused(cx);
         let offer = self.palette_offer(query, listing, cx);
-        let palette = cx.new(|cx| Palette::new(workspace, &offer, window, cx));
+        let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
         cx.notify();
     }
 
-    /// Closes the palette and gives focus back to the core's focused panel.
+    /// Closes the palette and gives focus back to where it was.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.picking = None;
         self.close_palette_to_run(window, cx);
@@ -2028,7 +2065,17 @@ impl Workspace {
     /// finds the message a reaction was picked for.
     pub(crate) fn close_palette_to_run(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.palette = None;
+        let back = self.palette_back.take();
         self.sync_focus(window, cx);
+        // The composer or another field the palette was opened from has the
+        // keys again, so that what is typed next is no bare key (B310); only
+        // in the focused panel, since the focus may have moved on.
+        let panel = self.layout.focused_panel();
+        if let (Some(back), Some(own)) = (back, self.focus_handles.get(&panel.raw()))
+            && own.contains(&back, window)
+        {
+            window.focus(&back, cx);
+        }
         cx.notify();
     }
 
@@ -2176,6 +2223,7 @@ impl Workspace {
                     sort: browsed.map_or("recent", |m| nav_style::sort_name(m.navigator.sort)),
                     rows: browsed.map_or("compact", |m| nav_style::rows_name(m.navigator.rows)),
                     create: self.create_snap(cx),
+                    leaving: self.leaving_snap(panel.raw()),
                     entries: self
                         .nav_rows()
                         .into_iter()
@@ -2277,6 +2325,8 @@ impl Workspace {
                     attachment: self.review_snap(panel.raw(), cx).map(Box::new),
                     invite: self.invite_snap(panel.raw(), cx),
                     failed_invites: self.failed_invites_snap(account, room),
+                    invitation: self.invitation_snap(account, room).map(Box::new),
+                    leaving: self.leaving_snap(panel.raw()).map(Box::new),
                     members: self.sidebar_model(panel, cx).map(Box::new),
                 })
             }
@@ -2485,6 +2535,11 @@ impl Workspace {
             let kind = self.panel_kind(panel);
             let view = self.panel_view_name(panel);
             let key_context = match kind {
+                // Before a room is left, its question alone takes keys.
+                _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
+                PanelKind::Timeline(account, room) if self.not_joined_yet(account, room) => {
+                    "Invitation"
+                }
                 PanelKind::View(ViewKind::AccountManager) if self.removing(panel.raw()) => {
                     "AccountManager removing"
                 }
@@ -3061,11 +3116,11 @@ impl Render for Workspace {
                 |text| Text::from(text.to_string()),
             );
         Self::drag_root(div().id("workspace"), cx)
-            .capture_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| {
-                this.held_keys.borrow_mut().released();
+            .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
+                this.held_keys.borrow_mut().released(&event.keystroke);
             }))
             .on_modifiers_changed(cx.listener(|this, _: &gpui::ModifiersChangedEvent, _, _| {
-                this.held_keys.borrow_mut().forget();
+                this.held_keys.borrow_mut().modifiers_changed();
             }))
             // A text field copies past `crate::clipboard`, so what is
             // withheld stops here (D156). With no focus an action misses
@@ -3591,6 +3646,9 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
+            .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
+                this.open_palette_with(None, Listing::Places, w, cx);
+            }))
             .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
             .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
                 this.zoom_by(ZoomStep::In, w, cx);
@@ -3935,6 +3993,7 @@ impl Render for Workspace {
                     this.leave_sidebar(w, cx);
                 }),
             )
+            .map(|d| membership::on_actions(d, cx))
             .on_action(cx.listener(|this, _: &invites::actions::Open, w, cx| {
                 this.open_invite(w, cx);
             }))
@@ -4381,6 +4440,7 @@ impl Workspace {
             }
             event => Some(event),
         };
+        let place = this.nav_place();
         if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
             let acct = account.acct.to_string();
             this.features
@@ -4397,6 +4457,7 @@ impl Workspace {
                 kyubi_matrix::account::actor::AccountEvent::State(AccountState::Syncing)
             );
             let heard = announcer::added_rows(&event, &account.timelines);
+            let rooms = matches!(event, kyubi_matrix::account::actor::AccountEvent::Rooms(_));
             // What a gate reads changed, so what the rows show
             // may have too.
             let gates = matches!(
@@ -4421,8 +4482,15 @@ impl Workspace {
             for (account, room) in this.features.take_rebuilt() {
                 this.lists.rebuilt(account, room);
             }
+            if index == this.nav.account {
+                this.note_strayed(place);
+            }
             this.settle_reveal(cx);
             this.settle_arrival(cx);
+            this.settle_joined(index, cx);
+            if rooms {
+                this.read_invitations_again(index, cx);
+            }
             // What failed while the account was away may load now.
             if synced {
                 this.avatars.ask_again(Some(index));

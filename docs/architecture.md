@@ -5826,6 +5826,52 @@ and is the set gpui-component's own widgets ask for by name. Its licence
 (ISC, and MIT for the drawings that come from Feather) is compatible
 with the GPL.
 
+### D212. Noto Color Emoji and Blobmoji2 are bundled too, in COLRv0 (accepted)
+
+The owner asked on 2026-12-22 which other freely licensed sets have the
+newest emoji, compared Noto and Blobmoji2 in COLRv0 beside their
+originals and Twemoji, and chose to add both: "noto" with its gradients
+flattened with care, and Blobmoji2 as its project publishes it. This
+adds to D133's setting and faces; the rest of D133 and D211 stands.
+
+- **The setting.** `appearance.emoji` also takes `noto` and `blobmoji`.
+  Each draws every emoji cluster, flags too, in its bundled face, and as
+  `system` where bundled colour faces are not drawn, exactly as
+  `twemoji` and `openmoji` do. Under `system`, a flag the platform's
+  face lacks is still drawn in Twemoji. The default stays `system`.
+- **Noto** is built by `scripts/build-noto-font.sh` from Google's
+  drawings. They are shaded with gradients, which COLRv0 lacks, so each
+  gradient becomes one colour: its mean over the part of the shape that
+  shows it. The middle of the gradient, the simpler choice, gives
+  colours the drawing never shows (grey eyes on `U+1FAEA`). So does the
+  mean where a gradient joins very different colours (a khaki face on
+  `U+1F628`, which goes from blue to yellow), so such a shape is cut
+  into two to four bands, each in its own mean, if it covers a tenth of
+  the drawing or more. COLRv0 also holds at most 65,535 layers in a
+  font, and the drawings have 110,166 shapes before any is cut. Shapes
+  whose colours differ by at most 8 of 255 share a colour, and shapes of
+  one colour are joined where nothing between them touches the one that
+  moves, which leaves 61,964 layers with every drawing kept.
+- **Blobmoji2** is the project's own COLRv0 font, its drawings
+  unchanged. Its flags of the United States and India lack the stars and
+  the wheel, as published.
+- **Their names.** Both fonts call themselves "Noto Color Emoji", which
+  is also the system's face on Linux, so the bundled files are renamed
+  to "Kyubi Noto Emoji" and "Blobmoji2". Both are under OFL-1.1 and
+  reserve no font name.
+- **The newest emoji.** `unicode-properties` is held at Unicode 16 by
+  gpui (D137), so the 16 characters new in Emoji 17.0 and 18.0 were read
+  as text and drawn in no emoji face, whatever the setting. The shell
+  adds them (`kyubi_ui::emoji::NEWER`). Twemoji and OpenMoji have those
+  of 17.0 only. The list goes when gpui lets the crate move on.
+- **Both are fitted as D211 fits Twemoji**: the spacing, the private
+  code points of the three flags spelled in tags, and the test that no
+  emoji is cut in a reaction.
+
+Reason: the owner's choice, made from pictures at the sizes kyubi draws.
+COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
+neither on Windows.
+
 ### D220. Features that wait land in one CI run (accepted)
 
 On 2026-12-22 about ten finished branches waited, landings went one at a
@@ -5919,3 +5965,154 @@ build depends on.
 Rejected: optimizing every dependency. The slowest test ran 3.7 times
 faster instead of 2.6, but a build without a cache took 19 minutes
 instead of 7 on the same machine, with other tests running beside it.
+
+### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
+
+Until 2026-12-22 the window listed an invitation as a room like any
+other, opened an empty timeline for it, and had no way to answer it. A
+room could not be left at all, only a space, from its browser.
+
+- **One rule in the core.** What an account may do about its membership
+  of a room, and what each ask leads to, is `kyubi_core::membership`
+  ([verification.md §95](verification.md#95-joining-and-leaving-a-room)).
+  There are four asks: accept an invitation, decline one, leave a joined
+  room, and withdraw a request to join. An ask that does not fit the
+  account's membership at the moment it is carried out is refused, so a
+  button drawn before a sync came in cannot join or leave the wrong way
+  round.
+- **An invited room's panel is its invitation.** It shows the room's
+  avatar, name, address and topic, who invited the account and their
+  reason, the account it is for in bold, and buttons that accept and
+  decline. No timeline is opened and there is no composer until the
+  account has joined, and then the same panel shows the timeline. The
+  avatar keeps to the media rules ([D190](#decision-records), EG-24):
+  unless the user lets every picture load, the picture of a stranger's
+  invitation is not fetched, and a letter stands in its place.
+- **Accepting goes through the account's own join**
+  (`kyubi_matrix::account::membership::join`, which `Command::Join`
+  calls too), which takes the history bundle the inviter shared (D46)
+  and marks a direct chat. It is done by the invited account alone and
+  never retried as another.
+- **An ask ends.** The SDK repeats a join or a leave for up to 15
+  minutes while a homeserver answers with a fault of its own. Kyubi
+  gives up after two minutes and says that it does not know what came of
+  it, so a server that recovers does not act on an ask long given up.
+- **An answer goes to the invitation the user chose.** The navigator's
+  selection is a place in its list. When another entry has moved there
+  since the user chose, accepting, declining and withdrawing are refused
+  once and say so. Leaving asks first, by the room's name.
+- **Declining asks nothing** (**proposed**): it is one click or key, as
+  in other clients. Being invited again undoes it.
+- **Leaving a room asks first**, always, and says what is lost: a room
+  that only takes invited people cannot be entered again without a new
+  invitation, and a room whose last owner leaves has none. A space's
+  "Leave" opens its browser's leave question, which lists its rooms.
+- **Invitations to spaces are listed too** (RL-24). A space the account
+  has not joined is a row on the Rooms tab, since it has no tab of its
+  own and no list was showing it.
+- **Leaving closes the room's panels** in that account (**proposed**),
+  as nothing in them can be used. They stay in the list of closed
+  panels.
+
+Whether an invitation raises a notification is
+[Q580](open-questions.md#for-the-user).
+
+Reason: the four asks differ in one word and in what they undo, which is
+where a wrong branch would send something that cannot be taken back; so
+the branch is a verified function and the buttons only name an ask.
+
+### D281. Kyubi leaves exactly the room it was asked to leave (accepted)
+
+matrix-sdk 0.20.1's `Room::leave` also leaves every earlier version of
+the room the account is in. It finds them by following `predecessor` in
+`m.room.create`, and checks nothing: not that the other room has a
+tombstone pointing back, nor that the chain ends. The creator of a room
+writes that field, so one leave can end memberships the user was not
+asked about, or never end (B220).
+
+- **Kyubi calls the SDK's `leave` only for a room whose create event it
+  holds and that names no predecessor.** For any other room it sends the
+  one `/leave` request itself, and the next sync brings the new
+  membership. The core chooses between the two and gives a permit that
+  names the room (JL-4).
+- Leaving a space with its rooms goes through the same step, room by
+  room, instead of the SDK's `LeaveSpaceHandle::leave`.
+- An upgraded room's earlier version stays joined when the newer one is
+  left, and is left on its own from its own row.
+
+Reason: a request that ends a membership may name only the room the user
+saw in the question. Reported upstream: not yet; `TODO.md` has the item.
+
+### D370. The quick switcher: `secondary-k` goes to any room, space, panel or view by name (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the parts of the design that are not
+built, the quick switcher among them (D119 gave it `secondary-k`, D112
+its place as an overlay). The choices below are the building agent's,
+made so that they can be changed after the owner has used it.
+
+- **What it lists** (**proposed**). Every room and top-level space of
+  every account the window shows, a room of two accounts once under each
+  (D38), then the open panels that are not a room's timeline (a thread,
+  a member list, a settings editor), then the views no panel shows. The
+  rooms and the views are the new-tab panel's (D112), from one source
+  and in one order: it takes the whole order and leaves out the spaces
+  and the open panels, which can be gone to and not opened in a tab's
+  place. A room or a space an account is invited to is listed as a room,
+  marked "Invited" and ordered with what is unread; going there shows
+  the invitation (D280).
+- **Its order is the core's** (**proposed**; component 104 in
+  [verification.md](verification.md)). With nothing typed: the five
+  places focused last in this window besides the one the focus is in,
+  the latest first, so that `secondary-k` `enter` goes back and forth
+  between two rooms; then rooms with a mention; then rooms with
+  something unread; then the rest as given; and last the room the focus
+  is in, which from the navigator is the room in view. The places
+  focused last are read from the layout's jump list, which is kept for
+  the session only, so nothing new is stored. After a jump back that
+  list still ends with the room jumped back from, so the order is the
+  list's and not always the order of leaving; a room opened then drops
+  the ones ahead of it. With something typed, the places whose *name*
+  has the query stand before those found by other words (the account's
+  label and the room's alias), each part by the core's `rank` score
+  (KT-11), and equal scores in the order above.
+- **`#` and `@` narrow it** (**proposed**). A query that starts with `#`
+  lists only rooms that are not direct messages, and one that starts
+  with `@` only direct messages, as Discord has it; what follows is the
+  query. A room's whole alias, without its `#`, is among its words, so
+  an alias typed as it is written finds its room.
+- **`enter` goes there, as a click in the navigator does** (D99, D200).
+  An open room is focused where it is. Any other opens as the
+  navigator's preview, in the most recently focused group of the centre,
+  so that going from room to room by name leaves no row of tabs behind;
+  the keyboard is then in the room's composer. This replaces the older
+  proposal by which each open made a tab. `shift-enter` opens a tab that
+  is kept, as it does in the navigator, `secondary-enter` a new group to
+  the right, as in VS Code's quick open, and `secondary-shift-enter` one
+  below. A click takes the same modifiers. A space is shown in the
+  navigator, which takes the focus; a panel is focused; a view opens.
+- **It opens from the navigator, not from the focused panel.** The core
+  has no kind of open for "the focused group if it is in the centre"
+  ([Q333](open-questions.md#for-the-user) (b)), and needs none: opened
+  as the navigator's, a room lands where a room clicked there would, the
+  navigator's target link included.
+- **In every preset,** in text too: `secondary-k`, and `space space` in
+  the vim-like one. Pressed again it closes. From the command palette it
+  changes to the switcher, and `palette::Open` changes back.
+  `navigator::FindRoom` loses its chord and stays in the palette. For
+  the mouse the field in the window bar has two halves: "Go to a room"
+  opens the switcher and "Run a command" the palette.
+- **The list is a picture of the moment it opened** (**proposed**). A
+  room, a space or an account that is gone by the time it is chosen is
+  refused, and no account is asked for it. The new-tab panel ranks anew
+  with each frame, so a mention that arrives moves its rows.
+- **Closing it gives the keys back** to the composer or field it was
+  opened from, as closing the palette does (B310). `enter` held down
+  goes there once and does nothing in the room it reaches.
+- **One account acts.** Listing and typing read what the accounts
+  already hold and ask no server anything; opening a room asks that
+  room's account alone (D11). Entries name rooms by position and by
+  name, never by a Matrix identifier.
+
+Reason: finding a room by name is the fastest way to it for both of
+D200's readers, whichever account it is on. The navigator's filter only
+finds rooms of one tab of one account.

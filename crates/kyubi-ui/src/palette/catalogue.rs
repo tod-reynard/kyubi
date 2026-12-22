@@ -71,6 +71,8 @@ pub(super) const LAYOUT: &str = "Layout";
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
 const IN_MEMBERS: &str = "Members";
+/// Where a room the account is not in is shown or selected.
+const NOT_JOINED: &str = "Invitation || Navigator";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_LOG: &str = "LogViewer";
@@ -129,7 +131,13 @@ const fn each(
 /// The actions the palette offers, once each.
 pub(crate) const ROWS: &[Row] = &[
     // What a newcomer looks for.
-    one(GO, ANYWHERE, "navigator::FindRoom", "Find a room"),
+    found_by(
+        GO,
+        ANYWHERE,
+        "switcher::Open",
+        "Go to a room, a space or a view",
+        "find open switch quick switcher jump chat person",
+    ),
     found_by(
         APP,
         ANYWHERE,
@@ -187,6 +195,12 @@ pub(crate) const ROWS: &[Row] = &[
     each(GO, ANYWHERE, "navigator::ShowNthSpace", show_spaces),
     each(GO, ANYWHERE, "navigator::ShowDirect", show_direct),
     each(GO, ANYWHERE, "navigator::ShowOutside", show_outside),
+    one(
+        GO,
+        ANYWHERE,
+        "navigator::FindRoom",
+        "Find a room in the navigator",
+    ),
     one(
         GO,
         ANYWHERE,
@@ -303,6 +317,33 @@ pub(crate) const ROWS: &[Row] = &[
         "invite::Open",
         "Invite someone to this room",
     ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::AcceptInvitation",
+        "Accept the invitation",
+        "join room",
+    ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::DeclineInvitation",
+        "Decline the invitation",
+        "reject refuse room",
+    ),
+    one(
+        ROOM,
+        NOT_JOINED,
+        "room::WithdrawRequest",
+        "Withdraw the request to join",
+    ),
+    found_by(
+        ROOM,
+        "Timeline || Navigator",
+        "room::Leave",
+        "Leave the room",
+        "part exit quit space",
+    ),
     each(ROOM, IN_TIMELINE, "invite::RetryWithHistory", retry_invite),
     each(ROOM, ANYWHERE, "room::OpenSettings", open_own_settings),
     each(ROOM, ANYWHERE, "room::ResetSettings", reset_own_settings),
@@ -406,6 +447,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NAVIGATOR,
         "navigator::ToggleFold",
         "Fold or unfold the selected space",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "room::LeaveSpace",
+        "Leave the space the navigator shows",
     ),
     one(
         NAVIGATOR,

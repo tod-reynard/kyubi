@@ -21,6 +21,7 @@ use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use super::Workspace;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
+use super::switcher::Places;
 use super::zoom::held_by;
 use crate::accounts::Text;
 use crate::actions::{self, RegionArg, Towards, appearance};
@@ -86,6 +87,11 @@ impl Workspace {
             mode: self.mode,
             query: query.map(str::to_owned),
             listing,
+            places: if listing == Listing::Places {
+                self.places()
+            } else {
+                Places::default()
+            },
             accounts,
             browsed: self.nav.account + 1,
             account_known: known.is_some(),
@@ -216,6 +222,12 @@ impl Workspace {
             self.selected_member(panel.raw()).is_some(),
             &["members::OpenChat", "members::RequestVerification"],
         );
+        let offered = self.membership_offers();
+        needs(offered.accept, &["room::AcceptInvitation"]);
+        needs(offered.decline, &["room::DeclineInvitation"]);
+        needs(offered.withdraw, &["room::WithdrawRequest"]);
+        needs(offered.leave, &["room::Leave"]);
+        needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
         needs(self.pins_offered(), &["timeline::ShowPinned"]);
         needs(
             self.pins_listed(),

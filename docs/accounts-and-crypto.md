@@ -152,8 +152,11 @@ the state key and the registry at startup as the core's
 `state_key_action` answers (ST-8). A registry whose key is gone is
 renamed to `accounts.enc.set-aside-<n>` untouched and a fresh one is
 started; a registry that does not open under its own key stops startup
-instead of being replaced. Every password login records its account once
-the session is stored, labelled "Account N" with N from
+instead of being replaced. In a run whose secrets go to the harness's
+fixture store, a registry with no key in that store stops startup as
+well, before anything in the root is created or moved: its key may be in
+the OS keyring (ST-18, 2026-12-22). Every password login records its
+account once the session is stored, labelled "Account N" with N from
 `next_account_label` (ST-6), ordered by `next_order` (ST-7), and in the
 profile of the window it was added from (D37). One lock serializes the
 writes. `profile` was added without a version bump: a registry written
@@ -825,7 +828,9 @@ order the core returns.
   it fails with `Incompatible`, and removing the account closes it
   ([Removing an account](#removing-an-account)).
 - Invites carry the invited account's marker in bold, because accepting
-  an invite as the wrong account is hard to undo.
+  an invite as the wrong account is hard to undo. Since 2026-12-22 the
+  invitation's page names the account that way beside its buttons
+  ([D280](architecture.md#decision-records)).
 
 ### A room joined by two local accounts
 
@@ -1014,9 +1019,10 @@ automatic effect in another.
   through `ReceiptWatch::step` (SA-13) after every change of focus,
   rows, window activation or draft.
 - Joining, leaving, muting or favouriting a room, and accepting an
-  invite, act on one account. "Leave with all my accounts" exists only
-  as an explicit action. It runs the leaves one after another, separated
-  by random delays that `kyubi-core` computes
+  invite, act on one account: the panel's, or the one the navigator
+  browses ([D280](architecture.md#decision-records)). "Leave with all my
+  accounts" exists only as an explicit action. It runs the leaves one
+  after another, separated by random delays that `kyubi-core` computes
   ([Timing linkage](#timing-linkage-d11)).
 - Settings at account, space and room scope belong to one `acct-id`. A
   shared room has one room table per account

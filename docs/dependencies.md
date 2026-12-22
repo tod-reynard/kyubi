@@ -413,16 +413,19 @@ licence as long as it is not sold by itself.
 | Source Sans 3 | regular, italic, semibold, semibold italic, bold | Adobe, with the Reserved Font Name "Source" |
 | Source Code Pro | regular, semibold (release `2.042R-u/1.062R-i/1.026R-vf`) | Adobe, with the Reserved Font Name "Source" |
 
-The two emoji faces `appearance.emoji` chooses from
-([D133](architecture.md#decision-records)), added 2026-12-21, are
-compiled in and registered the same way. Their licences ask that their
-authors be named, which `REUSE.toml` and this table do, and an "About"
-view will when kyubi has one.
+The four emoji faces `appearance.emoji` chooses from
+([D133, D212](architecture.md#decision-records)), the first two added
+2026-12-21 and the others 2026-12-22, are compiled in and registered the
+same way. Their licences ask that their authors be named, which
+`REUSE.toml` and this table do, and an "About" view will when kyubi has
+one.
 
 | Face | File | Version and source | Licence | Size | Holder |
 |---|---|---|---|---|---|
 | Twemoji | `Twemoji.ttf` | Twemoji v17.0.3 (Emoji 17.0) SVGs from [jdecked/twemoji](https://github.com/jdecked/twemoji), built as a COLRv0 font by `scripts/build-twemoji-font.sh` with nanoemoji 0.16.0, since no current font build exists, with `U+FE0F` mapped to an empty glyph, then fitted by `scripts/fit-emoji-font.py --em 1120 --advance 1540` (D211): glyphs spaced as an emoji face spaces them, and the flags of England, Scotland and Wales mapped to private code points too; SHA-256 `66673acd63c67d3d46d99d54f3bbb855e8d6b48337c0a37f25a536c661db0817` | [CC-BY-4.0](../LICENSES/CC-BY-4.0.txt), which the FSF lists as compatible with every version of the GPL | 1.79 MB | Twitter, Inc and other contributors (2014 to 2021); Jason Sofonia, Justine De Caires and other contributors (since 2022) |
 | OpenMoji | `OpenMoji.ttf` | OpenMoji 17.0.0's `OpenMoji-color-glyf_colr_0.ttf` from [hfg-gmuend/openmoji](https://github.com/hfg-gmuend/openmoji) (tag `17.0.0`; SHA-256 `8376fee074649ece235faba0d157d851f3d93632f0540ad1165feba1aba9ba37`), its name table changed by `scripts/rename-openmoji-font.py` to family "OpenMoji", style "Regular", without the weight-width-slope family "OpenMoji Color" (names 21 and 22) by which DirectWrite finds the released face (B93), then fitted by `scripts/fit-emoji-font.py` (D211): 1,008 ligatures added for the sequences spelled without `U+FE0F`, and the same three flags mapped; its drawings and widths unchanged. SHA-256 `f775070462aaed8fbe8f4d125140cb91ad9d8db3cad1112ba3cf5ba8536358c7` | [CC-BY-SA-4.0](../LICENSES/CC-BY-SA-4.0.txt), which may be used one way in GPLv3 work ([Creative Commons, 2015](https://wiki.creativecommons.org/wiki/ShareAlike_compatibility:_GPLv3)); kyubi is GPL-3.0-or-later | 2.69 MB | HfG Schwäbisch Gmünd and the OpenMoji contributors |
+| Noto | `KyubiNotoEmoji.ttf` | Noto Emoji's SVGs (Emoji 18.0) from [googlefonts/noto-emoji](https://github.com/googlefonts/noto-emoji) at `3f09871a`, `2D/svg` and `third_party/region-flags/waved-svg`, built by `scripts/build-noto-font.sh`: gradients and layers reduced to what COLRv0 holds by `scripts/flatten-noto-emoji.py`, the font made with nanoemoji 0.16.0, named by `scripts/name-emoji-font.py` and fitted as Twemoji is (D212); SHA-256 `5d8c4d8e0590970060b7356572b6cc7fa40fffecd2101450b93bc00ff189ea53` | [OFL-1.1](../LICENSES/OFL-1.1.txt) for its fonts, no reserved font name; its images are Apache-2.0 and its flags in the public domain or otherwise exempt (the project's `README.md`, read 2026-12-22) | 4.45 MB | Google Inc. and the Noto Emoji contributors |
+| Blobmoji2 | `Blobmoji2.ttf` | `fonts/Noto-COLRv0.ttf` (Emoji 18.0) of [DavidBerdik/blobmoji2](https://github.com/DavidBerdik/blobmoji2) at `9b35516a`, 2026-12-04 (SHA-256 `4436d2b4996777e62da490d5e3617f89bf08905b500db8e7cc799afbb661dbf7`), its drawings unchanged, named and fitted by `scripts/build-blobmoji-font.sh` in the same way (D212); SHA-256 `b439abf45f62426125674f833d9fda69940cdcb5034193e61210729c0967ac14` | [OFL-1.1](../LICENSES/OFL-1.1.txt), no reserved font name | 3.68 MB | Google Inc. and the Noto Emoji contributors; David Berdik and the Blobmoji2 contributors |
 
 ### Bundled icons
 

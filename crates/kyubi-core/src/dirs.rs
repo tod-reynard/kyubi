@@ -13,9 +13,17 @@
 //!
 //! Once the endpoint runs, every request that would show something in clear
 //! (a snapshot's text, a named log field, the window's pixels, the operating
-//! system's accessibility tree) asks [`may_reveal`] with the accounts the
+//! system's accessibility tree, the status line's text) asks [`may_reveal`] with the accounts the
 //! session holds at that moment. Only a fixture session is answered with a
 //! [`RevealPermit`], which the endpoint's converters take (AG-5 to AG-8).
+use crate::network::{UrlModel, UrlParts, is_on_harness};
+#[cfg(verus_only)]
+use crate::network::{
+    dotless, harness_model, http, https, lemma_np1_comparison_is_ascii_case_insensitive,
+    lemma_np1_same_server_compares_scheme_host_and_port, lemma_np1_trailing_dots_are_ignored,
+    lemma_np1_words_are_their_ascii_bytes, lemma_on_harness, on_harness, same_folded, same_server,
+    spec_homeserver_accepted, spec_port,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -40,23 +48,30 @@ pub closed spec fn spec_choose_root(build: BuildKind, flag: bool, env: bool) -> 
     RootChoice { source, portable_indicator: !(source is PlatformDefaults) }
 }
 
-/// A list of homeserver names as plain sequences of characters, the form the
-/// gate compares them in.
-pub closed spec fn names(list: Seq<String>) -> Seq<Seq<char>> {
-    list.map_values(|name: String| name@)
+/// AG-1. Whether an account's homeserver is on the harness allowlist: NP-1's
+/// comparison of a homeserver with the harness homeservers, by scheme, host
+/// and port, and never a homeserver whose URL could not be split.
+pub closed spec fn listed(allowlist: Seq<UrlModel>, homeserver: Option<UrlModel>) -> bool {
+    homeserver matches Some(url) && on_harness(url, allowlist)
 }
 
-/// Whether `homeserver` is one of the names on `allowlist`, compared as
-/// strings.
-pub closed spec fn listed(allowlist: Seq<String>, homeserver: String) -> bool {
-    exists|j: int| 0 <= j < allowlist.len() && (#[trigger] allowlist[j])@ == homeserver@
+/// The accounts' homeservers as the gate sees them: each split as a URL, or
+/// `None` where its text is no URL with a host.
+pub open spec fn servers_of(list: Seq<Option<UrlParts>>) -> Seq<Option<UrlModel>> {
+    list.map_values(
+        |server: Option<UrlParts>|
+            match server {
+                Some(url) => Some(url@),
+                None => None,
+            },
+    )
 }
 
 /// The harness file's homeserver allowlist as the gate sees it: `None` when
 /// the root holds no harness file.
-pub closed spec fn allowlist_of(harness: Option<&[String]>) -> Option<Seq<Seq<char>>> {
+pub open spec fn allowlist_of(harness: Option<&[UrlParts]>) -> Option<Seq<UrlModel>> {
     match harness {
-        Some(list) => Some(names(list@)),
+        Some(list) => Some(harness_model(list@)),
         None => None,
     }
 }
@@ -69,15 +84,15 @@ pub closed spec fn gate_open(
     build: BuildKind,
     flag: bool,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    stored: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    stored: Seq<Option<UrlModel>>,
 ) -> bool {
     &&& build is Development
     &&& flag
     &&& !(root is PlatformDefaults)
     &&& allowlist is Some
     &&& allowlist->0.len() > 0
-    &&& forall|i: int| 0 <= i < stored.len() ==> allowlist->0.contains(#[trigger] stored[i])
+    &&& forall|i: int| 0 <= i < stored.len() ==> listed(allowlist->0, #[trigger] stored[i])
 }
 
 /// AG-3. The first of AG-1's conditions that fails, taken in the order of
@@ -86,8 +101,8 @@ pub closed spec fn first_refusal(
     build: BuildKind,
     flag: bool,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    stored: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    stored: Seq<Option<UrlModel>>,
 ) -> Option<GateRefusal> {
     if !(build is Development) {
         Some(GateRefusal::ReleaseBuild)
@@ -99,7 +114,7 @@ pub closed spec fn first_refusal(
         Some(GateRefusal::NoHarness)
     } else if allowlist->0.len() == 0 {
         Some(GateRefusal::EmptyAllowlist)
-    } else if exists|i: int| 0 <= i < stored.len() && !allowlist->0.contains(#[trigger] stored[i]) {
+    } else if exists|i: int| 0 <= i < stored.len() && !listed(allowlist->0, #[trigger] stored[i]) {
         Some(GateRefusal::ForeignAccount)
     } else {
         None
@@ -114,8 +129,8 @@ pub closed spec fn first_refusal(
 pub closed spec fn spec_fixture_session(
     build: BuildKind,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    held: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    held: Seq<Option<UrlModel>>,
 ) -> bool {
     gate_open(build, true, root, allowlist, held)
 }
@@ -196,9 +211,9 @@ pub ghost struct GateQuestion {
     /// Where the data root came from.
     pub root: RootSource,
     /// The harness allowlist, if the root held a harness file.
-    pub allowlist: Option<Seq<Seq<char>>>,
+    pub allowlist: Option<Seq<UrlModel>>,
     /// The homeservers of the accounts stored in the root.
-    pub stored: Seq<Seq<char>>,
+    pub stored: Seq<Option<UrlModel>>,
 }
 
 impl AutomationPermit {
@@ -233,6 +248,9 @@ pub enum Reveal {
     /// The operating system's accessibility tree, which no redaction of
     /// kyubi's reaches (the `a11y` subcommands that read it).
     OsTree,
+    /// The status line's text, which the reply to a `do` carries when the
+    /// action was refused or failed.
+    StatusText,
 }
 
 /// The permission to show one thing in clear to the automation client. Only
@@ -255,9 +273,9 @@ pub ghost struct RevealQuestion {
     /// Where the data root came from.
     pub root: RootSource,
     /// The harness allowlist, if the root held a harness file.
-    pub allowlist: Option<Seq<Seq<char>>>,
+    pub allowlist: Option<Seq<UrlModel>>,
     /// The homeservers of the accounts the session held.
-    pub held: Seq<Seq<char>>,
+    pub held: Seq<Option<UrlModel>>,
     /// What was asked for.
     pub what: Reveal,
 }
@@ -299,6 +317,7 @@ impl RevealPermit {
                 | (Reveal::LogField, Reveal::LogField)
                 | (Reveal::Pixels, Reveal::Pixels)
                 | (Reveal::OsTree, Reveal::OsTree)
+                | (Reveal::StatusText, Reveal::StatusText)
         )
     }
 }
@@ -342,75 +361,16 @@ pub fn choose_root(build: BuildKind, flag: bool, env: bool) -> (r: RootChoice)
     }
 }
 
-/// Whether two homeserver names are the same string. It compares their UTF-8
-/// bytes: under `-V check-api-safety` the pinned Verus panics on a call to
-/// `String`'s `==` (verification-ledger.md, 2026-11-29, component 19).
-fn same_name(left: &str, right: &str) -> (same: bool)
-    ensures
-        same == (left@ == right@),
-{
-    let left_bytes = left.as_bytes();
-    let right_bytes = right.as_bytes();
-    if left_bytes.len() != right_bytes.len() {
-        return false;
-    }
-    let mut at: usize = 0;
-    while at < left_bytes.len()
-        invariant
-            left_bytes@ == vstd::utf8::encode_utf8(left@),
-            right_bytes@ == vstd::utf8::encode_utf8(right@),
-            left_bytes@.len() == right_bytes@.len(),
-            at <= left_bytes@.len(),
-            forall|t: int| 0 <= t < at ==> left_bytes@[t] == right_bytes@[t],
-        decreases left_bytes@.len() - at,
-    {
-        if left_bytes[at] != right_bytes[at] {
-            return false;
-        }
-        at += 1;
-    }
-    proof {
-        // Equal encodings decode to equal strings.
-        assert(left_bytes@ =~= right_bytes@);
-        vstd::utf8::encode_utf8_decode_utf8(left@);
-        vstd::utf8::encode_utf8_decode_utf8(right@);
-    }
-    true
-}
-
-/// Whether the homeserver `stored[at]` is on `allowlist`.
-fn on_allowlist(allowlist: &[String], stored: &[String], at: usize) -> (found: bool)
-    requires
-        at < stored@.len(),
-    ensures
-        found == names(allowlist@).contains(names(stored@)[at as int]),
-{
-    let mut j: usize = 0;
-    while j < allowlist.len()
-        invariant
-            at < stored@.len(),
-            j <= allowlist@.len(),
-            forall|k: int| 0 <= k < j ==> names(allowlist@)[k] != names(stored@)[at as int],
-        decreases allowlist@.len() - j,
-    {
-        if same_name(allowlist[j].as_str(), stored[at].as_str()) {
-            assert(names(allowlist@)[j as int] == names(stored@)[at as int]);
-            return true;
-        }
-        j += 1;
-    }
-    false
-}
-
 /// Decides whether the automation endpoint may start. `flag` says whether
 /// `--automation` was given, `root` is the source [`choose_root`] chose,
 /// `harness` is the harness file's homeserver allowlist when the root holds
 /// one, and `stored` the homeservers of the accounts already stored in the
-/// root.
+/// root, each split as a URL, or `None` where its text is no URL with a host.
 ///
 /// AG-1: the answer is `Ok` exactly when the build is a development build,
 /// `flag` holds, `root` is an override, `harness` is present and non-empty,
-/// and every entry of `stored` is in it. AG-2: so `Ok` is never returned with
+/// and every entry of `stored` names a harness homeserver by its scheme, host
+/// and port, as NP-1 compares them. AG-2: so `Ok` is never returned with
 /// an absent or empty allowlist, or with a stored homeserver outside it.
 /// AG-4: the function has no precondition and never panics.
 ///
@@ -422,21 +382,22 @@ pub fn automation_may_start(
     build: BuildKind,
     flag: bool,
     root: RootSource,
-    harness: Option<&[String]>,
-    stored: &[String],
+    harness: Option<&[UrlParts]>,
+    stored: &[Option<UrlParts>],
 ) -> (r: Result<AutomationPermit, GateRefusal>)
     ensures
-        r is Ok <==> gate_open(build, flag, root, allowlist_of(harness), names(stored@)),  // AG-1. Exactness.
+        r is Ok <==> gate_open(build, flag, root, allowlist_of(harness), servers_of(stored@)),  // AG-1. Exactness.
         // AG-2. Never beside real accounts, written over the arguments.
         r is Ok ==> harness is Some && harness->0@.len() > 0 && forall|i: int|
-            0 <= i < stored@.len() ==> listed(harness->0@, #[trigger] stored@[i]),
+            0 <= i < stored@.len() ==> (#[trigger] stored@[i] matches Some(url) && exists|j: int|
+                0 <= j < harness->0@.len() && same_server(#[trigger] harness->0@[j]@, url@)),
         // AG-3. Reasons.
         r matches Err(reason) ==> first_refusal(
             build,
             flag,
             root,
             allowlist_of(harness),
-            names(stored@),
+            servers_of(stored@),
         ) == Some(reason),
         // The permit records the question it answers.
         r matches Ok(permit) ==> permit.question() == (GateQuestion {
@@ -444,7 +405,7 @@ pub fn automation_may_start(
             flag,
             root,
             allowlist: allowlist_of(harness),
-            stored: names(stored@),
+            stored: servers_of(stored@),
         }),
 {
     match build {
@@ -478,20 +439,34 @@ pub fn automation_may_start(
             harness == Some(allowlist),
             allowlist@.len() > 0,
             i <= stored@.len(),
-            forall|k: int| 0 <= k < i ==> names(allowlist@).contains(#[trigger] names(stored@)[k]),
+            forall|k: int|
+                0 <= k < i ==> listed(harness_model(allowlist@), #[trigger] servers_of(stored@)[k]),
         decreases stored@.len() - i,
     {
-        if !on_allowlist(allowlist, stored, i) {
+        // Its model, which each refusal below is about.
+        let ghost server = servers_of(stored@)[i as int];
+        let Some(url) = &stored[i] else {
+            assert(!listed(harness_model(allowlist@), server));
+            return Err(GateRefusal::ForeignAccount);
+        };
+        if !is_on_harness(url, allowlist) {
+            assert(!listed(harness_model(allowlist@), server));
             return Err(GateRefusal::ForeignAccount);
         }
         i += 1;
     }
     proof {
-        assert forall|i: int| 0 <= i < stored@.len() implies listed(
-            allowlist@,
-            #[trigger] stored@[i],
-        ) by {
-            assert(names(allowlist@).contains(names(stored@)[i]));
+        // AG-2 over the arguments: the entry that names each homeserver.
+        assert forall|k: int| 0 <= k < stored@.len() implies (#[trigger] stored@[k] matches Some(
+            url,
+        ) && exists|j: int|
+            0 <= j < allowlist@.len() && same_server(#[trigger] allowlist@[j]@, url@)) by {
+            let models = harness_model(allowlist@);
+            assert(listed(models, servers_of(stored@)[k]));
+            let url = stored@[k]->0;
+            lemma_on_harness(url@, models);
+            let j = choose|j: int| 0 <= j < models.len() && same_server(#[trigger] models[j], url@);
+            assert(same_server(allowlist@[j]@, url@));
         }
     }
     Ok(
@@ -502,7 +477,7 @@ pub fn automation_may_start(
                     flag,
                     root,
                     allowlist: allowlist_of(harness),
-                    stored: names(stored@),
+                    stored: servers_of(stored@),
                 },
             ),
         },
@@ -510,9 +485,11 @@ pub fn automation_may_start(
 }
 
 /// Decides whether the automation endpoint may show `what` in clear. The
-/// endpoint asks on every request that would, with the homeservers of the
-/// accounts the session holds at that moment as `held`; `root` and `harness`
-/// are what the start gate was given.
+/// endpoint asks on every request that would, the reply to a `do` that was
+/// refused or failed among them, with the homeservers of the accounts the
+/// session holds at that moment as `held`, split as `stored` is for
+/// [`automation_may_start`]; `root` and `harness` are what the start gate was
+/// given.
 ///
 /// AG-5: the answer is `Ok` exactly in a fixture session: a development
 /// build, an override root, a harness file with a non-empty allowlist, and
@@ -530,30 +507,31 @@ pub fn automation_may_start(
 pub fn may_reveal(
     build: BuildKind,
     root: RootSource,
-    harness: Option<&[String]>,
-    held: &[String],
+    harness: Option<&[UrlParts]>,
+    held: &[Option<UrlParts>],
     what: Reveal,
 ) -> (r: Result<RevealPermit, GateRefusal>)
     ensures
-        r is Ok <==> spec_fixture_session(build, root, allowlist_of(harness), names(held@)),  // AG-5. Exactness.
+        r is Ok <==> spec_fixture_session(build, root, allowlist_of(harness), servers_of(held@)),  // AG-5. Exactness.
         // AG-6. Never beside real accounts, written over the arguments.
         r is Ok ==> build is Development && !(root is PlatformDefaults) && harness is Some
             && harness->0@.len() > 0 && forall|i: int|
-            0 <= i < held@.len() ==> listed(harness->0@, #[trigger] held@[i]),
+            0 <= i < held@.len() ==> (#[trigger] held@[i] matches Some(url) && exists|j: int|
+                0 <= j < harness->0@.len() && same_server(#[trigger] harness->0@[j]@, url@)),
         // AG-7. Reasons.
         r matches Err(reason) ==> !(reason is NoFlag) && first_refusal(
             build,
             true,
             root,
             allowlist_of(harness),
-            names(held@),
+            servers_of(held@),
         ) == Some(reason),
         // AG-8. The permit records the question it answers.
         r matches Ok(permit) ==> permit.question() == (RevealQuestion {
             build,
             root,
             allowlist: allowlist_of(harness),
-            held: names(held@),
+            held: servers_of(held@),
             what,
         }),
 {
@@ -566,7 +544,7 @@ pub fn may_reveal(
                         build,
                         root,
                         allowlist: allowlist_of(harness),
-                        held: names(held@),
+                        held: servers_of(held@),
                         what,
                     },
                 ),
@@ -635,8 +613,8 @@ pub proof fn lemma_ag1_open_iff_no_refusal(
     build: BuildKind,
     flag: bool,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    stored: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    stored: Seq<Option<UrlModel>>,
 )
     ensures
         gate_open(build, flag, root, allowlist, stored) <==> first_refusal(
@@ -655,8 +633,8 @@ pub proof fn lemma_ag2_never_beside_real_accounts(
     build: BuildKind,
     flag: bool,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    stored: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    stored: Seq<Option<UrlModel>>,
 )
     ensures
         allowlist is None ==> !gate_open(build, flag, root, allowlist, stored),
@@ -668,10 +646,164 @@ pub proof fn lemma_ag2_never_beside_real_accounts(
             stored,
         ),
         forall|i: int|
-            0 <= i < stored.len() && allowlist is Some && !allowlist->0.contains(
+            0 <= i < stored.len() && allowlist is Some && !listed(
+                allowlist->0,
                 #[trigger] stored[i],
             ) ==> !gate_open(build, flag, root, allowlist, stored),
 {
+}
+
+/// AG-1, NP-1. One allowlist, read one way: an account may be added in a
+/// harness root exactly when the gate stays open beside it. So no account that
+/// NP-1 admits there closes the gate at the next start, however its
+/// homeserver was spelt, and none the gate would refuse is admitted.
+pub proof fn lemma_ag1_the_gate_admits_what_np1_admits(
+    flag: bool,
+    root: RootSource,
+    allowlist: Seq<UrlModel>,
+    stored: Seq<Option<UrlModel>>,
+    homeserver: UrlModel,
+)
+    requires
+        gate_open(BuildKind::Development, flag, root, Some(allowlist), stored),
+    ensures
+        gate_open(
+            BuildKind::Development,
+            flag,
+            root,
+            Some(allowlist),
+            stored.push(Some(homeserver)),
+        ) <==> spec_homeserver_accepted(homeserver, allowlist),
+        !gate_open(BuildKind::Development, flag, root, Some(allowlist), stored.push(None)),
+{
+    lemma_on_harness(homeserver, allowlist);
+    let more = stored.push(Some(homeserver));
+    assert(more[stored.len() as int] == Some(homeserver));
+    assert forall|i: int| 0 <= i < stored.len() implies listed(allowlist, #[trigger] more[i]) by {
+        assert(more[i] == stored[i]);
+    }
+    assert(stored.push(None)[stored.len() as int] is None);
+}
+
+/// AG-1 in values, for the allowlist `http://127.0.0.1:20123` and
+/// `https://hs.test`. The gate is open for an account on either; for
+/// `HTTPS://HS.TEST.:443`, which is the second in other letters, with a
+/// trailing dot and its port written out; and with no account. It is closed
+/// for another port, another scheme, another host, and a homeserver whose text
+/// is no URL, also beside an account that is listed.
+pub proof fn lemma_ag1_spellings_of_a_homeserver()
+    ensures
+        ({
+            let bytes = |text: Seq<char>| vstd::utf8::encode_utf8(text);
+            let url = |scheme: Seq<char>, host: Seq<char>, port: Option<u16>|
+                UrlModel { scheme: bytes(scheme), host: bytes(host), port };
+            let local = url("http"@, "127.0.0.1"@, Some(20123u16));
+            let named = url("https"@, "hs.test"@, None);
+            let open = |stored: Seq<Option<UrlModel>>|
+                gate_open(
+                    BuildKind::Development,
+                    true,
+                    RootSource::Flag,
+                    Some(seq![local, named]),
+                    stored,
+                );
+            &&& open(Seq::empty())
+            &&& open(seq![Some(local)])
+            &&& open(seq![Some(local), Some(named)])
+            &&& open(seq![Some(url("HTTPS"@, "HS.TEST."@, Some(443u16)))])
+            &&& !open(seq![Some(url("http"@, "127.0.0.1"@, Some(20124u16)))])
+            &&& !open(seq![Some(url("http"@, "127.0.0.1"@, None))])
+            &&& !open(seq![Some(url("http"@, "hs.test"@, None))])
+            &&& !open(seq![Some(url("https"@, "real.test"@, None))])
+            &&& !open(seq![None])
+            &&& !open(seq![Some(local), None])
+            &&& !open(seq![Some(local), Some(url("https"@, "real.test"@, None))])
+        }),
+{
+    let bytes = |text: Seq<char>| vstd::utf8::encode_utf8(text);
+    let url = |scheme: Seq<char>, host: Seq<char>, port: Option<u16>|
+        UrlModel { scheme: bytes(scheme), host: bytes(host), port };
+    let local = url("http"@, "127.0.0.1"@, Some(20123u16));
+    let named = url("https"@, "hs.test"@, None);
+    reveal_strlit("http");
+    reveal_strlit("https");
+    reveal_strlit("HTTPS");
+    reveal_strlit("127.0.0.1");
+    reveal_strlit("hs.test");
+    reveal_strlit("HS.TEST.");
+    reveal_strlit("real.test");
+    vstd::utf8::is_ascii_chars_encode_utf8("http"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("https"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("HTTPS"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("127.0.0.1"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("hs.test"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("HS.TEST."@);
+    vstd::utf8::is_ascii_chars_encode_utf8("real.test"@);
+    lemma_np1_words_are_their_ascii_bytes();
+    assert(bytes("http"@) =~= http());
+    assert(bytes("https"@) =~= https());
+    // `HS.TEST.` is read without its dot.
+    let shorter = bytes("HS.TEST."@).drop_last();
+    assert(shorter.push(0x2eu8) =~= bytes("HS.TEST."@));
+    lemma_np1_trailing_dots_are_ignored(shorter);
+    lemma_np1_trailing_dots_are_ignored(bytes("hs.test"@));
+    lemma_np1_trailing_dots_are_ignored(bytes("real.test"@));
+    // Texts that differ here differ in length, but for letter case.
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("https"@), bytes("HTTPS"@));
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("hs.test"@), shorter);
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("http"@), bytes("https"@));
+    lemma_np1_comparison_is_ascii_case_insensitive(http(), http());
+    lemma_np1_comparison_is_ascii_case_insensitive(https(), https());
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("127.0.0.1"@), bytes("hs.test"@));
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("hs.test"@), bytes("real.test"@));
+    lemma_listed_on_two(local, named, local);
+    lemma_listed_on_two(local, named, named);
+    lemma_listed_on_two(local, named, url("HTTPS"@, "HS.TEST."@, Some(443u16)));
+    lemma_listed_on_two(local, named, url("http"@, "127.0.0.1"@, Some(20124u16)));
+    lemma_listed_on_two(local, named, url("http"@, "127.0.0.1"@, None));
+    lemma_listed_on_two(local, named, url("http"@, "hs.test"@, None));
+    lemma_listed_on_two(local, named, url("https"@, "real.test"@, None));
+    // The account that closes the gate in each closed case.
+    let other_port = Some(url("http"@, "127.0.0.1"@, Some(20124u16)));
+    let no_port = Some(url("http"@, "127.0.0.1"@, None));
+    let other_scheme = Some(url("http"@, "hs.test"@, None));
+    let other_host = Some(url("https"@, "real.test"@, None));
+    assert(seq![other_port][0] == other_port);
+    assert(seq![no_port][0] == no_port);
+    assert(seq![other_scheme][0] == other_scheme);
+    assert(seq![other_host][0] == other_host);
+    assert(seq![None::<UrlModel>][0] is None);
+}
+
+/// Whether a homeserver is on a list of two web homeservers: it is the same
+/// server as one of them (AG-1).
+proof fn lemma_listed_on_two(first: UrlModel, second: UrlModel, homeserver: UrlModel)
+    requires
+        same_folded(first.scheme, http()) || same_folded(first.scheme, https()),
+        same_folded(second.scheme, http()) || same_folded(second.scheme, https()),
+    ensures
+        listed(seq![first, second], Some(homeserver)) <==> same_server(first, homeserver)
+            || same_server(second, homeserver),
+        same_server(homeserver, homeserver),
+        same_server(first, homeserver) <==> same_folded(first.scheme, homeserver.scheme)
+            && same_folded(dotless(first.host), dotless(homeserver.host)) && spec_port(first)
+            == spec_port(homeserver),
+        same_server(second, homeserver) <==> same_folded(second.scheme, homeserver.scheme)
+            && same_folded(dotless(second.host), dotless(homeserver.host)) && spec_port(second)
+            == spec_port(homeserver),
+        homeserver.port is Some ==> spec_port(homeserver) == homeserver.port,
+        homeserver.port is None && same_folded(homeserver.scheme, https()) ==> spec_port(homeserver)
+            == Some(443u16),
+        homeserver.port is None && same_folded(homeserver.scheme, http()) && !same_folded(
+            homeserver.scheme,
+            https(),
+        ) ==> spec_port(homeserver) == Some(80u16),
+{
+    let entries = seq![first, second];
+    lemma_on_harness(homeserver, entries);
+    lemma_np1_same_server_compares_scheme_host_and_port(first, homeserver);
+    lemma_np1_same_server_compares_scheme_host_and_port(second, homeserver);
+    lemma_np1_same_server_compares_scheme_host_and_port(homeserver, homeserver);
 }
 
 /// AG-3. Reasons: each reason is given exactly when every earlier condition
@@ -680,8 +812,8 @@ pub proof fn lemma_ag3_reason_is_first_failing_condition(
     build: BuildKind,
     flag: bool,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    stored: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    stored: Seq<Option<UrlModel>>,
 )
     ensures
         ({
@@ -696,7 +828,7 @@ pub proof fn lemma_ag3_reason_is_first_failing_condition(
                 && allowlist->0.len() == 0
             &&& reason == Some(GateRefusal::ForeignAccount) <==> override_root && allowlist is Some
                 && allowlist->0.len() > 0 && exists|i: int|
-                0 <= i < stored.len() && !allowlist->0.contains(#[trigger] stored[i])
+                0 <= i < stored.len() && !listed(allowlist->0, #[trigger] stored[i])
         }),
 {
 }
@@ -708,8 +840,8 @@ pub proof fn lemma_ag5_a_fixture_session_is_the_start_gate_asked_again(
     build: BuildKind,
     flag: bool,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    held: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    held: Seq<Option<UrlModel>>,
 )
     ensures
         gate_open(build, flag, root, allowlist, held) ==> spec_fixture_session(
@@ -730,7 +862,7 @@ pub proof fn lemma_ag5_a_fixture_session_is_the_start_gate_asked_again(
             &&& !(root is PlatformDefaults)
             &&& allowlist is Some
             &&& allowlist->0.len() > 0
-            &&& forall|i: int| 0 <= i < held.len() ==> allowlist->0.contains(#[trigger] held[i])
+            &&& forall|i: int| 0 <= i < held.len() ==> listed(allowlist->0, #[trigger] held[i])
         },
 {
 }
@@ -743,8 +875,8 @@ pub proof fn lemma_ag5_a_fixture_session_is_the_start_gate_asked_again(
 pub proof fn lemma_ag6_nothing_is_shown_beside_real_accounts(
     build: BuildKind,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    held: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    held: Seq<Option<UrlModel>>,
 )
     ensures
         build is Release ==> !spec_fixture_session(build, root, allowlist, held),
@@ -757,7 +889,7 @@ pub proof fn lemma_ag6_nothing_is_shown_beside_real_accounts(
             held,
         ),
         forall|i: int|
-            0 <= i < held.len() && allowlist is Some && !allowlist->0.contains(#[trigger] held[i])
+            0 <= i < held.len() && allowlist is Some && !listed(allowlist->0, #[trigger] held[i])
                 ==> !spec_fixture_session(build, root, allowlist, held),
 {
 }
@@ -767,8 +899,8 @@ pub proof fn lemma_ag6_nothing_is_shown_beside_real_accounts(
 pub proof fn lemma_ag7_a_refusal_never_names_the_flag(
     build: BuildKind,
     root: RootSource,
-    allowlist: Option<Seq<Seq<char>>>,
-    held: Seq<Seq<char>>,
+    allowlist: Option<Seq<UrlModel>>,
+    held: Seq<Option<UrlModel>>,
 )
     ensures
         spec_fixture_session(build, root, allowlist, held) <==> first_refusal(

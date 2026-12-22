@@ -61,12 +61,12 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 37: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B175, B176 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 28: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 44: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B175, B176, B221, B223, B310, B311, B312, B313, B314 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 29: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B270 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 4: B2, B4, B39, B222 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 4: B7, B51, B130, B141 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed) | 3: B6, B80, B127 | no |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 4: B6, B80, B127, B220 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 7: B17, B21, B22, B23, B59, B74, B140 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
@@ -80,8 +80,8 @@ found is answered under I or V, which would have come before it.
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 5: B82, B83, B85, B86, B121 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
-| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 5: B89, B94, B165, B166, B168 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
-| K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 2: B95, B170 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 6: B89, B94, B165, B166, B168, B170 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
+| K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 2: B95, B171 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 1: B98 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
@@ -1548,10 +1548,12 @@ found is answered under I or V, which would have come before it.
   planted text, driven by random endpoint requests and actions, judged
   by "no reply carries a planted byte unless a reveal permit for its
   kind was given". It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "The automation endpoint: what Fable's
-  second look found", and its core part in "Specifications that Fable's
-  second look found weak".
+- **Regression test**:
+  `do_tests::a_refusal_has_no_text_outside_a_fixture_session`
+  (`kyubi-automation`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line: the reply
+  asks `may_reveal` for `StatusText` (AG-8), and without the permit
+  sends a fixed sentence.
 
 ### B59. 2026-12-19, a screenshot path with `..` writes outside the data root
 
@@ -1629,10 +1631,14 @@ found is answered under I or V, which would have come before it.
   event types: random contents of every JSON type for the stable and
   unstable events at room and global level, and failed reads, judged by
   the specification's two sentences. It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "A media preview setting the homeserver
-  sets to a value that is not text counts as unset", and its core part
-  in "Specifications that Fable's second look found weak".
+- **Regression test**:
+  `media_rules::tests::a_media_setting_that_is_not_text_is_off_and_not_unset`
+  and, through the SDK's store,
+  `avatars::a_media_setting_is_read_from_the_room_then_the_account`
+  (`kyubi-matrix`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line: the four
+  events reach the core as `RawSetting` (SR-19). What matrix-sdk drops
+  before its store is B270.
 
 ### B62. 2026-12-19, a late rename answer lands on another account's dialog
 
@@ -1680,9 +1686,14 @@ found is answered under I or V, which would have come before it.
   matrix-sdk: random events for several accounts and rooms, with IDs
   repeated across rooms as a hostile or old-version server can, judged
   by accounts-and-crypto.md's deduplication sentence. It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "Specifications that Fable's second look
-  found weak".
+- **Regression test**:
+  `notifier::tests::one_event_id_in_two_rooms_shows_two_notifications`
+  (`kyubi-ui`), and `nt4_an_event_id_in_another_room_is_another_event`
+  and `an_event_id_in_two_rooms_is_two_events_of_the_profile`
+  (`kyubi-matrix`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line: an event
+  is named by its room and its ID (`SharedEvent`, NT-4), in the core,
+  the interner and the notification's tag.
 
 ### B64. 2026-12-19, a harness homeserver typed with a trailing slash locks the fixture root
 
@@ -1706,9 +1717,10 @@ found is answered under I or V, which would have come before it.
   homeserver (a trailing slash, letter case, the default port written
   out) made through `Url` as the callers make them, judged by "NP-1's
   admission and the gate agree". It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "Specifications that Fable's second look
-  found weak".
+- **Regression test**:
+  `the_gate_admits_a_homeserver_however_it_was_typed` (`kyubi`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line: the gate
+  compares as NP-1 does (AG-1).
 
 ### B65. 2026-12-19, a harness file in a root with real accounts sets their registry aside and opens the endpoint
 
@@ -1741,10 +1753,18 @@ found is answered under I or V, which would have come before it.
   and build kind, judged by the design's start rules: the endpoint
   starts only when every stored account is on the allowlist, and a start
   it refuses changes nothing in the root. It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "A harness file in a root with real
-  accounts sets their registry aside", and its core part in
-  "Specifications that Fable's second look found weak".
+- **Regression test**:
+  `a_harness_file_beside_another_registry_changes_nothing`,
+  `a_damaged_harness_file_is_an_error` and
+  `the_gate_refuses_a_root_that_is_no_harness_before_its_accounts_are_known`
+  (`kyubi`), and `a_registry_the_harness_did_not_write_is_left_as_it_is`
+  (`kyubi-matrix`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line:
+  `state_key_action` reads which store was chosen and refuses (ST-18),
+  before anything in the root is created. A harness file that is there
+  and does not read stops the start, and the automation gate is asked
+  once before the accounts are opened, so a start it refuses for the
+  root itself changes nothing there.
 
 ### B66. 2026-12-19, a panel that takes focus as it opens is drawn without the keys the window names
 
@@ -3265,7 +3285,24 @@ found is answered under I or V, which would have come before it.
   over every glyph of both bundled faces.
 - **Fixed by**: this entry's commit (D211).
 
-### B170. 2026-12-22, a landing taken back could push out the one that replaced it
+### B170. 2026-12-22, the newest emoji are drawn as text
+
+- **Found by**: the auditor of component 50's new spec, which asked how
+  the emoji only Noto and Blobmoji2 have would be told from text.
+- **Where**: `kyubi-ui::emoji`, unverified shell, by way of
+  `unicode-properties` 0.1.3, whose tables are Unicode 16's.
+- **What goes wrong**: the 16 characters new in Emoji 17.0 and 18.0
+  count as text, so they are drawn in no emoji face, whatever
+  `appearance.emoji` says.
+- **Since**: 6778612 (D133), known for 17.0 as a limit of the crate's
+  version.
+- **Would have caught it first**: the Unicode corpus
+  ([V](#checks-the-entries-call-for)) made from the newest emoji test
+  list. It does not exist.
+- **Regression test**: `emoji::tests::the_newest_emoji_are_emoji`.
+- **Fixed by**: this entry's commit (D212).
+
+### B171. 2026-12-22, a landing taken back could push out the one that replaced it
 
 - **Found by**: the first shared landing. A landing was withdrawn and
   started again, and the old script, stopping a minute later, moved the
@@ -3284,6 +3321,201 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `test_leases` in `scripts/land-test.py`, which
   fails with the `+`.
 - **Fixed by**: this entry's commit.
+
+### B220. 2026-12-22, leaving a space can leave rooms the user was not shown
+
+- **Found by**: reading matrix-sdk 0.20.1's `Room::leave` for the design
+  of [D281](architecture.md#decision-records).
+- **Where**: `kyubi-matrix::account::spaces`, which left a space with
+  the SDK's `LeaveSpaceHandle::leave`; the cause is matrix-sdk
+  (upstream).
+- **What goes wrong**: `Room::leave` also leaves every room it reaches
+  by `predecessor` in `m.room.create`, a field the room's creator writes
+  and nothing checks. So leaving a space could end memberships of rooms
+  that its question did not list.
+- **Since**: M6's space browser, 2026-12-04.
+- **Would have caught it first**: random calls through the real library
+  ([R](#checks-the-entries-call-for)) over rooms with random create
+  events, judged by "a call about one room changes no other room". It
+  does not exist.
+- **Regression test**: `kyubi-matrix`'s
+  `leaving_a_space_follows_no_predecessor`,
+  `leaving_follows_no_predecessor` and
+  `declining_follows_no_predecessor`, which fail when every room is left
+  with the SDK, and `kyubi-e2e`'s `a_named_predecessor_is_never_left`.
+- **Fixed by**: this entry's commit (D281).
+
+### B221. 2026-12-22, the navigator's selection moves to another room by itself
+
+- **Found by**: the `shell-reviewer`, on D280's change.
+- **Where**: `kyubi-ui::workspace::navigator`, unverified shell.
+- **What goes wrong**: the selection is a place in the list. A room that
+  comes in above it, or a new message that reorders the list, puts
+  another room under it, and `enter`, a report or an answer to an
+  invitation is then about that room. An answer would have joined or
+  declined the wrong invitation.
+- **Since**: M3's navigator, 2026-12-01.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a list reorder between a
+  selection and a key, judged by "the room acted on is the room last
+  chosen".
+- **Regression test**:
+  `an_answer_never_goes_to_an_invitation_that_moved_in`, for the answers
+  alone.
+- **Fixed by**: this entry's commit, for accepting, declining and
+  withdrawing, which are refused then. That the selection follows its
+  room is open ([TODO.md](../TODO.md)).
+
+### B222. 2026-12-22, an accepted invitation is told as refused
+
+- **Found by**: the `shell-reviewer`, on D280's change, before it
+  landed.
+- **Where**: `kyubi-matrix::account::membership`, unverified shell.
+- **What goes wrong**: the SDK's join goes on after the homeserver let
+  the account in, and answers with the error of marking a direct chat or
+  taking the shared history. The window then said that the invitation
+  was not accepted. A fault of the server's own (5xx) was told as a
+  refusal too.
+- **Since**: never landed.
+- **Would have caught it first**: random faults on the requests of one
+  ask ([N](#checks-the-entries-call-for)), judged by "what the window
+  says agrees with the server's membership".
+- **Regression test**: `a_join_that_succeeded_is_never_told_as_refused`
+  and `a_server_fault_is_not_a_refusal`.
+- **Fixed by**: this entry's commit.
+
+### B223. 2026-12-22, an invitation that is taken back becomes a composer
+
+- **Found by**: the `shell-reviewer`, on D280's change, before it
+  landed.
+- **Where**: `kyubi-ui::workspace::membership`, unverified shell.
+- **What goes wrong**: a panel took a room its account's list does not
+  hold as joined, so the page of an invitation that was taken back
+  turned into an empty timeline with a composer, and `a`, which accepted
+  a moment before, went to that composer. The page also kept the first
+  inviter when another member invited again.
+- **Since**: never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with rooms that leave the list,
+  judged by "a panel has a composer only for a room the account has
+  joined".
+- **Regression test**: `an_invitation_that_changes_is_followed`.
+- **Fixed by**: this entry's commit.
+
+### B270. 2026-12-22, a media preview setting of a wrong JSON type never reaches kyubi, so media loads
+
+- **Found by**: a test, through matrix-sdk's mock server, of the repair
+  of B61.
+- **Where**: matrix-sdk-base 0.20.1,
+  `response_processors/account_data/{room,global}.rs`: an account-data
+  event that ruma does not deserialize is logged and not stored. ruma
+  reads `media_previews` and `invite_avatars` as optional text.
+- **What goes wrong**: a value that is neither text nor `null`, such as
+  `false`, makes the SDK drop the whole event. Kyubi reads the event as
+  not there, or as the one it held before, and `on` lets media load,
+  where the Matrix specification counts an unrecognised value as `off`.
+  B61's repair covers what the store holds: `null`, unknown text and
+  failed reads.
+- **Since**: the first media rules; B61 described the same input as if
+  it reached them.
+- **Would have caught it first**: the independent test B61 asks for
+  ([I](#checks-the-entries-call-for)), run through the SDK's sync and
+  not over parsed values.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "A malformed media preview setting never
+  reaches kyubi".
+
+### B310. 2026-12-22, closing the palette leaves the keys on the panel
+
+- **Found by**: the `shell-reviewer`, reading the quick switcher (D370),
+  whose key works in text and closes it again.
+- **Where**: `kyubi-ui::workspace`, `close_palette_to_run`, unverified
+  shell.
+- **What goes wrong**: the palette opened from a composer and closed
+  gives the focus to the timeline panel and not to the composer. What is
+  typed next runs as bare keys: with a message selected, `l`, `h` and
+  `d` react to it.
+- **Since**: the first palette; the composers' keys since D101 made it
+  matter.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "what opens over the
+  window and is dismissed leaves the focus where it was". The walk
+  exists; it does not judge that.
+- **Regression test**:
+  `view_tests::switcher::its_key_closes_it_and_changes_from_the_palette`.
+- **Fixed by**: this entry's commit (D370).
+
+### B311. 2026-12-22, the switcher goes to what is no longer there
+
+- **Found by**: the `shell-reviewer`, in the quick switcher (D370)
+  before it landed.
+- **Where**: `kyubi-ui::workspace::switcher`, `go_to`, unverified shell.
+- **What goes wrong**: the list is gathered when it opens. A space of an
+  account removed since is still offered; choosing it does not move the
+  navigator to that account, and the space's key is then sent to the
+  account the navigator shows, where it means another space or none. A
+  room left since opens as an empty timeline.
+- **Since**: the switcher; never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), whose background events between
+  two steps include the removal of an account.
+- **Regression test**:
+  `view_tests::switcher::a_place_that_is_gone_is_refused`.
+- **Fixed by**: this entry's commit (D370).
+
+### B312. 2026-12-22, an `enter` held in the switcher sends the draft it leads to
+
+- **Found by**: the `shell-reviewer`, in the quick switcher (D370)
+  before it landed.
+- **Where**: `kyubi-ui::workspace::held_keys`, unverified shell.
+- **What goes wrong**: repeats were dropped only while the key ran a
+  binding that acts once a press, and only with the same modifiers. Held
+  `secondary-enter` opens the room, and once the modifier is let go the
+  repeats are plain `enter` in its composer: the draft that waited there
+  is sent. With `shift` they break lines in it.
+- **Since**: the held keys' rule; the switcher is the first list whose
+  `enter` ends in a composer.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), were a held key with changing
+  modifiers among its steps, judged by "one press sends at most what was
+  asked for when it went down".
+- **Regression test**:
+  `view_tests::switcher::a_held_enter_does_not_send_the_draft_it_leads_to`.
+- **Fixed by**: this entry's commit (D370).
+
+### B313. 2026-12-22, the switcher's first frame names none of its keys
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  once other work was merged that changed where its fixed seed leads;
+  three steps after shrinking.
+- **Where**: `kyubi-ui::palette`, `render_ways`, unverified shell.
+- **What goes wrong**: the keys under the switcher's list are looked up
+  where its field was drawn last. The frame before the first had none,
+  so the line shows `#` and `@` alone until something draws again.
+- **Since**: the switcher; never landed. B66 is the same defect in the
+  window bar.
+- **Would have caught it first**: the workspace walk (W), which found
+  it.
+- **Regression test**:
+  `walk_tests::the_switcher_names_its_keys_in_the_frame_that_shows_it`.
+- **Fixed by**: this entry's commit (D370).
+
+### B314. 2026-12-22, a button under the pointer's first move is not drawn hovered
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by its stale-frame check, with seeds 1 and 3 and 200 cases; the same
+  on `master` at 3602e09e.
+- **Where**: seen in the navigator's space rail, the create-or-join
+  button; the cause is not traced.
+- **What goes wrong**: a window's first pointer move, to the button's
+  left edge, leaves the frame as it was, where a full redraw draws the
+  button hovered.
+- **Since**: not traced.
+- **Would have caught it first**: the workspace walk (W), which found it
+  once it ran with more seeds than its fixed one.
+- **Regression test**: none yet; the seeds above.
+- **Fixed by**: open; `TODO.md`, "A button under the pointer's first
+  move is drawn without its hover style".
 
 ### B99. 2026-12-22, a restored room settings editor is opened a second time instead of focused
 

@@ -704,32 +704,25 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       n-th room" of verification.md's *Property tests in the shell*
       names it.
 
-- [ ] A quick switcher behind `secondary-k`
-      ([D119](docs/architecture.md#decision-records),
+- [ ] What the quick switcher does not list yet
+      ([D370](docs/architecture.md#decision-records),
       [ui-and-keyboard.md, Quick switcher](docs/ui-and-keyboard.md#quick-switcher)).
-      *Problem:* D119 gives `secondary-k` a quick switcher (Element,
-      Slack, Discord), and until one is built the `kyubi` preset binds
-      it to `navigator::FindRoom` (built 2026-12-20), which shows the
-      navigator and puts focus in its room filter: it finds rooms of the
-      browsed account's shown tab only, and no thread, panel or view.
-      *Intended outcome:* `switcher::Open`, a palette mode that lists
-      the rooms of every account, open panels and views (sharing the
-      new-tab panel's entries, D112), ranked by the core's `rank` (KT-9
-      to KT-11), opening the chosen one where the focused panel's opens
-      land. *Done when* `secondary-k` is bound to it in the `kyubi`
-      preset, it is in the palette and `kyubi-ctl do`, and a view test
-      types `secondary-k` from the composer, filters and opens a room of
-      the second account.
+      Built 2026-12-22 (Done, "A quick switcher behind `secondary-k`").
+      Left: threads that no panel shows, once the window has a list of a
+      room's threads to offer; and a room open in another window, marked
+      "open in window N", whose `enter` focuses that window. Done when a
+      view test goes to a thread and to a room of a second window by
+      name.
 
 - [ ] What the new-tab panel does not list yet
       ([D112](docs/architecture.md#decision-records)). Built 2026-12-18
       (Done, "The new-tab panel"): rooms and the views no panel shows.
-      Left: threads, once the threads work gives the window a list of a
-      room's threads to offer; the start panel's recent contexts as the
-      list's first section, once the start panel draws them; and the
-      quick switcher (`switcher::Open`) sharing the same entries. Done
-      when a view test opens a thread from a new-tab panel and the start
-      panel and the switcher list what the new-tab panel lists.
+      Since 2026-12-22 (D370) its entries and their order are the quick
+      switcher's, the places focused last first. Left: threads, once the
+      threads work gives the window a list of a room's threads to offer;
+      and the start panel's recent contexts, once the start panel draws
+      them. Done when a view test opens a thread from a new-tab panel
+      and the start panel lists what the new-tab panel lists.
 
 - [ ] A profile switcher in the title bar
       ([Q347](docs/open-questions.md#for-the-user),
@@ -799,13 +792,22 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Emoji and on Linux only from a face named `NotoColorEmoji`, so
       `kyubi_ui::emoji::platform` says bundled faces are drawn in colour
       on Windows only, and `appearance.emoji`'s `twemoji` and `openmoji`
-      draw as `system` elsewhere. gpui 0.3.0 (D137) reads colour from
-      the font's tables: `has_color_glyphs` in `gpui_renderer_wgpu`
-      0.3.0's `cosmic_text_system.rs` and `COLR`/`sbix` in
-      `gpui_platform_apple` 0.3.0's `text_system.rs` (read in the
-      registry source, 2026-12-21; untried). Done when `platform()` says
-      the bundled faces are drawn in colour on every system and a
-      screenshot on each shows Twemoji and OpenMoji in colour.
+      (and `noto` and `blobmoji`, D212) draw as `system` elsewhere. gpui
+      0.3.0 (D137) reads colour from the font's tables:
+      `has_color_glyphs` in `gpui_renderer_wgpu` 0.3.0's
+      `cosmic_text_system.rs` and `COLR`/`sbix` in `gpui_platform_apple`
+      0.3.0's `text_system.rs` (read in the registry source, 2026-12-21;
+      untried). Done when `platform()` says the bundled faces are drawn
+      in colour on every system and a screenshot on each shows the four
+      bundled faces in colour.
+
+- [ ] Drop `kyubi_ui::emoji::NEWER`
+      ([D212](docs/architecture.md#decision-records)). It lists the
+      characters of Emoji 17.0 and 18.0, which `unicode-properties`
+      0.1.3 does not know; 0.1.5 does, but `gpui_platform_web` 0.3.0
+      requires `=0.1.3`. Done when the crate is at 0.1.5 or later and
+      `emoji::tests::the_newest_emoji_are_emoji` passes without the
+      list.
 
 - [ ] Emoji in the composer
       ([D133](docs/architecture.md#decision-records)). The composer is
@@ -1535,14 +1537,14 @@ What M6 built is under Done. What is left of the rules in
       `emoji-test.txt` (keycaps, modifiers, joiner sequences, tag flags,
       regional-indicator pairs) and text-presentation characters
       (`U+2764`, `U+263A`, `U+2122`, digits) with and without each
-      selector, read through `unicode-properties` and
-      `unicode-segmentation` as the shell reads them, against a
-      reference written from D133's sentence; the same texts as reaction
-      keys, against D133's bullet on reaction keys (Q411); and random
-      texts mixing them, the runs adding up to the characters, no two
-      neighbours of one face, and every run edge a grapheme boundary.
-      Done when the test exists, fails on the frozen spec's stub and
-      passes on the proved body.
+      selector, read through `unicode-properties` (and `emoji::NEWER`
+      for Emoji 17.0 and 18.0, D212) and `unicode-segmentation` as the
+      shell reads them, against a reference written from D133's
+      sentence; the same texts as reaction keys, against D133's bullet
+      on reaction keys (Q411); and random texts mixing them, the runs
+      adding up to the characters, no two neighbours of one face, and
+      every run edge a grapheme boundary. Done when the test exists,
+      fails on the frozen spec's stub and passes on the proved body.
 
 - [ ] What cannot be read of the settings, component 2 (SR-23 and SR-24;
       [verification.md §2](docs/verification.md#2-settings-resolver),
@@ -1643,6 +1645,50 @@ What M6 built is under Done. What is left of the rules in
       `crates/kyubi-ui/tests/core/room_tree.rs` and
       `crates/kyubi-matrix/tests/room_list.rs`; they fail on the stubs.
       What remains is to pass on the proved bodies.
+
+- [ ] The navigator's selection follows its room (B221). It is a place
+      in the list, so a new message or a new room puts another room
+      under it, and `enter` opens that one. Wanted: after the list, the
+      folds or the order change, the selection is on the room it was on,
+      under the same subspace where that still lists it, or else on a
+      row the design names. Which row that is, is a decision over plain
+      data and belongs in `kyubi_core::navigator` (D15), and
+      `nav_style.rs` already makes it in the shell after a change of
+      order. Done when the core decides it, every path uses it, and
+      `Workspace::note_strayed` with its refusal is gone.
+
+- [ ] Report to matrix-rust-sdk that `Room::leave` follows a room's
+      `predecessor` without checking it
+      ([D281](docs/architecture.md#decision-records), B220). The report
+      is the owner's to send, to the project's security contact first.
+      Done when it is reported and the answer is recorded; once the SDK
+      checks, `ThisRoomOnly` is needed only where the client holds no
+      create event.
+
+- [ ] The tests of joining and leaving a room, and of an invitation to a
+      space (JL-1 to JL-5, JL-7, RL-24;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), written from
+      [D280 and D281](docs/architecture.md#decision-records) without
+      reading the specification functions of `membership` or
+      `room_list`. In `kyubi-matrix`: each ask for a room of each
+      membership and for an unknown one, confirmed or not, with and
+      without a possible predecessor, against the expected step, and the
+      room and the way its permit names, as a `match` with no wildcard
+      arm; the offers for each membership; what the leave question warns
+      of for each join rule, with members unknown, none, one and
+      several, managing or not; the actor against the mock homeserver,
+      where a leave or a decline sends one `/leave` and names no other
+      room, also when the room names a joined room or itself as its
+      predecessor or its create event is not held, and an ask that is
+      refused or waits for the user sends nothing; against the test
+      homeserver, that the next sync brings the new membership after a
+      leave the actor sent itself; and in `tests/room_list.rs` the tab
+      that lists a space of each membership, in a joined space's list or
+      in none, direct or not. The test of RL-17 there expects only
+      `room_facts`' own answer for such a space, since the proof
+      (2026-12-22). Done when the tests exist, fail on the frozen spec's
+      stubs and pass on the proved bodies.
 
 - [ ] A row's head in a very narrow timeline (B121,
       [bug-ledger.md](docs/bug-ledger.md)). At about 150 text units a
@@ -1944,35 +1990,10 @@ What M6 built is under Done. What is left of the rules in
   a rule stated once, an input the contract lacks, or a decision over
   plain data that the design gives the core and the shell holds (D15).
   Each needs the verus-specifier, then the verus-auditor and the
-  verus-prover (D89). Live today:
-  - HS10-1 (bug B63): two events are merged on the event number alone,
-    and the shell interns the event ID alone. "When two local accounts
-    receive the same event (same event ID in a shared room), kyubi shows
-    one notification with both markers" (accounts-and-crypto.md,
-    Deduplication).
-  - HS19-3 (bug B64): homeservers are compared as strings, where the
-    harness file holds "scheme, host and port of each harness
-    homeserver" (testing-and-automation.md); NP-1 compares URL parts.
-  - HS20-1 (bug B65): `state_key_action` reads "no key in the store
-    chosen for this run" as a lost key, and nothing ties AG-1's stored
-    accounts to the registry the root held when the run began. The
-    endpoint starts only when "every account already stored in the root
-    is on that file's allowlist" (testing-and-automation.md, Gating).
-    The shell's part is the item "A harness file in a root with real
-    accounts sets their registry aside".
-  - HS2-1 (bug B61): `homeserver_previews` and
-    `homeserver_invite_avatars` take `Option<&str>`, so "defined, but
-    not text" and "could not be read" cannot reach the core. "The spec's
-    resolution rule, the reading of unrecognised values as `off` ... are
-    `kyubi-core` decisions" (configuration.md,
-    `m.media_preview_config`). The shell's part is the item "A media
-    preview setting the homeserver sets to a value that is not text
-    counts as unset".
-  - HS19-1 (bug B58): `Reveal` has no kind for the status line's text,
-    and §19 has `do` put it in the reply with no permit, while "the
-    reveal decision still checks it on every request"
-    (testing-and-automation.md). The shell's part is the item "The
-    automation endpoint: what Fable's second look found".
+  verus-prover (D89). Done 2026-12-22: the five that were live (HS2-1,
+  HS10-1, HS19-1, HS19-3 and HS20-1; bugs B58, B61, B63, B64 and B65)
+  and with them HS10-2, HS10-3 and HS10-9; the entries "Five
+  specifications that hid live bugs" of the verification ledger.
 
   Not reached today:
   - HS2-2: `LayerStack::new` accepts a policy layer with a depth, and
@@ -2000,17 +2021,6 @@ What M6 built is under Done. What is left of the rules in
     compare with itself, so nothing checks that the actor that spends it
     is the account it names. "The rules below are layered, so that no
     single bug sends from the wrong account" (accounts-and-crypto.md).
-  - HS10-2: whether a title holds user IDs or labels is chosen in the
-    shell (`notifier.rs`), where D96 says "A notification that several
-    accounts share has their labels"; the doubt about the series of
-    titles is [Q384](docs/open-questions.md#for-the-user) (a). HS10-3:
-    which labels a title shows, where shown and hidden labels mix, is
-    stated once: "The account label appears exactly when
-    `notifications.show_account` is true for the context" (NT-7).
-    HS10-9: §10's "Not proved" leaves out the window's spoiler
-    replacement of the body, that one event number stands for one event
-    of one room, and that `own` holds every local account of the
-    profile.
   - HS13-1: a gate opening scheduled before `CloseGates` is void, a rule
     only the shell holds (`close_gates`, `open_due`), unproved and
     untested. "The decisions in these steps are `kyubi-core`'s, not the
@@ -2177,6 +2187,28 @@ What M6 built is under Done. What is left of the rules in
       Changing the protocol's doc moves its pinned schema snapshot and
       `PROTOCOL_VERSION`, so it waits for Q368's answer rather than
       changing twice.
+
+- [ ] A malformed media preview setting never reaches kyubi (bug B270).
+      matrix-sdk 0.20.1 drops an account-data event it cannot
+      deserialize, so `{"media_previews": false}` reads as absent and
+      media loads. A raw event handler may see the event at sync (not
+      checked), but the event is not sent again after a restart, so what
+      it saw would have to be kept. Done when a value of a wrong type
+      holds media back, also after a restart, or upstream stores the raw
+      event; with the test
+      `a_media_setting_is_read_from_the_room_then_the_account` covering
+      `false`.
+
+- [ ] Second checks for the five repaired specifications of 2026-12-22
+      (SR-19, NT-4 and NT-25, AG-1, AG-8, ST-18). The tests beside them
+      are examples by the author of the specifications, and D77 asks for
+      a check by neither Verus role. Done when each of the bug ledger's
+      checks for B58, B61, B63, B64 and B65 runs: random JSON types and
+      failed reads for the four media events; random events with IDs
+      repeated across rooms; random spellings of one homeserver, judged
+      by "NP-1's admission and the gate agree"; random data roots and
+      start flags; and a session with planted text driven outside a
+      fixture session.
 
 - [ ] A set setting declared `replace` without a set order compares by
       order in `inspect` and the sync merge
@@ -2896,22 +2928,17 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The automation endpoint: what Fable's second look found
       ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
-      HS19-1 (bug B58): a `Refused` or `Failed` reply carries the status
-      line's text in clear in a session that is not a fixture session;
-      the core's part is in "Specifications that Fable's second look
-      found weak". HS19-4 (bug B59): the screenshot path check,
-      `path.starts_with`, admits `..`, so a PNG can be written outside
-      the data root, and the check is a decision over plain data in an
-      `async fn` (D15, D18). HS19-5: `do` without `--panel` dispatches
-      with no availability check, so it answers `dispatched` for an
-      action nothing handled; the `do` row of testing-and-automation.md
-      (proposed) asks for the check, and the companion kyubi-ctl.md
-      claims it for `--panel` only. Done when the reply's text takes a
-      reveal permit, or the owner writes the exception into the
-      endpoint's inventory row; a path with `..`, or outside the
-      screenshot directory once resolved, is refused; and `do` without a
-      panel checks availability, or the design row is corrected; each
-      with a test.
+      HS19-1 (bug B58) is done (2026-12-22, AG-8). HS19-4 (bug B59): the
+      screenshot path check, `path.starts_with`, admits `..`, so a PNG
+      can be written outside the data root, and the check is a decision
+      over plain data in an `async fn` (D15, D18). HS19-5: `do` without
+      `--panel` dispatches with no availability check, so it answers
+      `dispatched` for an action nothing handled; the `do` row of
+      testing-and-automation.md (proposed) asks for the check, and the
+      companion kyubi-ctl.md claims it for `--panel` only. Done when a
+      path with `..`, or outside the screenshot directory once resolved,
+      is refused; and `do` without a panel checks availability, or the
+      design row is corrected; each with a test.
 
 - [ ] The screen-capture notices
       ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
@@ -2927,34 +2954,6 @@ What M6 built is under Done. What is left of the rules in
       privacy-and-security.md's Screen capture asks for, with a test of
       the notices; what a failed call does waits on
       [Q390](docs/open-questions.md#for-the-user) (b).
-
-- [ ] A media preview setting the homeserver sets to a value that is not
-      text counts as unset
-      ([HS-2-3-6](docs/audits/2026-12-19-fable-second-look/HS-2-3-6.md),
-      HS2-1, bug B61). `kyubi-matrix`'s `room_rules` reads each property
-      with `as_str()` and ends a failed read with `.ok().flatten()`, so
-      `{"media_previews": false}` and a failed read of the room's event
-      both pass as "not set" and media loads, where the Matrix
-      specification treats an unrecognised value as `off`. The core's
-      input changes with it ("Specifications that Fable's second look
-      found weak"). Done when a defined value that is no recognised
-      string reaches the core as such and resolves to `off`, a failed
-      read reaches it as failed, and a test covers both at room and
-      global level.
-
-- [ ] A harness file in a root with real accounts sets their registry
-      aside ([HS-20](docs/audits/2026-12-19-fable-second-look/HS-20.md),
-      HS20-1, bug B65). With `--data-root` naming a root whose registry
-      is sealed under the keyring's state key, a hand-placed
-      `harness.json` makes the run choose the fixture store, set the
-      real registry aside as if its key were lost, and open the endpoint
-      over an empty account list. testing-and-automation.md wants the
-      refusal "stored account outside the allowlist", with the root left
-      as it was. The core's part is in "Specifications that Fable's
-      second look found weak"; the shell's is to read what the root
-      holds before it changes anything. Related:
-      [Q336](docs/open-questions.md#for-the-user) (g). Done when such a
-      start refuses and changes nothing in the root, with a test.
 
 - [ ] Smaller findings of Fable's second look
   ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
@@ -4062,8 +4061,9 @@ What M6 built is under Done. What is left of the rules in
     `SystemNotification` in `gpui-pre` 0.3.14's `platform.rs` holds a
     tag, a title, a body and actions, no image); nothing has been posted
     upstream;
-  - whether an invite should notify, which is the owner's to say (the
-    core's NT-14 reports none);
+  - whether an invite should notify, which is the owner's to say
+    ([Q580](docs/open-questions.md#for-the-user); the core's NT-14
+    reports none);
   - T1b steps at the `sender` and `full` levels. Built 2026-12-14 (M6
     task 16C), passed in the same run, in the same test:
     `notifications.content` set through the settings editor (application
@@ -6415,6 +6415,15 @@ What M6 built is under Done. What is left of the rules in
       project's AI policy), or fixed in a patch under a D-record; then
       the workspace walk's `pointer_rests` workaround removed. Done when
       the walk passes without the workaround.
+
+- [ ] A button under the pointer's first move is drawn without its hover
+      style (B314 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-22).
+      The first move of a window, onto the left edge of the space rail's
+      create-or-join button, draws nothing, where a full redraw draws
+      the button hovered. `SEED=1 WALK_CASES=200` of the workspace walk
+      finds it in one step, and so does `SEED=3`. Intended outcome: the
+      cause found, in kyubi or in GPUI's hover listener. Done when both
+      seeds pass.
 
 - [ ] Random faults and peer orders in end-to-end runs (families N and P
       of
@@ -10622,7 +10631,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Tested: `on-ci.yml` runs 50653594426 (Linux, 1344 of 1344) and
       50653597934 (Windows, 1355 of 1355) on `99a3577fc`, with the
       keymap tests that walk each system's table for ctrl-alt and AltGr
-      chords. The quick switcher has its own item under Workspace.
+      chords. The quick switcher is built (D370).
 
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
@@ -10893,6 +10902,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Invitations are answered, and rooms left, by mouse and by keyboard
+      ([D280 and D281](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
+      Done 2026-12-22: an invited room's panel is its invitation, with
+      buttons, keys, menu entries and palette rows to accept, decline or
+      withdraw; leaving asks first and says what is lost; invitations to
+      spaces are listed (RL-24). The rule is `kyubi_core::membership`
+      (JL-1 to JL-7, verified), and no leave follows a room's
+      `predecessor` (B220). Tested: `kyubi-matrix`'s `membership` tests
+      against the mock homeserver, `kyubi-ui`'s
+      `workspace/membership_tests.rs`, and `kyubi-e2e`'s `membership`
+      tests against tuwunel. Left: the independent tests of component 95
+      and the report upstream, each an item of its own, and
+      [Q580](docs/open-questions.md#for-the-user), whether an invitation
+      notifies.
+
 - [x] Copies refused to automation outside a fixture session
       ([D156](docs/architecture.md#decision-records), Q440). Done
       2026-12-22: `kyubi_ui::clipboard::withhold`, which the endpoint
@@ -10908,6 +10933,38 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       shows the same. Tested:
       `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line`
       at rem 16 and 20.
+
+- [x] A quick switcher behind `secondary-k`
+      ([D370](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md, Quick switcher](docs/ui-and-keyboard.md#quick-switcher)).
+      Done 2026-12-22: `switcher::Open` lists the rooms and spaces of
+      every account, the open panels and the views in the palette's
+      list, in the order the core gives
+      (`kyubi_core::switcher::switcher_order`, component 104), bound to
+      `secondary-k` in every preset, in the palette and in
+      `kyubi-ctl do`. The new-tab panel takes its entries from the same
+      source. Tested: `view_tests::switcher` types `secondary-k` in a
+      composer, filters and opens a room of the second account, and
+      covers the order, `#` and `@`, the modifiers by key and by click,
+      spaces, panels and views, and that no label or ID names a Matrix
+      identifier; `switcher_order_tests` checks the order against one
+      written apart.
+
+- [x] The five specifications that hid live bugs
+      ([second look](docs/audits/2026-12-19-fable-second-look.md)). Done
+      2026-12-22, specified, audited, proved and with their shell
+      callers: a media preview setting that is no text, or cannot be
+      read, is `off` (SR-19, B61;
+      [Q630](docs/open-questions.md#for-the-user) asks whether the
+      second is right); one event ID in two rooms is two notifications
+      (NT-4, B63), and the core picks the names a title takes (NT-25);
+      the automation gate compares homeservers by scheme, host and port
+      (AG-1, B64); the status line's text leaves under a reveal permit
+      (AG-8, B58); and a harness file in a root with another registry
+      refuses the start and changes nothing (ST-18, B65). Tested: the
+      regression tests the bug ledger names for each. The random checks
+      it asks for stand in the item after "The settings resolver's
+      second check".
 
 - [x] Markdown in the composer
       ([D180](docs/architecture.md#decision-records)). Done 2026-12-21:

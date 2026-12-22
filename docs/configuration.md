@@ -1098,7 +1098,7 @@ security-ordered, with the safe end first.
 | `appearance.dark_theme` | theme name (runtime enum), default `kyubi-dark` | profile | replace | same reason |
 | `appearance.focus_border` | **`room`**, `accent`, `neutral` | profile | replace | the focused panel's border while the centre is split: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one solid pixel wide and mixed 40% into the theme's `border` ([D141](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.expand_palette` | **`true`**, `false` | profile | replace | whether the theme's identity palette grows from its anchors to as many colours as the theme allows (the built-in themes: about 80, at least 0.04 apart in OKLab), so that fewer people, rooms and spaces share one; off, the anchors are the palette ([D117, D120](architecture.md#decision-records)). Read since 2026-12-20 |
-| `appearance.emoji` | **`system`**, `twemoji`, `openmoji` | profile | replace | the face emoji are drawn in: the platform's own (with Twemoji's flags where it has none), or the bundled Twemoji or OpenMoji ([D133](architecture.md#decision-records)). On macOS and Linux the bundled faces draw as `system` until they are shown to draw in colour there (`TODO.md`). Read since 2026-12-21 |
+| `appearance.emoji` | **`system`**, `twemoji`, `openmoji`, `noto`, `blobmoji` | profile | replace | the face emoji are drawn in: the platform's own (with Twemoji's flags where it has none), or the bundled Twemoji, OpenMoji, Noto or Blobmoji ([D133, D212](architecture.md#decision-records)). On macOS and Linux the bundled faces draw as `system` until they are shown to draw in colour there (`TODO.md`). Read since 2026-12-21; `noto` and `blobmoji` since 2026-12-22 |
 | `appearance.identity_colours.<element>` | booleans, **`true`** but `composer_user_id` and `composer_room_alias` (**`false`**) | profile | replace | one switch per element that names an account, room or space ([D116](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours)): `account_rail_{avatar,presence,indicator}`, `space_rail_{avatar,indicator,unread}`, `room_list_{space_name,space_avatar,subspace_name,subspace_avatar,name,avatar,indicator}`, `tab_{name,avatar,account_avatar,indicator}`, `title_bar_{name,avatar,accent}`, `composer_{accent,avatar,user_id,room_alias}`, `timeline_{names,avatars,mentions}`, `on_screen_avatar`, `account_manager_avatar`, `verification_avatar`, `status_bar_avatar`, `account_marker`. An account's element off, or before its user ID is known, is neutral, never in a colour from its place (D140). Read since 2026-12-20; the rails' `ring` switches removed and `account_rail_presence` added 2026-12-21 (D127), `space_rail_unread` added the same day (D128), and the five account avatars and `account_marker` the same day (D140) |
 | `keymap.preset` | **`kyubi`**, `vim-like`, `standard` | application | replace | the default keymap's preset ([D101](architecture.md#decision-records)); read at startup |
 | `keyboard.which_key_delay` | milliseconds, bounded, default 300 | profile | replace | kyubi's overlay delay, not GPUI's fixed chord timeout |
@@ -2012,9 +2012,11 @@ Its rules:
 - Each property resolves independently: the room event's value, else the
   global event's, else `on`. A room value overrides the global one in
   either direction.
-- Unrecognised values are treated as `off`. `private` permits previews
-  only in rooms whose join rule is `invite`, `knock`, `restricted` or
-  `knock_restricted`.
+- Unrecognised values are treated as `off`. That includes a value that
+  is not text, such as `false` or `null`: the property is there, so it
+  does not pass to the global event or to `on` (SR-19). `private`
+  permits previews only in rooms whose join rule is `invite`, `knock`,
+  `restricted` or `knock_restricted`.
 
 In matrix-sdk 0.20.0, `Account` reads the stable global event first and
 falls back to the unstable `io.element.msc4278.media_preview_config`

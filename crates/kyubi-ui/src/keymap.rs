@@ -238,6 +238,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
+    const SWITCHER: &str = "Palette && mode == switcher > Input";
     const NAV: &str = "Navigator && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
     // Not while it asks before a room's own settings go.
@@ -259,6 +260,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-shift-p", actions::palette::Open, "Workspace"),
         all("f1", actions::palette::Open, "Workspace"),
         bare(":", actions::palette::Open, WS),
+        all("secondary-k", actions::switcher::Open, "Workspace"),
+        vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
         // The interface zoom (D170), in text too. `+` is a key of its own on
         // some layouts and the shifted `=` on others, so both are bound, as
@@ -459,6 +462,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("ctrl-n", actions::palette::SelectNext, PAL),
         all("enter", actions::palette::Confirm, PAL),
         all("escape", actions::palette::Close, PAL),
+        all("shift-enter", actions::switcher::OpenTab, SWITCHER),
+        all("secondary-enter", actions::switcher::OpenRight, SWITCHER),
+        all(
+            "secondary-shift-enter",
+            actions::switcher::OpenBelow,
+            SWITCHER,
+        ),
     ]);
     // The navigator (ui-and-keyboard.md, Default keymap: Navigator), the
     // timeline and the composer.
@@ -861,6 +871,35 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", invite::Cancel, DIALOG),
         ]);
     }
+    // Answering an invitation and leaving a room (ui-and-keyboard.md,
+    // Invitations and leaving; D280), from the navigator's selected room,
+    // from the room's timeline and from the page an invitation shows in its
+    // place. `enter` alone never joins or leaves.
+    {
+        use crate::workspace::membership_actions as room;
+        const PAGE: &str = "Invitation && !Input";
+        const ASKING: &str = "LeavingRoom && !Input";
+        rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
+            [
+                vim("space i a", room::AcceptInvitation, at),
+                vim("space i d", room::DeclineInvitation, at),
+                vim("space i c", room::WithdrawRequest, at),
+            ]
+        }));
+        rows.extend([
+            bare("a", room::AcceptInvitation, PAGE),
+            all("secondary-enter", room::AcceptInvitation, PAGE),
+            bare("d", room::DeclineInvitation, PAGE),
+            all("secondary-backspace", room::DeclineInvitation, PAGE),
+            vim("space i l", room::Leave, NAV),
+            vim("space i l", room::Leave, TL),
+            vim("space i s", room::LeaveSpace, NAV),
+            bare("y", room::leave_question::Confirm, ASKING),
+            all("secondary-enter", room::leave_question::Confirm, ASKING),
+            bare("n", room::leave_question::Cancel, ASKING),
+            all("escape", room::leave_question::Cancel, ASKING),
+        ]);
+    }
     // The poll dialog (`polls::Create` from the palette): its two fields
     // push `Input` inside `PollQuestion` and `PollAnswer`.
     {
@@ -1228,7 +1267,6 @@ fn app_rows() -> Vec<Row> {
     const WS: &str = "Workspace";
     vec![
         kyubi("secondary-p", actions::palette::Open, WS),
-        kyubi("secondary-k", navigator::FindRoom, WS),
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi(

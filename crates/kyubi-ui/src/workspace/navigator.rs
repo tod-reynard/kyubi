@@ -28,7 +28,7 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{Drawn, NodeView, OpenKind, OpenTarget, PanelId};
 use kyubi_core::navigator::Step;
-use kyubi_core::room_list::{self, Membership, RoomFacts, SpaceList};
+use kyubi_core::room_list::{self, RoomFacts, SpaceList};
 use kyubi_core::room_order::{NamedRoom, RoomOrder, ordered_rows};
 use kyubi_core::room_tree;
 use kyubi_matrix::account::actor::{Command, Tab};
@@ -55,6 +55,10 @@ pub(super) struct NavRow {
     /// has a row under each (D38).
     pub(super) parent: Option<RoomKey>,
 }
+
+/// An entry of the tree, wherever it stands: its room, and the subspace it
+/// is under.
+pub(super) type Place = (RoomKey, Option<RoomKey>);
 
 /// How a room of the navigator is opened (D99).
 #[derive(Clone, Copy)]
@@ -87,6 +91,12 @@ pub(super) struct NavUi {
     pub(super) dialogs: u64,
     /// What a dialog created or joined, until the navigator shows it.
     pub(super) arriving: Option<super::create_join::Arriving>,
+    /// The entry that was selected when the rows went away, as they do for
+    /// a moment when the account's list starts again.
+    held: Option<Place>,
+    /// Whether another entry has come to stand where the selection is since
+    /// the user last chose one: the selection is a place in the list.
+    pub(super) strayed: bool,
     /// Whether the dialog closed under the keys, which go back to the
     /// navigator with the next frame.
     pub(super) refocus: bool,
@@ -140,10 +150,9 @@ pub(super) fn pinned_title(tab: Tab) -> Option<&'static str> {
     }
 }
 
-/// A room of the account's list as the core's `tab_lists` reads it. The
-/// list holds no room the account has left.
+/// A room of the account's list as the core's `tab_lists` reads it.
 fn listed_facts(entry: &RoomEntry) -> RoomFacts {
-    room_list::room_facts(entry.room.0, Membership::Joined, entry.space, entry.direct)
+    room_list::room_facts(entry.room.0, entry.membership, entry.space, entry.direct)
 }
 
 /// A room of the account's list with the name the order compares, which it
@@ -271,6 +280,35 @@ impl Workspace {
         self.nav_rows().into_iter().nth(self.nav.selection)
     }
 
+    /// The selected entry, or the one that was before the rows went away.
+    pub(super) fn nav_place(&self) -> Option<Place> {
+        self.nav_selected()
+            .map(|row| (row.room, row.parent))
+            .or(self.navigator.held)
+    }
+
+    /// Notes, after the browsed account's list changed, whether the
+    /// selection stands on another entry than `before`. An answer to an
+    /// invitation is not sent then (`membership.rs`).
+    pub(super) fn note_strayed(&mut self, before: Option<Place>) {
+        match self.nav_selected() {
+            None => self.navigator.held = before,
+            Some(row) => {
+                self.navigator.held = None;
+                if before.is_some_and(|before| before != (row.room, row.parent)) {
+                    self.navigator.strayed = true;
+                }
+            }
+        }
+    }
+
+    /// Selects the place at `at`, as the user or a change of tab does.
+    pub(super) fn set_nav_selection(&mut self, at: usize) {
+        self.nav.selection = at;
+        self.navigator.held = None;
+        self.navigator.strayed = false;
+    }
+
     /// The browsed account's entry of a room the navigator lists.
     pub(super) fn nav_entry(&self, room: RoomKey) -> Option<&RoomEntry> {
         let model = self.accounts.get(self.nav.account)?;
@@ -384,7 +422,7 @@ impl Workspace {
 
     /// Selects the row at `at` and scrolls to it.
     pub(super) fn select_nav_row(&mut self, at: usize, cx: &mut Context<'_, Self>) {
-        self.nav.selection = at;
+        self.set_nav_selection(at);
         self.navigator
             .scroll
             .scroll_to_item(at, ScrollStrategy::Nearest);
@@ -703,11 +741,11 @@ impl Workspace {
         model
             .rooms
             .iter()
-            .map(|e| (e, labels::entry_badge(e)))
-            .filter(|(_, badge)| badge.unread || badge.mentions > 0)
+            .map(|e| (e, labels::entry_marks(e)))
+            .filter(|(_, marks)| marks.0 || marks.1)
             .filter(|(e, _)| room_list::tab_lists(tab, listed_facts(e), &lists))
-            .fold((false, false), |(unread, mentions), (_, badge)| {
-                (unread || badge.unread, mentions || badge.mentions > 0)
+            .fold((false, false), |(unread, mentions), (_, marks)| {
+                (unread || marks.0, mentions || marks.1)
             })
     }
 
@@ -724,9 +762,9 @@ impl Workspace {
             .rooms
             .iter()
             .filter(|e| children.children.contains(&e.room.0))
-            .map(labels::entry_badge)
-            .fold((false, false), |(unread, mentions), badge| {
-                (unread || badge.unread, mentions || badge.mentions > 0)
+            .map(labels::entry_marks)
+            .fold((false, false), |(unread, mentions), marks| {
+                (unread || marks.0, mentions || marks.1)
             })
     }
 }

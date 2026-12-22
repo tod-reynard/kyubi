@@ -3301,6 +3301,15 @@ Backfilled on 2026-12-19 (issue 2).
   `verusfmt`; clippy and Verus passed the same commit.
 - **Bug**: none.
 - **Follow-up**: `a961c32`, with the tool's own layout.
+
+### 2026-12-22, clippy on a new test of D156, slip
+
+- **Check**: `cargo clippy --all-targets` in the cloud thread's
+  container.
+- **What failed**: `redundant_closure_for_method_calls` in
+  `verification_tests.rs`.
+- **Cause**: a closure around `to_string`.
+- **Bug**: none.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `ctl::snapshot_as_aria_text_is_ascii_and_names_refs`, slip
@@ -3346,6 +3355,38 @@ Backfilled on 2026-12-19 (issue 2).
   lines, which made the lint apply; it was not run again after.
 - **Bug**: none.
 - **Follow-up**: the semicolon, in the next commit.
+
+### 2026-12-22, the format check of the copied text's spec, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` run
+  51018680928, job 157512858527.
+- **Change under test**: the frozen spec of component 86, copied text
+  (`kyubi-core::copied`), on its working branch.
+- **What failed**: the layout of one `ensures` clause, and of a comment
+  that is the first thing after `ensures` in two lemmas, which verusfmt
+  0.7.4 moves to the line's start.
+- **Cause**: verusfmt is not installed in the cloud container, so the
+  layout was written by hand.
+- **Bug**: none.
+- **Follow-up**: fixed in the commit that adds this entry. The two
+  comments moved into the lemmas' doc comments.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the format check of the copied text's proof, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` runs
+  51024793365 and 51026411365.
+- **Change under test**: the first two drafts of the proof of component
+  86, copied text (`kyubi-core::copied`), on its working branch.
+- **What failed**: the layout of five places in the first draft and of
+  three signatures in the second.
+- **Cause**: verusfmt is not installed in the cloud container, so the
+  layout was written by hand, as in the entry above. Verus's own failed
+  runs are in the verification ledger.
+- **Bug**: none.
+- **Follow-up**: fixed in the next draft each time, from the difference
+  the check prints; later drafts were formatted by verusfmt in an
+  `on-ci.yml` run.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, a preview test and two layouts of the image previews
@@ -3398,6 +3439,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; the shipped code has the one upload.
 - **Follow-up**: the test sends through `attachments::upload` under both
   permits, in the commit that adds this entry.
+
+### 2026-12-22, clippy on the copied text's property test, slip
+
+- **Check**: `check.yml`, clippy, run 51040297284.
+- **Change under test**: selecting text in messages (D207), on its
+  working branch.
+- **What failed**: `string_slice` and `single_range_in_vec_init` in
+  `copied_tests.rs`.
+- **Cause**: the test was compiled and run in the cloud session, but
+  clippy had last run there before it was written.
+- **Bug**: none.
+- **Follow-up**: fixed in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, every click handler a hint target, slip
@@ -3443,6 +3496,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none new; the open limit of B2's remainder.
 - **Follow-up**: none; the same commits went on to their landing.
 - **Model**: none; the test's code predates this change.
+
+### 2026-12-22, the palette's table against the select-text box, slip
+
+- **Check**: `an_action_not_offered_is_reached_otherwise`
+  (`workspace/palette_tests.rs`), in a cloud session, on the merge of
+  the command palette (D165) into the branch of D207.
+- **Change under test**: `message_text::Copy` named among the actions
+  the palette never offers.
+- **What failed**: "message_text::Copy: not bound in Standard".
+- **Cause**: its only key was a bare `y`, which the `standard` preset
+  leaves out. There the box could be read and closed by key, and copied
+  from with `ctrl-c` alone, which leaves it open.
+- **Bug**: none in the ledger; it never left the branch.
+- **Follow-up**: `enter` copies and closes too, in every preset; the
+  view test presses it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, `device_px::model_check::a_thumbnail_fits_its_bound`, wrong check
 
@@ -3491,6 +3560,83 @@ Backfilled on 2026-12-19 (issue 2).
   every text size, and D170 made that padding grow with the text.
 - **Bug**: none.
 - **Follow-up**: the test scales the padding too.
+
+### 2026-12-22, `verusfmt --check` on the frozen spec of joining and leaving a room, slip
+
+- **Check**: `verusfmt --check` (lint), in `check` run 51111061127, job
+  157831265724, on `e1f51077`; clippy and Verus passed the same commit.
+- **Change under test**: component 95's proof. The line is the frozen
+  spec's (`331300ee`), whose own `check` run was cancelled by the push.
+- **What failed**: the layout of one call in `spec_leave_allowed`
+  (`membership.rs`).
+- **Cause**: verusfmt is not in the cloud container, so the spec's
+  layout was made by hand.
+- **Bug**: none.
+- **Follow-up**: laid out as the tool prints it, in the commit that adds
+  this entry. No token of the specification changed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the end-to-end test of SAS with a peer device timed out again, unknown
+
+- **Check**: the end-to-end test
+  `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`,
+  in the `e2e` job 157849612959 of a landing's CI run on Linux.
+- **Change under test**: GPUI compiled with optimizations (D222) and the
+  merge of record additions (D221), which no end-to-end test of the
+  Matrix layer reaches.
+- **What failed**: the test timed out "waiting for the incoming
+  request", as on 2026-12-21; the 37 others passed.
+- **Cause**: not found.
+- **Bug**: none known.
+- **Follow-up**: landed again once, unchanged, as AGENTS.md allows; the
+  [TODO.md](../TODO.md) item on this test's timeout names this failure
+  too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `land-test` on a fast machine, wrong check
+
+- **Check**: `just land-test` in the `verify` job 157862223571, on
+  Linux, of the first landing that several features shared.
+- **Change under test**: the shared landings themselves (D220).
+- **What failed**: "landing it again has nothing to land" and "a lock
+  whose commit is on master is taken at once": the second of two
+  landings did nothing.
+- **Cause**: the test's. A landing is known by its author, message and
+  the second it was asked for, and the machine asked for two with one
+  message within a second, so the second counted as landed.
+- **Bug**: none; nobody lands two features under one message in the same
+  second.
+- **Follow-up**: the test gives each landing a second of its own. With
+  one second for all, it fails as it did on CI.
+
+### 2026-12-22, `window_layouts::a_registry_set_aside_turns_saved_layouts_off`, slip
+
+- **Check**: `cargo test -p kyubi-matrix --test it` in a cloud session,
+  393 of 395 passed; the other failure needs IPv6, which the container
+  has not.
+- **Change under test**: a registry with no key in the fixture store
+  refuses the start (ST-18, B65).
+- **What failed**: the test opened its book with the fixture store and
+  expected the registry to be set aside.
+- **Cause**: the test stood for a keyring that lost its key and used the
+  fixture store for convenience; the rule now tells the two apart.
+- **Bug**: none.
+- **Follow-up**: the test's store says that it is a keyring.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `avatars::a_media_setting_is_read_from_the_room_then_the_account`, real bug
+
+- **Check**: a new test through matrix-sdk's mock server and store,
+  written because the shell review of the B61 repair found that no test
+  ran the reads themselves.
+- **Change under test**: the repair of B61.
+- **What failed**: a room event with `"media_previews": false` under an
+  account's `"on"` loaded the avatar.
+- **Cause**: matrix-sdk drops the event at sync, so the repair never
+  sees it.
+- **Bug**: B270.
+- **Follow-up**: the test uses `null`, which reaches the store;
+  `TODO.md`, "A malformed media preview setting never reaches kyubi".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the tests of what cannot be read of the settings, slip
@@ -3540,6 +3686,40 @@ Backfilled on 2026-12-19 (issue 2).
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the switcher's first test run, slip
+
+- **Check**: `cargo test -p kyubi-ui --lib`, 674 of 679 passed.
+- **Change under test**: the quick switcher (D370).
+- **What failed**: `switcher_order_tests::enter_twice_comes_back`
+  (proptest: "Too many global rejects"),
+  `the_first_entries_are_the_ones_everyone_needs`,
+  `the_selection_goes_through_the_whole_list`,
+  `the_selected_entry_opens_under_its_own_account` and
+  `a_space_a_panel_and_a_view_are_gone_to`.
+- **Cause**: the tests. The first threw most of its cases away with
+  `prop_assume!`; the next three hold what the change replaces, the
+  palette's first entry and the new-tab panel's order; the last expected
+  the settings editor under another panel kind.
+- **Bug**: none.
+- **Follow-up**: the first builds its cases instead of choosing among
+  them; the others say the new behaviour.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk over the merged switcher, bug
+
+- **Check**: `cargo test -p kyubi-ui --lib`, 703 of 704 passed, on a
+  trial merge with what was being landed.
+- **Change under test**: the quick switcher (D370).
+- **What failed**: `the_workspace_holds_under_a_random_walk`, "stale
+  frame".
+- **Cause**: the code. The switcher's first frame looked its keys up in
+  a frame without its field. The walk's seed is fixed, and before the
+  merge it did not open the switcher.
+- **Bug**: B313.
+- **Follow-up**: the keys are read once more when they are drawn; a test
+  that opens the switcher as a walk's step.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, compiling the sealed room settings, slip
 
 - **Check**: `cargo clippy --workspace --all-targets --locked`, in the
@@ -3578,152 +3758,24 @@ Backfilled on 2026-12-19 (issue 2).
   change to the account's start or its receipts needs it before landing.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-21, `verusfmt --check` on the row readers' first proof, slip
+### 2026-12-22, `clippy` in a shared landing run, a test that no longer built
 
-- **Check**: `verusfmt --check` (lint), in `check` run 50928128624 on
-  the pushed branch.
-- **Change under test**: `8e7c1d1`, the bodies and the first proof of
-  `kyubi-core::readers` (D185).
-- **What failed**: the layout of one clause.
-- **Cause**: the proof was written in a cloud container, which has no
-  `verusfmt`; clippy and Verus passed the same commit.
-- **Bug**: none.
-- **Follow-up**: `a961c32`, with the tool's own layout.
-
-### 2026-12-22, clippy on a new test of D156, slip
-
-- **Check**: `cargo clippy --all-targets` in the cloud thread's
-  container.
-- **What failed**: `redundant_closure_for_method_calls` in
-  `verification_tests.rs`.
-- **Cause**: a closure around `to_string`.
-- **Bug**: none.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, clippy on the zoom's profile test, slip
-
-- **Check**: clippy, the `check` run on `claude/project-thread-z87hld`
-  at `640059e8`.
-- **Change under test**: the merge of the zoom (D170) with D145 and
-  D150.
-- **What failed**: `semicolon_if_nothing_returned` on the last statement
-  of a closure in `workspace::zoom_tests`.
-- **Cause**: clippy had passed before `rustfmt` broke the closure over
-  lines, which made the lint apply; it was not run again after.
-- **Bug**: none.
-- **Follow-up**: the semicolon, in the next commit.
-
-### 2026-12-22, the format check of the copied text's spec, slip
-
-- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` run
-  51018680928, job 157512858527.
-- **Change under test**: the frozen spec of component 86, copied text
-  (`kyubi-core::copied`), on its working branch.
-- **What failed**: the layout of one `ensures` clause, and of a comment
-  that is the first thing after `ensures` in two lemmas, which verusfmt
-  0.7.4 moves to the line's start.
-- **Cause**: verusfmt is not installed in the cloud container, so the
-  layout was written by hand.
-- **Bug**: none.
-- **Follow-up**: fixed in the commit that adds this entry. The two
-  comments moved into the lemmas' doc comments.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, the format check of the copied text's proof, slip
-
-- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` runs
-  51024793365 and 51026411365.
-- **Change under test**: the first two drafts of the proof of component
-  86, copied text (`kyubi-core::copied`), on its working branch.
-- **What failed**: the layout of five places in the first draft and of
-  three signatures in the second.
-- **Cause**: verusfmt is not installed in the cloud container, so the
-  layout was written by hand, as in the entry above. Verus's own failed
-  runs are in the verification ledger.
-- **Bug**: none.
-- **Follow-up**: fixed in the next draft each time, from the difference
-  the check prints; later drafts were formatted by verusfmt in an
-  `on-ci.yml` run.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, the inventory of sanctioned sites, slip
-
-- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site` and
-  `inventory::no_upload_path_lacks_the_attachment_permit`, tests of
-  `kyubi-e2e`; CI run 51038299955, job 157579896640, on the landing
-  commit `a6cf3951`.
-- **Change under test**: the image previews (D190).
-- **What failed**: `crates/kyubi-matrix/tests/previews.rs` sent an
-  attachment with the SDK's own method under a lint exception that is no
-  sanctioned site.
-- **Cause**: the test queued its image past the one upload that takes an
-  `AttachmentPermit`. The branch's test runs left `kyubi-e2e` out, so
-  the landing was the first to look.
-- **Bug**: none; the shipped code has the one upload.
-- **Follow-up**: the test sends through `attachments::upload` under both
-  permits, in the commit that adds this entry.
-
-### 2026-12-22, clippy on the copied text's property test, slip
-
-- **Check**: `check.yml`, clippy, run 51040297284.
-- **Change under test**: selecting text in messages (D207), on its
-  working branch.
-- **What failed**: `string_slice` and `single_range_in_vec_init` in
-  `copied_tests.rs`.
-- **Cause**: the test was compiled and run in the cloud session, but
-  clippy had last run there before it was written.
-- **Bug**: none.
-- **Follow-up**: fixed in the commit that adds this entry.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, the palette's table against the select-text box, slip
-
-- **Check**: `an_action_not_offered_is_reached_otherwise`
-  (`workspace/palette_tests.rs`), in a cloud session, on the merge of
-  the command palette (D165) into the branch of D207.
-- **Change under test**: `message_text::Copy` named among the actions
-  the palette never offers.
-- **What failed**: "message_text::Copy: not bound in Standard".
-- **Cause**: its only key was a bare `y`, which the `standard` preset
-  leaves out. There the box could be read and closed by key, and copied
-  from with `ctrl-c` alone, which leaves it open.
-- **Bug**: none in the ledger; it never left the branch.
-- **Follow-up**: `enter` copies and closes too, in every preset; the
-  view test presses it.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, the end-to-end test of SAS with a peer device timed out again, unknown
-
-- **Check**: the end-to-end test
-  `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`,
-  in the `e2e` job 157849612959 of a landing's CI run on Linux.
-- **Change under test**: GPUI compiled with optimizations (D222) and the
-  merge of record additions (D221), which no end-to-end test of the
-  Matrix layer reaches.
-- **What failed**: the test timed out "waiting for the incoming
-  request", as on 2026-12-21; the 37 others passed.
-- **Cause**: not found.
-- **Bug**: none known.
-- **Follow-up**: landed again once, unchanged, as AGENTS.md allows; the
-  [TODO.md](../TODO.md) item on this test's timeout names this failure
-  too.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, `land-test` on a fast machine, wrong check
-
-- **Check**: `just land-test` in the `verify` job 157862223571, on
-  Linux, of the first landing that several features shared.
-- **Change under test**: the shared landings themselves (D220).
-- **What failed**: "landing it again has nothing to land" and "a lock
-  whose commit is on master is taken at once": the second of two
-  landings did nothing.
-- **Cause**: the test's. A landing is known by its author, message and
-  the second it was asked for, and the machine asked for two with one
-  message within a second, so the second counted as landed.
-- **Bug**: none; nobody lands two features under one message in the same
-  second.
-- **Follow-up**: the test gives each landing a second of its own. With
-  one second for all, it fails as it did on CI.
+- **Check**: `ci`'s clippy and test builds of `kyubi-automation`, on two
+  landing runs that several features shared; other threads' local builds
+  named it first.
+- **Change under test**: the five repaired specifications (AG-1, AG-8).
+- **What failed**: `copy_tests::fixture` gave the harness as a text
+  where `RevealInputs` now takes split URLs. With that mended,
+  `the_logs_copy_is_refused_with_its_reason` expected the status line's
+  text in a reply from a real session, which AG-8 withholds since B58.
+- **Cause**: D156 landed those tests after the branch had merged master.
+  The two merged without a conflict in the text, and nothing compiled
+  the merge before the landing.
+- **Bug**: none in the code. The stricter rule stands: the reply holds
+  the fixed sentence and the window's status line says why, and the test
+  checks both.
+- **Follow-up**: compile the merge with what is landing before asking to
+  land.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the tests of a room's settings editor, slips

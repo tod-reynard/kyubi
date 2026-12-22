@@ -73,8 +73,8 @@ pub use layer::{
     MetaModel, Permit, Scope, ScopeSet, SettingMeta, Source, block_applies, permits,
 };
 pub use media::{
-    Autoload, InviteAvatars, MediaPreviews, effective_autoload, homeserver_invite_avatars,
-    homeserver_previews,
+    Autoload, InviteAvatars, MediaPreviews, RawModel, RawSetting, effective_autoload,
+    homeserver_invite_avatars, homeserver_previews,
 };
 // The meet of SR-19, which `egress`'s media decision states its own rule
 // with (EG-24).

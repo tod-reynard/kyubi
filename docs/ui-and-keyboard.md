@@ -426,8 +426,11 @@ open (D15):
    already open focuses its panel, and the status line says "already
    open; split and choose it in the new-tab panel to duplicate".
 
-Opening from the quick switcher uses the focused group if it is in the
-centre and the default target otherwise. While zoomed, a room that is
+The [quick switcher](#quick-switcher) opens a room as the navigator
+does, wherever the focus is ([D370](architecture.md#decision-records)),
+so the rules above say where: `enter` as the navigator's preview,
+`shift-enter` as a tab that is kept, `secondary-enter` and
+`secondary-shift-enter` beside the target. While zoomed, a room that is
 not open anywhere opens as a tab in the zoomed group, which keeps the
 zoom; a room open in another group is focused by rule 1, which clears
 the zoom. Opening a room starts that one account's room subscription; no
@@ -438,9 +441,9 @@ its in-room verifications' rooms; a subscription carries the room's
 
 Open-existing works within one window. Another window may hold a panel
 of the same context. Its composer shares the draft
-([The composer](#the-composer)). The switcher marks such an entry "open
-in window N", and `enter` on it focuses that window and that panel
-instead of opening a second one (**proposed**).
+([The composer](#the-composer)). *Proposed, not built:* the switcher
+marks such an entry "open in window N", and `enter` on it focuses that
+window and that panel instead of opening a second one.
 
 ### Preview panels
 
@@ -1833,8 +1836,8 @@ Context `Workspace`. These work anywhere in the window unless marked.
 |---|---|---|
 | `secondary-shift-p`, `f1` | `palette::Open` | |
 | `:` | `palette::Open` | yes |
-| `secondary-k` | `switcher::Open` (quick switcher) | |
-| `space space` | `switcher::Open` | yes |
+| `secondary-k` | `switcher::Open`, the [quick switcher](#quick-switcher), in every preset; again closes it | |
+| `space space` | `switcher::Open`, in the vim-like preset | yes |
 | `secondary-j` | `hint::Start`: label every element on screen that can be pressed and every tab group; a label does what a click on its target does, and one finished with `shift` opens its target in a split where it can be ([Hint mode](#hint-mode), D122) | |
 | `f` / `shift-f` | the vim-like preset alone: `hint::Start` / `hint::StartSplit` (every label opens its target in a split where it can be); `standard` and `kyubi` reach `hint::StartSplit` from the palette | yes |
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
@@ -1982,8 +1985,10 @@ The navigator asks `nav_tabs` for its tabs over the spaces its tab strip
 shows, which the core's `strip_after` holds while the SDK replaces the
 list (RL-20). Nothing is requested from the server to browse. The core's
 rule lists a room unless the account has left it or is banned from it,
-so an invited room is listed
-([Q137](open-questions.md#for-the-user)).
+so an invited room is listed ([Q137](open-questions.md#for-the-user)),
+and since 2026-12-22 an invitation to a space too, as a room on the
+Rooms tab (RL-24). Such a row says "Invited" or "Asked to join"
+([Invitations and leaving](#invitations-and-leaving)).
 Every entry carries the browsed account's marker and opens through that
 account alone. When a space browser leaves the space whose tab the
 navigator browses, through the browsed account, the navigator browses
@@ -2058,6 +2063,8 @@ rooms are a tree.
 | `/` | put focus in the filter (`navigator::FocusFilter`); there `down` and `up` move the selection, `enter` opens and `escape` clears the filter and goes back to the tree | yes |
 | `v` / `s` | open it in a new group right of / below the target (`navigator::OpenRight`, `OpenBelow`) | yes |
 | `space r r` | report the selected room to the browsed account's homeserver, through the report dialog (`reporting::ReportRoom`; reporting module, 2026-12-06) | yes |
+| `space i a` / `space i d` / `space i c` | accept the selected invitation, decline it, or withdraw the request to join ([Invitations and leaving](#invitations-and-leaving)) | yes |
+| `space i l` / `space i s` | ask to leave the selected room, or the space the navigator shows | yes |
 
 `space o r` opens or focuses the navigator (`workspace::OpenNavigator`),
 and `space n r` reveals the room in view in it, from any panel
@@ -2097,6 +2104,51 @@ the field:
 | `secondary-e` | turn a new room's encryption off, or on again (`create_join::ToggleEncryption`) | |
 | `enter` | create, join or start the chat (`create_join::Submit`) | |
 | `escape` | close the dialog; what was sent goes on (`create_join::Cancel`) | |
+
+#### Invitations and leaving
+
+**Built on 2026-12-22** ([D280, D281](architecture.md#decision-records);
+the core's rule is
+[verification.md §95](verification.md#95-joining-and-leaving-a-room)).
+
+A room the account is invited to, or has asked to join, is a row of the
+navigator like any other, marked "Invited" or "Asked to join". Opening
+it opens a timeline panel whose place for messages and composer is taken
+by the **invitation's page**: the room's avatar, name, address, topic
+and member count, who sent the invitation and the reason they gave, the
+invited account's marker in bold, and the buttons "Accept" and
+"Decline", or "Withdraw request". The key context is `Invitation` in
+place of `Timeline`. When the account has joined, the same panel shows
+the timeline. Declining asks nothing more. An invitation that is taken
+back, or answered from another device, leaves a page that says so.
+
+**Leaving asks first**, in the panel it was asked from. The question
+names the room and the account, and says how the account could come back
+(at any time, while it is in another room that lets it in, by asking, or
+only with a new invitation), and where it is so, that the room is empty
+afterwards or loses its last administrator. While it waits, the panel's
+key context is `LeavingRoom`. The room's panels close once it is left,
+in that account alone. Leaving a space opens the leave question of its
+[browser](#spacebrowser).
+
+| Keys | Where | Action | Not in text |
+|---|---|---|---|
+| `a`, `secondary-enter` | the invitation's page | accept (`room::AcceptInvitation`) | yes |
+| `d`, `secondary-backspace` | the invitation's page | decline (`room::DeclineInvitation`) | yes |
+| `space i a` / `space i d` / `space i c` | the page, the navigator | accept / decline / withdraw a request to join (`room::WithdrawRequest`) | yes |
+| `space i l` | a timeline, the navigator | ask to leave the room (`room::Leave`) | yes |
+| `space i s` | the navigator | ask to leave the space it shows (`room::LeaveSpace`) | yes |
+| `y`, `secondary-enter` | the question | leave (`leave_room::Confirm`) | yes |
+| `n`, `escape` | the question | stay (`leave_room::Cancel`) | yes |
+
+`enter` alone neither joins nor leaves, so a key pressed a moment too
+long on the navigator does not answer an invitation. When another entry
+has moved under the navigator's selection since the user chose, an
+answer is refused once and says so. The palette offers each action where
+it would do something, and the room's [menu](#context-menus) lists them.
+A snapshot gives the page as `invitation` and the question as `leaving`,
+with the names of its warnings; of the inviter's name and reason, which
+other people wrote, it says only that there is one and how long it is.
 
 #### SpaceBrowser
 
@@ -2854,8 +2906,9 @@ Context `Palette`, with `mode=commands` for the command palette and
 | Keys | Predicate | Action |
 |---|---|---|
 | `up` / `down`, `ctrl-p` / `ctrl-n` | `Palette > Input` | previous / next entry |
-| `enter` | `Palette > Input` | run the action, or open the room |
-| `secondary-enter` / `shift-enter` | `Palette mode=switcher > Input` | open the room in a new group right of / below the group it would open in |
+| `enter` | `Palette > Input` | run the action, or go to the place |
+| `shift-enter` | `Palette mode=switcher > Input` | open the room in a tab that is kept (`switcher::OpenTab`) |
+| `secondary-enter` / `secondary-shift-enter` | `Palette mode=switcher > Input` | open the room in a new group right of / below the group it would open in (`switcher::OpenRight`, `OpenBelow`) |
 | `tab` | `Palette > Input` | fill the query with the selected entry |
 | `alt-enter` | `Palette mode=commands > Input` | edit the selected action's binding in the keymap editor |
 | `escape` | `Palette > Input` | close and restore the previous focus |
@@ -2888,7 +2941,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `P-n` / `P-r` / `P-b` | everywhere, text too | show or hide the navigator (the left dock), the right dock, the bottom dock (`workspace::ToggleDock {side}`) |
 | `P-m` | everywhere, text too | show or hide the focused timeline's member list (`timeline::ToggleMembers`) |
 | `P-1` … `P-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
-| `secondary-k` | everywhere, text too | find a room: show the navigator, opening it or its dock if needed, and put focus in its filter (`navigator::FindRoom`), until the [quick switcher](#quick-switcher) is built ([TODO.md](../TODO.md)) |
+| `secondary-k` | everywhere, text too | go to a room of any account, a space, an open panel or a view by its name (`switcher::Open`, the [quick switcher](#quick-switcher), D370); until 2026-12-22 `navigator::FindRoom`, which the palette still has |
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
@@ -3035,8 +3088,12 @@ A key held down repeats. That moves a selection on, and runs an action
 that sends, answers a question or starts a reply only once: its repeats
 do nothing until the key is released (built 2026-12-17). So holding `l`
 reacts once, and holding `enter` starts a reply, from a menu too,
-without sending the draft. Keystrokes from `kyubi-ctl` have no release
-and always count as presses.
+without sending the draft. Since 2026-12-22 (D370) a named key such as
+`enter` that ran such an action does nothing at all until it is
+released, though its modifiers are let go first: holding
+`secondary-enter` in the quick switcher does not send the draft of the
+room it goes to. Keystrokes from `kyubi-ctl` have no release and always
+count as presses.
 
 ## Keyboard tools: which-key, palette, switcher, hints
 
@@ -3134,24 +3191,57 @@ picker holds them all (TODO.md).
 
 ### Quick switcher
 
-**Proposed.** `secondary-k` opens the palette in `mode=switcher`. It
-lists the rooms and spaces of every account, plus the open panels:
+**Built 2026-12-22** ([D370](architecture.md#decision-records), whose
+choices are proposed). `secondary-k` (`switcher::Open`) opens the
+palette's list over places instead of actions, in every preset and in
+text too; the vim-like preset has `space space` outside text as well.
+Pressed again it closes. The command palette's key changes it to the
+palette, and its own changes the palette to it. The palette's first
+entry, "Go to a room, a space or a view", opens it too, and so does the
+left half of the field in the window bar, "Go to a room", whose right
+half, "Run a command", opens the palette.
 
-- Each entry shows the room's name, canonical alias or DM partner, and
-  its account marker. A room joined by two accounts has one entry per
-  (account, room) context ([D38](architecture.md#decision-records)), and
-  each opens through its own account.
-- Matching is local, over every room list of the window's profile.
-  Nothing is sent to a server while typing.
-- `enter` opens the room by the rules in
-  [Where an open lands](#where-an-open-lands): if it is open anywhere in
-  the window, its panel is focused; otherwise it opens as a tab in the
-  focused group when that is in the centre, and in the default target
-  when focus is in a dock. `secondary-enter` and `shift-enter` open it
-  in a new group beside that one. Opening a room starts that one
-  account's room subscription; no other account acts (D11).
-- Rooms the user has not joined are reached through `room::Join` in the
-  command palette, not the switcher.
+- **What it lists.** Every room and every top-level space of each
+  account the window shows, the open panels that are not a room's
+  timeline, and the views no panel shows. A room joined by two accounts
+  has one entry per (account, room) context
+  ([D38](architecture.md#decision-records)), and each opens through its
+  own account.
+- **An entry** shows the avatar, the name, what is unread as the
+  navigator draws it, "Direct message", "Space", "Open panel" or "View"
+  where it is no ordinary room, and, in a window of several accounts,
+  the account's marker. The address is drawn only beside rooms of one
+  account that share a name.
+- **The order** is the core's
+  ([verification.md, 104](verification.md#104-the-quick-switchers-order)).
+  With nothing typed: the five places focused last, the latest first, so
+  `secondary-k` `enter` goes back to the room left last; then rooms with
+  a mention, rooms with something unread and the rest; and last where
+  the focus is. With something typed, places found by their name come
+  before those found by their account's label or their alias.
+- **`#` and `@`.** A query that starts with `#` lists only rooms that
+  are not direct messages, one that starts with `@` only direct
+  messages.
+- **Going there.** `enter` shows a room as a click in the navigator
+  does: where it is open, or else as the navigator's preview
+  ([Where an open lands](#where-an-open-lands)), with the keyboard in
+  its composer. `shift-enter` opens a tab that is kept,
+  `secondary-enter` a new group to the right and `secondary-shift-enter`
+  one below; a click takes the same modifiers, and the list says the
+  keys under it. A space is shown in the navigator, which takes the
+  focus, an open panel is focused, and a view opens. With nothing found
+  `enter` does nothing.
+- **What leaves the machine.** Nothing while it lists and matches: it
+  reads what the accounts hold. Opening a room starts that one account's
+  room subscription; no other account acts (D11).
+- **Accessibility IDs.** An entry's is `kyubi.switcher.item.` and then
+  `room.<n>.<k>` or `space.<n>.<k>`, with `<n>` the account's position
+  and `<k>` the room's key, `panel.<p>` or `view.<view>`. Neither an ID
+  nor a label holds a Matrix identifier.
+
+Not built: threads that no panel shows, rooms open in another window,
+and rooms the user has not joined, which are reached through "Create or
+join" in the palette ([TODO.md](../TODO.md)).
 
 ### Hint mode
 
@@ -3270,7 +3360,8 @@ mouse must reach by itself, is in
 | Click anything else that can be pressed: a button, a tab, a room, a member, a reaction, a field | hint mode (`secondary-j`): its label does what the click does, and with `shift` on the last letter opens it in a split where it can be (D122) |
 | Click a reaction | `1` … `9` on the selected event, `+` for the picker |
 | Drop a file on the composer | `secondary-u`, or paste an image from the clipboard |
-| Double-click a room in the list | `shift-enter` in the navigator, the quick switcher |
+| Double-click a room in the list | `shift-enter` in the navigator or the quick switcher |
+| Click an entry of the quick switcher, with `shift`, `secondary` or both | `enter` with the same modifiers |
 
 ### Context menus
 
@@ -3287,9 +3378,10 @@ names the subject by its per-process key and `at` a place in the window.
 | Subject | Entries |
 |---|---|
 | A message | reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; pin or unpin, report message, report sender |
-| A room | open, open in a new tab, to the right, below; settings, reset settings |
-| A subspace | fold or unfold; settings, reset settings |
-| A space's tab | show its rooms, browse space; space settings, reset space settings |
+| A room | open, open in a new tab, to the right, below; settings, reset settings; leave |
+| An invitation or a request to join | open and its places; accept and decline, or withdraw |
+| A subspace | fold or unfold; settings, reset settings; leave |
+| A space's tab | show its rooms, browse space; space settings, reset space settings; leave space |
 | An account of the rail | show its rooms, verification and recovery, manage accounts |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
@@ -4826,10 +4918,11 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   names the split. The start panel's accounts button is
   `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
   window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>` and,
-  since 2026-12-21, `kyubi.bar.settings`; since 2026-12-22 the window's
-  own buttons, where kyubi draws them, are `kyubi.bar.minimize`,
-  `kyubi.bar.maximize` and `kyubi.bar.close`. There are a tab's close
-  button `kyubi.tab.<p>.close`, the navigator's filter
+  since 2026-12-21, `kyubi.bar.settings`; since 2026-12-22 the switcher
+  field is `kyubi.bar.switcher` (D370) and the window's own buttons,
+  where kyubi draws them, are `kyubi.bar.minimize`, `kyubi.bar.maximize`
+  and `kyubi.bar.close`. There are a tab's close button
+  `kyubi.tab.<p>.close`, the navigator's filter
   `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
   `.reveal`, and a room that stands under a subspace
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may
