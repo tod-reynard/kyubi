@@ -44,6 +44,7 @@ use kyubi_matrix::account::rows::RoomKey;
 
 use super::{Workspace, id_draw, move_in};
 use crate::a11y::{self, Pressable as _};
+use crate::scroll::scrolled;
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
@@ -682,60 +683,56 @@ impl Workspace {
                 .text_color(t.warning)
                 .child(text)
         });
-        Some(
-            div()
-                .id(SharedString::from(format!("create-join-{p}")))
-                .role(Role::Dialog)
-                .aria_label(label)
-                .accessibility_id(base.clone())
-                .key_context("CreateJoin")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .p(scaled(11.))
-                .flex()
-                .flex_col()
-                .gap(scaled(11.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(scaled(14.))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child(label),
-                        )
-                        .children(who.map(|who| {
-                            div()
-                                .flex()
-                                .flex_row()
-                                .gap(scaled(4.))
-                                .min_w_0()
-                                .text_size(scaled(12.))
-                                .text_color(t.text_muted)
-                                .child("as")
-                                .child(div().min_w_0().truncate().child(who))
-                        })),
-                )
-                .child(
-                    div()
-                        .id(SharedString::from(format!("create-pages-{p}")))
-                        .role(Role::TabList)
-                        .aria_label("What to do")
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(scaled(4.))
-                        .children(pages),
-                )
-                .child(self.add_field(what, "CreateJoinField", dialog.field()))
-                .children(encryption)
-                .children(notes)
-                .children(problem)
-                .child(self.render_create_buttons(p, &base, dialog, cx))
-                .into_any_element(),
-        )
+        let form = div()
+            .id(SharedString::from(format!("create-join-{p}")))
+            .role(Role::Dialog)
+            .aria_label(label)
+            .accessibility_id(base.clone())
+            .key_context("CreateJoin")
+            .p(scaled(11.))
+            .flex()
+            .flex_col()
+            .gap(scaled(11.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(scaled(14.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(label),
+                    )
+                    .children(who.map(|who| {
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(scaled(4.))
+                            .min_w_0()
+                            .text_size(scaled(12.))
+                            .text_color(t.text_muted)
+                            .child("as")
+                            .child(div().min_w_0().truncate().child(who))
+                    })),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("create-pages-{p}")))
+                    .role(Role::TabList)
+                    .aria_label("What to do")
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(scaled(4.))
+                    .children(pages),
+            )
+            .child(self.add_field(what, "CreateJoinField", dialog.field()))
+            .children(encryption)
+            .children(notes)
+            .children(problem)
+            .child(self.render_create_buttons(p, &base, dialog, cx));
+        let frame = div().flex_1().min_h_0();
+        Some(scrolled(format!("create-join-{p}-scroll"), frame, form).into_any_element())
     }
 
     /// One page's tab.

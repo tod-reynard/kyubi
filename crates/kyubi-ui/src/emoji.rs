@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Emoji drawn in an emoji face (D133).
+//! Emoji drawn in an emoji face (D133, D212).
 //!
 //! The bundled text face, Source Sans 3, has its own glyphs for some
 //! characters that are also emoji (`U+2764` among them) and ignores the
@@ -13,10 +13,10 @@
 //! Which clusters are emoji and which face each run takes is the core's
 //! answer (`kyubi_core::emoji`, component 50 of `docs/verification.md`).
 //! The shell supplies each character's code point, its `Emoji` and
-//! `Emoji_Presentation` properties from `unicode-properties`, and whether
-//! it starts a grapheme cluster from `unicode-segmentation` (EX-3: Unicode
-//! tables owned by a library), then turns the answer's runs, counted in
-//! characters, into byte ranges.
+//! `Emoji_Presentation` properties from `unicode-properties` and [`NEWER`],
+//! and whether it starts a grapheme cluster from `unicode-segmentation`
+//! (EX-3: Unicode tables owned by a library), then turns the answer's runs,
+//! counted in characters, into byte ranges.
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -27,7 +27,7 @@ use kyubi_settings::groups::EmojiStyle;
 use unicode_properties::{EmojiStatus, UnicodeEmoji as _};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::assets::{OPENMOJI, TWEMOJI};
+use crate::assets::{BLOBMOJI, EMOJI_FAMILIES, NOTO, OPENMOJI, TWEMOJI};
 
 /// The text size of a reaction under a message, in design pixels.
 pub(crate) const REACTION_TEXT: f32 = 11.;
@@ -49,28 +49,42 @@ const SYSTEM: &str = if cfg!(windows) {
 };
 
 /// `appearance.emoji` as of the window's last read of the settings: 0 for
-/// `system`, 1 for `twemoji`, 2 for `openmoji`. Text is drawn in many
+/// `system`, 1 for `twemoji`, 2 for `openmoji`, 3 for `noto` and 4 for
+/// `blobmoji`. Text is drawn in many
 /// places that have no window at hand, and the setting has application
 /// scope, so one value serves them all.
 static STYLE: AtomicU8 = AtomicU8::new(0);
 
-/// Records `appearance.emoji`, which the next frame draws with.
-pub(crate) fn set_style(style: EmojiStyle) {
-    let value = match style {
+/// The number [`STYLE`] holds for a setting.
+fn number(style: EmojiStyle) -> u8 {
+    match style {
         EmojiStyle::System => 0,
         EmojiStyle::Twemoji => 1,
         EmojiStyle::OpenMoji => 2,
-    };
-    STYLE.store(value, Ordering::Relaxed);
+        EmojiStyle::Noto => 3,
+        EmojiStyle::Blobmoji => 4,
+    }
+}
+
+/// The setting a number of [`STYLE`] stands for.
+fn from_number(number: u8) -> EmojiStyle {
+    match number {
+        1 => EmojiStyle::Twemoji,
+        2 => EmojiStyle::OpenMoji,
+        3 => EmojiStyle::Noto,
+        4 => EmojiStyle::Blobmoji,
+        _ => EmojiStyle::System,
+    }
+}
+
+/// Records `appearance.emoji`, which the next frame draws with.
+pub(crate) fn set_style(style: EmojiStyle) {
+    STYLE.store(number(style), Ordering::Relaxed);
 }
 
 /// `appearance.emoji` as last recorded.
 pub(crate) fn style() -> EmojiStyle {
-    match STYLE.load(Ordering::Relaxed) {
-        1 => EmojiStyle::Twemoji,
-        2 => EmojiStyle::OpenMoji,
-        _ => EmojiStyle::System,
-    }
+    from_number(STYLE.load(Ordering::Relaxed))
 }
 
 /// The two facts of this platform the core's choice of face takes. A
@@ -92,6 +106,8 @@ fn setting(style: EmojiStyle) -> EmojiSetting {
         EmojiStyle::System => EmojiSetting::System,
         EmojiStyle::Twemoji => EmojiSetting::Twemoji,
         EmojiStyle::OpenMoji => EmojiSetting::OpenMoji,
+        EmojiStyle::Noto => EmojiSetting::Noto,
+        EmojiStyle::Blobmoji => EmojiSetting::Blobmoji,
     }
 }
 
@@ -102,18 +118,49 @@ fn family(face: Face) -> Option<&'static str> {
         Face::System => Some(SYSTEM),
         Face::Twemoji => Some(TWEMOJI),
         Face::OpenMoji => Some(OPENMOJI),
+        Face::Noto => Some(NOTO),
+        Face::Blobmoji => Some(BLOBMOJI),
     }
+}
+
+/// The characters new in Emoji 17.0 and 18.0, all with `Emoji=Yes` and
+/// `Emoji_Presentation=Yes`. `unicode-properties` is held at Unicode 16
+/// (`docs/verification.md`, component 50), which knows none of them, and
+/// the bundled faces draw them (D212).
+pub(crate) const NEWER: [char; 16] = [
+    '\u{1f6d8}',
+    '\u{1f6d9}',
+    '\u{1fa8a}',
+    '\u{1fa8b}',
+    '\u{1fa8c}',
+    '\u{1fa8d}',
+    '\u{1fa8e}',
+    '\u{1fac8}',
+    '\u{1facc}',
+    '\u{1facd}',
+    '\u{1fadd}',
+    '\u{1faea}',
+    '\u{1faeb}',
+    '\u{1faef}',
+    '\u{1faf9}',
+    '\u{1fafa}',
+];
+
+/// Whether a character has `Emoji=Yes`.
+fn is_emoji(c: char) -> bool {
+    c.is_emoji_char() || NEWER.contains(&c)
 }
 
 /// Whether a character has `Emoji_Presentation=Yes`.
 fn has_emoji_presentation(c: char) -> bool {
-    matches!(
-        c.emoji_status(),
-        EmojiStatus::EmojiPresentation
-            | EmojiStatus::EmojiPresentationAndModifierBase
-            | EmojiStatus::EmojiPresentationAndEmojiComponent
-            | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
-    )
+    NEWER.contains(&c)
+        || matches!(
+            c.emoji_status(),
+            EmojiStatus::EmojiPresentation
+                | EmojiStatus::EmojiPresentationAndModifierBase
+                | EmojiStatus::EmojiPresentationAndEmojiComponent
+                | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
+        )
 }
 
 /// `text`'s characters as the core takes them: each with its code point,
@@ -124,7 +171,7 @@ pub(crate) fn chars(text: &str) -> Vec<EmojiChar> {
         .flat_map(|cluster| {
             cluster.chars().enumerate().map(|(at, c)| EmojiChar {
                 code: u32::from(c),
-                emoji: c.is_emoji_char(),
+                emoji: is_emoji(c),
                 presentation: has_emoji_presentation(c),
                 starts_cluster: at == 0,
             })
@@ -271,7 +318,7 @@ pub(crate) const TAG_FLAGS: [(&str, char); 3] = [
 fn without_tags(text: &str, emoji: &[(Range<usize>, SharedString)]) -> Option<String> {
     let mut out: Option<String> = None;
     for (range, family) in emoji {
-        if family.as_str() != TWEMOJI && family.as_str() != OPENMOJI {
+        if !EMOJI_FAMILIES.contains(&family.as_str()) {
             continue;
         }
         for (flag, private) in TAG_FLAGS {
@@ -372,7 +419,11 @@ mod tests {
     use kyubi_core::emoji::{EmojiPlatform, TextKind};
     use kyubi_settings::groups::EmojiStyle;
 
-    use super::{TAG_FLAGS, chars, merge, overrides_with, partition, without_tags};
+    use super::{
+        NEWER, TAG_FLAGS, chars, from_number, merge, number, overrides_with, partition,
+        without_tags,
+    };
+    use crate::assets::{BLOBMOJI, NOTO, OPENMOJI, TWEMOJI};
 
     const WINDOWS: EmojiPlatform = EmojiPlatform {
         bundled_colour: true,
@@ -511,6 +562,49 @@ mod tests {
             ranges("\u{1f1ef}\u{1f1f5} ok", EmojiStyle::OpenMoji, WINDOWS),
             [(0, 8, "OpenMoji".to_owned())]
         );
+    }
+
+    /// D212: a character newer than `unicode-properties` knows is emoji,
+    /// alone and with a skin tone, and takes the chosen face.
+    #[test]
+    fn the_newest_emoji_are_emoji() {
+        for c in NEWER {
+            let text = format!("a {c}\u{1f3fd}");
+            assert_eq!(
+                ranges(&text, EmojiStyle::Noto, WINDOWS),
+                [(2, 10, NOTO.to_owned())],
+                "U+{:04X}",
+                u32::from(c)
+            );
+        }
+    }
+
+    /// D212: each setting's emoji are drawn in its own face where bundled
+    /// faces are in colour, flags too, and the setting is read back as it
+    /// was recorded.
+    #[test]
+    fn each_setting_has_its_face() {
+        for (style, face) in [
+            (EmojiStyle::Twemoji, TWEMOJI),
+            (EmojiStyle::OpenMoji, OPENMOJI),
+            (EmojiStyle::Noto, NOTO),
+            (EmojiStyle::Blobmoji, BLOBMOJI),
+        ] {
+            for text in ["\u{1f1ef}\u{1f1f5}", "\u{2764}\u{fe0f}"] {
+                let end = text.len();
+                assert_eq!(ranges(text, style, WINDOWS), [(0, end, face.to_owned())]);
+                assert_eq!(ranges(text, style, ELSEWHERE), [(0, end, system())]);
+            }
+        }
+        for style in [
+            EmojiStyle::System,
+            EmojiStyle::Twemoji,
+            EmojiStyle::OpenMoji,
+            EmojiStyle::Noto,
+            EmojiStyle::Blobmoji,
+        ] {
+            assert_eq!(from_number(number(style)), style);
+        }
     }
 
     /// Plain text, ASCII or not, has no override.

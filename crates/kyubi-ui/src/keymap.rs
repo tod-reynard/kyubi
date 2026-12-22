@@ -39,6 +39,7 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, panel};
 use crate::settings_editor;
 use crate::workspace::event_panel_actions as event;
+use crate::workspace::message_text_actions as message_text;
 use crate::workspace::source_actions as source;
 
 /// One binding of the default keymap, as the table writes it.
@@ -640,6 +641,15 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
     rows.push(bare("y", accounts::CopyText, TL));
+    // The same text read-only, to select a part of it by key (D207); its
+    // field pushes `Input` inside `MessageText`.
+    rows.push(bare("shift-v", accounts::SelectText, TL));
+    rows.extend([
+        bare("y", message_text::Copy, "MessageText > Input"),
+        // Copies as in tmux; `standard` has no bare `y`.
+        all("enter", message_text::Copy, "MessageText > Input"),
+        all("escape", message_text::Close, "MessageText > Input"),
+    ]);
     rows.extend(
         DIGITS
             .into_iter()
