@@ -704,6 +704,34 @@ def test_additions() -> None:
         merge_records.tidy = real
 
 
+def test_removals() -> None:
+    """Neighbouring entries of which each side took out others (D224)."""
+
+    def merged(base: str, ours: str, theirs: str) -> str:
+        """The same from both sides."""
+        found = set()
+        for sides in ((ours, base, theirs), (theirs, base, ours)):
+            try:
+                found.add(merge_records.merge("TODO.md", *(f"# Title\n\n{side}## Done\n".encode() for side in sides))
+                          .decode().removeprefix("# Title\n\n").removesuffix("## Done\n"))
+            except merge_records.Unsettled:
+                found.add("unsettled")
+        return " or ".join(sorted(found))
+
+    one, two, three = (f"- [ ] Item {n}. Its text,\n      over two lines.\n\n" for n in ("one", "two", "three"))
+    expect("two open items that two features finished both go", merged(one + two, two, one), "")
+    expect("and the one that neither finished stays", merged(one + two + three, two + three, one + three), three)
+    expect("also between the two", merged(one + three + two, three + two, one + three), three)
+    expect("an item one side changed and the other took out is a conflict",
+           merged(one + two, one.replace("two lines", "some lines") + two, two), "unsettled")
+    expect("so is one whose first line changed below one taken out",
+           merged(one + two, one + two.replace("Item two", "Item 2"), two), "unsettled")
+    expect("and one that both took out, each with a neighbour",
+           merged(one + two + three, three, one), "unsettled")
+    expect("and one put in where the other side took one out",
+           merged(one + two, one + three + two, two), "unsettled")
+
+
 def test_install() -> None:
     def build(where: Path, commit: str) -> Path:
         where.mkdir()
@@ -922,7 +950,7 @@ def test_local_master() -> None:
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
 TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_batch_of_others, test_leases, test_last_day,
-                                   test_additions, test_install, test_urls)] + [(test, False) for test in BOTH]
+                                   test_additions, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:
