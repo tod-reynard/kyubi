@@ -76,6 +76,8 @@ class Sandbox:
         self.clock = 1_700_000_000
         self.on_wait = lambda: None
         self.other_runs: list[dict] = []
+        # The runs a script ended by force.
+        self.ended: list[str] = []
         subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(self.origin)], check=True)
         subprocess.run(["git", "init", "-q", "-b", "master", str(self.clone)], check=True)
         for key, value in (("user.name", "test"), ("user.email", "test@example.invalid"),
@@ -121,6 +123,9 @@ class Sandbox:
         return "failure" if self.bad(self.git("ls-tree", "--name-only", sha).split()) else self.conclusion
 
     def gh(self, _env: object, *args: str) -> object:
+        if args[0] == "api":
+            self.ended.append(args[1])
+            return {}
         if args[:2] == ("run", "view"):
             conclusion = self.judged(self.checked[-1])
             return {"jobs": [{"databaseId": 2, "name": "gate", "conclusion": conclusion, "status": "completed"},
@@ -247,6 +252,7 @@ def test_lock() -> None:
         box.holder_gone = True
         status, report = box.land()
         expect("a dead thread's lock is taken over", (status, "is gone" in report), (0, True))
+        expect("whose run is over, so nothing is ended", box.ended, [])
     with sandbox() as box:
         holder = box.locked()
         head = box.commit("mine", b="b\n")
@@ -260,6 +266,8 @@ def test_lock() -> None:
         status, report = box.land()
         expect("a lock is taken at the first failure, while the run goes on", (
             status, f"CI failed on {holder[:9]}" in report, box.git("rev-parse", "HEAD")), (0, True, head))
+        expect("and that run is ended, which the next one waits for", box.ended,
+               ["repos/{owner}/{repo}/actions/runs/1/force-cancel"])
 
 
 def test_free() -> None:
