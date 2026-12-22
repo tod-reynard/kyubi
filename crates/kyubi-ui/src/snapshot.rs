@@ -37,6 +37,27 @@ pub struct WorkspaceSnap {
     pub announcement: Option<String>,
     /// The process's desktop notifications.
     pub notifications: NotificationsSnap,
+    /// The media viewer, while it is open (D301).
+    pub viewer: Option<ViewerSnap>,
+}
+
+/// The open media viewer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewerSnap {
+    /// The panel whose image it shows.
+    pub panel: u64,
+    /// The row the image is in, by its interned key.
+    pub row: u64,
+    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    pub image: &'static str,
+    /// The scale in thousandths of a device pixel for each image pixel; none
+    /// while the image is fitted to the window.
+    pub scale: Option<u32>,
+    /// The image's place among the panel's, from 1; none once its row has
+    /// left the loaded ones.
+    pub nth: Option<usize>,
+    /// How many images the panel has loaded.
+    pub count: usize,
 }
 
 /// How the process delivers desktop notifications, and how many went
@@ -836,6 +857,10 @@ pub struct RichSnap {
     /// What stands for an image message's image: `loading`, `shown`,
     /// `held`, `too_large` or `failed`; none for any other row (D190).
     pub image: Option<&'static str>,
+    /// Where the save of the message's file is: `here` while there is none,
+    /// `fetching`, `asking` while the save dialog is open, or `writing`; none
+    /// for a row without a file (D300).
+    pub file: Option<&'static str>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

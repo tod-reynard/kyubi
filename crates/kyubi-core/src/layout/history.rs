@@ -463,4 +463,58 @@ impl Layout {
     }
 }
 
+/// LT-58. The contexts of the jump list, oldest first: every entry, those
+/// after the position too.
+pub closed spec fn spec_visited(w: WorkspaceModel) -> Seq<super::ContextKey> {
+    w.jumps.map_values(|facts: super::PanelFacts| facts.context)
+}
+
+/// LT-58. A room, thread or space that focus moves to, and so is recorded
+/// (LT-35), is the last one visited, whatever the position was.
+pub proof fn lemma_lt58_what_is_recorded_was_visited_last(w: WorkspaceModel, now: LayoutModel)
+    requires
+        w.jump_at <= w.jumps.len(),
+        jump_records(w.jumps, w.jump_at, now.info[now.focused_panel()].facts),
+    ensures
+        ({
+            let after = WorkspaceModel { jumps: jumps_after(w.jumps, w.jump_at, now), ..w };
+            &&& spec_visited(after).len() > 0
+            &&& spec_visited(after).last() == now.info[now.focused_panel()].facts.context
+        }),
+{
+}
+
+impl Layout {
+    /// The contexts of the rooms, threads and spaces focused in this
+    /// workspace, oldest first, as the jump list has them (LT-35): every
+    /// entry, also those after the position that `jump` moves, a context as
+    /// often as the list has it. Nothing changes.
+    pub fn visited(&self) -> (r: Vec<super::ContextKey>)
+        ensures
+            r@ == spec_visited(self@),
+            // LT-58, entry by entry.
+            r@.len() == self@.jumps.len(),
+            forall|i: int| 0 <= i < r@.len() ==> #[trigger] r@[i] == self@.jumps[i].context,
+            // The list is bounded (WF-17).
+            r@.len() <= super::JUMPS_MAX,
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut contexts: Vec<super::ContextKey> = Vec::with_capacity(self.jumps.len());
+        let mut at: usize = 0;
+        while at < self.jumps.len()
+            invariant
+                at <= self.jumps@.len(),
+                contexts@.len() == at,
+                forall|i: int| 0 <= i < at ==> #[trigger] contexts@[i] == self.jumps@[i].context,
+            decreases self.jumps@.len() - at,
+        {
+            contexts.push(get(&self.jumps, at).context);
+            at += 1;
+        }
+        contexts
+    }
+}
+
 } // verus!

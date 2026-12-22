@@ -70,6 +70,8 @@ pub(super) const LAYOUT: &str = "Layout";
 
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
+/// Every panel that shows messages.
+const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
 /// Where a room the account is not in is shown or selected.
 const NOT_JOINED: &str = "Invitation || Navigator";
@@ -131,7 +133,13 @@ const fn each(
 /// The actions the palette offers, once each.
 pub(crate) const ROWS: &[Row] = &[
     // What a newcomer looks for.
-    one(GO, ANYWHERE, "navigator::FindRoom", "Find a room"),
+    found_by(
+        GO,
+        ANYWHERE,
+        "switcher::Open",
+        "Go to a room, a space or a view",
+        "find open switch quick switcher jump chat person",
+    ),
     found_by(
         APP,
         ANYWHERE,
@@ -199,6 +207,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         GO,
         ANYWHERE,
+        "navigator::FindRoom",
+        "Find a room in the navigator",
+    ),
+    one(
+        GO,
+        ANYWHERE,
         "workspace::OpenNavigator",
         "Go to the navigator",
     ),
@@ -247,6 +261,19 @@ pub(crate) const ROWS: &[Row] = &[
     on_message(
         "timeline::CopyPermalink",
         "Copy a link to the selected message",
+    ),
+    one(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::Open",
+        "Open the selected message's image, file or link",
+    ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::Save",
+        "Save the selected message's file",
+        "download",
     ),
     on_message("timeline::OpenLink", "Open the selected message's link"),
     on_message("timeline::ShowImage", "Load the selected message's image"),
@@ -558,6 +585,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_SETTINGS,
         "settings_editor::PrevTarget",
         "Edit the previous, broader scope",
+    ),
+    one(
+        SETTINGS,
+        ANYWHERE,
+        "workspace::DiscardUnreadRoomSettings",
+        "Discard unread room settings",
     ),
     // The log viewer.
     one(LOG, IN_LOG, "log::FocusFilter", "Filter the log"),

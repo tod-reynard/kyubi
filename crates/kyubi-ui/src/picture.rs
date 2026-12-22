@@ -35,6 +35,10 @@ use crate::theme::scaled;
 /// and a row, or an image in panels of two widths), makes another.
 const SIZES_KEPT: usize = 8;
 
+/// How many sizes of a large picture are kept ([`Picture::large`]): the one
+/// drawn, and the one before it, which stands in for a size being made.
+const LARGE_KEPT: usize = 2;
+
 /// The longest a module's thumbnail is drawn, in design pixels, as the
 /// widget kit drew it before D143; it grows with the zoom (D170).
 const THUMBNAIL_MOST: f32 = 240.;
@@ -59,6 +63,8 @@ pub(crate) struct Picture {
     sizes: RefCell<Sizes>,
     /// The sizes being made off the main thread ([`pictured_later`]).
     making: RefCell<HashSet<(u32, u32)>>,
+    /// How many sizes are kept.
+    most: usize,
 }
 
 impl Picture {
@@ -68,6 +74,16 @@ impl Picture {
             pixels: Arc::new(pixels),
             sizes: RefCell::default(),
             making: RefCell::default(),
+            most: SIZES_KEPT,
+        }
+    }
+
+    /// The picture of `pixels`, which may be 64 MiB of them, of which few
+    /// sizes are kept.
+    pub(crate) fn large(pixels: RgbaImage) -> Self {
+        Self {
+            most: LARGE_KEPT,
+            ..Self::new(pixels)
         }
     }
 
@@ -102,7 +118,7 @@ impl Picture {
     /// where there are too many.
     fn keep(&self, size: (u32, u32), image: Arc<RenderImage>) {
         let mut sizes = self.sizes.borrow_mut();
-        if sizes.len() >= SIZES_KEPT {
+        if sizes.len() >= self.most {
             sizes.pop_front();
         }
         sizes.push_back((size, image));
@@ -174,18 +190,51 @@ pub(crate) fn pictured_later(picture: Rc<Picture>, cut: Cut) -> Canvas<()> {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, cx| {
-            let Some((width, height)) = covered(bounds, window) else {
-                return;
-            };
-            let made = picture.made(width, height);
-            if made.is_none() {
-                make_later(&picture, (width, height), window, cx);
-            }
-            if let Some(image) = made.or_else(|| picture.latest()) {
-                paint_made(image, cut, bounds, window);
+            if let Some(size) = covered(bounds, window) {
+                paint_later(&picture, size, cut, bounds, window, cx);
             }
         },
     )
+}
+
+/// Paints `picture` over `bounds` made at `size`, or the size made last until
+/// that one is made.
+fn paint_later(
+    picture: &Rc<Picture>,
+    size: (u32, u32),
+    cut: Cut,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &App,
+) {
+    let made = picture.made(size.0, size.1);
+    if made.is_none() {
+        make_later(picture, size, window, cx);
+    }
+    if let Some(image) = made.or_else(|| picture.latest()) {
+        paint_made(image, cut, bounds, window);
+    }
+}
+
+/// Paints `picture` over `bounds`, which may be many times its size, as the
+/// media viewer draws it (D301): resized off the main thread where it is
+/// drawn smaller than it is, and otherwise in its own pixels, which GPUI
+/// enlarges.
+pub(crate) fn paint_viewed(
+    picture: &Rc<Picture>,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &App,
+) {
+    let own = picture.dimensions();
+    if let Some((width, height)) = covered(bounds, window) {
+        let size = if width >= own.0 && height >= own.1 {
+            own
+        } else {
+            (width, height)
+        };
+        paint_later(picture, size, Cut::Square, bounds, window, cx);
+    }
 }
 
 /// The device pixels `bounds` cover, or `None` where they cover none.

@@ -36,9 +36,11 @@ use kyubi_automation_proto::{
     RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot, RowSnapshot,
     RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
     SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
+use kyubi_core::network::UrlParts;
 use kyubi_ui::snapshot::{ModelSnap, NodeSnap, WorkspaceSnap};
 use kyubi_ui::{ActionAnswer, Workspace};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -54,12 +56,13 @@ use kyubi_matrix as _;
 /// homeservers of the accounts the session holds at that moment, and shows
 /// nothing in clear without the `RevealPermit` it answers with (AG-5 to
 /// AG-8; testing-and-automation.md, Redaction and the D16 review).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct RevealInputs {
     /// Where the data root came from.
     pub root: RootSource,
-    /// The harness file's homeserver allowlist.
-    pub harness: Vec<String>,
+    /// The harness file's homeserver allowlist, split as the core compares
+    /// it.
+    pub harness: Vec<UrlParts>,
 }
 
 /// The build ID `hello` reports. It carries the release-check sentinel, so the
@@ -653,7 +656,11 @@ async fn answer(
                     let (answer, text) = cx.update(|cx| {
                         let ws = workspace.read(cx);
                         let ActionAnswer { answer, text } = ws.action_answer();
-                        (after_edits(answer, before, ws.revision()), text)
+                        let clear = permit(reveal, &ws.account_homeservers(), Reveal::StatusText);
+                        (
+                            after_edits(answer, before, ws.revision()),
+                            answer_text(text, clear.as_ref()),
+                        )
                     });
                     settle(window, cx).await;
                     match answer {
@@ -981,15 +988,37 @@ fn outline_fields(
 /// to AG-8), and nothing here shows anything in clear without one. The
 /// build is a development build: this crate does not compile into another.
 fn permit(reveal: &RevealInputs, homeservers: &[String], what: Reveal) -> Option<RevealPermit> {
+    // A homeserver that is no URL with a host is on no allowlist (AG-1).
+    let held: Vec<Option<UrlParts>> = homeservers
+        .iter()
+        .map(|url| kyubi_matrix::account::url_parts(url, "homeserver").ok())
+        .collect();
     kyubi_core::dirs::may_reveal(
         BuildKind::Development,
         reveal.root,
         Some(&reveal.harness),
-        homeservers,
+        &held,
         what,
     )
     .ok()
 }
+
+/// What the reply to a `do` says of an action that was refused or did not
+/// succeed: the status line's text, which can name an account or a file,
+/// only under the core's permit for it, and otherwise a fixed sentence
+/// (AG-8).
+fn answer_text(text: String, clear: Option<&RevealPermit>) -> String {
+    if clear.is_some_and(|permit| permit.reveals(Reveal::StatusText)) {
+        text
+    } else {
+        STATUS_WITHHELD.to_owned()
+    }
+}
+
+/// What stands in a reply for the status line's text outside a fixture
+/// session.
+const STATUS_WITHHELD: &str =
+    "the status line says why; its text is shown only in a fixture automation session";
 
 /// Whether `clear` is the core's permit to show a snapshot's text.
 fn text_in_clear(clear: Option<&RevealPermit>) -> bool {
@@ -1047,6 +1076,7 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
         spoilers: r.spoilers.map(str::to_owned),
         details: r.details.iter().map(|d| (*d).to_owned()).collect(),
         image: r.image.map(str::to_owned),
+        file: r.file.map(str::to_owned),
     }
 }
 
@@ -1117,6 +1147,14 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 .as_ref()
                 .map(|(_, body)| shown(body, clear)),
         },
+        viewer: snap.viewer.as_ref().map(|v| ViewerSnapshot {
+            panel: v.panel,
+            row: format!("msg:{}", v.row),
+            image: v.image.to_owned(),
+            scale: v.scale,
+            nth: v.nth,
+            count: v.count,
+        }),
     }
 }
 
@@ -1938,11 +1976,12 @@ mod do_tests {
     use kyubi_automation_proto::{ErrorCode, Request, Response};
     use kyubi_core::action_answer::DoAnswer;
     use kyubi_core::dirs::RootSource;
+    use kyubi_core::network::UrlParts;
     use kyubi_ui::Workspace;
     use kyubi_ui::accounts::CopySource;
     use kyubi_ui::actions::FocusNext;
 
-    use super::{RevealInputs, handle};
+    use super::{RevealInputs, STATUS_WITHHELD, handle};
 
     gpui::actions!(
         do_tests,
@@ -2026,6 +2065,19 @@ mod do_tests {
         action: &str,
         panel: Option<u64>,
     ) -> Response {
+        dispatch_in(cx, window, workspace, action, panel, RootSource::Flag)
+    }
+
+    /// [`dispatch`] in a session whose root came from `root`: a fixture
+    /// session for a flag, and none for the platform's directories.
+    fn dispatch_in(
+        cx: &mut TestAppContext,
+        window: AnyWindowHandle,
+        workspace: &Entity<Workspace>,
+        action: &str,
+        panel: Option<u64>,
+        root: RootSource,
+    ) -> Response {
         let request = Request::Do {
             action: action.to_owned(),
             args: serde_json::Value::Null,
@@ -2035,8 +2087,12 @@ mod do_tests {
         let mut app = cx.to_async();
         let task = cx.foreground_executor().spawn(async move {
             let reveal = RevealInputs {
-                root: RootSource::PlatformDefaults,
-                harness: Vec::new(),
+                root,
+                harness: vec![UrlParts {
+                    scheme: "http".to_owned(),
+                    host: "127.0.0.1".to_owned(),
+                    port: Some(1),
+                }],
             };
             let screenshots = std::path::Path::new("unused");
             handle(request, window, &workspace, screenshots, &reveal, &mut app).await
@@ -2076,6 +2132,26 @@ mod do_tests {
                 (DoAnswer::Dispatched, NO_SOURCE.to_owned()),
                 "{quiet} leaves the text in the line, passed"
             );
+        }
+    }
+
+    /// Bug B58: outside a fixture session a refusal keeps its code and not
+    /// its text, which can name an account or a file.
+    #[gpui::test]
+    fn a_refusal_has_no_text_outside_a_fixture_session(cx: &mut TestAppContext) {
+        let (window, workspace) = open(cx);
+        for (root, text) in [
+            (RootSource::PlatformDefaults, STATUS_WITHHELD),
+            (RootSource::Flag, NO_SOURCE),
+        ] {
+            let action = "timeline::CopySource";
+            let Response::Error { code, message } =
+                dispatch_in(cx, window, &workspace, action, None, root)
+            else {
+                panic!("a source copied with nothing selected");
+            };
+            assert!(matches!(code, ErrorCode::Refused), "{message}");
+            assert_eq!(message, text);
         }
     }
 
@@ -2174,9 +2250,10 @@ mod copy_tests {
     use gpui::{AnyWindowHandle, App, KeyBinding, TestAppContext};
     use kyubi_automation_proto::{ErrorCode, Request, Response};
     use kyubi_core::dirs::RootSource;
+    use kyubi_core::network::UrlParts;
     use kyubi_ui::clipboard::{self, Clipboard, ClipboardError, ClipboardGlobal, Copied};
 
-    use super::{RevealInputs, handle};
+    use super::{RevealInputs, STATUS_WITHHELD, handle};
 
     gpui::actions!(
         copy_tests,
@@ -2196,7 +2273,11 @@ mod copy_tests {
     fn fixture() -> RevealInputs {
         RevealInputs {
             root: RootSource::Flag,
-            harness: vec!["harness.test".to_owned()],
+            harness: vec![UrlParts {
+                scheme: "https".to_owned(),
+                host: "harness.test".to_owned(),
+                port: None,
+            }],
         }
     }
 
@@ -2359,9 +2440,11 @@ mod copy_tests {
         assert_eq!(*probe.outcomes.borrow(), [Ok(Copied::Made)]);
     }
 
-    /// The log's copy answers `do` with a refusal that says why.
+    /// The log's copy answers `do` with a refusal. The window's status line
+    /// says why; the reply does not hold that text, as it holds no status
+    /// text outside a fixture session (AG-8, bug B58).
     #[gpui::test]
-    fn the_logs_copy_is_refused_with_its_reason(cx: &mut TestAppContext) {
+    fn the_logs_copy_is_refused_and_the_window_says_why(cx: &mut TestAppContext) {
         let probe = open(cx);
         let act = |action: &str| Request::Do {
             action: action.to_owned(),
@@ -2375,8 +2458,12 @@ mod copy_tests {
                 panic!("{copy} was not refused");
             };
             assert!(matches!(code, ErrorCode::Refused), "{message}");
+            assert_eq!(message, STATUS_WITHHELD);
+            let shown = probe
+                .workspace
+                .read_with(cx, |workspace, _| workspace.action_answer().text);
             assert_eq!(
-                message,
+                shown,
                 "Log records not copied: automation may not copy from real accounts"
             );
         }
@@ -2515,6 +2602,7 @@ mod endpoint_tests {
 #[cfg(test)]
 mod reveal {
     use kyubi_core::dirs::{Reveal, RootSource};
+    use kyubi_core::network::UrlParts;
     use kyubi_ui::logs::{FieldValue, LogText};
 
     use super::{
@@ -2529,18 +2617,31 @@ mod reveal {
     fn fixture() -> RevealInputs {
         RevealInputs {
             root: RootSource::Flag,
-            harness: names(&["harness.test"]),
+            harness: vec![harness()],
+        }
+    }
+
+    /// The harness homeserver `https://harness.test`, as the core compares
+    /// it.
+    fn harness() -> UrlParts {
+        UrlParts {
+            scheme: "https".to_owned(),
+            host: "harness.test".to_owned(),
+            port: None,
         }
     }
 
     #[test]
     fn only_a_fixture_session_is_given_a_permit() {
-        let held = names(&["harness.test"]);
+        // Bug B64: however the homeserver was typed.
+        let held = names(&["https://harness.test", "https://HARNESS.test:443/"]);
         assert!(permit(&fixture(), &held, Reveal::SnapshotText).is_some());
         assert!(permit(&fixture(), &[], Reveal::Pixels).is_some());
         // AG-6: one account outside the allowlist ends it.
-        let mixed = names(&["harness.test", "elsewhere.test"]);
-        assert!(permit(&fixture(), &mixed, Reveal::SnapshotText).is_none());
+        for other in ["https://elsewhere.test", "http://harness.test", "no URL"] {
+            let mixed = names(&["https://harness.test", other]);
+            assert!(permit(&fixture(), &mixed, Reveal::SnapshotText).is_none());
+        }
         let no_allowlist = RevealInputs {
             root: RootSource::Flag,
             harness: Vec::new(),
@@ -2548,7 +2649,7 @@ mod reveal {
         assert!(permit(&no_allowlist, &[], Reveal::LogField).is_none());
         let own_directories = RevealInputs {
             root: RootSource::PlatformDefaults,
-            harness: names(&["harness.test"]),
+            harness: vec![harness()],
         };
         assert!(permit(&own_directories, &[], Reveal::OsTree).is_none());
     }

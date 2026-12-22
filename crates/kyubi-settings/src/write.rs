@@ -45,14 +45,14 @@ pub enum Target {
     Profile(String),
     /// An account's file, top level.
     Account(String),
-    /// A space's table in an account's file.
+    /// A space's table in an account's sealed room settings.
     Space {
         /// The account's `acct-id`.
         account: String,
         /// The space's room ID.
         space: String,
     },
-    /// A room's table in an account's file.
+    /// A room's table in an account's sealed room settings.
     Room {
         /// The account's `acct-id`.
         account: String,
@@ -68,9 +68,10 @@ impl Target {
         match self {
             Self::Application => FileId::Application,
             Self::Profile(name) => FileId::Profile(name.clone()),
-            Self::Account(acct)
-            | Self::Space { account: acct, .. }
-            | Self::Room { account: acct, .. } => FileId::Account(acct.clone()),
+            Self::Account(acct) => FileId::Account(acct.clone()),
+            Self::Space { account, .. } | Self::Room { account, .. } => {
+                FileId::Rooms(account.clone())
+            }
             Self::UserPolicy => FileId::UserPolicy,
         }
     }
@@ -106,6 +107,16 @@ pub struct Edit {
     pub key: String,
     /// Set or reset.
     pub op: EditOp,
+}
+
+/// An edit that passed every check that needs no file text.
+pub(crate) struct Checked {
+    /// The file it is for.
+    pub(crate) file: FileId,
+    /// The edit, as the format adapters take it.
+    pub(crate) edit: SettingEdit,
+    /// The edit, as the core takes it.
+    expected: core::EditOp,
 }
 
 /// Why a write did not happen. The file is left as it was. Messages name
@@ -153,6 +164,14 @@ pub enum WriteError {
     /// The target is not a file kyubi writes.
     #[error("this file is not written by kyubi")]
     NotWritable,
+    /// A room's or a space's settings are sealed, and the account's actor
+    /// writes them ([`Settings::edit_rooms`]).
+    #[error("a room's settings are written through its account")]
+    Sealed,
+    /// The account's sealed room settings could not be read, or were not
+    /// given yet, so an edit would lose what they hold.
+    #[error("this account's room settings could not be read")]
+    RoomsUnread,
     /// The target names no file section kyubi would write: a profile name
     /// or `acct-id` that is not one, a table that is not keyed by a room
     /// ID, or a condition block in a policy file.
@@ -194,6 +213,8 @@ impl std::fmt::Debug for WriteError {
             ),
             Self::Conflict => f.write_str("Conflict"),
             Self::Convert(e) => write!(f, "Convert({e:?})"),
+            Self::Sealed => f.write_str("Sealed"),
+            Self::RoomsUnread => f.write_str("RoomsUnread"),
             Self::NotWritable => f.write_str("NotWritable"),
             Self::InvalidTarget => f.write_str("InvalidTarget"),
             Self::Invalid => f.write_str("Invalid"),
@@ -372,6 +393,41 @@ impl Settings {
     ///
     /// The edit is refused before anything is written: see [`WriteError`].
     pub fn write(&mut self, edit: &Edit) -> Result<(), WriteError> {
+        let checked = self.checked(edit)?;
+        let id = checked.file.clone();
+        if matches!(id, FileId::Rooms(_)) {
+            return Err(WriteError::Sealed);
+        }
+        let (path, format) = self.target_path(&id)?;
+        for _attempt in 0..2 {
+            let current = read_text(&path)?;
+            let old = current
+                .clone()
+                .unwrap_or_else(|| new_file(id.schema(), format));
+            let new = self.edited(&checked, &old, format)?;
+            if read_text(&path)? != current {
+                continue;
+            }
+            // Nothing to write: a reset of a key the section does not set.
+            // The comparison above has already checked the adapter's text.
+            if new == old {
+                return Ok(());
+            }
+            if current.is_none()
+                && let Some(dir) = path.parent()
+            {
+                std::fs::create_dir_all(dir).map_err(io("directory creation"))?;
+            }
+            write_atomic(&path, &new)?;
+            self.record_write(&id, hash(&new))?;
+            return Ok(());
+        }
+        Err(WriteError::Conflict)
+    }
+
+    /// Checks an edit against the registry, the core's `permits` and the
+    /// schema of the file it is for, before any text is read.
+    pub(crate) fn checked(&self, edit: &Edit) -> Result<Checked, WriteError> {
         let meta = self
             .registry()
             .get(&edit.key)
@@ -408,77 +464,66 @@ impl Settings {
                 SlotPermit::Never(reason) => return Err(WriteError::NotPermitted(reason)),
             }
         }
-        let id = edit.target.file();
+        let file = edit.target.file();
         if let EditOp::Set(value) = &edit.op {
             let validator = self
-                .validator(id.schema())
+                .validator(file.schema())
                 .ok_or(WriteError::Store(SettingsError::Schema))?;
             if !validator.is_valid(&instance(&section, meta.key, value)) {
                 return Err(WriteError::Invalid);
             }
         }
-        let (path, format) = self.target_path(&id)?;
-        let core_op = match &edit.op {
+        let expected = match &edit.op {
             EditOp::Set(value) => core::EditOp::Set(convert::to_core(meta, value)?),
             EditOp::Remove => core::EditOp::Remove,
         };
-        let setting_edit = SettingEdit {
-            section: section.clone(),
-            key: meta.key,
-            op: edit.op.clone(),
+        Ok(Checked {
+            file,
+            edit: SettingEdit {
+                section,
+                key: meta.key,
+                op: edit.op.clone(),
+            },
+            expected,
+        })
+    }
+
+    /// `old` with the edit applied by its format's adapter, once the new text
+    /// re-reads to exactly what the core expects of it (SR-20).
+    pub(crate) fn edited(
+        &self,
+        checked: &Checked,
+        old: &str,
+        format: FileFormat,
+    ) -> Result<String, WriteError> {
+        let Checked { file, edit, .. } = checked;
+        let old_read = self.pipeline(file, old, format)?;
+        let new = match format {
+            FileFormat::Jsonc => crate::jsonc::edit(old, file.kind(), self.registry(), edit)?,
+            FileFormat::Toml => crate::toml::edit(old, file.kind(), self.registry(), edit)?,
+            FileFormat::Yaml => crate::yaml::edit(old, file.kind(), self.registry(), edit)?,
         };
-        for _attempt in 0..2 {
-            let current = read_text(&path)?;
-            let old = current
-                .clone()
-                .unwrap_or_else(|| new_file(id.schema(), format));
-            let old_read = self.pipeline(&id, &old, format)?;
-            let new = match format {
-                FileFormat::Jsonc => {
-                    crate::jsonc::edit(&old, id.kind(), self.registry(), &setting_edit)?
-                }
-                FileFormat::Toml => {
-                    crate::toml::edit(&old, id.kind(), self.registry(), &setting_edit)?
-                }
-                FileFormat::Yaml => {
-                    crate::yaml::edit(&old, id.kind(), self.registry(), &setting_edit)?
-                }
-            };
-            let mismatch = || WriteError::Mismatch {
-                old: old.clone(),
-                new: new.clone(),
-            };
-            let new_read = self
-                .pipeline(&id, &new, format)
-                .map_err(|_error| mismatch())?;
-            let expected =
-                core::expected_after(&self.core_entries(&old_read, &section)?, meta.key, &core_op);
-            let got = self.core_entries(&new_read, &section)?;
-            if !Self::same_entries(&expected, &got)
-                || others(&old_read, &section) != others(&new_read, &section)
-                || old_read.extends != new_read.extends
-                || old_read.settings_parents != new_read.settings_parents
-            {
-                return Err(mismatch());
-            }
-            if read_text(&path)? != current {
-                continue;
-            }
-            // Nothing to write: a reset of a key the section does not set.
-            // The comparison above has already checked the adapter's text.
-            if new == old {
-                return Ok(());
-            }
-            if current.is_none()
-                && let Some(dir) = path.parent()
-            {
-                std::fs::create_dir_all(dir).map_err(io("directory creation"))?;
-            }
-            write_atomic(&path, &new)?;
-            self.record_write(&id, hash(&new))?;
-            return Ok(());
+        let mismatch = || WriteError::Mismatch {
+            old: old.to_owned(),
+            new: new.clone(),
+        };
+        let new_read = self
+            .pipeline(file, &new, format)
+            .map_err(|_error| mismatch())?;
+        let expected = core::expected_after(
+            &self.core_entries(&old_read, &edit.section)?,
+            edit.key,
+            &checked.expected,
+        );
+        let got = self.core_entries(&new_read, &edit.section)?;
+        if !Self::same_entries(&expected, &got)
+            || others(&old_read, &edit.section) != others(&new_read, &edit.section)
+            || old_read.extends != new_read.extends
+            || old_read.settings_parents != new_read.settings_parents
+        {
+            return Err(mismatch());
         }
-        Err(WriteError::Conflict)
+        Ok(new)
     }
 
     /// Where a file of `id` is, or would be created.

@@ -12,6 +12,8 @@ account.timeline_rebuilt info generation:number
 account.timeline_refilled info rows:number
 account.timeline_closed info generation:number
 account.room_settings info keys:number
+account.rooms_read info outcome:string
+account.rooms_written info ok:boolean
 account.send_failed warn reason:string
 account.verification_changed info step:string
 account.verification_rooms info rooms:number
@@ -66,6 +68,9 @@ account.receipt_sent info kind:string,thread:boolean,public:boolean,sent:boolean
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
 account.preview debug outcome:string
+account.file debug outcome:string
+account.file_saved debug outcome:string
+account.file_viewed debug outcome:string
 account.receipt_failed warn kind:string,reason:string
 account.space_edited info add:boolean,ok:boolean
 account.link_opened info 

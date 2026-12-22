@@ -511,6 +511,7 @@ debug_variants!(crate::dirs::Reveal {
     LogField,
     Pixels,
     OsTree,
+    StatusText,
 });
 
 impl fmt::Debug for crate::dirs::RevealPermit {
@@ -579,7 +580,8 @@ debug_variants!(crate::storage::SecretStore {
 debug_variants!(crate::storage::StateKeyAction {
     UseExisting,
     CreateFresh,
-    SetAsideRegistry
+    SetAsideRegistry,
+    Refuse
 });
 debug_variants!(crate::storage::SessionPlace {
     Keyring,
@@ -1388,6 +1390,41 @@ impl fmt::Debug for crate::egress::PreviewFetch {
     }
 }
 
+// What opening a message does and the viewer's zoom (RF-7 to RF-11): a kind
+// and a scale, which name nothing.
+debug_variants!(crate::received::MessageFile { None, Image, Other });
+debug_variants!(crate::received::Opens {
+    Viewer,
+    Save,
+    Link,
+    Nothing
+});
+
+impl fmt::Debug for crate::received::ViewZoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fit => f.write_str("Fit"),
+            Self::Scale(scale) => f.debug_tuple("Scale").field(scale).finish(),
+        }
+    }
+}
+
+// An image opened in the viewer (RF-1 to RF-5): a size, which names nothing.
+debug_variants!(crate::received::WholeFetch {
+    Stored,
+    Fetch,
+    TooLarge
+});
+
+impl fmt::Debug for crate::received::ReceivedImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReceivedImage")
+            .field("pending", &self.pending)
+            .field("size", &self.size)
+            .finish()
+    }
+}
+
 // A URL's scheme and host are a homeserver's or a proxy's, so neither is
 // written: these two impls name the type and nothing else (D30).
 impl fmt::Debug for crate::network::UrlParts {
@@ -1872,6 +1909,19 @@ debug_variants!(crate::settings::SyncMode {
     Default
 });
 debug_variants!(crate::settings::MediaPreviews { Off, Private, On });
+
+/// The text of a setting is what a homeserver sent, so its length alone is
+/// printed.
+impl fmt::Debug for crate::settings::RawSetting<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unset => f.write_str("Unset"),
+            Self::Text(text) => f.debug_tuple("Text").field(&text.len()).finish(),
+            Self::NotText => f.write_str("NotText"),
+            Self::Unread => f.write_str("Unread"),
+        }
+    }
+}
 debug_variants!(crate::settings::InviteAvatars { Off, On });
 debug_variants!(crate::settings::Autoload { Never, Joined, All });
 
@@ -4001,6 +4051,23 @@ impl fmt::Debug for crate::notify::Named {
     }
 }
 
+impl fmt::Debug for crate::notify::SharedEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SharedEvent")
+            .field("room", &self.room)
+            .field("id", &self.id)
+            .finish()
+    }
+}
+
+debug_variants!(crate::notify::TitleReader { Desktop, Snapshot });
+
+impl fmt::Debug for crate::notify::AccountNames {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountNames").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for crate::notify::Shown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Shown")
@@ -5760,6 +5827,27 @@ impl fmt::Debug for crate::membership::Offers {
             .field("decline", &self.decline)
             .field("leave", &self.leave)
             .field("withdraw", &self.withdraw)
+            .finish()
+    }
+}
+
+debug_variants!(crate::switcher::PlaceKind {
+    Room,
+    Direct,
+    Space,
+    Panel,
+    View
+});
+
+// A place's name and words are a user's text: their lengths are printed.
+impl fmt::Debug for crate::switcher::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("kind", &self.kind)
+            .field("name_len", &self.name.len())
+            .field("words_len", &self.words.len())
+            .field("mentions", &self.mentions)
+            .field("unread", &self.unread)
             .finish()
     }
 }

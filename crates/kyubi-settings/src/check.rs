@@ -48,7 +48,7 @@ impl ScopeFilter {
             (self, id),
             (Self::Application, FileId::Application)
                 | (Self::Profile, FileId::Profile(_))
-                | (Self::Account, FileId::Account(_))
+                | (Self::Account, FileId::Account(_) | FileId::Rooms(_))
                 | (Self::Policy, FileId::UserPolicy | FileId::MachinePolicy)
         )
     }
@@ -101,6 +101,7 @@ fn scope_name(id: &FileId) -> String {
         FileId::Application => "settings".to_owned(),
         FileId::Profile(name) => format!("profiles/{name}/settings"),
         FileId::Account(acct) => format!("accounts/{acct}/settings"),
+        FileId::Rooms(acct) => format!("accounts/{acct}/rooms"),
         FileId::UserPolicy => "policy".to_owned(),
         FileId::MachinePolicy => "<machine>/policy".to_owned(),
     }

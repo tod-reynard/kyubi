@@ -49,6 +49,8 @@ pub mod secret_clipboard;
 pub mod settings;
 pub mod settings_editor;
 pub mod snapshot;
+#[cfg(test)]
+mod switcher_order_tests;
 pub mod syntax;
 pub mod theme;
 pub mod views;

@@ -295,3 +295,7 @@ debug = false
 [profile.dev.package]
 taffy = { opt-level = 3 }    # GPUI layout (a gpui 0.3.0 dependency); Zed does the same
 resvg = { opt-level = 3 }
+# The view tests spend most of their time in these three (D222).
+gpui = { opt-level = 1 }
+gpui-base = { opt-level = 1 }
+gpui-component = { opt-level = 1 }

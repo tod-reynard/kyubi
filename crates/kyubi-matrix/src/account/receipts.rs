@@ -184,7 +184,7 @@ impl Receipts {
         thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
     ) -> Result<Done, ReceiptError> {
         let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
-        let public = receipt_public(self.privacy(timeline.room(), RECEIPTS_PUBLIC).await);
+        let public = public_in(&self.client, self.settings.as_ref(), timeline.room()).await;
         let receipt = if public {
             ReceiptType::Read
         } else {
@@ -240,17 +240,37 @@ impl Receipts {
     /// value; a read that failed, when nothing answers or the value is no
     /// boolean; or no settings to read, when there is no settings route.
     async fn privacy(&self, room: &Room, key: &str) -> PrivacyRead {
-        let Some((account, lookups)) = self.settings.as_ref() else {
-            return PrivacyRead::Absent;
-        };
-        let inputs = room_settings::read_inputs(&self.client, room).await;
-        let value = lookups
-            .ask(account, &inputs, &[key.to_owned()])
-            .await
-            .and_then(|values| values.into_iter().next().flatten())
-            .and_then(|value| value.as_bool());
-        value.map_or(PrivacyRead::Failed, PrivacyRead::Value)
+        privacy(&self.client, self.settings.as_ref(), room, key).await
     }
+}
+
+/// [`Receipts::privacy`], through any route.
+async fn privacy(
+    client: &Client,
+    settings: Option<&(String, RoomSettingsLookups)>,
+    room: &Room,
+    key: &str,
+) -> PrivacyRead {
+    let Some((account, lookups)) = settings else {
+        return PrivacyRead::Absent;
+    };
+    let inputs = room_settings::read_inputs(client, room).await;
+    let value = lookups
+        .ask(account, &inputs, &[key.to_owned()])
+        .await
+        .and_then(|values| values.into_iter().next().flatten())
+        .and_then(|value| value.as_bool());
+    value.map_or(PrivacyRead::Failed, PrivacyRead::Value)
+}
+
+/// Whether a read receipt the account sends in `room` is public, as
+/// `privacy.receipts.public` resolves there now (SA-9).
+pub(super) async fn public_in(
+    client: &Client,
+    settings: Option<&(String, RoomSettingsLookups)>,
+    room: &Room,
+) -> bool {
+    receipt_public(privacy(client, settings, room, RECEIPTS_PUBLIC).await)
 }
 
 /// The open timeline a permit names: the room's main timeline, or the

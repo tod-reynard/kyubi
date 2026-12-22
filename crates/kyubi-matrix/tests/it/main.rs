@@ -29,6 +29,8 @@ mod custom_reactions;
 mod device_name;
 #[path = "../device_rename.rs"]
 mod device_rename;
+#[path = "../downloads.rs"]
+mod downloads;
 #[path = "../event_panel.rs"]
 mod event_panel;
 #[path = "../facts.rs"]
@@ -87,6 +89,8 @@ mod restore;
 mod room_list;
 #[path = "../room_list_whole.rs"]
 mod room_list_whole;
+#[path = "../room_settings.rs"]
+mod room_settings;
 #[path = "../saved_find.rs"]
 mod saved_find;
 #[path = "../send.rs"]

@@ -152,8 +152,11 @@ the state key and the registry at startup as the core's
 `state_key_action` answers (ST-8). A registry whose key is gone is
 renamed to `accounts.enc.set-aside-<n>` untouched and a fresh one is
 started; a registry that does not open under its own key stops startup
-instead of being replaced. Every password login records its account once
-the session is stored, labelled "Account N" with N from
+instead of being replaced. In a run whose secrets go to the harness's
+fixture store, a registry with no key in that store stops startup as
+well, before anything in the root is created or moved: its key may be in
+the OS keyring (ST-18, 2026-12-22). Every password login records its
+account once the session is stored, labelled "Account N" with N from
 `next_account_label` (ST-6), ordered by `next_order` (ST-7), and in the
 profile of the window it was added from (D37). One lock serializes the
 writes. `profile` was added without a version bump: a registry written

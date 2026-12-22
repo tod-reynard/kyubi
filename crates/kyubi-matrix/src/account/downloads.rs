@@ -1,0 +1,411 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The files of messages, fetched whole because the user asked: to save one
+//! to their disk (D300), or to look at an image in the media viewer (D301;
+//! [privacy-and-security.md, Saved files](../../../../docs/privacy-and-security.md#saved-files);
+//! egress inventory row 3).
+//!
+//! The UI names a file by its [`FileKey`] and the room it is shown in, and
+//! nothing is fetched otherwise. `media_loads` is asked as for a preview the
+//! user clicked, and the file comes through the account's own `Client`, from
+//! the authenticated endpoints alone, decrypted and checked against its hash
+//! where it is encrypted. The account's own file that is still being sent is
+//! read from the store the SDK put it in.
+//!
+//! What is saved gets its name from `kyubi_core::attachment::saved_name`,
+//! over what its bytes are and the name its sender gave, and stays out of the
+//! account's media cache. For the viewer `kyubi_core::received` bounds what
+//! is fetched and kept, and the UI gets pixels.
+//!
+//! An asker that goes away, by dropping its receiver, ends the fetch. No
+//! `mxc://` URI, file key or path goes into a log, and no error names one.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use kyubi_core::attachment::saved_name;
+use kyubi_core::egress::MediaKind;
+use kyubi_core::received::{ReceivedImage, WholeFetch, image_fetch, image_kept};
+use kyubi_platform::write_received;
+use matrix_sdk::Client;
+use matrix_sdk::media::{MediaFetcher as _, MediaFormat, MediaRequestParameters};
+use matrix_sdk::ruma::events::room::MediaSource;
+use tokio::sync::{Semaphore, oneshot};
+use tokio::task::JoinSet;
+use tracing::Instrument as _;
+
+pub use kyubi_platform::{InternetMark, Writes};
+
+use super::actor::Busy;
+use super::avatars::AuthenticatedMedia;
+use super::media_rules::MediaGate;
+use super::previews::{PreviewAnswer, cached, decoded, keep, kept_as, len, locked, uri};
+use super::room_settings::RoomSettingsLookups;
+use super::rows::{Keys, RoomKey};
+use crate::log_events;
+use crate::storage::AcctId;
+
+/// How many files one account fetches to be saved at a time: each is held
+/// in memory whole.
+const AT_A_TIME: usize = 4;
+/// How long one file may take, the SDK's retries included. The user waits
+/// for it and can give it up at any time, so this only ends a fetch that is
+/// going nowhere.
+const TIMEOUT: Duration = Duration::from_mins(30);
+/// The longer side of the pixels the viewer gets, at most: a texture this
+/// large is drawn by every GPU GPUI runs on.
+const VIEW_SIDE: u32 = 4096;
+
+/// A message's file, as the UI names it: an interned key, never the
+/// `mxc://` URI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FileKey(pub u64);
+
+/// The file a message names. It holds the `mxc://` URI and the file key, and
+/// stays in the account's interner.
+#[derive(Clone)]
+pub struct SentFile {
+    /// The file.
+    pub source: MediaSource,
+    /// Its name, as its sender gives it.
+    pub name: String,
+    /// Its declared size in bytes.
+    pub bytes: Option<u64>,
+    /// Whether this is the account's own file that is still being uploaded:
+    /// a local echo that names the SDK's copy of it. What another user's
+    /// event says never makes it so.
+    pub pending: bool,
+}
+
+impl std::fmt::Debug for SentFile {
+    /// Without the URI, the file key and the name.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SentFile").finish_non_exhaustive()
+    }
+}
+
+impl SentFile {
+    /// Everything the event says of the file, as one string: what the
+    /// interner tells two files apart by.
+    pub(crate) fn named(&self) -> String {
+        serde_json::json!([self.source, self.name, self.bytes, self.pending]).to_string()
+    }
+}
+
+/// A file fetched to be saved: its bytes, and the name to offer for it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReceivedFile {
+    name: String,
+    bytes: Arc<Vec<u8>>,
+}
+
+impl std::fmt::Debug for ReceivedFile {
+    /// Without the name and the bytes.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReceivedFile").finish_non_exhaustive()
+    }
+}
+
+impl ReceivedFile {
+    /// The file of `bytes`, which its sender calls `sent_as`.
+    #[must_use]
+    pub fn new(bytes: Vec<u8>, sent_as: &str) -> Self {
+        Self {
+            name: saved_name(kyubi_media::sniff(&bytes), sent_as),
+            bytes: Arc::new(bytes),
+        }
+    }
+
+    /// The name the save dialog offers.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Writes the file to `target`, whole or not at all, marked as from the
+    /// internet, as one of `writes`. A file already there is replaced only
+    /// with `replace`. This waits for the disk.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was written.
+    pub fn save(
+        &self,
+        target: &Path,
+        replace: bool,
+        writes: &Writes,
+    ) -> Result<InternetMark, NotSaved> {
+        let saved = write_received(target, &self.bytes, replace, writes)
+            .map_err(|error| NotSaved::from(error.kind()));
+        let outcome = match &saved {
+            Ok(InternetMark::Refused) => "unmarked",
+            Ok(InternetMark::Set | InternetMark::Unknown) => "saved",
+            Err(why) => why.name(),
+        };
+        tracing::debug!(name: log_events::ACCOUNT_FILE_SAVED, outcome);
+        saved
+    }
+}
+
+/// Why a file was not written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NotSaved {
+    /// There is a file of that name.
+    #[error("a file of that name exists")]
+    Exists,
+    /// The folder is gone.
+    #[error("the folder does not exist")]
+    NoFolder,
+    /// The user may not write there.
+    #[error("writing there is not allowed")]
+    NotAllowed,
+    /// The disk is full.
+    #[error("the disk is full")]
+    Full,
+    /// Anything else the file system reports.
+    #[error("the file could not be written")]
+    Failed,
+}
+
+impl NotSaved {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Exists => "exists",
+            Self::NoFolder => "no_folder",
+            Self::NotAllowed => "not_allowed",
+            Self::Full => "full",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+impl From<std::io::ErrorKind> for NotSaved {
+    fn from(kind: std::io::ErrorKind) -> Self {
+        use std::io::ErrorKind;
+        match kind {
+            ErrorKind::AlreadyExists => Self::Exists,
+            ErrorKind::NotFound | ErrorKind::NotADirectory => Self::NoFolder,
+            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => Self::NotAllowed,
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Self::Full,
+            _ => Self::Failed,
+        }
+    }
+}
+
+/// Why a file was not fetched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NotFetched {
+    /// The media rules of the room hold it back.
+    #[error("the settings hold the file back")]
+    Held,
+    /// It could not be fetched, or did not have the hash its event gives.
+    #[error("the file could not be fetched")]
+    Failed,
+}
+
+/// The account's fetches of whole files. They end when this is stopped or
+/// dropped: none outlives the actor.
+pub struct Downloads {
+    loader: Loader,
+    tasks: JoinSet<()>,
+}
+
+impl Downloads {
+    /// The fetches of the account `acct`, whose client is `client`, with its
+    /// room-scope settings route.
+    #[must_use]
+    pub fn new(
+        client: Client,
+        acct: AcctId,
+        keys: Keys,
+        busy: Busy,
+        settings: Option<RoomSettingsLookups>,
+    ) -> Self {
+        Self {
+            loader: Loader {
+                gate: MediaGate::new(client.clone(), acct, keys.clone(), settings),
+                client,
+                keys,
+                busy,
+                slots: Arc::new(Semaphore::new(AT_A_TIME)),
+                measured: Arc::default(),
+            },
+            tasks: JoinSet::new(),
+        }
+    }
+
+    /// Fetches `file`, shown in `room`, to be saved, and answers `done`.
+    pub fn fetch(
+        &mut self,
+        file: FileKey,
+        room: RoomKey,
+        done: oneshot::Sender<Result<ReceivedFile, NotFetched>>,
+    ) {
+        let loader = self.loader.clone();
+        self.run(done, async move {
+            let answer = loader.for_saving(file, room).await;
+            let outcome = match &answer {
+                Ok(_) => "fetched",
+                Err(NotFetched::Held) => "held",
+                Err(NotFetched::Failed) => "failed",
+            };
+            tracing::debug!(name: log_events::ACCOUNT_FILE, outcome);
+            answer
+        });
+    }
+
+    /// Fetches the image `file`, shown in `room`, for the media viewer, and
+    /// answers `done`.
+    pub fn view(&mut self, file: FileKey, room: RoomKey, done: oneshot::Sender<PreviewAnswer>) {
+        let loader = self.loader.clone();
+        self.run(done, async move {
+            let answer = loader.for_viewing(file, room).await;
+            tracing::debug!(name: log_events::ACCOUNT_FILE_VIEWED, outcome = answer.name());
+            answer
+        });
+    }
+
+    /// Runs `work` until it answers or `done` has nobody waiting.
+    fn run<T: Send + 'static>(
+        &mut self,
+        mut done: oneshot::Sender<T>,
+        work: impl Future<Output = T> + Send + 'static,
+    ) {
+        while self.tasks.try_join_next().is_some() {}
+        let busy = self.loader.busy.raise();
+        self.tasks.spawn(
+            async move {
+                let _busy = busy;
+                let answer = tokio::select! {
+                    answer = work => answer,
+                    () = done.closed() => return,
+                };
+                let _given_up = done.send(answer);
+            }
+            .instrument(tracing::Span::current()),
+        );
+    }
+
+    /// Ends every fetch, and returns once none holds the client any more.
+    pub async fn stop(&mut self) {
+        self.tasks.shutdown().await;
+    }
+}
+
+/// What one fetch needs.
+#[derive(Clone)]
+struct Loader {
+    client: Client,
+    keys: Keys,
+    busy: Busy,
+    gate: MediaGate,
+    slots: Arc<Semaphore>,
+    /// The true sizes of the images refused for them, so that none is
+    /// fetched again only to be refused again.
+    measured: Arc<Mutex<HashMap<FileKey, u64>>>,
+}
+
+impl Loader {
+    /// The file and the name to offer for it.
+    async fn for_saving(&self, key: FileKey, room: RoomKey) -> Result<ReceivedFile, NotFetched> {
+        let file = self.keys.sent_file(key).ok_or(NotFetched::Failed)?;
+        let _slot = self
+            .slots
+            .acquire()
+            .await
+            .map_err(|_closed| NotFetched::Failed)?;
+        let request = whole(&file);
+        let bytes = if file.pending {
+            cached(&self.client, &request).await
+        } else {
+            cached(&self.client, &kept_as(&request)).await
+        };
+        let bytes = match bytes {
+            Some(bytes) => bytes,
+            None if file.pending => return Err(NotFetched::Failed),
+            None => self.fetched(&request, room).await?,
+        };
+        // Reading what the bytes are and hashing nothing: quick for any
+        // size, since the sniffer looks at the start, except for a text,
+        // which it reads whole.
+        tokio::task::spawn_blocking(move || ReceivedFile::new(bytes, &file.name))
+            .await
+            .map_err(|_ended| NotFetched::Failed)
+    }
+
+    /// The image's pixels, or why there are none.
+    async fn for_viewing(&self, key: FileKey, room: RoomKey) -> PreviewAnswer {
+        let Some(file) = self.keys.sent_file(key) else {
+            return PreviewAnswer::Failed;
+        };
+        let measured = locked(&self.measured).get(&key).copied();
+        let request = whole(&file);
+        let kept = kept_as(&request);
+        let (bytes, fetched) = match image_fetch(&ReceivedImage {
+            pending: file.pending,
+            size: measured.or(file.bytes),
+        }) {
+            WholeFetch::TooLarge => return PreviewAnswer::TooLarge,
+            WholeFetch::Stored => match cached(&self.client, &request).await {
+                Some(bytes) => (bytes, false),
+                None => return PreviewAnswer::Failed,
+            },
+            WholeFetch::Fetch => match cached(&self.client, &kept).await {
+                Some(bytes) => (bytes, false),
+                None => match self.fetched(&request, room).await {
+                    Ok(bytes) => (bytes, true),
+                    Err(NotFetched::Held) => return PreviewAnswer::Held,
+                    Err(NotFetched::Failed) => return PreviewAnswer::Failed,
+                },
+            },
+        };
+        if !image_kept(len(&bytes)) {
+            locked(&self.measured).insert(key, len(&bytes));
+            return PreviewAnswer::TooLarge;
+        }
+        let bytes = Arc::new(bytes);
+        let answer = decoded(Arc::clone(&bytes), VIEW_SIDE).await;
+        if fetched && matches!(answer, PreviewAnswer::Loaded(_)) {
+            keep(&self.client, &kept, &bytes).await;
+        }
+        answer
+    }
+
+    /// The file `request` names, from the homeserver, as the user's own wish.
+    async fn fetched(
+        &self,
+        request: &MediaRequestParameters,
+        room: RoomKey,
+    ) -> Result<Vec<u8>, NotFetched> {
+        let rules = self
+            .gate
+            .rules(Some(room))
+            .await
+            .ok_or(NotFetched::Failed)?;
+        if !self
+            .gate
+            .allows(MediaKind::Media, uri(&request.source), &rules, true)
+        {
+            return Err(NotFetched::Held);
+        }
+        // Not through `Client::media`, whose fetcher gives an encrypted file
+        // the time a preview gets.
+        let fetcher = AuthenticatedMedia::with_file_timeout(TIMEOUT);
+        let fetched = fetcher.fetch_media_content(&self.client, request);
+        match tokio::time::timeout(TIMEOUT, fetched).await {
+            Ok(Ok(bytes)) => Ok(bytes),
+            Ok(Err(_)) | Err(_) => Err(NotFetched::Failed),
+        }
+    }
+}
+
+/// The request for the whole of `file`.
+fn whole(file: &SentFile) -> MediaRequestParameters {
+    MediaRequestParameters {
+        source: file.source.clone(),
+        format: MediaFormat::File,
+    }
+}
