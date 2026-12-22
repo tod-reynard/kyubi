@@ -1682,18 +1682,20 @@ allow-list. An order without a least value (`lower`, `higher`,
 
 | What could not be read | What counts as unreadable |
 |---|---|
-| The file does not parse at the start, is not UTF-8 text, or its top level is not an object | Every setting the file's top-level layer may set |
+| The file does not parse at the start, is not UTF-8 text, its top level is not an object, or it has a second YAML document | Every setting each layer from the file may set: its top level, and in an account's file the context's room and spaces |
 | The scope has two files | The same |
 | A room or space table is given twice or is not an object | Every setting that table may set |
 | `rooms` or `spaces` is given twice or is not an object | The same, for every table of that kind |
 | A condition block is given twice or is not an object | Every setting that block may set, while its conditions hold |
+| A table's `settings_parent` is given twice or is not a room ID | Every setting that table may set, since the spaces the pin would have brought are lost (Q425) |
 | A key is given twice, is null or fails the schema or its type | That key, in that layer |
+| A group of keys such as `privacy` has a value that is not an object | Every setting of the group, in that layer |
 | `extends` is given twice or is not a string, or its chain is cut because the base does not exist or would be the ninth profile | Every setting a profile may set, in a layer below the chain's root |
 
 These are not unreadable: a file that does not exist, a key that names
 no setting, a key its layer may not set, a condition kyubi does not
-know, an `extends` in `default`, and a base that is already in the
-chain. None of them could have been in force.
+know, a table keyed by an alias, an `extends` in `default`, and a base
+that is already in the chain. None of them could have been in force.
 
 The layer takes its usual place, so the ordinary rules apply to it. A
 narrower layer that was read overrides a `replace` setting; a

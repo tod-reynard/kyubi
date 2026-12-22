@@ -4127,15 +4127,14 @@ check these:
 - It adds the value as the layer's one entry for the key. A key given
   twice has neither of its values beside it, or `LayerStack::new`
   answers `RepeatedKey`.
-- It gives a stand-in to every lost layer, or to one with no layer that
-  was read between it and a lost layer that applies later. A lost
-  account file therefore needs stand-ins in the context's room and space
-  tables as well as at its top level as soon as a layer from elsewhere
-  can stand between them, which D146's sealed room and space values will
-  do: a sealed `true` of a space, read above the account's stand-in,
-  would otherwise win over the lost room table's `false`. With today's
-  sources (files, the command line, session toggles) nothing stands
-  between them, and the top level alone is enough.
+- It gives a stand-in to every lost layer the context builds. A lost
+  account file therefore has them in the context's room table and in the
+  table of each space of its chain as well as at its top level. The top
+  level alone would do only while no layer from elsewhere stands between
+  them and `nonempty_scopes` stays on `subset` settings, and D146's
+  sealed values end the first: a sealed `true` of a space, read above
+  the account's stand-in, would win over the lost room table's `false`
+  (the audit, finding 4).
 - When `base_unread` answers yes, it adds one layer with the key
   `profile`, depth 0, plain, source `File`, and gives the profiles of
   `profile_chain` the depths 1 to 8 in place of 0 to 7. Without the move
@@ -4147,7 +4146,14 @@ check these:
 - It declares a profile whose `extends` could not be read without a
   base, and names it in `unread`. A base declared for it would be
   followed, the profile would not be the root, and `unread` would not be
-  read for it.
+  read for it (the audit, finding 1: a contract that took the two facts
+  as one would not need this).
+- It marks each stand-in, and the layer of a lost base, as one that
+  could not be read, for `inspect`'s caller to show (D147, "Said, not
+  silent"): in the core it is an ordinary entry. A profile's place in a
+  report is its layer's, which the lost base moves by one, so the shell
+  names a layer by its key and not by its place in the chain (the audit,
+  finding 2).
 - An edit (SR-20) starts from the values that were read, never from
   stand-ins, or a write would save them.
 

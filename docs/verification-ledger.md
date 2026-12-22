@@ -40957,7 +40957,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   layer from elsewhere can stand between them (D146), and a
   `settings_parent` that cannot be read is not in D147's table
   ([Q425](open-questions.md#for-the-user)). On the high-stakes list: the
-  owner has not read the top-level statements. Not yet audited (D89).
+  owner has not read the top-level statements. Audited on 2026-12-22 by
+  the `verus-auditor` (`claude-fable-5-2`, D89), which found nothing
+  wrong, held a model of the fold to the relational property in about
+  3.8 million cases, and reported four points. (1) Weak: a profile named
+  in `unread` but declared with a base is climbed past, and the answer
+  is no; not reachable, since the reader gives such a profile no base.
+  Kept, as the caller's fourth obligation, with a test in the shell. (2)
+  Weak: no contract and no obligation said that `inspect` marks a
+  stand-in; now the caller's sixth. (3) Doubt: a lost pin and a setting
+  whose max scope is `space`, which a room's table may not set; none is
+  registered, and a registry test is to keep it so (Q425). (4) Weak: the
+  top level alone is enough for a lost account file only under two
+  unstated facts; the obligation now asks for stand-ins in every layer.
+  The frozen statements did not change.
 
 - **Upgrade breakage**: none.
 

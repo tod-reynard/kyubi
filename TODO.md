@@ -1384,11 +1384,11 @@ What M6 built is under Done. What is left of the rules in
       `unread_value` (`settings/unread.rs`) and `base_unread`
       (`settings/profile.rs`) was frozen on 2026-12-22 (ledger entry
       "Settings resolver (what could not be read)"), with stubs that
-      name no value and no lost base. Left: the audit by the
-      verus-auditor ([D89](docs/architecture.md#decision-records)), the
-      proof by the verus-prover, the independent mutation pass
+      name no value and no lost base, and audited the same day
+      ([D89](docs/architecture.md#decision-records)). Left: the proof by
+      the verus-prover, the independent mutation pass
       ([D84](docs/architecture.md#decision-records)), and the caller,
-      `kyubi-settings`' store, which keeps the five obligations
+      `kyubi-settings`' store, which keeps the six obligations
       verification.md lists. Done when the gate passes with the two
       bodies and the lemmas proved, the store adds the stand-ins, and
       the mutation pass has run with each survivor fixed or explained.
@@ -1406,9 +1406,10 @@ What M6 built is under Done. What is left of the rules in
       nothing; other keys and settings without an order unchanged; a
       chain of eight profiles whose base would be the ninth; and a
       registry test that no registered setting has the order `lower`,
-      `higher` or `superset`, for which a lost value stays lost. Done
-      when the test exists, fails on the frozen spec's stubs and passes
-      on the proved bodies with the store's caller.
+      `higher` or `superset`, for which a lost value stays lost, or the
+      max scope `space` (Q425). Done when the test exists, fails on the
+      frozen spec's stubs and passes on the proved bodies with the
+      store's caller.
 
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
