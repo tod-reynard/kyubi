@@ -179,9 +179,9 @@ pub closed spec fn spec_named_silence(reason: Silence, s: NotifySettings) -> Sil
     }
 }
 
-/// QT-6. The notification decision with quiet: what the decision silences
-/// keeps its reason, as [`spec_named_silence`] names it, and what it would show is silent while something is
-/// quiet.
+/// QT-6. The notification decision with quiet: what the decision silences keeps
+/// its reason, as `spec_named_silence` names it, and what it would show is
+/// silent while something is quiet.
 pub closed spec fn spec_decide_with_quiet(
     ev: EventModel,
     s: NotifySettings,
@@ -825,9 +825,9 @@ pub fn quiet_reason(facts: &QuietFacts) -> (reason: Option<Quiet>)
 ///
 /// - QT-6: what the notification decision silences stays silent for its
 ///   reason, except that disabled notifications are named "do not disturb"
-///   while `s.do_not_disturb` is set. What it would show, new or merged, is shown exactly as it says
-///   when nothing is quiet ([`quiet_reason`]), and is silent for the quiet
-///   that holds otherwise.
+///   while `s.do_not_disturb` is set. What it would show, new or merged, is
+///   shown exactly as it says when nothing is quiet ([`quiet_reason`]), and
+///   is silent for the quiet that holds otherwise.
 /// - QT-10: the function has no precondition and never panics.
 pub fn decide_with_quiet<'a>(
     ev: &EventFacts<'a>,
@@ -914,8 +914,8 @@ pub fn counted_highlights(rooms: &[RoomCount], now: u64) -> (counted: Vec<u64>)
 ///
 /// QT-7: it is while either holds. The answer is for
 /// [`account_counts`](crate::notify::account_counts) alone, never for the
-/// `muted` of the settings a decision takes. The function has no precondition and never
-/// panics.
+/// `muted` of the settings a decision takes. The function has no precondition
+/// and never panics.
 pub fn account_is_muted(setting: bool, mute: Option<Mute>, now: u64) -> (muted: bool)
     ensures
         muted == spec_account_is_muted(setting, mute, now),
@@ -1028,11 +1028,12 @@ pub fn classify_room(
 /// Says why a message did or did not notify the account it is asked for.
 ///
 /// QT-8: what was decided when it came is the answer, whatever else is true.
-/// Where nothing was, a message the account sent itself is its own, and for
-/// any other the push rule that matches it now is the answer: one that says
-/// nothing is the reason, one that would notify means that kyubi did not
-/// decide about the message as a new one, without saying why, and where the
-/// rule is not known neither is the reason. The function has no precondition and never panics.
+/// Where nothing was, a message the account sent itself is its own, and for any
+/// other the push rule that matches it now is the answer: one that says nothing
+/// is the reason, one that would notify means that kyubi did not decide about
+/// the message as a new one, without saying why, and where the rule is not
+/// known neither is the reason. The function has no precondition and never
+/// panics.
 pub fn why_message(facts: &MessageFacts) -> (why: Why)
     ensures
         why == spec_why_message(*facts),
@@ -1564,8 +1565,9 @@ pub proof fn lemma_qt9_the_outlook_agrees_with_the_decision(
 }
 
 /// QT-9. Push rules that let nothing through: the answer for the room is the
-/// same whatever the settings and quiet are, known or not, and an event the push rules do
-/// not let through is silent for them, whatever else would silence it.
+/// same whatever the settings and quiet are, known or not, and an event the
+/// push rules do not let through is silent for them, whatever else would
+/// silence it.
 pub proof fn lemma_qt9_the_push_rules_come_first(
     ev: EventModel,
     s: NotifySettings,

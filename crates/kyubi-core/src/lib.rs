@@ -49,8 +49,9 @@
 //! setting is set in ([`settings_search`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For timed mutes and quiet
-//! hours: whether they silence what the notification decision would show, and
-//! why a message or a room does or does not notify ([`quiet`]).
+//! hours: whether they silence what the notification decision would show, what
+//! the account's push rules mean, and why a message or a room does or does not
+//! notify ([`quiet`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token

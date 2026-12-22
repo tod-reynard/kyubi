@@ -3492,3 +3492,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test scales the padding too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `verusfmt --check` and clippy on the drafts of `quiet.rs`, slip
+
+- **Check**: `verusfmt --check` (lint) and clippy, in `check` runs
+  51107365748 on `3ab378c5` and 51121473786 on `db7bfbf3`.
+- **Change under test**: the spec of quiet and its reasons (component
+  101), its first draft and the draft of its revision after the audit.
+- **What failed**: the layout of six places in the first and two in the
+  second, and in the first clippy's `enum_variant_names` on
+  `Quiet::QuietHours`.
+- **Cause**: verusfmt is not in the cloud container, so its layout is
+  known only from CI. The lint is about a name the design gives.
+- **Bug**: none.
+- **Follow-up**: laid out as verusfmt asks in `e260ee83` and `c0f3e155`;
+  the type expects the lint, with its reason.
+- **Model**: `claude-opus-5-6`, in Claude Code.
