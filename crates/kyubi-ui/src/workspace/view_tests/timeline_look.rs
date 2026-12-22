@@ -1050,6 +1050,41 @@ fn identifiers_are_found_where_they_stand_in_a_text() {
     );
 }
 
+/// A sender's avatar spans the two lines every message has: its top is
+/// the head's, and its bottom the first body line's, so a one-line
+/// message's row is no taller than its avatar and its two lines. At two
+/// text sizes the avatar and the lines grow together.
+#[gpui::test]
+fn a_sender_s_avatar_spans_the_head_and_the_first_body_line(cx: &mut TestAppContext) {
+    let (_workspace, cx, panel) = shown(cx, vec![message_row(1, false)]);
+    for rem in [16., 20.] {
+        cx.update(|window, _| window.set_rem_size(px(rem)));
+        draw(cx);
+        let avatar = head_part(cx, panel, 1, "avatar").expect("the avatar is drawn");
+        let head = head_part(cx, panel, 1, "head").expect("the head is drawn");
+        let frame = frame_of(cx, panel, 1);
+        let side = super::super::timeline_view::SENDER_AVATAR * rem / 16.;
+        assert!(
+            (f32::from(avatar.size.height) - side).abs() <= SNAP,
+            "at rem {rem} the avatar is {:?} high, not {side}",
+            avatar.size.height
+        );
+        assert!(
+            (f32::from(avatar.top()) - f32::from(head.top())).abs() <= SNAP,
+            "at rem {rem} the avatar's top {:?} is the head's {:?}",
+            avatar.top(),
+            head.top()
+        );
+        // The frame's padding is 6 design pixels above and below its content.
+        let content_bottom = f32::from(frame.bottom()) - 6. * rem / 16.;
+        assert!(
+            (f32::from(avatar.bottom()) - content_bottom).abs() <= SNAP,
+            "at rem {rem} the avatar ends at {:?}, the message's one line at {content_bottom}",
+            avatar.bottom()
+        );
+    }
+}
+
 /// D133: every text a person wrote that a room's panel, its tab, the
 /// status line and the navigator draw goes through the emoji module, so
 /// its emoji take the face the setting names and not the one the system
