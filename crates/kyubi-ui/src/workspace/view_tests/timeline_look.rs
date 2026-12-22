@@ -1074,8 +1074,8 @@ fn a_sender_s_avatar_spans_the_head_and_the_first_body_line(cx: &mut TestAppCont
             avatar.top(),
             head.top()
         );
-        // The frame's padding is 6 pixels above and below its content.
-        let content_bottom = f32::from(frame.bottom()) - 6.;
+        // The frame's padding is 6 design pixels above and below its content.
+        let content_bottom = f32::from(frame.bottom()) - 6. * rem / 16.;
         assert!(
             (f32::from(avatar.bottom()) - content_bottom).abs() <= SNAP,
             "at rem {rem} the avatar ends at {:?}, the message's one line at {content_bottom}",

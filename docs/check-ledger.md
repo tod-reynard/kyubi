@@ -3320,3 +3320,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the harness assumes places within a million pixels and
   a scale up to 100.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line` after the zoom, wrong check
+
+- **Check**: `cargo test -p kyubi-ui --lib` in the cloud container, on
+  the merge of master at `19a6cde4`.
+- **Change under test**: the sender's avatar over a row's two lines,
+  merged with the interface zoom (D170).
+- **What failed**: at a text size of 20 the avatar ended 1.5 pixels
+  above where the test put the end of the message's line.
+- **Cause**: the test's. It subtracted the row's padding as 6 pixels at
+  every text size, and D170 made that padding grow with the text.
+- **Bug**: none.
+- **Follow-up**: the test scales the padding too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
