@@ -6376,6 +6376,15 @@ What M6 built is under Done. What is left of the rules in
       the workspace walk's `pointer_rests` workaround removed. Done when
       the walk passes without the workaround.
 
+- [ ] A button under the pointer's first move is drawn without its hover
+      style (B314 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-22).
+      The first move of a window, onto the left edge of the space rail's
+      create-or-join button, draws nothing, where a full redraw draws
+      the button hovered. `SEED=1 WALK_CASES=200` of the workspace walk
+      finds it in one step, and so does `SEED=3`. Intended outcome: the
+      cause found, in kyubi or in GPUI's hover listener. Done when both
+      seeds pass.
+
 - [ ] Random faults and peer orders in end-to-end runs (families N and P
       of
       [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
