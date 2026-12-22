@@ -159,6 +159,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Add an account",
         "log in login sign in",
     ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "tor::Restart",
+        "Restart Tor",
+        "network connection stuck blocked",
+    ),
     each(APP, ANYWHERE, "workspace::ToggleDock", toggle_docks),
     each(APP, ANYWHERE, "notifications::DoNotDisturb", do_not_disturb),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),

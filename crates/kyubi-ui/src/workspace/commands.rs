@@ -178,6 +178,7 @@ impl Workspace {
         };
 
         needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
+        needs(self.tor_runs(cx), &["tor::Restart"]);
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
         needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
         needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);

@@ -17,6 +17,7 @@
 
 pub mod actor;
 pub mod adding;
+pub mod advice;
 pub mod attachments;
 pub mod avatars;
 pub mod crypto;
@@ -72,8 +73,9 @@ use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirem
 use self::avatars::AuthenticatedMedia;
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
-/// `network.default_policy`, at its default `direct` until the settings system
-/// exists (M3; [configuration.md](../../docs/configuration.md)).
+/// What the core is told of `network.default_policy` when it admits an
+/// account: the setting only preselects a connection in the form for a new
+/// account ([`advice::Offer`]), and no permit depends on it.
 pub const DEFAULT_POLICY_DEFAULT: kyubi_core::egress::NetworkPolicy =
     kyubi_core::egress::NetworkPolicy::Direct;
 

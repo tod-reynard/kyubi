@@ -232,7 +232,7 @@ pub type Seeds = Box<dyn FnMut() -> Result<u64, StoreError> + Send>;
 /// the process's removals.
 pub struct Manager {
     runtime: tokio::runtime::Handle,
-    shared: Shared,
+    pub(super) shared: Shared,
     /// `<config>`, where an account's settings are.
     config: PathBuf,
     /// The one removal run of the process (ST-13).
