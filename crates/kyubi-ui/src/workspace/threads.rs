@@ -2270,7 +2270,11 @@ impl Workspace {
                         true,
                         model.drawn_id().as_slice(),
                     ))
-                    .child(div().text_color(t.text_muted).child(header_text)),
+                    .child(
+                        div()
+                            .text_color(t.text_muted)
+                            .child(crate::emoji::text(header_text)),
+                    ),
             )
             .child(
                 div()
@@ -2423,7 +2427,7 @@ impl Workspace {
         let body = if matches!(r.content, RowContent::Message { .. }) {
             self.render_read_only_body(p, (account, room), r, text, cx)
         } else {
-            div().child(text).into_any_element()
+            div().child(crate::emoji::text(text)).into_any_element()
         };
         self.row_frame(frame, vec![body]).into_any_element()
     }
@@ -2496,9 +2500,9 @@ impl Workspace {
                     .child(
                         div()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(e.root_sender.clone()),
+                            .child(crate::emoji::text(e.root_sender.clone())),
                     )
-                    .child(e.root_body.clone())
+                    .child(crate::emoji::text(e.root_body.clone()))
                     .child(
                         div()
                             .text_color(t.text_muted)
@@ -2535,7 +2539,7 @@ impl Workspace {
                     .child(
                         div()
                             .text_color(t.text_muted)
-                            .child(format!("Threads of {room_name}")),
+                            .child(crate::emoji::text(format!("Threads of {room_name}"))),
                     ),
             )
             .child(

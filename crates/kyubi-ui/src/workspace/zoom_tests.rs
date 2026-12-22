@@ -294,6 +294,44 @@ fn what_is_drawn_grows_with_the_zoom(cx: &mut TestAppContext) {
     let _clean = std::fs::remove_dir_all(&dir);
 }
 
+/// A theme mode the command line holds is refused, as a zoom is, rather than
+/// written to a file that would not show (D165).
+#[gpui::test]
+fn a_theme_the_command_line_holds_is_refused_and_not_written(cx: &mut TestAppContext) {
+    use actions::appearance::{Mode, SetMode};
+    let dir = config("held-theme", "{}");
+    let mut settings = load(&dir);
+    settings
+        .set_command_line("appearance.mode", serde_json::json!("dark"))
+        .expect("the mode can be set for one run");
+    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, settings);
+    cx.dispatch_action(SetMode { mode: Mode::Light });
+    cx.run_until_parked();
+    assert_eq!(said(&ws, cx), "Refused: the command line holds the theme");
+    assert_eq!(profile_file(&dir), "", "nothing is written");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// The open palette stays inside the window and keeps most of its width at
+/// the largest zoom, in a small window too.
+#[gpui::test]
+fn the_palette_fits_the_window_at_the_largest_zoom(cx: &mut TestAppContext) {
+    let dir = config("palette", "{ \"appearance.zoom\": 300 }");
+    let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    for (width, height) in [(1600., 1000.), (800., 500.)] {
+        cx.simulate_resize(gpui::size(px(width), px(height)));
+        cx.dispatch_action(actions::palette::Open);
+        cx.run_until_parked();
+        let palette = bounds(cx, "palette");
+        assert!(palette.bottom() <= px(height), "{palette:?}");
+        assert!(palette.size.width >= px(width * 0.75), "{palette:?}");
+        assert!(palette.right() <= px(width), "{palette:?}");
+        cx.dispatch_action(actions::palette::Close);
+        cx.run_until_parked();
+    }
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
 /// The palette's field keeps room for its key at the largest zoom, where the
 /// bar's ends, measured in text units too, would leave it none, and stays
 /// centred on the window.
@@ -306,6 +344,105 @@ fn the_palette_field_keeps_its_room_at_the_largest_zoom(cx: &mut TestAppContext)
     let field = bounds(cx, "bar-search");
     assert_eq!(field.size.width, px(480.));
     assert!((field.center().x - px(800.)).abs() <= px(1.), "{field:?}");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// The window's own buttons keep their shape beside the bar and its icons at
+/// every step of the zoom (B123). Kyubi draws them on Windows, and on Linux
+/// where it decorates the window itself.
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn the_windows_own_buttons_keep_their_shape_at_every_zoom(cx: &mut TestAppContext) {
+    let dir = config("buttons", "{ \"appearance.zoom\": 50 }");
+    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    let window = gpui::VisualContext::window_handle(cx);
+    cx.simulate_window_decorations_change(
+        window,
+        gpui::Decorations::Client {
+            tiling: gpui::Tiling::default(),
+        },
+    );
+    cx.simulate_resize(gpui::size(px(2400.), px(1000.)));
+    let near = |a: Pixels, b: f32| (a - px(b)).abs() <= px(1.);
+    let mut seen = Vec::new();
+    loop {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let at = zoom(&ws, cx);
+        if seen.last() == Some(&at) {
+            break;
+        }
+        seen.push(at);
+        let times = f32::from(text_size(cx)) / 16.;
+        let bar = bounds(cx, "window-bar");
+        assert!(near(bar.size.height, 36. * times), "{at} %: {bar:?}");
+        let mut right = bar.right();
+        for part in [
+            "kyubi.bar.close",
+            "kyubi.bar.maximize",
+            "kyubi.bar.minimize",
+        ] {
+            let button = bounds(cx, part);
+            assert!(
+                near(button.size.width, 34. * times),
+                "{at} %, {part}: {button:?}"
+            );
+            // All but the bar's one-pixel line.
+            assert!(
+                near(button.size.height, 36. * times - 1.),
+                "{at} %, {part}: {button:?}"
+            );
+            assert!((button.right() - right).abs() <= px(1.), "{at} %, {part}");
+            right = button.left();
+        }
+        let settings = bounds(cx, "kyubi.bar.settings");
+        assert!(settings.right() < right, "{at} %: {settings:?}");
+        cx.simulate_keystrokes("secondary-+");
+    }
+    assert_eq!(seen.len(), 13, "every step: {seen:?}");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// The close button kyubi draws on Linux quits through `app::Quit`, which
+/// saves the layout, and does not take the window away unsaved (B124). The
+/// test platform's quit does nothing, so the window stays.
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn the_close_button_quits_through_the_save(cx: &mut TestAppContext) {
+    let dir = config("close", "{}");
+    let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    let window = gpui::VisualContext::window_handle(cx);
+    cx.simulate_window_decorations_change(
+        window,
+        gpui::Decorations::Client {
+            tiling: gpui::Tiling::default(),
+        },
+    );
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let at = bounds(cx, "kyubi.bar.close").center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1, "the window is not removed");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// The start panel keeps to its place where it is too low for what it shows:
+/// its mark does not run over the window bar and its buttons (B111).
+#[gpui::test]
+fn the_start_panel_stays_under_the_window_bar(cx: &mut TestAppContext) {
+    let dir = config("start", "{ \"appearance.zoom\": 200 }");
+    let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    for height in [300., 720., 1600.] {
+        cx.simulate_resize(gpui::size(px(1024.), px(height)));
+        cx.run_until_parked();
+        let (bar, mark) = (bounds(cx, "window-bar"), bounds(cx, "start-mark"));
+        assert!(mark.top() >= bar.bottom(), "{height}: {bar:?}, {mark:?}");
+        assert_eq!(mark.size.height, px(144.), "{height}");
+        if height > 1000. {
+            assert!(mark.top() > bar.bottom() + px(100.), "centred: {mark:?}");
+        }
+    }
     let _clean = std::fs::remove_dir_all(&dir);
 }
 

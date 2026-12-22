@@ -59,12 +59,13 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 
 R2 is held to one testable rule (**proposed**): every mouse handler in
 `kyubi-ui` dispatches a registered GPUI action instead of running a
-closure. Every action is listed in the command palette with its binding,
-so anything the mouse can do, the keyboard can do. The same rule serves
+closure. Every action has a key where it acts, or an entry in the
+command palette, or an entry there that does the same (D165), so
+anything the mouse can do, the keyboard can do. The same rule serves
 D19's "actions are the interface" rule, which D25 (accepted) keeps:
 every behaviour in kyubi is reachable through a named action, so the
 automation endpoint (which `kyubi-ctl actions` lists and `kyubi-ctl do`
-dispatches), the palette, the keymap and the mouse all reach the same
+dispatches), the palette, the keymap and the mouse all draw on the same
 set. A unit test walks the action registry and fails on any kyubi action
 that has no documentation (`App::action_documentation`), cannot be built
 from its name and JSON arguments, or is neither bound in the default
@@ -2988,54 +2989,50 @@ All API names above exist in `gpui-pre` 0.3.14 (`src/window.rs`,
 
 ### Command palette
 
-**Proposed.** The palette is the universal entry point. It lists every
-action that can run where focus was when it opened, each with its
-binding.
+**Built 2026-12-21** ([D165](architecture.md#decision-records)). The
+palette answers "what can I do from here". It lists, in plain words with
+their keys, the commands that do something where focus was when it
+opened. It does not list every action: `kyubi-ctl actions` does.
 
-- **Entries.** All registered action names (`App::all_action_names()`)
-  filtered with
-  `Window::is_action_available_in(action, &previous_focus)`. kyubi's
-  action registry adds a human title, a group and, for actions with
-  arguments, preset entries ("Split right", "Split below", "Open
-  settings: room scope"). A toggle shows unavailable actions, greyed
-  out, with the reason.
-- **Binding shown.** From
-  `Window::highest_precedence_binding_for_action_in(action, &previous_focus)`,
-  rendered with gpui-component's `Kbd`.
-- **Running.** Closing the palette restores focus to `previous_focus`
-  and then dispatches the action, so it runs exactly as if its key had
-  been pressed there.
-- **Ranking.** Fuzzy match on title and action name, with recently run
-  actions first. The score and the order are a `kyubi-core` function
-  (D15). `kyubi-ui` passes it the query and candidates already
-  case-folded by a Unicode library, plus the run history. The switcher
-  ranks rooms with the same function.
+- **Entries.** Each action of `kyubi-ui` that is a command has a row in
+  `palette/catalogue.rs`: its title, a group, more words that find it
+  ("preferences" finds "Open settings"), and the key-context predicate
+  of the panels it works in. It is offered where that predicate matches
+  the focused panel, a handler is there (`Window::is_action_available`),
+  and the workspace does not know that it would be refused or change
+  nothing now (`workspace/commands.rs`, `idle`). A module's entry
+  (`PaletteEntry`) is offered by the same rules, from its own `when`.
+- **Arguments.** An action that takes arguments has an entry for each
+  set worth offering now, by name: each account and space of the
+  navigator, each tab of the group, each dock, layout preset and theme
+  mode, a reaction of the selected message, the directions a panel can
+  move in.
+- **What is left out.** Moving a selection, stepping to the next of
+  something, and answering a question on screen. Those are keys.
+  `workspace::palette_tests` names each action left out, with the
+  offered action that does the same or, where there is none, a check
+  that every preset binds it where it acts.
+- **Order.** With nothing typed, the table's: what a newcomer looks for,
+  then what the focused panel can do, then the modules' entries, then
+  the layout. With a query, the core's `rank` (KT-9 to KT-11) over the
+  title, the finding words, the group and the action's name, case-folded
+  by the shell; equal ranks keep the table's order.
+- **The list** scrolls, twelve entries in view, and the selection wraps
+  from the last to the first. An entry draws its title, its group and
+  its key. The action's name is its accessible description. A query
+  nothing fits says "Nothing here matches". The space around the palette
+  grows with the interface zoom (D170) up to a tenth of the window.
+- **Running.** Closing the palette restores the previous focus and then
+  dispatches the action, so it runs as if its key had been pressed
+  there.
+- **Accessibility IDs.** An entry's is `kyubi.palette.item.<action>`,
+  with `.<j>` appended for the `j`th entry offered of an action that
+  takes arguments, counted from 0. No title of an account or space
+  enters it.
 
-**Preset entries, built 2026-12-12** (`kyubi-ui`'s `palette.rs`): the
-palette lists every action that builds without arguments, and each
-preset entry of an action that takes arguments. Every entry reads the
-same way: what it does, then the action's name, then its key. What it
-does is the first clause of the action's documentation, a module's
-palette title, or the preset entry's title (one order for all since
-2026-12-17; before it, only preset entries began with words). An action
-that has preset entries is listed by them alone, so `OpenLayout` without
-a name, which only opens the palette, is not: "Toggle the left dock" and
-the other docks (`workspace::ToggleDock`), "Toggle auto-hide of the left
-dock" (`ToggleDockAutoHide`), "Move the panel to the right dock" and
-"Move the group to the right dock", for each place but the left dock
-(`MoveToRegion`, `MoveGroupToRegion`), "Open the classic layout" for
-each layout preset (`OpenLayout`), and "Browse account 1" for each
-account on the navigator's rail (`navigator::BrowseAccount`, by
-position, never by label or ID). Since 2026-12-17 also "Move the panel
-left" and the other three directions (`tab_group::MovePanel`), "Move the
-group left" and the other three (`tab_group::MoveGroup`), "Focus tab
-group 1" to 9 (`workspace::FocusGroup`) and "Toggle reaction 1" to 9 of
-the selected message (`timeline::ToggleNthReaction`). The query matches
-the name and the title together. A preset entry's accessibility ID is
-the action's with `.<j>` appended, `j` counted from 0 in the order
-above. So in the `standard` preset every action of the vim-like preset
-is reached by a chord or from the palette. Groups, the run history and
-greyed unavailable actions are not built.
+Not built: recently run actions first ([TODO.md](../TODO.md), KT-4),
+unavailable actions greyed with the reason, and editing an action's
+binding from its entry.
 
 **The reaction picker, built 2026-12-17.** `timeline::PickReaction`
 opens the palette over a short fixed list of emoji, found by name, in
@@ -4222,7 +4219,10 @@ window under a light native title bar.
 - On Windows and macOS, kyubi draws its own title bar: windows open with
   `TitlebarOptions { appears_transparent: true, .. }`, and
   gpui-component's `TitleBar` draws the caption in theme colours. The
-  native caption's colour then no longer matters.
+  native caption's colour then no longer matters. Since 2026-12-22 kyubi
+  draws the minimize, maximize and close buttons in it itself
+  (`workspace/window_buttons.rs`), so that they follow the interface
+  zoom; macOS draws its own, at one size.
 - On Linux, kyubi requests client-side decorations
   (`WindowDecorations::Client`) and falls back to server-side
   decorations, which follow the desktop theme, where the compositor does
@@ -4233,9 +4233,9 @@ window under a light native title bar.
 *Built 2026-12-21* ([D170](architecture.md#decision-records)).
 `appearance.zoom` is a percentage from 50 to 300. The window's text size
 is 16 logical pixels times it, and text, icons, avatars, spacing, rows,
-docks and the frame are measured in that text size, so they grow and
-shrink together. One-pixel lines stay one pixel. The display's own scale
-factor applies on top.
+docks, the frame and the window's own buttons in it are measured in that
+text size, so they grow and shrink together. One-pixel lines stay one
+pixel. The display's own scale factor applies on top.
 
 - `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
   70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
@@ -4414,6 +4414,13 @@ D106).
   as for everything else a homeserver answers.
 - **Nothing is said of it** in a snapshot or an accessible label. The
   log has `account.avatar` with the outcome alone.
+- **A sender's avatar spans the two lines every message has** (since
+  2026-12-21, the owner's request): beside a message it is the head's
+  line, the gap below it and one line of the body high (18 + 3 + 13.5 ×
+  1.48, about 41 design pixels, `timeline_view::SENDER_AVATAR`), its top
+  on the head's top and its bottom on the first body line's, so a
+  one-line message's row is no taller than it was with the 28-pixel
+  avatar before.
 - **Drawn one pixel to one device pixel** (since 2026-12-21,
   [D143](architecture.md#decision-records)). The 96-pixel PNG is decoded
   once and, at each size it is drawn at, resized on the CPU to exactly
@@ -4610,17 +4617,18 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   (for example `kyubi.panel.timeline.<p>`), the composer of a panel as
   `kyubi.panel.<view>.<p>.composer`, and
   `kyubi.palette.item.<action-name>`, with `.<j>` appended for the `j`th
-  preset entry of an action that has several ("Split right", "Split
-  below"), counted from 0. `<i>` and `<g>` are a tab group's `NodeId`
-  index and generation, so a reused slot never repeats an ID, and `<p>`
-  is the raw `PanelId`. The composer ID is scoped to its panel, rather
-  than being one window-wide ID, because a window holds a composer per
-  timeline and thread panel. Room-list entries append the per-process
-  interned integer their element IDs already use (`.entry.<k>`). In the
-  navigator (built M3, 2026-12-01) `<k>` is the interned (account, room)
-  context, so the same room through two accounts gets two IDs; its rail
-  markers are `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the
-  account's place on the rail, and its tabs
+  entry offered of an action that takes arguments ("Show or hide the
+  left dock"), counted from 0. `<i>` and `<g>` are a tab group's
+  `NodeId` index and generation, so a reused slot never repeats an ID,
+  and `<p>` is the raw `PanelId`. The composer ID is scoped to its
+  panel, rather than being one window-wide ID, because a window holds a
+  composer per timeline and thread panel. Room-list entries append the
+  per-process interned integer their element IDs already use
+  (`.entry.<k>`). In the navigator (built M3, 2026-12-01) `<k>` is the
+  interned (account, room) context, so the same room through two
+  accounts gets two IDs; its rail markers are
+  `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the account's
+  place on the rail, and its tabs
   `kyubi.panel.navigator.<p>.tab.outside`, `.tab.direct` and `.tab.<k>`,
   with `<k>` the space's interned key. The buttons of its tree's head
   are `.sort` and `.rows`, and the dialog that creates or joins is
@@ -4671,8 +4679,10 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   names the split. The start panel's accounts button is
   `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
   window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>` and,
-  since 2026-12-21, `kyubi.bar.settings`, a tab's close button
-  `kyubi.tab.<p>.close`, the navigator's filter
+  since 2026-12-21, `kyubi.bar.settings`; since 2026-12-22 the window's
+  own buttons, where kyubi draws them, are `kyubi.bar.minimize`,
+  `kyubi.bar.maximize` and `kyubi.bar.close`. There are a tab's close
+  button `kyubi.tab.<p>.close`, the navigator's filter
   `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
   `.reveal`, and a room that stands under a subspace
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may

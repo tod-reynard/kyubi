@@ -50,8 +50,8 @@ use crate::storage::AcctId;
 use crate::storage::keys::random_seed;
 
 /// The shorter side of the PNG the UI gets, in pixels: the largest avatar
-/// drawn is 40 logical pixels, on a display scaled to 200 %, and a little
-/// over.
+/// drawn is a sender's beside their message, 41 logical pixels, on a
+/// display scaled to 200 %, and a little over.
 const SIDE: u32 = 96;
 /// The most bytes a thumbnail may have; a larger one is neither kept nor
 /// decoded. The SDK reads an answer's whole body first, as it does every

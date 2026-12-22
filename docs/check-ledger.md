@@ -3180,6 +3180,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the snapshot holds the field; the shrink now averages
   whole squares down to less than twice the target, and the test's photo
   is averaged over an even count of lines.
+
+### 2026-12-21, the spaces module's test of where its actions are meant for, on narrower predicates
+
+- **Check**: `cargo test -p kyubi-feature-spaces --test it`,
+  `app::only_the_opening_action_is_meant_for_the_navigator`, in a cloud
+  checkout.
+- **Change under test**: D165, which narrows the `when` of the nine
+  actions that answer a question of the space browser to the browser
+  while it asks.
+- **What failed**: the assertion that every action of the module is
+  meant for an idle browser.
+- **Cause**: the test stated the old rule. The browser installs its own
+  module's handlers whatever their `when` says (`browser_keeps`), so
+  only the palette changes.
+- **Bug**: none.
+- **Follow-up**: the test names the nine and checks that they are meant
+  for a browser that asks.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, clippy of the log table's sort, slip
@@ -3381,4 +3398,97 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; the shipped code has the one upload.
 - **Follow-up**: the test sends through `attachments::upload` under both
   permits, in the commit that adds this entry.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, every click handler a hint target, slip
+
+- **Check**: `a11y::tests::every_click_handler_is_a_hint_target`,
+  `cargo test -p kyubi-ui --lib` in a cloud session.
+- **Change under test**: kyubi's own window buttons (B123).
+- **What failed**: the buttons took their clicks through a raw
+  `on_click`.
+- **Cause**: carried over from gpui-component's title bar, whose buttons
+  hint mode never reached.
+- **Bug**: none on master.
+- **Follow-up**: on Linux they are `Pressable`, in the commit that adds
+  this entry; on Windows the system takes the press (`TODO.md`, "Named
+  actions for the window's own buttons").
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the format check at a landing, slip
+
+- **Check**: the `fmt` job of this change's first landing, whose commit
+  is on no branch.
+- **Change under test**: kyubi's own window buttons (B123).
+- **What failed**: `mod window_buttons;` stood after
+  `mod window_geometry;` in `workspace.rs`.
+- **Cause**: the session has no `just fmt`, and ran `rustfmt` on the
+  files it had written but not on `workspace.rs`, where it added one
+  line.
+- **Bug**: none.
+- **Follow-up**: `cargo fmt --all --check` before a landing from the
+  cloud, in the project's notes on it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
+
+- **Check**: the same end-to-end test, the `e2e` job (mock tier) of CI
+  run 51060432757 on `ci/emoji-everywhere` at `bfd3aabd`: 29 of 30
+  passed.
+- **Change under test**: the emoji fixes (D211): `kyubi-ui`, its bundled
+  fonts and documents. Nothing the test runs.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:136`, the
+  message of the earlier entries.
+- **Cause**: inferred, as there: the order D111 leaves open.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: none; the same commits went on to their landing.
+- **Model**: none; the test's code predates this change.
+
+### 2026-12-21, `device_px::model_check::a_thumbnail_fits_its_bound`, wrong check
+
+- **Check**: a new Kani harness, run on demand on CI (`kani.yml`, run
+  50876766011) on `4a6dc3ff`, the branch of D143.
+- **Change under test**: D143, raster images drawn one pixel to one
+  device pixel.
+- **What failed**: no verdict; the job reached its 150-minute limit
+  while CBMC was solving and was cancelled. The harness landed with D143
+  (`14f702e48`) before its result was read.
+- **Cause**: the harness compares a quotient of symbolic `f32`s with its
+  bounds, which is too hard for the solver. The nightly runs every
+  harness in one job, so this one would have used up its time.
+- **Bug**: none.
+- **Follow-up**: Kani checks `device_px` for panics alone, and unit
+  tests over every size and a grid of places state the properties. Read
+  a new harness's own run before landing it.
+- **Model**: `claude-opus-5-5`, in Claude Code; this entry and the
+  repair, `claude-opus-5-6`.
+
+### 2026-12-22, `device_px::model_check::a_span_never_panics`, wrong check
+
+- **Check**: a new Kani harness, run on demand on CI (`kani.yml`, run
+  50944066801) on `61b9fc05`.
+- **Change under test**: the repair of D143's harnesses (the entry
+  above).
+- **What failed**: four "NaN on multiplication", "addition" and
+  "subtraction" checks in `device_span`.
+- **Cause**: the harness fed infinities and NaN. `device_span` answers
+  those with no pixels by design, and a unit test covers it, but Kani
+  reports every operation that yields a NaN.
+- **Bug**: none.
+- **Follow-up**: the harness assumes places within a million pixels and
+  a scale up to 100.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line` after the zoom, wrong check
+
+- **Check**: `cargo test -p kyubi-ui --lib` in the cloud container, on
+  the merge of master at `19a6cde4`.
+- **Change under test**: the sender's avatar over a row's two lines,
+  merged with the interface zoom (D170).
+- **What failed**: at a text size of 20 the avatar ended 1.5 pixels
+  above where the test put the end of the message's line.
+- **Cause**: the test's. It subtracted the row's padding as 6 pixels at
+  every text size, and D170 made that padding grow with the text.
+- **Bug**: none.
+- **Follow-up**: the test scales the padding too.
 - **Model**: `claude-opus-5-6`, in Claude Code.

@@ -1049,3 +1049,92 @@ fn identifiers_are_found_where_they_stand_in_a_text() {
         Vec::<std::ops::Range<usize>>::new()
     );
 }
+
+/// A sender's avatar spans the two lines every message has: its top is
+/// the head's, and its bottom the first body line's, so a one-line
+/// message's row is no taller than its avatar and its two lines. At two
+/// text sizes the avatar and the lines grow together.
+#[gpui::test]
+fn a_sender_s_avatar_spans_the_head_and_the_first_body_line(cx: &mut TestAppContext) {
+    let (_workspace, cx, panel) = shown(cx, vec![message_row(1, false)]);
+    for rem in [16., 20.] {
+        cx.update(|window, _| window.set_rem_size(px(rem)));
+        draw(cx);
+        let avatar = head_part(cx, panel, 1, "avatar").expect("the avatar is drawn");
+        let head = head_part(cx, panel, 1, "head").expect("the head is drawn");
+        let frame = frame_of(cx, panel, 1);
+        let side = super::super::timeline_view::SENDER_AVATAR * rem / 16.;
+        assert!(
+            (f32::from(avatar.size.height) - side).abs() <= SNAP,
+            "at rem {rem} the avatar is {:?} high, not {side}",
+            avatar.size.height
+        );
+        assert!(
+            (f32::from(avatar.top()) - f32::from(head.top())).abs() <= SNAP,
+            "at rem {rem} the avatar's top {:?} is the head's {:?}",
+            avatar.top(),
+            head.top()
+        );
+        // The frame's padding is 6 design pixels above and below its content.
+        let content_bottom = f32::from(frame.bottom()) - 6. * rem / 16.;
+        assert!(
+            (f32::from(avatar.bottom()) - content_bottom).abs() <= SNAP,
+            "at rem {rem} the avatar ends at {:?}, the message's one line at {content_bottom}",
+            avatar.bottom()
+        );
+    }
+}
+
+/// D133: every text a person wrote that a room's panel, its tab, the
+/// status line and the navigator draw goes through the emoji module, so
+/// its emoji take the face the setting names and not the one the system
+/// falls back to (B94, B165). The name over a reply's quote was one that
+/// did not. The test platform draws every face alike, so this reads which
+/// texts the module was given.
+#[gpui::test]
+fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppContext) {
+    use crate::emoji::drawn;
+    use kyubi_matrix::account::rows::{Reaction, ReplyPreview, RowContent};
+    const FLAG: &str = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+    let mut row = sent_by(1, Some("Sender \u{1f607}"), "@carol:example.org");
+    row.content = RowContent::Message {
+        body: "body \u{1f389}".to_owned(),
+    };
+    row.reply = Some(Arc::new(ReplyPreview {
+        sender: Some(kyubi_matrix::account::rows::UserKey(77)),
+        sender_name: "Replied \u{2728}".to_owned(),
+        face: kyubi_matrix::account::avatars::Face::default(),
+        body: Some("quoted \u{1f919}".to_owned()),
+    }));
+    row.reactions = vec![Reaction {
+        key: FLAG.to_owned(),
+        count: 1,
+        own: false,
+    }];
+    let (workspace, cx, _panel) = shown(cx, vec![row]);
+    workspace.update(cx, |ws, cx| {
+        let model = ws.accounts.get_mut(0).expect("the account");
+        let mut entry = model.rooms.get(0).cloned().expect("the room");
+        entry.name = "Room \u{1f3e0}".to_owned();
+        entry.topic = Some("Topic \u{1f4cc}".to_owned());
+        model.rooms.set(0, entry);
+        ws.status = Some("Said \u{1f44d}".into());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let _before = drawn::take();
+    draw(cx);
+    let drawn = drawn::take();
+    for text in [
+        "Sender \u{1f607}",
+        "body \u{1f389}",
+        "Replied \u{2728}",
+        "quoted \u{1f919}",
+        FLAG,
+        "Room \u{1f3e0}",
+        "Topic \u{1f4cc}",
+        "Said \u{1f44d}",
+    ] {
+        assert!(drawn.contains(text), "{text:?} is not among {drawn:?}");
+    }
+}
