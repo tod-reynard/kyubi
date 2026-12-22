@@ -294,9 +294,9 @@ its work upstream by pull request.
    feature and keeps every `Co-Authored-By` trailer. Run
    `just land -F <file>` in the background. It asks for a landing
    (`land/<branch>`), makes one commit of your branch on the latest
-   `origin/master`, has CI check it on `ci/landing` in one run with the
-   other features that wait, updates local `master` first, and then
-   pushes it to `origin/master`
+   `origin/master`, has CI check it on `ci/landing` (until 25 December
+   2026 in one run with the other features that wait), updates local
+   `master` first, and then pushes it to `origin/master`
    ([D93, D103, D220](docs/architecture.md#decision-records)). A Verus
    feature lands its frozen spec first (D71): add
    `--first <spec commit> <message file>`.

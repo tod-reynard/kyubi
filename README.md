@@ -47,11 +47,12 @@ whose user ID its composer sends as.
 
 ### Keyboard-driven command palette
 
-Every action in Kyubi is a named GPUI action reachable from the keymap,
-the fuzzy-ranked command palette (`:`), the `which-key` pending-key
-overlay, hint mode (`f`), and `kyubi-ctl do`.
+The command palette lists what you can do from where you are, in plain
+words with each command's keys. Every behaviour is also a named GPUI
+action, reachable from the keymap, the `which-key` pending-key overlay,
+hint mode, and `kyubi-ctl do`.
 
-![Command palette open over the workspace, filtering split actions and showing their key bindings](docs/screenshots/command-palette.png)
+![Command palette open over a room, listing commands in plain words with their groups and key bindings](docs/screenshots/command-palette.png)
 
 ### Scoped settings editor
 

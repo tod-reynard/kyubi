@@ -117,6 +117,34 @@ pub struct OpenLayout {
     pub name: Option<String>,
 }
 
+/// The appearance's actions.
+pub mod appearance {
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    /// A theme mode, as an action argument.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum Mode {
+        /// The operating system's.
+        System,
+        /// Light.
+        Light,
+        /// Dark.
+        Dark,
+    }
+
+    /// Use the light theme, the dark one or the operating system's, by
+    /// saving `appearance.mode` in the settings file of the window's profile.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = appearance)]
+    pub struct SetMode {
+        /// Which theme.
+        pub mode: Mode,
+    }
+}
+
 /// The palette's own actions. A module of their own, because `palette::Close`
 /// and `tab_group::Close` would otherwise be two structs named `Close`.
 pub mod palette {

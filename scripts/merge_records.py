@@ -12,7 +12,7 @@ of conflict, in the documents of RECORDS alone:
 
 - both sides added whole entries at one place, and the base has nothing
   there: both are kept, numbered ones (`### D221. ...`) in the order of their
-  numbers;
+  numbers, and each side's in the order that side has them;
 - both sides added bugs to the same rows of the family table of
   docs/bug-ledger.md: the rows get the bugs of both, counted anew.
 
@@ -69,11 +69,20 @@ def added(ours: str, theirs: str) -> str:
     heads = [NUMBERED.match(body) for body in bodies]
     if heads[0] and heads[1] and heads[0].group(1, 2) == heads[1].group(1, 2):
         mark = re.escape("".join(heads[0].group(1, 2)))
-        entries = [e.strip("\n") for body in bodies for e in re.split(rf"(?m)^(?={mark}\d+\.)", body) if e.strip()]
-        numbers = [int(re.match(rf"{mark}(\d+)", e)[1]) for e in entries]  # type: ignore[index]
+        first, second = (
+            [(int(re.match(rf"{mark}(\d+)", e)[1]), e.strip("\n"))  # type: ignore[index]
+             for e in re.split(rf"(?m)^(?={mark}\d+\.)", body) if e.strip()]
+            for body in bodies
+        )
+        numbers = [n for n, _ in first + second]
         if len(set(numbers)) != len(numbers):
             raise Unsettled(f"a number both sides took: {sorted(n for n in numbers if numbers.count(n) > 1)[0]}")
-        bodies = [e for _, e in sorted(zip(numbers, entries))]
+        # As two sorted lists merge, so entries a side holds out of the order
+        # of their numbers stay as that side has them.
+        bodies = []
+        while first and second:
+            bodies.append((first if first[0][0] < second[0][0] else second).pop(0)[1])
+        bodies += [e for _, e in first + second]
     return "\n" * lead + "\n\n".join(bodies) + "\n" * tail
 
 

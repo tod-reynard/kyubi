@@ -294,6 +294,44 @@ fn what_is_drawn_grows_with_the_zoom(cx: &mut TestAppContext) {
     let _clean = std::fs::remove_dir_all(&dir);
 }
 
+/// A theme mode the command line holds is refused, as a zoom is, rather than
+/// written to a file that would not show (D165).
+#[gpui::test]
+fn a_theme_the_command_line_holds_is_refused_and_not_written(cx: &mut TestAppContext) {
+    use actions::appearance::{Mode, SetMode};
+    let dir = config("held-theme", "{}");
+    let mut settings = load(&dir);
+    settings
+        .set_command_line("appearance.mode", serde_json::json!("dark"))
+        .expect("the mode can be set for one run");
+    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, settings);
+    cx.dispatch_action(SetMode { mode: Mode::Light });
+    cx.run_until_parked();
+    assert_eq!(said(&ws, cx), "Refused: the command line holds the theme");
+    assert_eq!(profile_file(&dir), "", "nothing is written");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// The open palette stays inside the window and keeps most of its width at
+/// the largest zoom, in a small window too.
+#[gpui::test]
+fn the_palette_fits_the_window_at_the_largest_zoom(cx: &mut TestAppContext) {
+    let dir = config("palette", "{ \"appearance.zoom\": 300 }");
+    let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
+    for (width, height) in [(1600., 1000.), (800., 500.)] {
+        cx.simulate_resize(gpui::size(px(width), px(height)));
+        cx.dispatch_action(actions::palette::Open);
+        cx.run_until_parked();
+        let palette = bounds(cx, "palette");
+        assert!(palette.bottom() <= px(height), "{palette:?}");
+        assert!(palette.size.width >= px(width * 0.75), "{palette:?}");
+        assert!(palette.right() <= px(width), "{palette:?}");
+        cx.dispatch_action(actions::palette::Close);
+        cx.run_until_parked();
+    }
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
 /// The palette's field keeps room for its key at the largest zoom, where the
 /// bar's ends, measured in text units too, would leave it none, and stays
 /// centred on the window.

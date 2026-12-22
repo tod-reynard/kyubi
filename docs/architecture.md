@@ -2700,7 +2700,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 on 2026-12-22)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 for 2026-12-22 to 2026-12-24)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -5525,13 +5525,70 @@ Reason: a private code point costs nothing in the data and is the one
 spelling of these flags DirectWrite passes on whole. Changing how gpui
 shapes text would mean carrying a patch of it.
 
+### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed)
+
+The owner said on 2026-12-21 that the command palette had no clear use:
+obvious commands such as opening the settings were not to be found, and
+those it showed, such as selecting the next account, did nothing. The
+palette listed every action in the registry a handler stood ready for,
+sorted by the action's name, and drew the first twelve without
+scrolling. With a room open that was about 320 entries, and of the first
+45 only "Add an account" did anything from there (counted 2026-12-21 at
+`ce5895f`).
+
+- **What it is for.** The palette answers "what can I do from here": a
+  command found by typing a few letters of what it does, with its key
+  beside it so that the key is learnt. It is not the list of every
+  action; `kyubi-ctl actions` and the keymap's schema are that.
+- **An entry does something.** An action is offered only where running
+  it changes something, or says why it cannot. Each of `kyubi-ui`'s
+  actions has a row in one table (`palette/catalogue.rs`) with its
+  title, its group and the key context it works in, and the workspace
+  leaves out those that would be refused or change nothing now (going
+  back with no history, making equal the splits of a window that has
+  none). A module's entry has the same in its `PaletteEntry`, whose
+  `when` the palette now reads.
+- **What is left out.** Actions that only move a selection, step to a
+  neighbour, or answer a question on screen are keys, not commands:
+  selecting the next account is offered as "Browse" with each account's
+  name, and the next tab of the navigator as each space by name. A test
+  names every action left out with the entry that does the same, or
+  finds the key that every preset binds it to where it acts, so nothing
+  is reachable by the mouse alone (R2).
+- **A new action needs a row.** AGENTS.md's rule that a behaviour ships
+  with a palette entry is met by a row in the table, or by a place in
+  the test's list of actions left out, with its reason. The test fails
+  on an action in neither.
+- **Order** (**proposed**). With nothing typed, the table's order: what
+  a newcomer looks for (find a room, open settings, open a new tab, open
+  accounts, add an account), then the focused panel's commands, then the
+  layout's. A query is ranked by the core as before (KT-9 to KT-11).
+- **Appearance** (**proposed**). The list scrolls, with twelve entries
+  in view. An entry shows its title, its group and its key; the action's
+  name is no longer drawn, but still finds the entry and is its
+  accessible description.
+- **The theme from the palette** (**proposed**). `appearance::SetMode`
+  sets `appearance.mode` for the window's profile, where D145 puts an
+  edit unless the user chooses otherwise: "Use the dark theme", "Use the
+  light theme", "Use the system's light or dark theme".
+
+Reason: the owner's report. A list that holds everything, most of it
+inert where it is read, teaches the reader that the palette does not
+work. The table costs a line for each new action, and buys a title
+written for a reader rather than cut from a doc comment.
+
 ### D220. Features that wait land in one CI run (accepted)
 
 On 2026-12-22 about ten finished branches waited, landings went one at a
 time, and one took 25 to 43 minutes. The owner asked for as much work as
 possible in the days that followed, so the queue would only have grown.
-It amends D93, under which a landing checked one feature.
+It amends D93, under which a landing checked one feature, and the owner
+accepted that on 2026-12-22 for the days until 25 December alone.
 
+- **It ends by itself.** From 2026-12-25, 00:00 UTC, `scripts/land.py`
+  lands one feature a run, as before. A run that is going by then ends
+  as it began. `scripts/land_together.py` holds what only shared runs
+  need, and goes after that day ([TODO.md](../TODO.md)).
 - **A landing is a request.** `just land` pushes `land/<branch>`, a
   commit of the branch's tree with the landing's message. Whoever finds
   `ci/landing` free puts the waiting requests there as one commit each,
@@ -5540,10 +5597,9 @@ It amends D93, under which a landing checked one feature.
   master, so a feature lands although the machine that asked is gone.
 - **What is checked stays the same.** Every job runs, on the exact
   commit master moves to. What changes is what is known of the commits
-  below it: their branches passed `check.yml`, and they passed the full
-  run together with what landed on top of them, not alone. A bisection
-  can meet such a commit that fails by itself; the features of one run
-  are then told apart by hand.
+  below it: they passed the full run together with what landed on top of
+  them, not alone. A bisection can meet such a commit that fails by
+  itself; the features of one run are then told apart by hand.
 - **A batch that fails is halved.** The next run takes at most half of
   its features, then half of those, until the culprit is alone. Its
   landing fails as before and the others land. A batch of six with one
@@ -5552,12 +5608,6 @@ It amends D93, under which a landing checked one feature.
 - **Six at most**, since a larger batch fails more often and takes more
   runs to take apart. Six is a guess, to be changed by what the queue
   shows.
-- **A failed run gives up the lock at once.** Until now a landing from a
-  cloud session, which may not delete the lock, held it until the whole
-  failed run had ended.
-- **Known failures come earlier.** Rustdoc and the inventory test, which
-  had each stopped a landing that day with no warning on the branch, run
-  in `check.yml`.
 
 Rejected: checking several landings at once, each on top of the one
 before, as GitHub's merge queue does. GitHub runs at most 20 jobs at
@@ -5573,14 +5623,14 @@ read 2026-12-22).
 Nearly every feature adds a D-record at the end of this document, a bug
 to the ledger and its family table, or a done item to `TODO.md`, and git
 calls two additions at one place a conflict. On 2026-12-22 that stopped
-most landings that waited for another, and would have kept nearly every
-batch of D220 to one feature.
+most landings that waited for another.
 
 `scripts/merge_records.py` settles two kinds of conflict, in `TODO.md`,
 this document, the ledgers, `open-questions.md` and `verification.md`:
 
 - both sides added whole entries where the base has nothing: both stay,
-  numbered ones in the order of their numbers;
+  numbered ones in the order of their numbers, and each side's in the
+  order that side has them;
 - both sides added bugs to a row of the bug ledger's family table: the
   row gets both, counted anew.
 
@@ -5594,3 +5644,27 @@ Rejected: git's `union` merge driver, which keeps the lines of both
 sides and mixes two entries wherever they share a line, such as a blank
 one; and a file for each record, which would end the conflicts but break
 every link to a record.
+
+### D222. GPUI and its components are compiled with optimizations in dev builds (accepted)
+
+`[profile.dev.package]` in the root `Cargo.toml` sets `opt-level = 1`
+for `gpui`, `gpui-base` and `gpui-component`. Kyubi's own crates stay
+unoptimized, and debug assertions and overflow checks stay on in all of
+them, so the tests check what they did.
+
+The 50-seed run of the view tests (`test-ui`) is the longest job of a
+landing: 18 minutes on Linux and 27 on Windows in one run of 2026-12-22,
+34 and 39 in another on slower runners. Most of that time passes inside
+GPUI. Measured that day on a Linux machine with four cores, `kyubi-ui`'s
+643 tests at five seeds took 409 s of processor time before and 202 s
+after, and all passed. Compiling the GPUI crates and everything above
+them without a cache took 3 minutes instead of 1 min 45 s. Nothing was
+measured on Windows.
+
+`ci-plan.sh` now saves master's caches anew when a workspace's
+`Cargo.toml` changed too, since the profiles are part of what a cached
+build depends on.
+
+Rejected: optimizing every dependency. The slowest test ran 3.7 times
+faster instead of 2.6, but a build without a cache took 19 minutes
+instead of 7 on the same machine, with other tests running beside it.

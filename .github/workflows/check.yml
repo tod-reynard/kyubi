@@ -62,7 +62,7 @@ jobs:
         run: .github/scripts/install-verus.sh x86-linux c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
       - run: just lint
       # The one test that reads documents, as ci.yml's `fmt` job runs it. It
-      # stopped landings that nothing had told of it (D220).
+      # stopped landings that nothing had told of it.
       - name: The inventory test
         env:
           CARGO_MANIFEST_DIR: ${{ github.workspace }}/crates/kyubi-e2e
@@ -108,7 +108,7 @@ jobs:
         env:
           STAGES: ${{ steps.plan.outputs.stages }}
         run: for stage in $STAGES; do just stage "$stage"; done
-      # A broken link in a doc comment stops a landing too (D220).
+      # A broken link in a doc comment stops a landing too.
       - name: Rustdoc on the workspaces that changed
         if: steps.plan.outputs.stages != ''
         env:
