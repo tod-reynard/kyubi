@@ -4847,7 +4847,7 @@ space tables change.
   account's settings file keep applying, with a warning and an action
   that moves them into the sealed file.
 
-Built 2026-12-22, but for presets, the move of old tables and the menu
+Built 2026-12-22, but for presets and the move of old tables
 ([configuration.md](configuration.md#sealed-room-settings)). Two choices
 made while building it are **proposed**. A file that does not open stays
 in its place, so that every start finds it and the safest values hold,

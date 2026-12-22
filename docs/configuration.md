@@ -324,6 +324,9 @@ writes holds one.
   (`Settings::edit_rooms`, with every step of the
   [write procedure](#write-procedure) but the file's), and the actor
   seals and writes it. Only then does the store take it.
+- **Resetting** a room or space (`room::ResetSettings`) takes its whole
+  entry out of the sealed text (`Settings::clear_room`). An entry for it
+  in an old plain table stays and applies again.
 - **If it cannot be read**, its tables count as
   [unreadable](#what-cannot-be-read), the window says so, and changes
   are refused, since they would lose what it holds. The file stays where
@@ -1918,9 +1921,16 @@ as its origin. The search takes free text, `@modified`, `@tag:`,
 `@scope:`, `@id:` and `@feature:`; `@stored:`, `@managed` and
 `@deprecated` are not built. Edits and resets go through
 `Settings::write`, synchronously on the UI thread, and a `WriteError` is
-shown by its own text. The editor reads the store as it is; with no
-watcher yet, a file edited outside kyubi is seen at the next start
-([TODO.md](../TODO.md)). The keys are in
+shown by its own text. One room's or space's settings have an editor of
+their own (built 2026-12-22,
+[ui-and-keyboard.md](ui-and-keyboard.md#settingseditor)), opened from
+its menu. It is drawn from a report without identifiers that the
+account's actor has the store make (`Settings::report_room`), and its
+edits go to the actor, which seals them
+([Sealed room settings](#sealed-room-settings)). There is no room
+picker. The editor reads the store as it is; with no watcher yet, a file
+edited outside kyubi is seen at the next start ([TODO.md](../TODO.md)).
+The keys are in
 [ui-and-keyboard.md](ui-and-keyboard.md#settingseditor).
 
 A setting's title is its field's name in words, or the `# Title` line
