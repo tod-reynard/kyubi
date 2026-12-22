@@ -122,9 +122,9 @@ What a change to the interface is asked, before it is done:
 | Typing after a click on a room writes in its composer | decided (D200), not built: the click leaves the keyboard in the navigator, where letters are commands |
 | Settings and accounts open in that same place | not so: each opens as a kept tab, and a tab bar appears |
 | A right click opens a menu of what can be done | built (D161, [the table of gestures](#mouse-gestures-and-their-keyboard-equivalents)) |
-| Pointing at a message shows its buttons | not so: they show once it is selected |
-| A scroll bar on the timeline, the rooms and the members | not built; the wheel scrolls |
-| Dragging over a message's text selects it | not built; the menu copies the whole message |
+| Pointing at a message shows its buttons | built (D206, [Buttons on pointing](#buttons-on-pointing-and-scroll-bars)) |
+| A scroll bar on the timeline, the rooms and the members | built (D206), on every list that scrolls but the pinned messages, the menus and the pickers |
+| Dragging over a message's text selects it | built (D207, [Selecting text](#selecting-text)) |
 | The mouse's back and forward buttons | not built; `workspace::JumpBack` and `JumpForward` exist |
 | Dividers and docks' edges drag | built (D161) |
 | A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
@@ -2347,9 +2347,10 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `shift-d` | redact, after a confirmation dialog | yes |
 | `+` | open the reaction picker | yes |
 | `1` … `9` | toggle the nth existing reaction | yes |
-| `y` / `shift-y` | copy the plain text / copy a permalink | yes |
+| `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
 | `enter`, `o` | open: the media viewer, the event's one link, or link hints when there are several | yes |
-| `shift-v` | open the event's text read-only, for keyboard selection and copying | yes |
+| `shift-v` | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it | yes |
+| `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
 | `u` | show the sender in the members view | yes |
 | `g s` | view the event source (JSON) | yes |
@@ -2373,13 +2374,12 @@ SDK's `Room::route` servers, read from the store alone, each identifier
 read first by the core's parser. The status line says "Permalink copied"
 only when the clipboard took it
 ([privacy-and-security.md](privacy-and-security.md#clipboard)), and
-never shows the link. `y` (copy the plain text) is not built.
-`link::OpenUri` (an argument, no binding; `kyubi-ctl do`) opens a
-`matrix:` URI given as text in the focused timeline's account, read with
-the core's `MatrixUri::parse` and sent as a link in a message is, never
-confirmed, so a join or a new chat asks first; the operating system's
-hand-over of a URI is not built ([TODO.md](../TODO.md), Matrix links in
-the shell).
+never shows the link. `link::OpenUri` (an argument, no binding;
+`kyubi-ctl do`) opens a `matrix:` URI given as text in the focused
+timeline's account, read with the core's `MatrixUri::parse` and sent as
+a link in a message is, never confirmed, so a join or a new chat asks
+first; the operating system's hand-over of a URI is not built
+([TODO.md](../TODO.md), Matrix links in the shell).
 
 *Built (2026-12-07):* `g g`/`home` (`timeline::SelectOldestRow`) and
 `shift-g`/`end` (`timeline::SelectNewestRow`), and `j` and `k` move
@@ -3279,7 +3279,9 @@ mouse must reach by itself, is in
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
-| Select part of a message's text | `shift-v` opens the text read-only; select with `shift`+arrows and copy |
+| Drag over a message's text to select it, double-click a word, triple-click a line ([Selecting text](#selecting-text)) | `shift-v` opens the text read-only; select with `shift`+arrows, and `y` or `enter` copies |
+| Point at a message for its buttons | Select it with `j` and `k`: the selected message shows them, each with its key |
+| Drag a scroll bar, or press beside its thumb | The list's own keys: `ctrl-d`/`ctrl-u`, `g g`, `shift-g` |
 | Right-click a message, a room, a space's tab, an account, a panel's tab, a member or a dock | `.`, `shift-f10` or the `menu` key for what is selected ([Context menus](#context-menus)) |
 | Hover to see a timestamp, read receipts or a reaction's senders | Shown on the selected event: selection reveals everything hover reveals |
 | Click a link, mention or avatar | `o` on the event, hint mode (`secondary-j`), `u` for the sender |
@@ -3303,7 +3305,7 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | reply, reply in thread, react, quote; copy text, copy link, view source; pin or unpin, report message, report sender |
+| A message | reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; pin or unpin, report message, report sender |
 | A room | open, open in a new tab, to the right, below |
 | A subspace | fold or unfold |
 | A space's tab | show its rooms, browse space |
@@ -3333,6 +3335,53 @@ names the subject by its per-process key and `at` a place in the window.
   no entry selected, the keys open the menu of the space it shows.
 - **Settings of one room** are to be an entry of the room's menu, once
   settings can be scoped to a room there ([TODO.md](../TODO.md)).
+
+### Buttons on pointing, and scroll bars
+
+**Decided** ([D206](architecture.md#decision-records)), built on
+2026-12-22.
+
+- **Buttons.** The message under the pointer shows its buttons at its
+  top right corner, as icons, each with its name and key in the tooltip.
+  Nothing is selected by pointing. A press on one acts on its message
+  and selects it. The selected message keeps its own, with their names
+  and keys drawn. After a key press the message pointed at shows none
+  until the pointer moves.
+- **Scroll bars.** The timeline, a thread, an event panel, the thread
+  list, the member list, the navigator's rooms, its rail and its
+  *On screen* list, the log and a record's details, the settings, the
+  space browser, the source view, the new-tab view, the account manager
+  and the longer dialogs each have a bar down the right edge
+  (`kyubi-ui`'s `scroll.rs`). It shows as the system shows its own and
+  takes no width. The pinned list, the pickers and the menus have none.
+- **How long a list is** is known only once each row was drawn. Until
+  then a message is taken to be 44 pixels tall, so the bar spans the
+  whole list, and its thumb settles as rows are drawn.
+
+### Selecting text
+
+**Decided** ([D207](architecture.md#decision-records)), built on
+2026-12-22 (`kyubi-ui` `workspace/text_select.rs`,
+`workspace/text_dialog.rs`).
+
+- **What can be selected:** the text of messages in a timeline, a thread
+  and an event panel. A selection stays in its list and may take in
+  several messages. The pinned list's entries, a system line and what a
+  fallback or a module draws cannot be selected.
+- **What is copied is what is shown.** A masked spoiler is copied as
+  "(spoiler)", whichever part of it was selected, and its text shows
+  through no selection. Once revealed it is copied as text. The core
+  decides which part is which
+  ([component 86](verification.md#86-copied-text)).
+- **What copies it:** `ctrl-c` from anywhere, `y` and the menu's
+  *Copy selected text* where it takes in some of the message they act
+  on. The right click that opens the menu keeps the selection.
+- **What ends it:** a press elsewhere, or a scroll so far that the
+  message at one of its ends is no longer drawn.
+- **A drag presses nothing:** one that ends on the link, spoiler or
+  summary it began on selects its text and does not press it.
+- **By key:** `shift-v` opens the selected message's text under the
+  messages, read-only and with its spoilers masked.
 
 ### Drag and drop
 

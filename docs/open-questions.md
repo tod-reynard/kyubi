@@ -4360,6 +4360,12 @@ document in brackets at the end of an entry is the one that raised it.
   `keys` outside a fixture session, and the order kept back there?
   Recommended: refuse both kinds of copy, and leave the order, which
   tells little. [privacy-and-security.md, testing-and-automation.md]
+  *Answered by the user, 2026-12-22
+  ([D156](architecture.md#decision-records)):* refuse both, the log's
+  copies and a message's. The order of the rows stays as it is. The
+  question overstated the case: the endpoint starts only on a root whose
+  accounts are all the harness's (AG-1, AG-2), so no such session on
+  real accounts can be started, and the refusal is a second lock.
 
 - **Q445. Does a drop on the edge of a dock's group still split the
   dock?** (Raised 2026-12-21, [D160](architecture.md#decision-records).)

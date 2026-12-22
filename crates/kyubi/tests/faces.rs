@@ -13,7 +13,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use gpui::{FontRun, FontWeight, px};
-use kyubi_ui::assets::{FAMILIES, FONTS, OPENMOJI, SANS, TWEMOJI};
+use kyubi_ui::assets::{EMOJI_FAMILIES, FAMILIES, FONTS, SANS};
 
 fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
     let system = gpui_platform::current_platform(false).text_system();
@@ -55,7 +55,7 @@ fn an_emoji_run_is_drawn_from_the_face_asked_for() {
     let system = text_system();
     let text = "a\u{2764}\u{fe0f}b";
     let sans = system.font_id(&gpui::font(SANS)).expect("sans");
-    for family in [TWEMOJI, OPENMOJI] {
+    for family in EMOJI_FAMILIES {
         let emoji = system.font_id(&gpui::font(family)).expect(family);
         let runs = [
             FontRun {
@@ -96,10 +96,10 @@ fn an_emoji_run_is_drawn_from_the_face_asked_for() {
 fn an_emoji_sequence_is_drawn_as_one_glyph() {
     let system = text_system();
     let mut wrong = Vec::new();
-    for family in [TWEMOJI, OPENMOJI] {
+    for family in EMOJI_FAMILIES {
         let emoji = system.font_id(&gpui::font(family)).expect(family);
         for (name, text) in [
-            ("a country's flag", "\u{1f1ee}\u{1f1f9}"),
+            ("a country's flag", "\u{1f1ef}\u{1f1f5}"),
             (
                 "England's flag",
                 "\u{f0001}\u{200d}\u{200d}\u{200d}\u{200d}\u{200d}\u{200d}\u{200d}\u{200d}",

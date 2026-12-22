@@ -111,6 +111,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("source::ScrollUp", &[]),
     ("source::ScrollToTop", &[]),
     ("source::ScrollToBottom", &[]),
+    ("message_text::Copy", &[]),
+    ("message_text::Close", &[]),
     ("pooled_row::Continue", &[]),
     ("pooled_row::Cancel", &[]),
     ("send_as::Confirm", &[]),

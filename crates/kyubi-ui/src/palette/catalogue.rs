@@ -246,6 +246,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     on_message("timeline::Quote", "Quote the selected message"),
     on_message("timeline::CopyText", "Copy the selected message's text"),
+    on_message("timeline::SelectText", "Select part of the message's text"),
     on_message(
         "timeline::CopyPermalink",
         "Copy a link to the selected message",

@@ -680,6 +680,32 @@ fn the_filter_lists_each_matching_room_once(cx: &mut TestAppContext) {
     assert_eq!(tree(&workspace, cx), (folded, Some(0)));
 }
 
+/// An open create-or-join form stands where the filter is, so finding a
+/// room gives the form the keys rather than a field that is not drawn, and
+/// leaves what was typed there (B156).
+#[gpui::test]
+fn finding_a_room_keeps_to_an_open_form(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    cx.dispatch_action(crate::workspace::create_join_actions::OpenCreateJoin);
+    cx.run_until_parked();
+    cx.simulate_input("ab");
+    for find in [
+        Box::new(nav::FindRoom) as Box<dyn gpui::Action>,
+        Box::new(nav::FocusFilter),
+    ] {
+        cx.update(|window, cx| window.dispatch_action(find, cx));
+        cx.run_until_parked();
+        cx.simulate_input("c");
+    }
+    let (typed, filter) = workspace.read_with(cx, |ws, cx| {
+        let field = ws.create_field().map(|f| f.read(cx).value().to_string());
+        (field, ws.nav_filter(cx))
+    });
+    assert_eq!(typed.as_deref(), Some("abcc"));
+    assert_eq!(filter, "");
+}
+
 /// `navigator::RevealFocused` browses a space that holds the open room,
 /// unfolds what is above it and selects it once the tab's rooms are here.
 #[gpui::test]

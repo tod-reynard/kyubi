@@ -233,18 +233,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([D200](docs/architecture.md#decision-records), the table in
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike);
       gaps read in the code on 2026-12-22). *Problem:* each of these is
-      expected of any chat app and missing. *Intended outcome:* a
-      message shows its buttons under the pointer, not only once it is
-      selected (`render_row_buttons` in `timeline_view.rs`); the
-      timeline, the navigator, the member list and the other lists have
-      scroll bars; a drag over a message's text selects it, and copying
-      takes the selection; the mouse's back and forward buttons run
-      `workspace::JumpBack` and `JumpForward`; the start panel and the
-      other empty states offer their next steps as buttons with the keys
-      beside them, where `render_start` in `chrome.rs` draws text; and
-      the description in `crates/kyubi/Cargo.toml` no longer calls kyubi
-      keyboard-driven. *Done when* each has a view test that uses the
-      mouse alone, and the table says built.
+      expected of any chat app and missing. *Intended outcome:* the
+      mouse's back and forward buttons run `workspace::JumpBack` and
+      `JumpForward`; the start panel and the other empty states offer
+      their next steps as buttons with the keys beside them, where
+      `render_start` in `chrome.rs` draws text; and the description in
+      `crates/kyubi/Cargo.toml` no longer calls kyubi keyboard-driven.
+      *Done when* each has a view test that uses the mouse alone, and
+      the table says built.
 
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
@@ -796,13 +792,22 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Emoji and on Linux only from a face named `NotoColorEmoji`, so
       `kyubi_ui::emoji::platform` says bundled faces are drawn in colour
       on Windows only, and `appearance.emoji`'s `twemoji` and `openmoji`
-      draw as `system` elsewhere. gpui 0.3.0 (D137) reads colour from
-      the font's tables: `has_color_glyphs` in `gpui_renderer_wgpu`
-      0.3.0's `cosmic_text_system.rs` and `COLR`/`sbix` in
-      `gpui_platform_apple` 0.3.0's `text_system.rs` (read in the
-      registry source, 2026-12-21; untried). Done when `platform()` says
-      the bundled faces are drawn in colour on every system and a
-      screenshot on each shows Twemoji and OpenMoji in colour.
+      (and `noto` and `blobmoji`, D212) draw as `system` elsewhere. gpui
+      0.3.0 (D137) reads colour from the font's tables:
+      `has_color_glyphs` in `gpui_renderer_wgpu` 0.3.0's
+      `cosmic_text_system.rs` and `COLR`/`sbix` in `gpui_platform_apple`
+      0.3.0's `text_system.rs` (read in the registry source, 2026-12-21;
+      untried). Done when `platform()` says the bundled faces are drawn
+      in colour on every system and a screenshot on each shows the four
+      bundled faces in colour.
+
+- [ ] Drop `kyubi_ui::emoji::NEWER`
+      ([D212](docs/architecture.md#decision-records)). It lists the
+      characters of Emoji 17.0 and 18.0, which `unicode-properties`
+      0.1.3 does not know; 0.1.5 does, but `gpui_platform_web` 0.3.0
+      requires `=0.1.3`. Done when the crate is at 0.1.5 or later and
+      `emoji::tests::the_newest_emoji_are_emoji` passes without the
+      list.
 
 - [ ] Emoji in the composer
       ([D133](docs/architecture.md#decision-records)). The composer is
@@ -1416,6 +1421,20 @@ What M6 built is under Done. What is left of the rules in
       Done when the tests exist, fail on the frozen specs' stubs and
       pass on the proved bodies.
 
+- [ ] Copied text, component 86 (PC-1 to PC-9;
+      [verification.md §86](docs/verification.md#86-copied-text),
+      [D207](docs/architecture.md#decision-records)): the spec of
+      `kyubi-core::copied::copied_pieces` was frozen on 2026-12-22
+      (ledger entry "Copied text"), and audited by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)). The verus-prover
+      proved the body and the six lemmas the same day (ledger entry
+      "Copied text, verified"; `check-verus.yml` run 51036789650, 5,353
+      verified, 0 errors). Left: the owner's reading of its top-level
+      statements (it is on the high-stakes list) and the independent
+      mutation pass ([D84](docs/architecture.md#decision-records)). Both
+      callers use it since the same day (`Block::push_shown`). Done when
+      the mutation pass has run with each survivor fixed or explained.
+
 - [ ] Emoji presentation, component 50 (EP-1 to EP-8;
       [verification.md §50](docs/verification.md#50-emoji-presentation),
       [D133](docs/architecture.md#decision-records)): the spec of
@@ -1507,14 +1526,14 @@ What M6 built is under Done. What is left of the rules in
       `emoji-test.txt` (keycaps, modifiers, joiner sequences, tag flags,
       regional-indicator pairs) and text-presentation characters
       (`U+2764`, `U+263A`, `U+2122`, digits) with and without each
-      selector, read through `unicode-properties` and
-      `unicode-segmentation` as the shell reads them, against a
-      reference written from D133's sentence; the same texts as reaction
-      keys, against D133's bullet on reaction keys (Q411); and random
-      texts mixing them, the runs adding up to the characters, no two
-      neighbours of one face, and every run edge a grapheme boundary.
-      Done when the test exists, fails on the frozen spec's stub and
-      passes on the proved body.
+      selector, read through `unicode-properties` (and `emoji::NEWER`
+      for Emoji 17.0 and 18.0, D212) and `unicode-segmentation` as the
+      shell reads them, against a reference written from D133's
+      sentence; the same texts as reaction keys, against D133's bullet
+      on reaction keys (Q411); and random texts mixing them, the runs
+      adding up to the characters, no two neighbours of one face, and
+      every run edge a grapheme boundary. Done when the test exists,
+      fails on the frozen spec's stub and passes on the proved body.
 
 - [ ] What cannot be read of the settings, component 2 (SR-23 and SR-24;
       [verification.md §2](docs/verification.md#2-settings-resolver),
@@ -10850,6 +10869,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Copies refused to automation outside a fixture session
+      ([D156](docs/architecture.md#decision-records), Q440). Done
+      2026-12-22: `kyubi_ui::clipboard::withhold`, which the endpoint
+      sets around `do`, `keys` and `type`, and which the plain copy, the
+      secret clipboard and the text fields' copy and cut ask. Tested:
+      `copy_tests` in `kyubi-automation`, `view_tests/copies.rs`.
+
 - [x] A sender's avatar spans the two lines every message has (the
       owner's request, 2026-12-21): `timeline_view::SENDER_AVATAR` is
       the head's line, the gap and one body line (about 41 design
@@ -10895,6 +10921,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `view_tests::composer::markdown_is_coloured_as_it_is_typed`. Both
       composers grow with the draft up to ten lines
       (`a_composer_grows_with_its_draft`).
+
+- [x] Messages by mouse
+      ([D206, D207](docs/architecture.md#decision-records); from "What
+      the mouse cannot do yet"). Done 2026-12-22: a message shows its
+      buttons under the pointer; the timeline, the rooms, the members
+      and the other lists have scroll bars that a drag moves; and a drag
+      over a message's text selects it for `ctrl-c`, `y` and the menu.
+      Tested with the mouse alone in `workspace/mouse_tests.rs`, and
+      tried with a real pointer in the app on Linux CI.
+
+- [x] The copied text's property test (PC-1 to PC-7;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      D77). Done 2026-12-22: `crates/kyubi-ui/src/copied_tests.rs`,
+      against a reference that paints the text character by character.
+      Fails on the frozen spec's stub and passes on the proved body.
 
 - [x] A command palette of commands that do something
       ([D165](docs/architecture.md#decision-records),

@@ -37,6 +37,7 @@ use crate::accounts::{self, AccountModel, navigator};
 use crate::actions;
 use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
+use crate::scroll::{scroll_bar, scrolled};
 use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
@@ -509,21 +510,21 @@ impl Workspace {
                 .collect()
         });
         let divided = !spaces.is_empty();
-        div()
-            .id(SharedString::from(format!("navtabs-{p}")))
-            .role(Role::TabList)
-            .aria_label(format!("Spaces of {label}"))
+        let frame = div()
             .flex_none()
             .w(scaled(RAIL))
             .h_full()
+            .bg(t.background)
+            .border_r_1()
+            .border_color(t.divider);
+        let tabs = div()
+            .id(SharedString::from(format!("navtabs-{p}")))
+            .role(Role::TabList)
+            .aria_label(format!("Spaces of {label}"))
             .flex()
             .flex_col()
             .py(scaled(6.))
             .gap(scaled(2.))
-            .bg(t.background)
-            .border_r_1()
-            .border_color(t.divider)
-            .overflow_y_scroll()
             .children(pinned)
             .when(divided, |d| {
                 d.child(
@@ -552,8 +553,8 @@ impl Workspace {
                             Box::new(create_join::OpenCreateJoin),
                         )),
                 )
-            })
-            .into_any_element()
+            });
+        scrolled(format!("navtabs-{p}-scroll"), frame, tabs).into_any_element()
     }
 
     /// One tab of the space rail, drawn as `face`, with its unread `mark`.
@@ -885,6 +886,7 @@ impl Workspace {
             .id(SharedString::from(format!("tree-{p}")))
             .role(Role::ListBox)
             .aria_label(format!("Rooms of {label}"))
+            .relative()
             .flex()
             .flex_col()
             .flex_1()
@@ -894,7 +896,7 @@ impl Workspace {
                 if count == 0 {
                     d.child(empty)
                 } else {
-                    d.child(list)
+                    d.child(list).child(scroll_bar(&self.navigator.scroll))
                 }
             })
             .into_any_element()
@@ -1157,33 +1159,31 @@ impl Workspace {
             return None;
         }
         let rows = shown.into_iter().map(|panel| self.render_shown(p, panel));
-        Some(
-            div()
-                .id(SharedString::from(format!("onscreen-{p}")))
-                .role(Role::Group)
-                .aria_label("On screen")
-                .flex_none()
-                .max_h(scaled(190.))
-                .overflow_y_scroll()
-                .px(scaled(5.))
-                .pt(scaled(6.))
-                .pb(scaled(8.))
-                .flex()
-                .flex_col()
-                .border_t_1()
-                .border_color(t.divider)
-                .child(
-                    div()
-                        .px(scaled(7.))
-                        .pb(scaled(3.))
-                        .text_size(scaled(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.text_muted)
-                        .child("On screen"),
-                )
-                .children(rows)
-                .into_any_element(),
-        )
+        let list = div()
+            .id(SharedString::from(format!("onscreen-{p}")))
+            .role(Role::Group)
+            .aria_label("On screen")
+            .px(scaled(5.))
+            .pt(scaled(6.))
+            .pb(scaled(8.))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px(scaled(7.))
+                    .pb(scaled(3.))
+                    .text_size(scaled(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.text_muted)
+                    .child("On screen"),
+            )
+            .children(rows);
+        let frame = div()
+            .flex_none()
+            .max_h(scaled(190.))
+            .border_t_1()
+            .border_color(t.divider);
+        Some(scrolled(format!("onscreen-{p}-scroll"), frame, list).into_any_element())
     }
 
     /// One row of "On screen".

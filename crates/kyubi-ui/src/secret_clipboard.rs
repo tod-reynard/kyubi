@@ -96,6 +96,9 @@ pub enum ClipboardError {
     /// The operating system or display server refused a clipboard call.
     #[error("the clipboard could not be used")]
     Os,
+    /// The automation endpoint asked, in a session on real accounts (D156).
+    #[error("automation may not copy from real accounts")]
+    Withheld,
 }
 
 /// Where a secret copy goes: the platform's clipboard, or a test's.
@@ -168,13 +171,31 @@ impl SecretClipboard for Platform {
     }
 }
 
+/// A clipboard that takes no copy and still clears one made before.
+struct Refusing(Rc<dyn SecretClipboard>);
+
+impl SecretClipboard for Refusing {
+    fn copy(&self, _text: &str) -> Result<SecretCopy, ClipboardError> {
+        Err(ClipboardError::Withheld)
+    }
+
+    fn clear_if_current(&self, copy: SecretCopy) -> Result<bool, ClipboardError> {
+        self.0.clear_if_current(copy)
+    }
+}
+
 /// The clipboard views use: the test's, if one is installed, else the
-/// platform's ([`Platform::of`]).
+/// platform's ([`Platform::of`]). While copies are withheld
+/// ([`crate::clipboard::withhold`]) it refuses each.
 pub fn current(cx: &gpui::App) -> Rc<dyn SecretClipboard> {
-    cx.try_global::<SecretClipboardGlobal>().map_or_else(
+    let clipboard = cx.try_global::<SecretClipboardGlobal>().map_or_else(
         || Rc::new(Platform::of(cx)) as Rc<dyn SecretClipboard>,
         |g| Rc::clone(&g.0),
-    )
+    );
+    if crate::clipboard::withheld(cx) {
+        return Rc::new(Refusing(clipboard));
+    }
+    clipboard
 }
 
 /// Places `text` on the clipboard with no marker: the plain copy of

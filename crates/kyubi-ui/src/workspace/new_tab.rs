@@ -31,6 +31,7 @@ use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::actions;
+use crate::scroll::scrolled;
 use crate::snapshot::{ModelSnap, NewTabEntrySnap};
 use crate::theme::scaled;
 use crate::views::ViewKind;
@@ -481,18 +482,20 @@ impl Workspace {
             .min_h_0()
             .child(div().h(scaled(32.)).child(Input::new(&ui.input)))
             .child(
-                div()
-                    .id(SharedString::from(format!("new-tab-{p}-entries")))
-                    .role(Role::ListBox)
-                    .aria_label("What opens here")
-                    .accessibility_id(format!("kyubi.panel.new_tab.{p}.entries"))
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .children(rows)
-                    .children(empty),
+                scrolled(
+                    format!("new-tab-{p}-scroll"),
+                    div().flex_1().min_h_0(),
+                    div()
+                        .id(SharedString::from(format!("new-tab-{p}-entries")))
+                        .role(Role::ListBox)
+                        .aria_label("What opens here")
+                        .accessibility_id(format!("kyubi.panel.new_tab.{p}.entries"))
+                        .flex()
+                        .flex_col()
+                        .children(rows)
+                        .children(empty),
+                )
+                .follow(selected),
             )
             .into_any_element()
     }
