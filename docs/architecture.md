@@ -2700,7 +2700,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 on 2026-12-22)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -5524,3 +5524,73 @@ bundled faces"; the rest of D133 stands.
 Reason: a private code point costs nothing in the data and is the one
 spelling of these flags DirectWrite passes on whole. Changing how gpui
 shapes text would mean carrying a patch of it.
+
+### D220. Features that wait land in one CI run (accepted)
+
+On 2026-12-22 about ten finished branches waited, landings went one at a
+time, and one took 25 to 43 minutes. The owner asked for as much work as
+possible in the days that followed, so the queue would only have grown.
+It amends D93, under which a landing checked one feature.
+
+- **A landing is a request.** `just land` pushes `land/<branch>`, a
+  commit of the branch's tree with the landing's message. Whoever finds
+  `ci/landing` free puts the waiting requests there as one commit each,
+  up to six, and CI checks the last. Nobody coordinates: every script
+  watches the run its feature is in, and the first to see it pass pushes
+  master, so a feature lands although the machine that asked is gone.
+- **What is checked stays the same.** Every job runs, on the exact
+  commit master moves to. What changes is what is known of the commits
+  below it: their branches passed `check.yml`, and they passed the full
+  run together with what landed on top of them, not alone. A bisection
+  can meet such a commit that fails by itself; the features of one run
+  are then told apart by hand.
+- **A batch that fails is halved.** The next run takes at most half of
+  its features, then half of those, until the culprit is alone. Its
+  landing fails as before and the others land. A batch of six with one
+  culprit costs two or three failed runs, and a failed run ends at its
+  first failure.
+- **Six at most**, since a larger batch fails more often and takes more
+  runs to take apart. Six is a guess, to be changed by what the queue
+  shows.
+- **A failed run gives up the lock at once.** Until now a landing from a
+  cloud session, which may not delete the lock, held it until the whole
+  failed run had ended.
+- **Known failures come earlier.** Rustdoc and the inventory test, which
+  had each stopped a landing that day with no warning on the branch, run
+  in `check.yml`.
+
+Rejected: checking several landings at once, each on top of the one
+before, as GitHub's merge queue does. GitHub runs at most 20 jobs at
+once for this account and a full run is 14, so two runs side by side
+take about as long as two in a row. The merge queue itself needs pull
+requests, which D93 decided against, and GitHub's documentation offers
+it to repositories owned by an organization, which this one is not
+([Managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue),
+read 2026-12-22).
+
+### D221. Additions to the records merge by themselves (accepted)
+
+Nearly every feature adds a D-record at the end of this document, a bug
+to the ledger and its family table, or a done item to `TODO.md`, and git
+calls two additions at one place a conflict. On 2026-12-22 that stopped
+most landings that waited for another, and would have kept nearly every
+batch of D220 to one feature.
+
+`scripts/merge_records.py` settles two kinds of conflict, in `TODO.md`,
+this document, the ledgers, `open-questions.md` and `verification.md`:
+
+- both sides added whole entries where the base has nothing: both stay,
+  numbered ones in the order of their numbers;
+- both sides added bugs to a row of the bug ledger's family table: the
+  row gets both, counted anew.
+
+A number both sides took, an entry either side changed, text that is no
+whole entry and every other file stay conflicts. `just land` uses it for
+the commits it makes, and `just merge-records` for a merge in a
+worktree. Tried on every pair of the twelve branches on origin that day,
+it settled the records in most of the pairs that conflicted.
+
+Rejected: git's `union` merge driver, which keeps the lines of both
+sides and mixes two entries wherever they share a line, such as a blank
+one; and a file for each record, which would end the conflicts but break
+every link to a record.

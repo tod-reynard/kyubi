@@ -7,7 +7,8 @@
 #   run=all    every job
 #   run=docs   documentation alone changed: the `fmt` job alone
 #   run=none   `gate` already passed on this very commit, on the branch it
-#              landed through: nothing to repeat
+#              landed through, or the commit is master itself, to which
+#              `just land` moves a lock it may not delete: nothing to repeat
 #
 # Master's run also saves the build caches every other run reads, which no
 # other branch can do for them. So a commit that passed already still runs
@@ -50,6 +51,10 @@ if [ "$GITHUB_REF" = refs/heads/master ]; then
     done
     answer none "gate passed on $GITHUB_SHA already"
   fi
+fi
+
+if [ "$(git rev-parse HEAD)" = "$(git rev-parse "$base")" ]; then
+  answer none "this commit is on $base already"
 fi
 
 docs=$(KYUBI_CHECK_BASE=$base uv run --no-project python scripts/check-plan.py --docs-only)
