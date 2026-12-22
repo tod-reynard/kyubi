@@ -210,6 +210,42 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
+- [ ] One place that a click opens into
+      ([D200](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
+      *Problem:* after a click on a room in the navigator the letters
+      typed next are the navigator's commands, not a message, and
+      settings, the account manager and the other views open as kept
+      tabs (`OpenKind::Target` in `workspace.rs`), so a tab bar appears
+      (read in the code, 2026-12-22, not run). *Intended outcome:* a
+      click on a room focuses its composer, whether the click opened the
+      room or it was open already, and a double click ends there too;
+      `p`, `enter`, a click on a message and what keeps a preview stay
+      as D99 has them. Views opened by a click take the preview's place
+      (proposed in D200). *Done when* view tests, with the mouse and
+      typed text alone, click a room that is not open and one that is
+      and find the text in the right composer each time; click through
+      three rooms and then the settings without writing and find one
+      panel in the centre and no tab bar; and find `p` still leaving
+      focus in the navigator and sending no receipt.
+
+- [ ] What the mouse cannot do yet
+      ([D200](docs/architecture.md#decision-records), the table in
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike);
+      gaps read in the code on 2026-12-22). *Problem:* each of these is
+      expected of any chat app and missing. *Intended outcome:* a
+      message shows its buttons under the pointer, not only once it is
+      selected (`render_row_buttons` in `timeline_view.rs`); the
+      timeline, the navigator, the member list and the other lists have
+      scroll bars; a drag over a message's text selects it, and copying
+      takes the selection; the mouse's back and forward buttons run
+      `workspace::JumpBack` and `JumpForward`; the start panel and the
+      other empty states offer their next steps as buttons with the keys
+      beside them, where `render_start` in `chrome.rs` draws text; and
+      the description in `crates/kyubi/Cargo.toml` no longer calls kyubi
+      keyboard-driven. *Done when* each has a view test that uses the
+      mouse alone, and the table says built.
+
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
   it left:

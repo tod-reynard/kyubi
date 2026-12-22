@@ -1,9 +1,9 @@
 # Kyubi
 
-Kyubi is a desktop Matrix client in Rust, with a keyboard-driven GPUI
-tiling interface, multiple live accounts at once, optional per-account
-Tor routing, and a Verus-verified core. The name is Japanese *kyūbi*,
-"nine tails": one fox, many tails, many accounts.
+Kyubi is a desktop Matrix client in Rust, with a GPUI interface designed
+for mouse and keyboard alike, multiple live accounts at once, optional
+per-account Tor routing, and a Verus-verified core. The name is Japanese
+*kyūbi*, "nine tails": one fox, many tails, many accounts.
 
 In prose the name is "Kyubi" where sentence case requires a capital and
 "Kyubi" or "kyubi" elsewhere. Crate names, binaries, paths, identifiers
@@ -194,6 +194,14 @@ weekly, arti monthly). Treat recall as stale:
   ([D25](docs/architecture.md#decision-records)). Every click, drag or
   hover affordance ships in the same change as a GPUI action with a key
   binding, palette entry and `kyubi-ctl do` support.
+- **Designed for mouse and keyboard alike**
+  ([D200](docs/architecture.md#decision-records)). Neither is an add-on
+  to the other. A newcomer who only clicks meets a familiar chat app:
+  one conversation, no visible tabs or splits, right-click menus, hover
+  buttons, plain words. A power user needs no mouse and finds splits,
+  bulk actions and automation. Before finishing a UI change, walk it
+  once with each alone
+  ([the questions](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
 - **Views are readable without pixels**
   ([D25](docs/architecture.md#decision-records)). Structural controls
   carry a role, label and `accessibility_id`

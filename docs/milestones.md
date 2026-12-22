@@ -500,6 +500,10 @@ beyond the T1a ones, in "The end-to-end harness".
 - Q106 (HEIC and AVIF attachments);
 - Q112 (the EXIF parser).
 
+**Scope still open:** whether the gaps for someone who uses only the
+mouse belong to this milestone ([Q501](open-questions.md#for-the-user),
+2026-12-22).
+
 **State: under way since 2026-12-03, not done on 2026-12-18.** The six
 blocking questions were answered on 2026-12-03 (`aa9d12534`). The owner
 changed the scope twice. On 2026-12-06 (`4a3cf0d2b`) the room list's

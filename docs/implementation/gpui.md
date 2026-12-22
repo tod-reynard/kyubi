@@ -323,6 +323,13 @@ lists and `kyubi-ctl do` dispatches
 ([D25](../architecture.md#decision-records), accepted, which keeps D19's
 rule).
 
+**The mouse has its own side**
+([D200](../architecture.md#decision-records)). What ordinary use needs
+is reached by a click where people look for it: a button, on hover or
+always, or the right-click menu of the thing it acts on. An action that
+only a power user wants may be a key and a palette entry alone
+([For newcomers and power users alike](../ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
+
 **Names** are `namespace::Name`, as in the
 [glossary](../architecture.md#glossary). A feature module's actions, and
 its keymap fragment's bindings, use only the module's own namespace
@@ -986,6 +993,10 @@ until:
   absolute select that only the accessibility tree dispatches goes in
   the test's `UNREACHED` list instead, with the relative actions the
   keyboard reaches its effect through);
+- every new behaviour that ordinary use needs has a visible mouse path,
+  not a key and a palette entry alone, and a window with one room open
+  shows nothing new that only a power user wants
+  ([D200](../architecture.md#decision-records));
 - any account-side effect (send, receipt, typing) goes through a core
   permit and the panel's `AccountHandle`;
 - code under a D15 exception names its class by ID in a comment, and

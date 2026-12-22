@@ -1,12 +1,13 @@
 # Architecture
 
 Kyubi is a desktop Matrix client in Rust. Its interface is built with
-GPUI and laid out in tiling panels that the keyboard drives completely.
-Several Matrix accounts are online at once in one window. It has a
-privacy posture strict enough to route any account through Tor, a
-feature-module system for MSCs, and a scoped configuration system
-modelled on VS Code's. Its small, pure decision-making core is formally
-verified with Verus.
+GPUI, for the mouse and the keyboard alike: familiar to anyone who has
+used a chat app, and laid out in tiling panels that the keyboard can
+drive completely (D200). Several Matrix accounts are online at once in
+one window. It has a privacy posture strict enough to route any account
+through Tor, a feature-module system for MSCs, and a scoped
+configuration system modelled on VS Code's. Its small, pure
+decision-making core is formally verified with Verus.
 
 This document is the spine the other design documents hang from. Its
 crate names, glossary and decision records are the ones every other
@@ -42,7 +43,7 @@ the document that designs it.
 | # | Requirement | Designed in |
 |---|---|---|
 | R1 | Rust, with parts verified with Verus | this document; [verification.md](verification.md) |
-| R2 | GPUI layout of tiling panels, optimized for the keyboard, mouse fully optional | [ui-and-keyboard.md](ui-and-keyboard.md) |
+| R2 | GPUI layout of tiling panels, optimized for the keyboard, mouse fully optional. Clarified 2026-12-22: and equally a familiar app for someone who uses only the mouse, designed for both from the start | [ui-and-keyboard.md](ui-and-keyboard.md); D200 |
 | R3 | Light and dark themes, following the system by default | [ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance) |
 | R4 | Several accounts live and usable at once (not a switcher), sharing session keys | [accounts-and-crypto.md](accounts-and-crypto.md) |
 | R5 | Privacy and security first: no PII in device display names, built-in optional Tor routing, and the rest | [privacy-and-security.md](privacy-and-security.md) |
@@ -2887,7 +2888,7 @@ status into one editable source of truth, replaces a monochrome mark
 that read as three tails rather than nine, and gives space and room
 creation a clear affordance right beside the spaces.
 
-### D99. A preview ends by a deliberate act, not by focus (accepted)
+### D99. A preview ends by a deliberate act, not by focus (accepted; a click leaving focus in the navigator superseded by D200 on 2026-12-22)
 
 The owner asked on 2026-12-17 for preview tabs that a double click
 keeps, as in VS Code. Until then the core ended a preview when focus
@@ -5488,6 +5489,62 @@ The owner asked on 2026-12-21 that kyubi show when others are typing.
 
 Reason: the owner's request. The empty line costs 18 px of height and
 buys a composer that does not jump under the user's hands.
+
+### D200. Kyubi is designed for the mouse and the keyboard alike (accepted; the choices listed as proposed are proposed)
+
+The owner clarified R2 on 2026-12-22. That kyubi can be driven by the
+keyboard alone was never meant to make the mouse second: the design had
+given every mouse gesture a key and never asked the reverse. Kyubi is
+neither a modal editor that also takes clicks nor an ordinary app with a
+keyboard layer over it. Both ways of working are designed in from the
+start.
+
+- **Familiar at first sight.** Someone who has used Discord or Element
+  knows what to do: rooms at the left, one conversation, its members
+  beside it. What they click opens in that one place, the preview, whose
+  tab bar is hidden, as if kyubi had no tabs and no splits, until they
+  keep a room by writing in it (D99) and open another. Right-click
+  menus, hover, scrolling, dragging and tooltips work where such a
+  person expects them. Nothing in ordinary use needs a key, a command or
+  a word of kyubi's own.
+- **The mouse stays optional.** Everything can be done from the
+  keyboard, in the fewest and easiest keys, and with keys that people
+  who know vim, tmux or VS Code already have in their hands (D119).
+- **Power is there when it is asked for.** Splits that watch several
+  rooms at once, tabs, docks, links, bulk actions and automation do not
+  show themselves until used, and are one drag, menu entry or key away.
+  There is no beginner's mode to leave: it is one interface, and it
+  grows with what the user does (**proposed**).
+- **Each side is checked.** D25's rule stays: whatever the mouse does, a
+  named action and a key do. Its counterpart is new: whatever ordinary
+  use needs has a visible mouse path, where people look for it. An
+  action that only a power user wants may be on a key and in the
+  palette, whose entries take a click.
+- **What a click opens stays in the one place** (**proposed**).
+  Settings, the account manager and the other views opened by a click
+  take the preview's place, as a room does, so that opening one does not
+  bring out a tab bar.
+- **A click on a room is ready to type.** Clicking a room in the
+  navigator puts the keyboard in that room's composer, whether the click
+  opened the room or it was open already. This supersedes the part of
+  D99 by which a click left focus in the navigator. The clicked room is
+  then the focused panel, so it sends the receipts D11 allows one, where
+  before it sent none. `p` still looks at a room without entering it,
+  and `enter` still focuses the preview.
+- **The rest of D99 stays.** A draft or a sent message keeps a preview
+  as a tab, and a click on a message still selects it and leaves the
+  keyboard on the timeline's rows, where bare keys act on it. The owner
+  chose this in answer to [Q500](open-questions.md#for-the-user), over
+  previews that writing does not keep and over a composer that a click
+  on a message leaves ready.
+
+[ui-and-keyboard.md](ui-and-keyboard.md#for-newcomers-and-power-users-alike)
+applies this and lists what the app does not do yet.
+
+Reason: the owner's intent, which R2's wording had lost. Several faults
+the owner reported on 2026-12-21, such as no right-click menus, dividers
+that the mouse could not drag and buttons that did not name their keys,
+came from designing for one side at a time.
 
 ### D211. The bundled emoji fonts are fitted to the text around them and to DirectWrite (accepted; the choices listed as proposed are proposed)
 
