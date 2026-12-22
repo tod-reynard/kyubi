@@ -31,7 +31,7 @@ use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
-use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId, UserId};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::store::ThreadSubscriptionStatus;
@@ -284,6 +284,14 @@ impl ThreadCommand {
                 room,
                 ..
             } => Some((*send_as, *room, Some(*target))),
+            _ => None,
+        }
+    }
+
+    /// The text of a command that sends one.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Send { body, .. } => Some(body),
             _ => None,
         }
     }
@@ -662,13 +670,14 @@ impl Threads {
 
     /// Carries out one command.
     /// `main` gives a room's open live timeline and its row-key generation.
-    /// `permit` is the send-as check's permit for a command that sends,
-    /// which the send takes by value (SA-7); a send without one is refused.
+    /// `send` is, for a command that sends, the send-as check's permit, which
+    /// the send takes by value (SA-7), and the message its text is sent as
+    /// (`SendChecks::outgoing`); a send without them is refused.
     pub async fn command(
         &mut self,
         command: ThreadCommand,
         main: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
-        permit: Option<SendPermit>,
+        send: Option<(SendPermit, RoomMessageEventContentWithoutRelation)>,
     ) {
         match command {
             ThreadCommand::HideThreaded { hide } => {
@@ -684,15 +693,15 @@ impl Threads {
             }
             ThreadCommand::Send {
                 thread,
-                body,
                 confirmed,
                 done,
                 ..
             } => {
-                let result = match permit {
-                    Some(permit) => {
+                let result = match send {
+                    Some((permit, message)) => {
                         let room = RoomKey(permit.room());
-                        self.send(permit, thread, body, confirmed, main(room)).await
+                        self.send(permit, thread, message, confirmed, main(room))
+                            .await
                     }
                     None => Err(ThreadError::NoPermit),
                 };
@@ -865,7 +874,7 @@ impl Threads {
         &self,
         permit: SendPermit,
         thread: ThreadKey,
-        body: String,
+        message: RoomMessageEventContentWithoutRelation,
         confirmed: bool,
         main: Option<(Arc<Timeline>, u64)>,
     ) -> ThreadOutcome {
@@ -886,7 +895,7 @@ impl Threads {
             return Err(ThreadError::NeedsConfirmation);
         }
         open.timeline
-            .send(RoomMessageEventContent::text_plain(body).into())
+            .send(message.with_relation(None).into())
             .await
             .map(|_handle| ())
             .map_err(|e| ThreadError::Queue(Box::new(e)))?;

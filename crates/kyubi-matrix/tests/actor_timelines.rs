@@ -21,14 +21,16 @@ use kyubi_matrix::account::actor::{
 };
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, TimelineRow};
+use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::threads::ThreadCommand;
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
     url_parts,
 };
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{owned_device_id, user_id};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::ruma::{event_id, owned_device_id, user_id};
+use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
 use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
 use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::{Value, json};
@@ -723,4 +725,124 @@ fn percent_decode(path: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Each of the actor's three ways to send a text puts the message out as
+/// `kyubi_matrix::markdown` made it (D180): a room message, a reply and a
+/// thread reply. No request to the homeserver holds a spoiler's text outside
+/// `formatted_body`.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_send_goes_out_as_markdown() {
+    let mut account = Account::start("markdown", 3, 3).await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .plain()
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_send()
+        .ignore_access_token()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_relations()
+        .ignore_access_token()
+        .ok(RoomRelationsResponseTemplate::default())
+        .mount()
+        .await;
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    let row = account
+        .rows
+        .iter()
+        .find(|row| number(row) == Some(2))
+        .expect("the message to answer")
+        .key;
+    let room = account.room;
+    let acct = account.handle.acct();
+    let send_as = SendAs::new(acct);
+    let target = Target { acct, room };
+    let text = |n: u8| format!("**{n}** ||hidden||");
+
+    let (done, sent) = oneshot::channel();
+    account.command(Command::SendText {
+        send_as,
+        room,
+        body: text(1),
+        done,
+    });
+    account.answer(sent).await.expect("the message is queued");
+
+    let (done, sent) = oneshot::channel();
+    account.command(Command::SendReply {
+        send_as,
+        target,
+        room,
+        row,
+        body: text(2),
+        confirmed: false,
+        done,
+    });
+    account.answer(sent).await.expect("the reply is queued");
+
+    let (done, resolved) = oneshot::channel();
+    account.command(Command::Threads(ThreadCommand::Resolve { room, row, done }));
+    let thread = account.answer(resolved).await.expect("a thread's root");
+    account.command(Command::Threads(ThreadCommand::Open { room, thread }));
+    let (done, sent) = oneshot::channel();
+    account.command(Command::Threads(ThreadCommand::Send {
+        send_as,
+        target,
+        room,
+        thread,
+        body: text(3),
+        confirmed: false,
+        done,
+    }));
+    account
+        .answer(sent)
+        .await
+        .expect("the thread reply is queued");
+
+    let sent = tokio::time::timeout(STEP, async {
+        loop {
+            let requests = account
+                .server
+                .server()
+                .received_requests()
+                .await
+                .unwrap_or_default();
+            let sent: Vec<Value> = requests
+                .iter()
+                .filter(|r| r.url.path().contains("/send/m.room.message/"))
+                .filter_map(|r| serde_json::from_slice(&r.body).ok())
+                .collect();
+            if sent.len() >= 3 {
+                return sent;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("three messages reach the homeserver");
+    for (n, content) in (1..).zip(&sent) {
+        assert_eq!(content["body"], format!("{n} [Spoiler]"), "{content}");
+        assert_eq!(content["format"], "org.matrix.custom.html");
+        assert_eq!(
+            content["formatted_body"],
+            format!("<strong>{n}</strong> <span data-mx-spoiler>hidden</span>")
+        );
+    }
+    assert_eq!(sent[0].get("m.relates_to"), None);
+    assert_eq!(
+        sent[1]["m.relates_to"]["m.in_reply_to"]["event_id"],
+        "$m2:hs.test"
+    );
+    assert_eq!(sent[2]["m.relates_to"]["rel_type"], "m.thread");
+    account.stop().await;
 }

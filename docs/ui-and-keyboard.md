@@ -4077,11 +4077,19 @@ handling, and stable accessibility IDs.
   ([D87](architecture.md#decision-records), proposed). The code-level
   form is in
   [implementation/gpui.md, The composer](implementation/gpui.md#the-composer).
-- **Markdown.** The draft is Markdown. On send, kyubi renders it to
-  `formatted_body` restricted to the same allowlist the sanitizer
-  accepts, and puts the plain text in `body`. If the Markdown produces
-  no formatting, only `body` is sent. The setting `composer.markdown`
-  turns this off.
+- **Markdown** ([D180](architecture.md#decision-records), built
+  2026-12-21). The draft is Markdown: CommonMark with strikethrough,
+  tables, bare links, `||spoiler||`, `-# small text` and
+  `__underline__`. On send, kyubi renders it to `formatted_body` through
+  the same sanitizer that reads received messages, and puts the draft as
+  typed in `body`, or, when it hides something, the text with
+  `[Spoiler]` in each hidden place. If the Markdown produces no
+  formatting, only `body` is sent. Both composers colour the draft as it
+  is typed, from the same parse. The setting `composer.markdown` turns
+  both off for a room.
+- **Height** (built 2026-12-21). Both composers are one line tall and
+  grow with the draft, wrapped lines counted, up to ten lines; a longer
+  draft scrolls.
 - **Mentions.** `@` opens a completion menu over the room's members as
   seen by the panel's account; `#` completes rooms. A chosen mention is
   an atomic range in the draft model (deleted as a unit, kept in place

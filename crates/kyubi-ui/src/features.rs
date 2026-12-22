@@ -22,9 +22,9 @@
 //! A module's flag in a room is a room-scope setting, resolved with the
 //! room's ID, condition facts and space graph, which only the account
 //! actor holds (D54). The watch of a room asks the actor for the room's
-//! values of every module flag and `timeline.unsupported_events`; the
-//! actor resolves them through the settings store and reports them by
-//! `RoomKey` ([`AccountEvent::RoomSettings`]), now, when the room's inputs
+//! values of every module flag, `timeline.unsupported_events` and
+//! `composer.markdown`; the actor resolves them through the settings store
+//! and reports them by `RoomKey` ([`AccountEvent::RoomSettings`]), now, when the room's inputs
 //! change and after a settings write. Until a room's values arrive the
 //! room has no resolutions, as before its facts arrive: no module is
 //! active there on the strength of another scope's value. An answer for a
@@ -66,6 +66,7 @@ use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::send_as::MARKDOWN;
 use kyubi_matrix::account::services::ServiceStart;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
@@ -661,6 +662,19 @@ impl FeatureState {
         )
     }
 
+    /// Whether `composer.markdown` is on for a room, so that its composer
+    /// colours Markdown (D180). As for a module's flag, a value its actor has
+    /// not resolved is off (GT-8): the actor reads the setting again at each
+    /// send and sends nothing when it cannot, so no default stands in here.
+    pub fn composer_markdown(&self, index: usize, room: RoomKey) -> bool {
+        let value = self
+            .accounts
+            .get(index)
+            .and_then(|g| g.room_settings.get(&room))
+            .and_then(|values| values.get(MARKDOWN));
+        flag_value(flag_read(value))
+    }
+
     /// The resolutions for a panel's context: the room's, once its facts
     /// arrived, else none (a module with a room predicate cannot be judged
     /// without them).
@@ -883,13 +897,13 @@ impl FeatureState {
 const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
 
 /// The room-scope settings a room watch asks its actor to resolve: every
-/// module's flag and `timeline.unsupported_events`.
+/// module's flag, `timeline.unsupported_events` and `composer.markdown`.
 fn room_setting_keys(modules: &Modules) -> Vec<String> {
     modules
         .modules()
         .iter()
         .map(|m| m.flag_key.clone())
-        .chain(std::iter::once(UNSUPPORTED_EVENTS.to_owned()))
+        .chain([UNSUPPORTED_EVENTS.to_owned(), MARKDOWN.to_owned()])
         .collect()
 }
 

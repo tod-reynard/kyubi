@@ -988,16 +988,15 @@ Kyubi's bars, on top of the skill's table:
 ### Crate choices this file records
 
 Kyubi's usage notes for crates in the domain choices. The HTML,
-Markdown, binary-cache and file-log rows are not yet in
-dependencies.md's tables and are **proposed**; the keyring and UUID
-crates are in
+binary-cache and file-log rows are not yet in dependencies.md's tables
+and are **proposed**; the keyring and UUID crates are in
 [dependencies.md](../dependencies.md#shared-crates-without-an-owner-in-the-crate-map),
 and only the usage notes are added here:
 
 | Domain | Choice | Kyubi note |
 |---|---|---|
 | HTML (`formatted_body`) | `ruma-html` 0.10 (`ruma_html::Html::parse`), already in the graph through matrix-sdk-ui 0.20's ruma `html` feature (html5ever 0.39) | Parse only: the core's sanitizer decides, so `Html::sanitize` is not the policy ([verification.md, 16](../verification.md#16-rich-text-sanitizer)). `parse` logs parse errors at `debug`, which the default `warn` filter for `ruma*` hides. Never `scraper`, `ammonia` or a direct `html5ever` |
-| Markdown (composer) | matrix-sdk's `markdown` feature (`ruma/markdown`; pulldown-cmark 0.13) | Received plain text is never parsed as Markdown ([ui-and-keyboard.md](../ui-and-keyboard.md)). Not comrak or markdown-rs |
+| Markdown (composer) | `comrak` 1.4 without its default features (D180, 2026-12-21; this row had proposed matrix-sdk's `markdown` feature), in `kyubi_matrix::markdown` alone: it writes sanitizer tokens from the tree and never calls comrak's own HTML output | Received plain text is never parsed as Markdown ([ui-and-keyboard.md](../ui-and-keyboard.md)). Walk the tree with `traverse()`, never recursively: a draft can nest thousands deep |
 | OS keyring | `keyring-core` and the store crates in [dependencies.md](../dependencies.md#shared-crates-without-an-owner-in-the-crate-map); `keyring_core::mock` in tests | `kyubi-matrix` calls `keyring_core::set_default_store` once at startup. Stores may not handle one credential from several threads reliably (keyring-core's docs), so each account's entries go through its actor and `spawn_blocking`. keyring-core logs through `log`, which reaches the redactor through `LogTracer` |
 | Binary caches | `rmp-serde` 1.3.1, already in the graph | `kyubi-core` has no serde |
 | UUID | `uuid` `v4` for `acct-id`s; `v7` for sortable cache keys if needed | |

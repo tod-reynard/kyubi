@@ -5056,6 +5056,95 @@ menus on a right click and for groups and docks that the mouse resizes.
 Reason: the owner's request, and D25's rule that a mouse affordance and
 a named action ship together.
 
+### D180. The composer's draft is Markdown, sent as `formatted_body` and coloured as it is typed (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 that the composer take Markdown, with
+spoilers and small text as chat clients write them, that it produce a
+`formatted_body`, and, if it can be done well, that it highlight the
+Markdown while it is typed. The composer had sent every draft as plain
+text, though [ui-and-keyboard.md](ui-and-keyboard.md#the-composer) had
+planned the Markdown since the first design.
+
+- **What is read.** CommonMark with GitHub's strikethrough, tables and
+  bare links, and three forms from chat clients: `||spoiler||`, a line
+  that starts with `-#` for small text, and `__underline__`, which is
+  bold in CommonMark and underline in Discord (**proposed**). HTML that
+  is typed is text. An image is sent as a link to its address, since a
+  message may only show media on the homeserver. A line break in the
+  draft breaks the line in the message.
+- **Where chat and CommonMark differ** (**proposed**). A quotation ends
+  with its `>` lines, so an answer typed on the next line stands under
+  the quotation; CommonMark would take it in. A code block also closes
+  on backticks at the end of its last line, and the words after its
+  opening backticks are its first line unless they name a language. A
+  line underlined with `---` or `===` is no heading, and nothing defines
+  a link by reference. An address ends before two bars, so
+  `||https://example.org||` is a spoiler. What stands in angle brackets
+  is an address only when kyubi would open it: `Option<io::Error>` keeps
+  its brackets. Where the parser needs a character put in to read a
+  draft so, the place comes from its own tree, not from a second reading
+  of the text.
+- **What is sent.** `kyubi_matrix::markdown` parses the draft with
+  `comrak`, writes its tree as the token list the sanitizer reads, and
+  writes `formatted_body` from nothing but what the verified
+  `kyubi_core::rich_text::sanitize` keeps (HS-1 to HS-8). So a message
+  kyubi sends stays within the elements, link schemes, nesting and
+  length it would show if it received it. A link whose target the
+  sanitizer drops goes out as text, target included. A draft the
+  Markdown changes nothing of goes out with `body` alone.
+- **`body`.** The draft as it was typed, as other clients send it. With
+  a spoiler, the message's text without its markup and with `[Spoiler]`
+  for each hidden stretch (**proposed**): a client or a notification
+  that shows `body` must not show what the sender hid. MSC2010
+  recommends a placeholder there too, with a link to the hidden text as
+  an uploaded file, which kyubi leaves out: it would upload the text a
+  second time, as media, to say what `formatted_body` already says.
+- **Long messages.** `body` and `formatted_body` together stay within 44
+  KiB as JSON writes them, which leaves room for the event around them
+  under the 64 KiB limit once encryption has grown it by a third, and
+  within the 4,096 spans the sanitizer keeps of a received message
+  (HS-5). A draft past either goes out as typed and takes no colours;
+  one with a spoiler is refused, with the draft kept, since sending it
+  as typed would show what it hides (**proposed**).
+- **The setting.** `composer.markdown` (room scope, on by default) turns
+  the reading and the colours off for a room. The actor reads it for the
+  room at each send, beside `composer.confirm_send`, and sends nothing
+  when it cannot: neither end of the setting is safe to assume, since
+  one shows what a spoiler hides and the other formats what was meant
+  literally. Messages, replies and thread replies go through it;
+  captions do not yet ([TODO.md](../TODO.md)).
+- **Colours.** Both composers colour the draft from the same parse that
+  sends it (`markdown::marks`), so a stretch that looks formatted is
+  sent formatted: markup and small text muted, bold, italic, underline
+  and strikethrough as they read, code on the code background, links in
+  the link colour, and a spoiler on the background a revealed one has.
+  What is typed keeps its place and its face, since the input draws one
+  font. A slash command takes no colours. In a room whose setting is not
+  resolved yet nothing is coloured, as a module's flag is off there
+  (GT-8).
+- **Where the rules live.** Reading the draft and writing HTML are the
+  libraries' side of the shell (EX-3, EX-5); which elements and links
+  may be sent is the core's. Three decisions over plain data are still
+  in the shell and belong in the core (D15): whether a draft goes out as
+  typed, formatted or not at all; the `body` written around a spoiler;
+  and what an unread `composer.markdown` does. [TODO.md](../TODO.md) has
+  the item. The crate is `comrak`, not the `pulldown-cmark` that
+  [implementation/rust.md](implementation/rust.md) had proposed through
+  matrix-sdk's `markdown` feature: `comrak` reads all three chat forms
+  itself and gives each node's place in the source, which the colours
+  need. Its crates and build script are recorded in
+  [dependencies.md](dependencies.md).
+
+Known limits: a spoiler does not reach across an empty line, and its
+bars are then sent as typed, which the missing colour shows; there is no
+way to give a spoiler's reason; and which HTML a client writes for a
+given text differs between clients, so a formatted message can hint at
+which client sent it (D23 hides the name, not the habits).
+
+Reason: the owner's request. Passing the message through the sanitizer
+that reads it back costs one more pass over a short text and leaves no
+second allowlist to keep in step.
+
 ### D195. Opus reviews risky changes to unverified code (accepted)
 
 The owner chose it on 2026-12-22. It supersedes the model D90 names; the

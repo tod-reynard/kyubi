@@ -53,6 +53,7 @@ use kyubi_matrix::account::threads::{
     ThreadKey, subscription_name,
 };
 
+use super::composer_marks::new_composer;
 use super::row_actions::Act;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::status::StatusLine;
@@ -719,7 +720,7 @@ impl Workspace {
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         self.threads.composers.entry(panel.raw())
                     {
-                        slot.insert(cx.new(|cx| TextareaState::new(window, cx)));
+                        slot.insert(cx.new(|cx| new_composer(window, cx)));
                     }
                     if let (Some(state), Some(model)) = (
                         self.threads.composers.get(&panel.raw()),

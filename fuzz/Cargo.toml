@@ -26,6 +26,11 @@ kyubi-socks = { path = "../tor/kyubi-socks" }
 # The version of the root workspace's html5ever, which kyubi-ui's parser uses
 # (`html` below includes that parser's source file).
 html5ever = "=0.39.0"
+# What kyubi-matrix's reader of the composer's Markdown uses
+# (`composer_markdown` includes that reader's source file), at the root
+# workspace's versions.
+comrak = { version = "=1.4.0", default-features = false }
+thiserror = "2.0.21"
 # What kyubi-net's helper-line reader uses (`helper_stdout` includes that
 # reader's source file, as `formatted_body` does kyubi-ui's parser).
 serde = { version = "1.0.229", features = ["derive"] }
@@ -53,6 +58,13 @@ bench = false
 [[bin]]
 name = "formatted_body"
 path = "fuzz_targets/formatted_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "composer_markdown"
+path = "fuzz_targets/composer_markdown.rs"
 test = false
 doc = false
 bench = false

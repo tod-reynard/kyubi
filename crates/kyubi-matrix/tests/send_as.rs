@@ -6,7 +6,8 @@
 //! command, its account's membership and `composer.confirm_send`, and what
 //! the core's `send_check` answers (SA-4 to SA-6). The actor's send
 //! functions take the `SendPermit` by value, so a command the check does
-//! not permit has no way to the SDK. Every identifier is synthetic.
+//! not permit has no way to the SDK. Also what a permitted text goes out as
+//! under the room's `composer.markdown` (D180). Every identifier is synthetic.
 
 use std::collections::HashMap;
 
@@ -16,6 +17,7 @@ use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::room_id;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder};
@@ -54,10 +56,13 @@ async fn rooms() -> Rooms {
 /// A settings route that answers `composer.confirm_send` with `value`, or
 /// nothing when it is `None`.
 fn confirm_send(value: Option<&str>) -> RoomSettingsLookups {
-    let values: HashMap<String, Value> = value
-        .map(|v| ("composer.confirm_send".to_owned(), json!(v)))
-        .into_iter()
-        .collect();
+    settings("composer.confirm_send", value.map(|v| json!(v)))
+}
+
+/// A settings route that answers `key` with `value`, or nothing when it is
+/// `None`, and every other setting with nothing.
+fn settings(key: &str, value: Option<Value>) -> RoomSettingsLookups {
+    let values: HashMap<String, Value> = value.map(|v| (key.to_owned(), v)).into_iter().collect();
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
         while let Some(lookup) = asked.recv().await {
@@ -200,4 +205,63 @@ async fn an_unreadable_setting_refuses_and_no_store_means_never() {
         .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
         .await;
     assert!(permitted.is_ok(), "{:?}", permitted.err());
+}
+
+/// The content `text` goes out as in the joined room.
+async fn content(checks: &SendChecks, r: &Rooms, text: &str) -> Result<Value, SendError> {
+    let message = checks.outgoing(&r.client, &r.keys, r.joined, text).await?;
+    let message = RoomMessageEventContentWithoutRelation::from(message);
+    Ok(serde_json::to_value(message).expect("a content serializes"))
+}
+
+/// `composer.markdown` decides, for the room, whether a message is read as
+/// Markdown or goes out as typed (D180). An actor with no settings store
+/// takes the default, on. The content names nothing but the text.
+#[tokio::test(flavor = "multi_thread")]
+async fn markdown_follows_the_rooms_setting() {
+    let r = rooms().await;
+    let own = AcctId::new_random();
+    let text = "**hi** ||there||\n-# small";
+    let formatted = json!({
+        "msgtype": "m.text",
+        "body": "hi [Spoiler]\nsmall",
+        "format": "org.matrix.custom.html",
+        "formatted_body": "<p><strong>hi</strong> <span data-mx-spoiler>there</span></p>\
+                           <p><sub>small</sub></p>",
+    });
+    let on = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(true)))));
+    let default = SendChecks::new(own, None);
+    for checks in [on, default] {
+        assert_eq!(content(&checks, &r, text).await.expect("sent"), formatted);
+    }
+    let off = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(false)))));
+    assert_eq!(
+        content(&off, &r, text).await.expect("sent"),
+        json!({ "msgtype": "m.text", "body": text }),
+    );
+}
+
+/// A room whose `composer.markdown` cannot be read, or that the account does
+/// not know, sends nothing: a message meant to hide text never goes out with
+/// it in plain sight because a lookup failed. One too long to go out with
+/// its spoilers hidden is refused too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_cannot_go_out_as_meant_is_refused() {
+    let r = rooms().await;
+    let own = AcctId::new_random();
+    for value in [None, Some(json!("yes"))] {
+        let unread = SendChecks::new(own, Some(settings("composer.markdown", value)));
+        assert!(matches!(
+            content(&unread, &r, "hello").await,
+            Err(SendError::MarkdownUnread)
+        ));
+    }
+    let on = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(true)))));
+    let unknown = on.outgoing(&r.client, &r.keys, RoomKey(999), "hello").await;
+    assert!(matches!(unknown, Err(SendError::MarkdownUnread)));
+    let long = format!("||a|| {}", "word ".repeat(20_000));
+    assert!(matches!(
+        content(&on, &r, &long).await,
+        Err(SendError::SpoilerTooLong(_))
+    ));
 }
