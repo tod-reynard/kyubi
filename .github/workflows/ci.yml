@@ -9,8 +9,9 @@
 # read from.
 #
 # CI is the gate before master (D93; AGENTS.md, Committing): `just land` pushes
-# a feature as one commit to `ci/landing`, and that same commit goes to master
-# once the `gate` job below has passed on it. The workflow has no path filter,
+# a feature as one commit to `ci/landing`, with a commit for each other feature
+# that waits (D220), and they go to master as they are once the `gate` job below
+# has passed on the last. The workflow has no path filter,
 # so `gate` always reports; the `plan` job chooses what runs instead. A change
 # to documentation alone runs `fmt` and nothing that compiles the app, and a
 # commit on master that passed on ci/landing is not checked again, unless the
