@@ -1,0 +1,635 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of accepting and declining an invitation and of leaving a
+//! room (`membership.rs`, D280), with fake accounts that keep what they are
+//! asked: an invited room's panel shows the invitation and asks for no
+//! timeline until the account has joined, the menus and the keys offer what
+//! the core offers, `enter` alone never joins or leaves, leaving asks
+//! first, and a room that was left has no panel any more.
+
+use std::sync::{Arc, Mutex};
+
+use eyeball_im::VectorDiff;
+use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
+use kyubi_core::membership::{LeaveNotice, Return};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
+use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::membership::{
+    ChangeMembership, Invitation, MembershipAsk, MembershipChange, MembershipError,
+};
+use kyubi_matrix::account::rows::{Membership, Person, RoomEntry, RoomKey, SpaceTab, UserKey};
+use kyubi_matrix::storage::AcctId;
+use kyubi_settings::groups::KeymapPreset;
+use tokio::sync::oneshot;
+
+use super::membership::actions as room;
+use super::view_tests::workspace_in;
+use super::{InvitationSnap, LeavingSnap, PanelKind, Workspace, context_menu};
+use crate::accounts::navigator;
+use crate::snapshot::ModelSnap;
+
+/// What a fake account was asked that these tests are about.
+enum Asked {
+    Change(ChangeMembership),
+    Read(RoomKey, oneshot::Sender<Option<Invitation>>),
+    Timeline(RoomKey),
+}
+
+type Inbox = Arc<Mutex<Vec<Asked>>>;
+
+struct Keeping {
+    acct: AcctId,
+    inbox: Inbox,
+}
+
+impl AccountHandle for Keeping {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        let asked = match command {
+            Command::ChangeMembership(change) => Asked::Change(change),
+            Command::ReadInvitation { room, done } => Asked::Read(room, done),
+            Command::OpenTimeline { room, .. } => Asked::Timeline(room),
+            _ => return Ok(()),
+        };
+        if let Ok(mut inbox) = self.inbox.lock() {
+            inbox.push(asked);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// The rooms of the first account: one it is in, one it is invited to, one
+/// it asked to join, and a second one it is in.
+const HOME: RoomKey = RoomKey(1);
+const INVITED: RoomKey = RoomKey(2);
+const KNOCKED: RoomKey = RoomKey(3);
+const OTHER: RoomKey = RoomKey(4);
+
+fn entry(room: RoomKey, membership: Membership) -> RoomEntry {
+    RoomEntry {
+        messages: 0,
+        notifications: 0,
+        room,
+        name: format!("room {}", room.0),
+        direct: false,
+        highlights: 0,
+        membership,
+        space: false,
+        encrypted: membership == Membership::Joined,
+        topic: None,
+        face: Face::default(),
+        address: "#room:example.org".to_owned(),
+        direct_with: Vec::new(),
+        latest: None,
+    }
+}
+
+/// Replaces the account's list of rooms, as its actor does.
+fn list(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, rooms: Vec<RoomEntry>) {
+    let values: eyeball_im::Vector<_> = rooms.into_iter().collect();
+    workspace.update(cx, |ws, cx| {
+        for event in [
+            AccountEvent::Rooms(vec![VectorDiff::Reset {
+                values: values.clone(),
+            }]),
+            AccountEvent::TabRooms {
+                tab: Tab::Outside,
+                diffs: vec![VectorDiff::Reset { values }],
+            },
+        ] {
+            ws.account_event(0, event, cx);
+        }
+    });
+    cx.run_until_parked();
+}
+
+/// A window with two accounts, the rooms above in the first, and the
+/// navigator focused.
+fn window(
+    cx: &mut TestAppContext,
+    preset: KeymapPreset,
+) -> (Entity<Workspace>, Inbox, Inbox, &mut VisualTestContext) {
+    let inboxes = [Inbox::default(), Inbox::default()];
+    let handles = inboxes
+        .iter()
+        .map(|inbox| {
+            Arc::new(Keeping {
+                acct: AcctId::new_random(),
+                inbox: Arc::clone(inbox),
+            }) as Arc<dyn AccountHandle>
+        })
+        .collect();
+    let (workspace, cx) = workspace_in(cx, handles, preset);
+    list(
+        &workspace,
+        cx,
+        vec![
+            entry(HOME, Membership::Joined),
+            entry(INVITED, Membership::Invited),
+            entry(KNOCKED, Membership::Knocked),
+            entry(OTHER, Membership::Joined),
+        ],
+    );
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    cx.run_until_parked();
+    let [own, other] = inboxes;
+    (workspace, own, other, cx)
+}
+
+/// Takes what the account was asked since the last call.
+fn take(inbox: &Inbox) -> Vec<Asked> {
+    inbox
+        .lock()
+        .map_or_else(|_| Vec::new(), |mut all| std::mem::take(&mut *all))
+}
+
+/// The one change of membership asked for since the last call.
+fn change(inbox: &Inbox) -> ChangeMembership {
+    let mut changes: Vec<_> = take(inbox)
+        .into_iter()
+        .filter_map(|asked| match asked {
+            Asked::Change(change) => Some(change),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changes.len(), 1, "one change");
+    changes.pop().expect("one change")
+}
+
+/// Whether no change of membership was asked for since the last call.
+fn unchanged(inbox: &Inbox) -> bool {
+    !take(inbox)
+        .iter()
+        .any(|asked| matches!(asked, Asked::Change(_)))
+}
+
+/// Selects `room` in the navigator.
+fn select(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, room: RoomKey) {
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    workspace.update(cx, |ws, cx| {
+        let key = ws.timeline_context(0, room).raw();
+        ws.select_entry(key, None, cx);
+    });
+    cx.run_until_parked();
+}
+
+/// Opens `room` from the navigator, which focuses it.
+fn open(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, room: RoomKey) {
+    select(workspace, cx, room);
+    cx.dispatch_action(navigator::OpenTab);
+    cx.run_until_parked();
+}
+
+fn press(cx: &mut VisualTestContext, keys: &str) {
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+}
+
+/// The panels that show a timeline, by their room.
+fn timelines(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<RoomKey> {
+    workspace.update(cx, |ws, _| {
+        ws.layout
+            .panels()
+            .into_iter()
+            .filter_map(|panel| match ws.panel_kind(panel) {
+                PanelKind::Timeline(_, room) => Some(room),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// The invitation and the leave question of the focused panel.
+fn focused(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (Option<InvitationSnap>, Option<LeavingSnap>) {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Timeline {
+                invitation,
+                leaving,
+                ..
+            }) => (invitation.map(|i| *i), leaving.map(|l| *l)),
+            Some(ModelSnap::Navigator { leaving, .. }) => (None, leaving),
+            _ => (None, None),
+        }
+    })
+}
+
+fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
+    workspace.update(cx, |ws, _| ws.status.as_ref().map(ToString::to_string))
+}
+
+/// The IDs of the entries of `subject`'s menu that are about membership.
+fn offered(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    room: RoomKey,
+) -> Vec<&'static str> {
+    let ids = workspace.update_in(cx, |ws, window, cx| {
+        let entry = ws.timeline_context(0, room).raw();
+        let subject = context_menu::actions::Subject::Room { entry, under: None };
+        ws.menu_entries(&subject, window, cx)
+    });
+    ids.into_iter()
+        .filter(|id| ["accept", "decline", "withdraw", "leave"].contains(id))
+        .collect()
+}
+
+fn invitation(reason: &str) -> Invitation {
+    Invitation {
+        inviter: Person {
+            user: UserKey(9),
+            name: "Ada".to_owned(),
+            id: Some("@ada:example.org".to_owned()),
+            face: Face::default(),
+        },
+        reason: Some(reason.to_owned()),
+        space: false,
+        direct: false,
+        members: Some(3),
+    }
+}
+
+/// The panel of an invited room shows who invited the account and why, and
+/// no timeline is asked for. The bare key accepts through the room's own
+/// account, once, and the timeline is asked for when the account has
+/// joined.
+#[gpui::test]
+fn an_invited_room_shows_its_invitation_until_it_is_joined(cx: &mut TestAppContext) {
+    let (workspace, inbox, other, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, INVITED);
+    let mut asked = take(&inbox);
+    assert_eq!(asked.len(), 1, "the invitation is read and nothing else");
+    let Some(Asked::Read(INVITED, done)) = asked.pop() else {
+        panic!("the invitation is read");
+    };
+    let (page, _) = focused(&workspace, cx);
+    let page = page.expect("the page");
+    assert_eq!((page.kind, page.inviter), ("invited", false));
+    done.send(Some(invitation("Join us"))).expect("it waits");
+    cx.run_until_parked();
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!((page.inviter, page.reason_chars), (true, 7));
+
+    // `enter` alone does not join, and there is no composer to write in.
+    press(cx, "enter");
+    cx.dispatch_action(crate::accounts::FocusComposer);
+    cx.run_until_parked();
+    let writes = workspace.update_in(cx, |ws, window, cx| {
+        let panel = ws.layout.focused_panel().raw();
+        ws.composers
+            .get(&panel)
+            .is_some_and(|c| c.read(cx).focus_handle(cx).is_focused(window))
+    });
+    assert!(!writes, "the composer of an invitation takes no keys");
+    assert!(unchanged(&inbox));
+
+    press(cx, "a");
+    let ask = change(&inbox);
+    assert_eq!((ask.room, ask.ask), (INVITED, MembershipAsk::Accept));
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!(page.sending, Some("accept"));
+    // While that is out, neither key sends anything.
+    press(cx, "a");
+    press(cx, "d");
+    assert!(unchanged(&inbox));
+
+    ask.done
+        .send(Ok(MembershipChange::Joined { space: false }))
+        .expect("it waits");
+    list(
+        &workspace,
+        cx,
+        vec![
+            entry(HOME, Membership::Joined),
+            entry(INVITED, Membership::Joined),
+        ],
+    );
+    assert!(
+        matches!(take(&inbox).as_slice(), [Asked::Timeline(INVITED)]),
+        "the timeline is asked for once"
+    );
+    assert!(focused(&workspace, cx).0.is_none());
+    assert_eq!(timelines(&workspace, cx), [INVITED]);
+    assert!(take(&other).is_empty(), "no other account is asked");
+}
+
+/// Declining asks nothing first. The panel of the declined room closes, and
+/// one that was refused stays and says so.
+#[gpui::test]
+fn a_declined_invitation_closes_its_panel(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Kyubi);
+    open(&workspace, cx, INVITED);
+    drop(take(&inbox));
+    press(cx, "secondary-backspace");
+    let ask = change(&inbox);
+    assert_eq!(ask.ask, MembershipAsk::Decline);
+    ask.done
+        .send(Err(MembershipError::Refused))
+        .expect("it waits");
+    cx.run_until_parked();
+    assert!(
+        status(&workspace, cx).is_some_and(|s| s.starts_with("The invitation was not declined"))
+    );
+    assert_eq!(timelines(&workspace, cx), [INVITED]);
+
+    press(cx, "secondary-backspace");
+    change(&inbox)
+        .done
+        .send(Ok(MembershipChange::Left))
+        .expect("it waits");
+    cx.run_until_parked();
+    assert_eq!(timelines(&workspace, cx), Vec::new());
+    assert_eq!(status(&workspace, cx), None);
+}
+
+/// Each room's menu offers what the core offers for it, and the actions
+/// answer the selected room.
+#[gpui::test]
+fn the_navigator_offers_what_the_core_does(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    assert_eq!(offered(&workspace, cx, HOME), ["leave"]);
+    assert_eq!(offered(&workspace, cx, INVITED), ["accept", "decline"]);
+    assert_eq!(offered(&workspace, cx, KNOCKED), ["withdraw"]);
+
+    select(&workspace, cx, KNOCKED);
+    press(cx, "space i c");
+    let ask = change(&inbox);
+    assert_eq!((ask.room, ask.ask), (KNOCKED, MembershipAsk::Withdraw));
+    select(&workspace, cx, INVITED);
+    press(cx, "space i d");
+    let ask = change(&inbox);
+    assert_eq!((ask.room, ask.ask), (INVITED, MembershipAsk::Decline));
+    // Its rows say which they are, and the invitation stands out.
+    let entries = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Navigator { entries, .. }) => entries
+                .into_iter()
+                .map(|e| (e.room, e.membership))
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        }
+    });
+    assert!(entries.contains(&(INVITED.0, "invited")));
+    assert!(entries.contains(&(KNOCKED.0, "asked")));
+    assert!(workspace.update(cx, |ws, _| ws.pinned_mark(0, Tab::Outside).0));
+}
+
+/// Leaving asks first, in the panel it came from. `enter` does not answer
+/// the question, `escape` drops it, and the room's panels close once it is
+/// left.
+#[gpui::test]
+fn leaving_a_room_asks_first(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, OTHER);
+    open(&workspace, cx, HOME);
+    drop(take(&inbox));
+    let notice = LeaveNotice {
+        again: Return::ByInvitation,
+        empties: false,
+        last_manager: true,
+    };
+    let asks = || {
+        Ok(MembershipChange::Asks {
+            notice,
+            members_known: true,
+        })
+    };
+    press(cx, "space i l");
+    let ask = change(&inbox);
+    assert_eq!(
+        (ask.room, ask.ask, ask.confirmed),
+        (HOME, MembershipAsk::Leave, false)
+    );
+    let question = focused(&workspace, cx).1.expect("the question");
+    assert_eq!(question.state, "reading");
+    // Nothing to agree to yet.
+    press(cx, "y");
+    assert!(unchanged(&inbox));
+    ask.done.send(asks()).expect("it waits");
+    cx.run_until_parked();
+    let question = focused(&workspace, cx).1.expect("the question");
+    assert_eq!(question.state, "asked");
+    assert_eq!(question.warnings, ["last_manager", "by_invitation"]);
+    press(cx, "enter");
+    assert!(unchanged(&inbox), "enter alone does not leave");
+    press(cx, "escape");
+    assert!(focused(&workspace, cx).1.is_none());
+    assert_eq!(timelines(&workspace, cx).len(), 2);
+
+    press(cx, "space i l");
+    change(&inbox).done.send(asks()).expect("it waits");
+    cx.run_until_parked();
+    press(cx, "y");
+    let ask = change(&inbox);
+    assert_eq!((ask.room, ask.confirmed), (HOME, true));
+    assert_eq!(focused(&workspace, cx).1.map(|q| q.state), Some("leaving"));
+    ask.done.send(Ok(MembershipChange::Left)).expect("it waits");
+    cx.run_until_parked();
+    assert_eq!(timelines(&workspace, cx), [OTHER]);
+}
+
+/// A room left from the navigator closes its panel and leaves the keys in
+/// the navigator; a question about a room is dropped with its panel.
+#[gpui::test]
+fn a_room_left_from_the_navigator_keeps_the_keys_there(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Kyubi);
+    open(&workspace, cx, HOME);
+    drop(take(&inbox));
+    select(&workspace, cx, HOME);
+    cx.dispatch_action(room::Leave);
+    cx.run_until_parked();
+    change(&inbox)
+        .done
+        .send(Ok(MembershipChange::Asks {
+            notice: LeaveNotice {
+                again: Return::Freely,
+                empties: false,
+                last_manager: false,
+            },
+            members_known: false,
+        }))
+        .expect("it waits");
+    cx.run_until_parked();
+    let question = focused(&workspace, cx).1.expect("the question");
+    assert_eq!(question.warnings, ["members_unknown", "freely"]);
+    press(cx, "secondary-enter");
+    change(&inbox)
+        .done
+        .send(Ok(MembershipChange::Left))
+        .expect("it waits");
+    cx.run_until_parked();
+    assert_eq!(timelines(&workspace, cx), Vec::new());
+    let in_navigator = workspace.update_in(cx, |ws, window, _| {
+        let panel = ws.layout.focused_panel();
+        ws.panel_kind(panel) == PanelKind::View(crate::views::ViewKind::Navigator)
+            && ws.read_list_keys(window) == Some(panel.raw())
+    });
+    assert!(in_navigator, "the navigator keeps the keys");
+}
+
+/// An accepted invitation to a space has no timeline: its panel closes, and
+/// the navigator browses the space once the account lists it.
+#[gpui::test]
+fn an_accepted_space_is_browsed(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, INVITED);
+    drop(take(&inbox));
+    press(cx, "a");
+    change(&inbox)
+        .done
+        .send(Ok(MembershipChange::Joined { space: true }))
+        .expect("it waits");
+    cx.run_until_parked();
+    assert_eq!(timelines(&workspace, cx), Vec::new());
+    let joined = RoomEntry {
+        space: true,
+        ..entry(INVITED, Membership::Joined)
+    };
+    list(
+        &workspace,
+        cx,
+        vec![entry(HOME, Membership::Joined), joined],
+    );
+    workspace.update(cx, |ws, cx| {
+        let tab = SpaceTab {
+            space: INVITED,
+            name: "space".to_owned(),
+            face: Face::default(),
+        };
+        let event = AccountEvent::Spaces(vec![VectorDiff::PushBack { value: tab }]);
+        ws.account_event(0, event, cx);
+        assert_eq!(ws.nav.tab, Tab::Space(INVITED));
+    });
+}
+
+/// The invitation a panel shows is read again when the account's rooms
+/// change, since another member may have sent a newer one. One that is taken
+/// back leaves a page that says so, and never a composer.
+#[gpui::test]
+fn an_invitation_that_changes_is_followed(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    open(&workspace, cx, INVITED);
+    let answer = |inbox: &Inbox, reason: &str| {
+        for asked in take(inbox) {
+            if let Asked::Read(INVITED, done) = asked {
+                let _told = done.send(Some(invitation(reason)));
+            }
+        }
+    };
+    answer(&inbox, "one");
+    cx.run_until_parked();
+    list(
+        &workspace,
+        cx,
+        vec![
+            entry(HOME, Membership::Joined),
+            entry(INVITED, Membership::Invited),
+        ],
+    );
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!(page.reason_chars, 3, "the first one stands until the next");
+    answer(&inbox, "another");
+    cx.run_until_parked();
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!(page.reason_chars, 7);
+
+    list(&workspace, cx, vec![entry(HOME, Membership::Joined)]);
+    let page = focused(&workspace, cx).0.expect("the page stays");
+    assert_eq!(page.kind, "gone");
+    cx.dispatch_action(crate::accounts::FocusComposer);
+    cx.run_until_parked();
+    assert!(
+        !take(&inbox)
+            .iter()
+            .any(|asked| matches!(asked, Asked::Timeline(_))),
+        "no timeline is asked for"
+    );
+
+    // Invited once more, the same panel shows it.
+    list(
+        &workspace,
+        cx,
+        vec![
+            entry(HOME, Membership::Joined),
+            entry(INVITED, Membership::Invited),
+        ],
+    );
+    assert_eq!(focused(&workspace, cx).0.expect("the page").kind, "invited");
+}
+
+/// An answer to an invitation goes to the one the user selected: when
+/// another takes its place in the list, the answer is refused once and
+/// says why. A list that starts again with the same rooms refuses nothing.
+#[gpui::test]
+fn an_answer_never_goes_to_an_invitation_that_moved_in(cx: &mut TestAppContext) {
+    const NEW: RoomKey = RoomKey(9);
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let before = vec![
+        entry(HOME, Membership::Joined),
+        entry(INVITED, Membership::Invited),
+    ];
+    list(&workspace, cx, before.clone());
+    select(&workspace, cx, INVITED);
+    drop(take(&inbox));
+    list(&workspace, cx, Vec::new());
+    list(&workspace, cx, before);
+    press(cx, "space i a");
+    let ask = change(&inbox);
+    assert_eq!(ask.room, INVITED, "the same list again changes nothing");
+    ask.done
+        .send(Err(MembershipError::Refused))
+        .expect("it waits");
+    cx.run_until_parked();
+
+    for keys in ["space i a", "space i d"] {
+        list(
+            &workspace,
+            cx,
+            vec![
+                entry(HOME, Membership::Joined),
+                entry(INVITED, Membership::Invited),
+            ],
+        );
+        select(&workspace, cx, INVITED);
+        list(
+            &workspace,
+            cx,
+            vec![
+                entry(HOME, Membership::Joined),
+                entry(NEW, Membership::Invited),
+                entry(INVITED, Membership::Invited),
+            ],
+        );
+        press(cx, keys);
+        assert!(unchanged(&inbox), "{keys} answers no other invitation");
+        assert!(status(&workspace, cx).is_some_and(|s| s.contains("moved under the selection")));
+    }
+    // Asked again, it is about the room the user now sees selected.
+    press(cx, "space i d");
+    assert_eq!(change(&inbox).room, NEW);
+}
+
+/// A removed account's leave question goes with it.
+#[gpui::test]
+fn a_question_goes_with_its_account(cx: &mut TestAppContext) {
+    let (workspace, _, _, cx) = window(cx, KeymapPreset::VimLike);
+    select(&workspace, cx, HOME);
+    press(cx, "space i l");
+    assert!(focused(&workspace, cx).1.is_some(), "the question is asked");
+    workspace.update(cx, |ws, cx| ws.account_removed(0, cx));
+    cx.run_until_parked();
+    assert!(focused(&workspace, cx).1.is_none());
+}

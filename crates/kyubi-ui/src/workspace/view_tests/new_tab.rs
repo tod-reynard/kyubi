@@ -237,6 +237,7 @@ impl AccountHandle for Counting {
 /// A room entry named `name` under key `key`.
 fn room(key: u64, name: &str) -> RoomEntry {
     RoomEntry {
+        membership: kyubi_matrix::account::rows::Membership::Joined,
         messages: 0,
         notifications: 0,
         room: RoomKey(key),

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 38,
+  "protocol_version": 39,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -802,6 +802,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "leaving": {
+                "description": "The question before a room is left, while it waits (D280,\nprotocol 39).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LeavingSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "entries": {
                 "description": "The rows shown, each seen through the browsed account: the\nchosen tab's rooms and subspaces as a tree, or what the filter\nlists.",
                 "type": "array",
@@ -993,6 +1005,30 @@ expression: schema
                 "items": {
                   "$ref": "#/$defs/FailedInviteSnapshot"
                 }
+              },
+              "invitation": {
+                "description": "The invitation shown in the place of the rows, or the account's\nrequest to join (D280, protocol 39).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/InvitationSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "leaving": {
+                "description": "The question before the room is left, while it waits (D280,\nprotocol 39).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LeavingSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "members": {
                 "description": "The member sidebar, while it is shown: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
@@ -2023,6 +2059,32 @@ expression: schema
           "sending"
         ]
       },
+      "LeavingSnapshot": {
+        "description": "The question before a room is left.",
+        "type": "object",
+        "properties": {
+          "room": {
+            "description": "`room:<k>`: the room.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`reading` while what it says is read, `asked`, or `leaving` once the\nrequest is out.",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "What it warns of: `empties`, `last_manager` or `members_unknown`,\nand one of `freely`, `from_another_room`, `by_asking` and\n`by_invitation` for how the account can come back.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "room",
+          "state",
+          "warnings"
+        ]
+      },
       "EntrySnapshot": {
         "description": "One room entry of the navigator's tree.",
         "type": "object",
@@ -2078,6 +2140,13 @@ expression: schema
             "format": "uint64",
             "minimum": 0,
             "default": 0
+          },
+          "membership": {
+            "description": "The account's membership where it is not joined: `invited`, or\n`asked` for its request to join (protocol 39).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "latest": {
             "description": "The line under the name while the rows are `preview`, or a length\nmarker: the room's latest message, and `You: ` before the account's\nown (protocol 36).",
@@ -2637,6 +2706,43 @@ expression: schema
         "required": [
           "ref",
           "sending"
+        ]
+      },
+      "InvitationSnapshot": {
+        "description": "The page of a room the account is not in, without who invited it or\nwhat they wrote.",
+        "type": "object",
+        "properties": {
+          "as": {
+            "description": "`invited`, `asked` for the account's own request to join, or `gone`\nonce neither is there any more.",
+            "type": "string"
+          },
+          "space": {
+            "description": "Whether it is an invitation to a space.",
+            "type": "boolean"
+          },
+          "inviter": {
+            "description": "Whether the page names who sent it.",
+            "type": "boolean"
+          },
+          "reason_chars": {
+            "description": "How many characters their reason has.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "sending": {
+            "description": "`accept`, `decline` or `withdraw` while that request is out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "as",
+          "space",
+          "inviter",
+          "reason_chars"
         ]
       },
       "SettingsTargetSnapshot": {

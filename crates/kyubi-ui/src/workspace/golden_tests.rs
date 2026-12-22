@@ -103,6 +103,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
         };
         let rooms = [
             RoomEntry {
+                membership: kyubi_matrix::account::rows::Membership::Joined,
                 messages: 0,
                 notifications: 0,
                 room: RoomKey(1),
@@ -118,6 +119,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
                 latest: None,
             },
             RoomEntry {
+                membership: kyubi_matrix::account::rows::Membership::Joined,
                 messages: 0,
                 notifications: 0,
                 room: RoomKey(2),
