@@ -165,6 +165,7 @@ mod view_tests;
 #[cfg(test)]
 mod walk_tests;
 pub(crate) mod window_geometry;
+mod window_buttons;
 mod window_place;
 mod zoom;
 #[cfg(test)]
@@ -4139,7 +4140,7 @@ impl Render for Workspace {
                     this.review_step(attachment_review::ReviewStep::ConfirmFindings, w, cx);
                 },
             ))
-            .child(self.render_window_bar())
+            .child(self.render_window_bar(window, cx))
             .child(
                 div()
                     .flex()
