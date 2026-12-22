@@ -5491,13 +5491,17 @@ debug_variants!(crate::emoji::TextKind { Prose, ReactionKey });
 debug_variants!(crate::emoji::EmojiSetting {
     System,
     Twemoji,
-    OpenMoji
+    OpenMoji,
+    Noto,
+    Blobmoji
 });
 debug_variants!(crate::emoji::Face {
     Text,
     System,
     Twemoji,
-    OpenMoji
+    OpenMoji,
+    Noto,
+    Blobmoji
 });
 
 impl fmt::Debug for crate::emoji::EmojiPlatform {

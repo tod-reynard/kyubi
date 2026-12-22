@@ -27,7 +27,7 @@ use kyubi_settings::groups::EmojiStyle;
 use unicode_properties::{EmojiStatus, UnicodeEmoji as _};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::assets::{OPENMOJI, TWEMOJI};
+use crate::assets::{BLOBMOJI, NOTO, OPENMOJI, TWEMOJI};
 
 /// The text size of a reaction under a message, in design pixels.
 pub(crate) const REACTION_TEXT: f32 = 11.;
@@ -102,6 +102,8 @@ fn family(face: Face) -> Option<&'static str> {
         Face::System => Some(SYSTEM),
         Face::Twemoji => Some(TWEMOJI),
         Face::OpenMoji => Some(OPENMOJI),
+        Face::Noto => Some(NOTO),
+        Face::Blobmoji => Some(BLOBMOJI),
     }
 }
 

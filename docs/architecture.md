@@ -5715,3 +5715,36 @@ Reason: the owner's report. A list that holds everything, most of it
 inert where it is read, teaches the reader that the palette does not
 work. The table costs a line for each new action, and buys a title
 written for a reader rather than cut from a doc comment.
+
+### D212. Noto Color Emoji and Blobmoji2 are bundled too, in COLRv0 (accepted)
+
+The owner asked on 2026-12-22 which other freely licensed sets have the
+newest emoji, compared Noto and Blobmoji2 in COLRv0 beside their
+originals and Twemoji, and chose to add both: "noto" with its gradients
+flattened with care, and Blobmoji2 as its project publishes it. This
+adds to D133's setting and faces; the rest of D133 and D211 stands.
+
+- **The setting.** `appearance.emoji` also takes `noto` and `blobmoji`.
+  Each draws every emoji cluster, flags too, in its bundled face, and as
+  `system` where bundled colour faces are not drawn, exactly as
+  `twemoji` and `openmoji` do. Under `system`, a flag the platform's
+  face lacks is still drawn in Twemoji. The default stays `system`.
+- **Noto** is built by `scripts/build-noto-font.sh` from Google's
+  drawings. They are shaded with gradients, which COLRv0 lacks, so each
+  gradient becomes one colour: its mean over the part of the shape that
+  shows it. The middle of the gradient, the simpler choice, gives
+  colours the drawing never shows (grey eyes on `U+1FAEA`).
+- **Blobmoji2** is the project's own COLRv0 font, its drawings
+  unchanged. Its flags of the United States and India lack the stars and
+  the wheel, as published.
+- **Their names.** Both fonts call themselves "Noto Color Emoji", which
+  is also the system's face on Linux, so the bundled files are renamed
+  to "Kyubi Noto Emoji" and "Blobmoji2". Both are under OFL-1.1 and
+  reserve no font name.
+- **Both are fitted as D211 fits Twemoji**: the spacing, the private
+  code points of the three flags spelled in tags, and the test that no
+  emoji is cut in a reaction.
+
+Reason: the owner's choice, made from pictures at the sizes kyubi draws.
+COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
+neither on Windows.
