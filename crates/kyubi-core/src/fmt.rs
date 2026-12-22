@@ -5491,13 +5491,17 @@ debug_variants!(crate::emoji::TextKind { Prose, ReactionKey });
 debug_variants!(crate::emoji::EmojiSetting {
     System,
     Twemoji,
-    OpenMoji
+    OpenMoji,
+    Noto,
+    Blobmoji
 });
 debug_variants!(crate::emoji::Face {
     Text,
     System,
     Twemoji,
-    OpenMoji
+    OpenMoji,
+    Noto,
+    Blobmoji
 });
 
 impl fmt::Debug for crate::emoji::EmojiPlatform {
@@ -5578,6 +5582,17 @@ impl fmt::Debug for crate::readers::Readers {
         f.debug_struct("Readers")
             .field("order", &self.order)
             .field("faces", &self.faces)
+            .finish()
+    }
+}
+
+// A piece of a copy (PC-1 to PC-9): byte offsets and a flag, no text.
+impl fmt::Debug for crate::copied::Piece {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Piece")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("masked", &self.masked)
             .finish()
     }
 }

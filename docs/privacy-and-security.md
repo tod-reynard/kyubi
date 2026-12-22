@@ -3712,6 +3712,13 @@ refused copy is not tried again. What each platform can tell (gpui-pre
 The macOS and Linux rows rest on reading the sources; no copy there has
 been made to fail.
 
+*Copies automation asks for, built 2026-12-22
+([D156](architecture.md#decision-records)).* While input of the
+automation endpoint runs in a session that is not a fixture one, every
+copy is refused, plain or secret, and a text field's copy and cut with
+them (`kyubi_ui::clipboard::withhold`). A secret copied before is still
+cleared on time.
+
 ## Defaults
 
 All keys are provisional and must match

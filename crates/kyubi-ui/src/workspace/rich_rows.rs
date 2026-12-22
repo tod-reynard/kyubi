@@ -46,13 +46,15 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Bounds, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText,
     IntoElement, ParentElement, Pixels, Rems, Rgba, Role, SharedString, StrikethroughStyle,
-    TextLayout, UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
+    StyledText, TextLayout, UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
 };
+use kyubi_core::copied::copied_pieces;
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::layout::OpenKind;
@@ -68,6 +70,7 @@ use super::identity::Element;
 use super::key_tip::Words;
 use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
+use super::text_select::{self, Said, Selectable};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
@@ -308,6 +311,22 @@ impl Block {
         seen
     }
 
+    /// Appends what is shown of the text at `range` to `out`: each masked
+    /// spoiler it takes in, whole or in part, as [`SPOILER_MASK_TEXT`], and
+    /// the rest as [`Block::push_said`] has it. Which part is which the core
+    /// decides (component 86, PC-1).
+    fn push_shown(&self, out: &mut String, range: &Range<usize>, revealed: bool) {
+        // The masks are of the text that is sliced: both are this block's.
+        let masks: &[Range<usize>] = if revealed { &[] } else { &self.spoilers };
+        for piece in copied_pieces(range.start, range.end, masks) {
+            if piece.masked {
+                out.push_str(SPOILER_MASK_TEXT);
+            } else {
+                self.push_said(out, &(piece.from..piece.to));
+            }
+        }
+    }
+
     /// Appends the text at `range` to `out`, without the pills' padding.
     fn push_said(&self, out: &mut String, range: &Range<usize>) {
         let Some(text) = self.text.get(range.clone()) else {
@@ -338,6 +357,16 @@ pub(super) struct Prepared {
 }
 
 impl Prepared {
+    /// What the stretch `range` of block `at` is copied as, with its
+    /// masked spoilers as text only where the row's are `revealed`.
+    fn said(&self, at: usize, range: &Range<usize>, revealed: bool) -> String {
+        let mut out = String::new();
+        if let Some(block) = self.blocks.get(at) {
+            block.push_shown(&mut out, range, revealed);
+        }
+        out
+    }
+
     /// Whether any of the text is inside a spoiler.
     fn has_spoilers(&self) -> bool {
         self.blocks.iter().any(|b| !b.spoilers.is_empty())
@@ -372,13 +401,7 @@ fn masked_text(rich: &Prepared) -> String {
         if !out.is_empty() {
             out.push('\n');
         }
-        let mut at = 0;
-        for spoiler in &block.spoilers {
-            block.push_said(&mut out, &(at..spoiler.start));
-            out.push_str(SPOILER_MASK_TEXT);
-            at = spoiler.end;
-        }
-        block.push_said(&mut out, &(at..block.text.len()));
+        block.push_shown(&mut out, &(0..block.text.len()), false);
     }
     out
 }
@@ -1040,7 +1063,7 @@ fn rich_targets(layout: TextLayout, text: String, parts: Vec<RichPress>) -> impl
                 let Some(first) = pill_pieces(&layout, &text, &range).into_iter().next() else {
                     continue;
                 };
-                let press: crate::a11y::Press = std::rc::Rc::new(move |_, window, cx| {
+                let press: crate::a11y::Press = Rc::new(move |_, window, cx| {
                     // The click is the part's, and not the row's too.
                     cx.stop_propagation();
                     window.dispatch_action(action.boxed_clone(), cx);
@@ -1316,19 +1339,19 @@ fn highlight(inline: Inline, revealed: bool, t: &Tokens) -> HighlightStyle {
 }
 
 impl Workspace {
-    /// What a timeline row of panel `p`, of (`account`, `room`), shows of
-    /// its message: its rich text when it has some the sanitizer keeps, or
+    /// What a timeline row of panel `p`, of (`account`, `room`) and at
+    /// place `ix` of its list, shows of its message: its rich text when it has some the sanitizer keeps, or
     /// else `text`. A body not parsed yet is asked for on the background
     /// executor, and `text` shows until it is in.
     pub(super) fn render_body(
         &self,
-        p: u64,
+        (p, ix): (u64, usize),
         place: (usize, RoomKey),
         row: &TimelineRow,
         text: String,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let text = self.render_rich(p, place, row, text, true, cx);
+        let text = self.render_rich((p, ix), place, row, text, true, cx);
         self.with_preview(p, place, row, true, text)
     }
 
@@ -1341,13 +1364,13 @@ impl Workspace {
     /// panel's actions.
     pub(super) fn render_read_only_body(
         &self,
-        p: u64,
+        (p, ix): (u64, usize),
         place: (usize, RoomKey),
         row: &TimelineRow,
         text: String,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let text = self.render_rich(p, place, row, text, false, cx);
+        let text = self.render_rich((p, ix), place, row, text, false, cx);
         self.with_preview(p, place, row, false, text)
     }
 
@@ -1356,7 +1379,7 @@ impl Workspace {
     /// shortened" notice is a control.
     fn render_rich(
         &self,
-        p: u64,
+        (p, ix): (u64, usize),
         (account, room): (usize, RoomKey),
         row: &TimelineRow,
         text: String,
@@ -1366,7 +1389,34 @@ impl Workspace {
         let t = &self.tokens;
         // A body without rich text, or before its parse is ready, takes the
         // emoji face too (D133, B94).
-        let plain = |text: String| div().child(crate::emoji::text(text)).into_any_element();
+        // It is selectable as it is drawn (D207).
+        let selectable = |at: usize, text: SharedString, styled: &StyledText, said: Said| {
+            text_select::overlay(
+                Selectable {
+                    place: (p, row.key, at),
+                    order: text_select::order(ix, at),
+                    text,
+                    layout: styled.layout().clone(),
+                    said,
+                    colour: t.link,
+                },
+                &self.picked,
+            )
+        };
+        let plain = |text: String| {
+            let text = SharedString::from(text);
+            let styled = crate::emoji::text(text.clone());
+            let whole = text.clone();
+            let said: Said = Rc::new(move |r| whole.get(r.clone()).unwrap_or_default().to_owned());
+            let over = selectable(0, text, &styled, said);
+            div()
+                .debug_selector(|| format!("text-{p}-{}-0", row.key.0))
+                .relative()
+                .cursor_text()
+                .child(styled)
+                .child(over)
+                .into_any_element()
+        };
         let Some(html) = row.source.as_deref().and_then(rich_html) else {
             return plain(text);
         };
@@ -1488,12 +1538,21 @@ impl Workspace {
             }
             ranges.extend(block.links.iter().map(|(r, _)| r.clone()));
             targets.extend(block.links.iter().map(|(_, place)| Some(*place)));
+            let said: Said = {
+                let rich = Arc::clone(&rich);
+                Rc::new(move |r| rich.said(at, r, revealed))
+            };
+            let over = selectable(at, SharedString::from(block.text.clone()), &styled, said);
             let drawn = if interactive {
                 InteractiveText::new(
                     SharedString::from(format!("rich-{p}-{}-{at}", key.0)),
                     styled,
                 )
                 .on_click(ranges, move |ix, window, cx| {
+                    // The end of a drag that selected text presses nothing.
+                    if text_select::selecting(window, cx) {
+                        return;
+                    }
                     // The click is the link's, and not the row's too.
                     cx.stop_propagation();
                     let action: Box<dyn gpui::Action> = match targets.get(ix) {
@@ -1519,10 +1578,16 @@ impl Workspace {
                 styled.into_any_element()
             };
             let mut line = div()
+                .debug_selector(|| format!("text-{p}-{}-{at}", key.0))
                 .relative()
                 .ml(left)
+                // A summary is pressed as well as selected.
+                .when(block.fold.summary.is_none() || !interactive, |d| {
+                    d.cursor_text()
+                })
                 .children(under)
                 .child(drawn)
+                .child(over)
                 .children(pressed);
             line = match block.kind {
                 BlockKind::Heading => line.font_weight(FontWeight::BOLD),
@@ -1643,6 +1708,9 @@ impl Workspace {
             .pressable(
                 format!("kyubi.panel.timeline.{p}.row.{}.details.{d}", key.0),
                 move |_, window, cx| {
+                    if text_select::selecting(window, cx) {
+                        return;
+                    }
                     // The click is the summary's, and not the row's too.
                     cx.stop_propagation();
                     toggle(window, cx);

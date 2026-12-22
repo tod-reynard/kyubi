@@ -45,6 +45,7 @@ use crate::capture::{self, Capture};
 use crate::features::FeatureState;
 use crate::module_rows;
 use crate::palette::{Listing, Palette};
+use crate::scroll::scrolled;
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::{self, EditorAction, EditorState, Subject};
 use crate::snapshot::{
@@ -106,6 +107,8 @@ mod layouts_tests;
 mod link_opener;
 mod log_view;
 mod members;
+#[cfg(test)]
+mod mouse_tests;
 mod nav_keys;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
@@ -154,6 +157,8 @@ mod source;
 mod space_browser;
 mod space_edit;
 mod status;
+mod text_dialog;
+mod text_select;
 mod thread_rows;
 mod threads;
 mod timeline_list;
@@ -201,6 +206,7 @@ use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
 pub use status::ActionAnswer;
 use status::StatusLine;
+pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use verification::actions as verification_actions;
 
@@ -379,6 +385,9 @@ pub struct Workspace {
     drag: drag::DragUi,
     /// The key that is down (`held_keys.rs`).
     held_keys: std::rc::Rc<std::cell::RefCell<held_keys::HeldKeys>>,
+    /// The messages' text the window's selection takes in
+    /// (`text_select.rs`).
+    picked: text_select::Picked,
     /// The panel and the message the open reaction picker is for
     /// (`row_actions.rs`).
     picking: Option<(u64, RowKey)>,
@@ -412,6 +421,8 @@ pub struct Workspace {
     invites: invites::InvitesUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
+    /// The message texts open for selecting by key (`text_dialog.rs`).
+    text_dialogs: text_dialog::TextDialogs,
     /// The attachment review dialogs of timeline panels
     /// (`attachment_review.rs`).
     review_dialogs: attachment_review::ReviewDialogs,
@@ -534,6 +545,7 @@ impl Workspace {
             closed_browsers: HashMap::new(),
             drag: drag::DragUi::default(),
             held_keys,
+            picked: text_select::Picked::default(),
             picking: None,
             room_picker: None,
             joined: space_edit::JoinedSets::default(),
@@ -548,6 +560,7 @@ impl Workspace {
             reports: reporting::ReportsUi::default(),
             invites: invites::InvitesUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
+            text_dialogs: text_dialog::TextDialogs::default(),
             review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
             adding: add_account::AddForms::default(),
@@ -744,13 +757,11 @@ impl Workspace {
     }
 
     /// The homeservers of the accounts in this window, as they were
-    /// entered, for the automation endpoint's fixture-session check.
+    /// entered, for the automation endpoint's fixture-session check. An
+    /// account removed since the window opened counts too, since the log
+    /// still holds its records.
     pub fn account_homeservers(&self) -> Vec<String> {
-        self.accounts
-            .iter()
-            .filter(|a| !a.removed)
-            .map(|a| a.homeserver.clone())
-            .collect()
+        self.accounts.iter().map(|a| a.homeserver.clone()).collect()
     }
 
     /// The idle signal's inputs: how many operations the UI waits on are in
@@ -1585,6 +1596,7 @@ impl Workspace {
         self.keep_reports(&live);
         self.keep_invites(&live);
         self.keep_poll_dialogs(&live);
+        self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
         self.keep_manager(&live);
         self.keep_add_forms(&live);
@@ -1788,6 +1800,7 @@ impl Workspace {
         all.extend(self.reports.panel_keys());
         all.extend(self.invites.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
+        all.extend(self.text_dialogs.panel_keys());
         all.extend(self.review_dialogs.panel_keys());
         all.extend(self.manager.panel_keys());
         all.extend(self.adding.panel_keys());
@@ -1833,6 +1846,7 @@ impl Workspace {
     fn dialog_open(&self, panel: u64) -> bool {
         self.review_dialogs.dialogs.contains_key(&panel)
             || self.poll_dialogs.dialogs.contains_key(&panel)
+            || self.text_dialogs.is_open(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
     }
@@ -2910,11 +2924,8 @@ impl Workspace {
             none,
             Box::new(add_account::actions::Add),
         ));
-        div()
+        let body = div()
             .id(SharedString::from(format!("manager-{p}")))
-            .size_full()
-            .min_h_0()
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(scaled(12.))
@@ -2923,8 +2934,13 @@ impl Workspace {
             .when(!adding, |d| d.child(add))
             .children(self.render_add_form(p))
             .children(self.render_rename_dialog(p))
-            .children(self.render_removal_dialog(p))
-            .into_any_element()
+            .children(self.render_removal_dialog(p));
+        scrolled(
+            format!("manager-{p}-scroll"),
+            div().size_full().min_h_0(),
+            body,
+        )
+        .into_any_element()
     }
 
     fn render_dock(
@@ -3077,6 +3093,21 @@ impl Render for Workspace {
             }))
             .on_modifiers_changed(cx.listener(|this, _: &gpui::ModifiersChangedEvent, _, _| {
                 this.held_keys.borrow_mut().forget();
+            }))
+            // A text field copies past `crate::clipboard`, so what is
+            // withheld stops here (D156). With no focus an action misses
+            // this element and reaches gpui-base's `Root`, which copies the
+            // window's text selection: text made selectable needs a check
+            // of its own there.
+            .capture_action(cx.listener(|this, _: &gpui_base::input::Copy, _, cx| {
+                if this.copy_withheld("Text", cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &gpui_base::input::Cut, _, cx| {
+                if this.copy_withheld("Text", cx) {
+                    cx.stop_propagation();
+                }
             }))
             .role(Role::Application)
             .aria_label("Kyubi")
@@ -3722,8 +3753,20 @@ impl Render for Workspace {
                     this.scroll_source(source::Scroll::Bottom, w, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &accounts::CopyText, _, cx| {
-                this.copy_text(cx);
+            .on_action(cx.listener(|this, _: &gpui_base::input::Copy, w, cx| {
+                this.copy_selection(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::CopyText, w, cx| {
+                this.copy_text(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::SelectText, w, cx| {
+                this.open_message_text(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &message_text_actions::Copy, w, cx| {
+                this.copy_message_text(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &message_text_actions::Close, w, cx| {
+                this.close_message_text(w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::ShowRowNotes, _, cx| {
                 this.show_row_notes(cx);

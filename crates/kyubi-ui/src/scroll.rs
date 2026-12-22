@@ -1,0 +1,123 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Scroll bars ([D206](../../docs/architecture.md#decision-records)): each
+//! list that scrolls has one down its right edge, which a press and a drag
+//! move. The bar is gpui-base's: it shows as the system shows its own, lies
+//! over the list and takes no room from it, and a list that does not
+//! overflow has none.
+//!
+//! A bar is no hint target and has no action of its own: it does what
+//! scrolling does, and each list's own keys scroll it.
+
+use gpui::{
+    App, Div, ElementId, InteractiveElement, IntoElement, ListState, ParentElement, Pixels,
+    RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
+    px,
+};
+use gpui_component::scroll::{Scrollbar, ScrollbarHandle};
+
+/// The scroll bar of the list `handle` scrolls. It is a child of what holds
+/// the list, which is `relative` and has an ID, since the bar keeps its
+/// state by its place under that ID.
+pub(crate) fn scroll_bar<H: ScrollbarHandle + Clone>(handle: &H) -> Scrollbar {
+    Scrollbar::vertical(handle).id("scroll-bar")
+}
+
+/// The scroll bar of a list whose rows have heights of their own.
+///
+/// Such a list knows only the heights of the rows it has drawn and counts
+/// the rest as nothing (`gpui` 0.3.0, `list.rs`, `ListItem::Unmeasured`), so
+/// its bar would reach no further than those. `about` is what a row not
+/// drawn yet is taken to be tall: the bar spans the whole list, and each
+/// row's own height replaces the guess once it is drawn. Asked before the
+/// list is laid out, since a new row and a new width each forget heights.
+pub(crate) fn list_scroll_bar(list: &ListState, about: Pixels) -> Scrollbar {
+    // None while a height is unknown, and for a list that does not scroll,
+    // which is short.
+    if list.is_scrolled_to_end().is_none() {
+        let _same_list = list.clone().with_uniform_item_height(about);
+    }
+    scroll_bar(list)
+}
+
+/// A column that scrolls, with its scroll bar beside its children and not
+/// among them, where it would scroll away with them.
+#[derive(IntoElement)]
+pub(crate) struct Scrolled {
+    id: ElementId,
+    frame: Div,
+    area: Stateful<Div>,
+    handle: Option<ScrollHandle>,
+    follow: Option<usize>,
+}
+
+/// What a [`Scrolled`] keeps while it is drawn: its own scroll position,
+/// and the child it last brought into view.
+#[derive(Default)]
+struct Kept {
+    handle: ScrollHandle,
+    followed: Option<usize>,
+}
+
+/// `area`, which scrolls, in `frame`, which has the place and the size the
+/// two have together. Without [`Scrolled::track`] the scroll position is
+/// kept under `id` for as long as it is drawn.
+pub(crate) fn scrolled(id: impl Into<SharedString>, frame: Div, area: Stateful<Div>) -> Scrolled {
+    Scrolled {
+        id: ElementId::Name(id.into()),
+        frame,
+        area,
+        handle: None,
+        follow: None,
+    }
+}
+
+impl Scrolled {
+    /// Scrolls by `handle`, which its owner scrolls by key.
+    pub(crate) fn track(mut self, handle: &ScrollHandle) -> Self {
+        self.handle = Some(handle.clone());
+        self
+    }
+
+    /// Brings `area`'s child at `selected` into view when it is another
+    /// than in the last frame, so a selection moved by key is never out of
+    /// sight; a scroll away from it stays.
+    pub(crate) fn follow(mut self, selected: Option<usize>) -> Self {
+        self.follow = selected;
+        self
+    }
+}
+
+impl RenderOnce for Scrolled {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let kept = window.use_keyed_state(self.id.clone(), cx, |_, _| Kept::default());
+        let follow = self.follow;
+        let own = &self.handle;
+        let handle = kept.update(cx, |kept, _| {
+            let handle = own.as_ref().unwrap_or(&kept.handle).clone();
+            if kept.followed != follow {
+                kept.followed = follow;
+                if let Some(at) = follow {
+                    handle.scroll_to_item(at);
+                }
+            }
+            handle
+        });
+        self.frame
+            .id(self.id)
+            .relative()
+            .flex()
+            .flex_col()
+            .child(
+                // As tall as what it holds, up to the frame's height.
+                self.area
+                    .flex_auto()
+                    .min_h(px(0.))
+                    .w_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&handle),
+            )
+            .child(scroll_bar(&handle))
+    }
+}

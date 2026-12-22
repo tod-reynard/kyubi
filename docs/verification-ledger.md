@@ -43065,3 +43065,422 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   read ones do not. `covers` asks it only of a `tighten-only` setting,
   the one merge kind whose steps read the anchor, and there the
   stand-in's own step sets it.
+
+### 2026-12-22, Emoji presentation, Noto and Blobmoji, not verified
+
+- **Component and properties**:
+  [50. Emoji presentation](verification.md#50-emoji-presentation),
+  extended for [D212](architecture.md#decision-records): `EmojiSetting`
+  and `Face` each gain `Noto` and `Blobmoji`, which EP-5 treats as it
+  does `Twemoji` and `OpenMoji`. EP-5 is amended; EP-6 keeps its words
+  and gains cases; EP-1 to EP-4, EP-7 and EP-8 are unchanged. Specified
+  and frozen, then audited (D89); proved in
+  [the entry after this](#2026-12-22-emoji-presentation-noto-and-blobmoji-verified).
+  The component as it stood before is proved
+  ([Emoji presentation, verified](#2026-12-21-emoji-presentation-verified)).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D212 (Claude
+  Code harness); the task is not shown its effort setting. No switch of
+  model; no subagent was started. The audit: Fable 5.2 at `high`, as the
+  verus-auditor, started by the same session.
+
+- **Size**: `git diff --numstat` of `emoji.rs` is 89 lines added and 15
+  removed, and of `fmt.rs` 6 and 2. No new function or lemma. The exec
+  stub is one arm in `face_of` (`System` for both new settings) and one
+  in `same_face` (`false` for both new faces); the rest of the exec code
+  and every proof body stay as they were proved.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally. `cargo verus focus` on the module: 54 verified, 3 errors:
+  `face_of` and `same_face`, whose stubs fail their contracts as
+  intended, and `lemma_start_facts`, a private lemma this change does
+  not touch. The lemma says nothing of faces and is not false. The
+  module at the commit before gives 57 verified, 0 errors; so does a
+  scratch copy of this one with the two stubs filled in, run with the
+  `verus` binary under the default and four other solver seeds. The
+  lemma failed in both runs of the stubbed module and in both scratch
+  runs whose `face_of` or `same_face` was wrong, so its proof passes or
+  fails with what the solver met before it, and it is fragile.
+  `lemma_ep6_flags_in_values` proves its four new cases with the body it
+  had. verusfmt was not available: the layout follows that of the
+  `OpenMoji` lines by hand.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: EP-5: two literal clauses in `emoji_runs`, one
+  a setting (with bundled colour faces drawn, an emoji character under
+  `Noto` is `Noto`, under `Blobmoji` `Blobmoji`), beside the clause that
+  every emoji character is `System` where they are not drawn, which
+  covers the new settings as it stands; and 16 rows in the table
+  `lemma_ep5_faces_in_values`. EP-6: Germany under `Noto` and under
+  `Blobmoji`, each with bundled colour faces drawn and not, in
+  `lemma_ep6_flags_in_values`. The other properties: as in the entries
+  before. `lemma_faces_ep5`, the proof's private copy of EP-5's literal
+  clauses, gains the same two.
+
+- **Mutants**: numbered on from the first entry's 33. Each was run once
+  by the specifier with the `verus` binary on a scratch copy of the
+  module whose stubs were filled in, and Verus rejected all seven; the
+  independent mutation pass (D84) has not run. Misreadings, applied to
+  `spec_face` and `face_of` together: (34) EP-5, `Noto` taken as
+  `System`, the system's face having that name on Linux: the literal
+  clause on `Noto`, the table and the flags lemma; (35) EP-5, `Blobmoji`
+  drawn in `Noto`, whose name its font also carries: the literal clause
+  on `Blobmoji`, the table and the flags lemma; (36) EP-5, no fallback
+  for `Blobmoji`: the literal clause on `System` without bundled colour
+  faces, the table and the flags lemma; (37) EP-6, a flag under
+  `Blobmoji` in `Twemoji` where the platform's face has none: the
+  literal clause on `Blobmoji`, the table and the flags lemma; (38)
+  EP-6, a flag under `System` in `Noto` in place of `Twemoji`: EP-5's
+  clause on `System`, EP-6's literal clause, the table and the flags
+  lemma. Slips, the body alone: (39) `same_face` false for two `Noto`
+  faces, so that runs are not merged: its contract, on which EP-2 rests;
+  (40) `Face::Noto` for `Face::Blobmoji` in `face_of`: its contract.
+
+- **Second check**: partial, as in the entries before. The `TODO.md`
+  item "The emoji presentation's property test" asks for every
+  `EmojiSetting` through a `match` with no wildcard, so it covers the
+  two new settings as written. `kyubi-ui`'s `emoji::tests` name neither
+  yet.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D212 and D133,
+  clause by clause, and against the caller, `kyubi-ui`'s
+  `emoji::overrides_with`, whose `family` gives each new face its font's
+  name. The literal clauses still fix the answer for every setting. The
+  stubs fail: `face_of`'s for both settings where bundled colour faces
+  are drawn, `same_face`'s for two equal new faces. Readings D212 leaves
+  open are in section 50: one platform fact for all four bundled faces,
+  and `Noto` never the platform's own face. Not on the high-stakes list.
+  Not reviewed by a person.
+
+  Audited (D89) the same day by the verus-auditor, Fable 5.2 at `high`,
+  on the frozen commit `c7e82fa3`, before the proof: nothing WRONG or
+  WEAK, one DOUBT. With the two arms filled in, in a scratch copy, it
+  also got 57 verified, 0 errors. The doubt: `unicode-properties` 0.1.3
+  holds Unicode 16.0 data, so the characters new in Emoji 17.0 reach the
+  core with `emoji` false and are drawn as text. The answer of the
+  session that started the audit: the shell supplies `emoji` and
+  `presentation` as true for the characters new in 17.0 and 18.0 from a
+  table of its own, `emoji::NEWER` in `crates/kyubi-ui/src/emoji.rs`.
+  The core takes the two properties as it is given them, so the spec is
+  unchanged; section 50's *What the shell supplies* says so now.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the two arms, the verus-prover's, who should also
+  see whether `lemma_start_facts` holds steadily once they are written;
+  that the bundled fonts have the glyphs, and the rest of section 50's
+  *Not proved*.
+
+- **Notes**: until the arms are written, the built client draws `Noto`
+  and `Blobmoji` as `System`; nothing passes either setting to the core
+  yet, as `kyubi-settings` has no such value.
+
+### 2026-12-22, Emoji presentation, Noto and Blobmoji, verified
+
+- **Component and properties**:
+  [50. Emoji presentation](verification.md#50-emoji-presentation), EP-1
+  to EP-8 with D212's two settings and faces, against the spec frozen in
+  `c7e82fa3` (the entry above). Proved: all, by the two arms the stub
+  left open, in `face_of` (EP-5) and `same_face` (EP-2). Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D212 (Claude Code harness); the task is not shown
+    its effort setting. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: `git diff --numstat` of `emoji.rs` is 16 lines added and 2
+  removed, all exec: an arm for each setting in `face_of`, an arm for
+  each face in `same_face`. No proof line was added or changed.
+
+- **Effort**: one session of under half an hour, in a disposable cloud
+  container, where Verus ran locally. The proof went through at the
+  first run; no run of the filled-in module failed.
+  `cargo verus focus -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --verify-module emoji`:
+  57 verified, 0 errors. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,512 verified, 0 errors, in 4 min 44 s with the build. The API scan:
+  481 files, 0 findings. Clippy on `kyubi-core` with warnings denied:
+  clean. The module alone, with the `verus` binary, takes 8 s.
+
+  `lemma_start_facts`, which fails beside the stubs, is steady once they
+  are written: on a copy of the module with the `verus` binary, it
+  passed in the whole module under the default and eight other solver
+  seeds (`smt.random_seed` and `sat.random_seed` 1, 2, 3, 7, 11, 42, 99,
+  1234), alone (`--verify-function`) under the default and seven of
+  them, and in a solver process of its own
+  (`#[verifier::spinoff_prover]`, in the copy only). It uses 89,708
+  rlimit units, where the module's largest function uses 3.7 million. On
+  the stubbed module `--expand-errors` proves each part of its
+  postcondition and reports the whole as failed, so there the failure
+  comes with the errors before it. It was left as it is.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: partial, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit and its one doubt are in the entry above.
+  The prover changed no specification function, `requires`, `ensures` or
+  public signature, and noticed no slip or misreading that the spec lets
+  through.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's part,
+  `emoji::NEWER` included, and the rest of section 50's *Not proved*.
+
+- **Notes**: verusfmt was not available in the container; the new arms
+  follow the layout of the `OpenMoji` arms by hand, and CI checks it.
+
+### 2026-12-22, Copied text, not verified
+
+- **Component and properties**:
+  [86. Copied text](verification.md#86-copied-text), a new component,
+  PC-1 to PC-9, in a new module, `kyubi-core::copied` (`copied_pieces`
+  and `Piece`), from [D207](architecture.md#decision-records).
+  Attempted: all nine, specified and frozen with a stub body. Not
+  audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D207 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. Prover: not yet.
+
+- **Size**: `copied.rs`, 428 lines: one struct, nine closed
+  specification functions (three of them for the examples), six lemmas
+  with empty bodies and one exec function, a stub that gives no piece. A
+  `Debug` impl in `fmt.rs`.
+
+- **Effort**: one session. One Verus run on the frozen text,
+  `check-verus.yml` run 51018680929, the whole crate with
+  `--no-cheating`: 5,316 verified, 7 errors, each a postcondition of the
+  stub or of one of the six empty lemmas, none of names, types or
+  triggers. Clippy on the workspaces changed was clean (`check.yml` run
+  51018680928); that run's format check refused the layout of three
+  places in `copied.rs`, which the next commit corrects by layout and by
+  moving two comments, with no clause changed.
+
+- **Exec bugs a failed proof exposed**: none. The body is not written.
+
+- **Second statements**: the contract starts with `spec_copied`. PC-1,
+  PC-2, PC-3, PC-5 and PC-7: literal clauses of `copied_pieces`. PC-4:
+  `lemma_pc4_one_piece_for_each_mask`. PC-6: a literal clause and
+  `lemma_pc6_pieces_end_on_boundaries`. PC-8:
+  `lemma_pc8_how_masks_are_listed_is_no_matter`. PC-9: the signature and
+  `lemma_pc9_the_answer_is_the_only_one`. For PC-1 to PC-5, PC-7 and
+  PC-8 also `lemma_pc_spoilers_in_values` and
+  `lemma_pc_other_masks_in_values`, 24 stretches written out.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  ran none. Each misreading's answers were compared outside Verus, in
+  Python, with the clauses, PC-4's lemma and the examples, and the
+  statements named are among those that refused it. Misreadings, applied
+  to the body and to `spec_masked`, `spec_mask_starts`, `spec_cut` or
+  `spec_copied` together:
+  - (1) PC-2, the offset a mask ends before is hidden too: PC-2's
+    clause;
+  - (2) PC-1, the offset a mask starts at is not hidden: PC-1's clause;
+  - (3) PC-1, a spoiler is masked only when the stretch takes in all of
+    it: PC-1's clause and the examples 4 to 7, 0 to 5 and 5 to 10;
+  - (4) PC-1, a spoiler is masked only when its start is taken in:
+    PC-1's clause and the example 5 to 10;
+  - (5) PC-1, only the first mask read: PC-1's clause;
+  - (6) PC-1, of overlapping masks the one that started last decides:
+    PC-1's clause and the examples of overlapping masks;
+  - (7) PC-4, touching masks give one piece: PC-4's lemma, PC-5's clause
+    on a mask's start and the example of two that touch;
+  - (8) PC-5, a cut where a mask ends inside another: PC-5's clause on a
+    masked piece after a masked one;
+  - (9) PC-5, a mask that hides nothing cuts the one around it: the same
+    clause, PC-6's and the example 0 to 9 all masked;
+  - (10) PC-2, a mask that ends before it starts hides what lies
+    between: PC-2's and PC-7's clauses;
+  - (11) PC-3, a masked piece gives the whole spoiler's offsets: PC-3's
+    clause on each offset;
+  - (12) PC-7, a stretch that ends before it starts is turned round:
+    PC-7's clause and the example 9 to 2;
+  - (13) PC-7, an empty stretch inside a spoiler gives a masked piece:
+    PC-7's clause;
+  - (14) PC-3, the masked parts are left out of the answer: PC-3's
+    clause.
+
+  Slips, the body alone:
+  - (15) the shell's loop as it was, cut to the stretch, which takes the
+    masks as rising and apart: refused for masks out of order, by PC-1's
+    clause;
+  - (16) the text after the last mask dropped: PC-3's clause;
+  - (17) a mask that starts before `from` skipped: PC-1's clause;
+  - (18) an empty text piece pushed before a mask at `from`: PC-3's
+    clause that a piece holds something;
+  - (19) `masked` the wrong way round: PC-1's and PC-2's clauses.
+
+- **Second check**: the row "Copied text" of
+  *Property tests in the shell*: not built. A `TODO.md` item, "The
+  copied text's property test", for neither Verus role. One unit test in
+  `rich_rows.rs` covers one whole block, which is partial.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed. `vstd`
+  specifies `Range`.
+
+- **Spec review**: checked by the specifier against D207 and the brief
+  of the session that wrote it. The properties were written before the
+  shell's code was read; one difference was found, that `push_text`
+  joins spoilers that touch, where the brief said two may touch (section
+  86, *What the shell supplies*). A transcription of the specification
+  in Python, not kept, was compared with an answer painted offset by
+  offset, for all 47,988 inputs with offsets below six and up to two
+  masks: `spec_copied`, the literal clauses and PC-4's lemma hold of
+  every answer. For 2,628 of them every way to cut and mark the stretch
+  was tried: `spec_copied` allows one answer, and so do the literal
+  clauses without it. The 24 examples hold. The callers are
+  `masked_text` and `Prepared::said` in `kyubi-ui`'s
+  `workspace/rich_rows.rs`, planned for the same change and not written.
+  On the high-stakes list since this entry; the owner has not read the
+  top-level statements. The verus-auditor (D89), a fresh subagent
+  session that had not written the spec, audited the frozen commit the
+  same day: no WRONG, two WEAK and one DOUBT, all answered in section 86
+  without a change to a clause. The properties were frozen with the
+  prefix `CP-` and renamed `PC-` before the proof, since the unlanded
+  command palette, component 65, has that prefix.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and the lemmas, the verus-prover's; what
+  the shell does with the pieces (section 86, *Not proved*).
+
+- **Notes**: until the proof lands the stub gives no piece, so a caller
+  copies nothing. Section 86's *Cost* asks the body for one pass over
+  masks as the shell has them.
+
+### 2026-12-22, Copied text, verified
+
+- **Component and properties**:
+  [86. Copied text](verification.md#86-copied-text), PC-1 to PC-9, in
+  `kyubi-core::copied`, against the spec frozen in `54c9a4bc`. Proved:
+  all nine, the whole contract of `copied_pieces` and its six lemmas.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry "Copied text, not verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D207 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model, no escalation to
+    the specifier.
+
+- **Size**: `copied.rs` grows from 428 to 1,298 lines; the diff removes
+  only the stub's two lines. Counted by a script (not committed) over
+  the formatted file, as non-blank, non-comment lines: 92 exec (15
+  before), 99 specification (63 before), 782 proof functions (178
+  before) and 112 contracts, invariants and proof blocks of exec
+  functions (48 before). Ratio of the rest to exec about 10.8 to 1. New:
+  four private exec functions, five private specification functions and
+  23 private lemmas, seven of them only for the stretches written out.
+
+- **Effort**: one session of about an hour and a quarter, most of it
+  waiting for CI. Failed runs, all for the resource limit and none for a
+  wrong statement:
+  - `check-verus.yml` run 51024793356, the first: 5,348 verified, 1
+    error. `copied_pieces` held the proofs of all its literal clauses in
+    its own body.
+  - Run 51026411371, with those proofs in five lemmas: 5,352 verified, 2
+    errors, `copied_pieces` again and `lemma_pc_spoilers_in_values`,
+    which had gone through in the run before.
+  - Runs 51027535444 and, on the module alone, 51027531523: 1 error,
+    `copied_pieces`. The lemmas of values had been given
+    `hide(spec_copied)`.
+  - `on-ci.yml` run 51027899941 then tried eight variants of
+    `copied_pieces` and gave the cause: 264 million rlimit units with
+    `spec_copied` unfolded beside the literal clauses, 0.2 million with
+    it hidden.
+
+  Run 51028776654, commit `e2e264a6`: the first whole pass, 5,356
+  verified, 0 errors. Three rounds of trimming on the module alone, one
+  hint at a time (`on-ci.yml` runs 51028773595, 51032658908 and
+  51035097152), took out some 60 assertions, choices and lemma calls,
+  the branches they left empty, and three lemmas nothing called any
+  more. The gate on the final text, `check-verus.yml` run 51036789650 on
+  commit `c75006ad`: `just verus kyubi-core`
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+  5,353 verified, 0 errors, and `just erase kyubi-core` clean; the
+  `check.yml` run of the same commit had the API scan, `verusfmt` and
+  clippy clean. The module takes about 16 million rlimit units, the
+  heaviest function 3.6 million of its 30.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: a `TODO.md` item, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `Vec::insert`, a `Range` built
+  with `..` and `hide` in an exec function verified as written.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires` or `ensures`, found no statement
+  false, and noticed no slip or misreading that the spec lets through.
+  The owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part is in
+  section 86's *Not proved*.
+
+- **Notes**: `rising_masks` lists the masks that hide something by their
+  starts, and PC-8's lemma carries the answer back to the masks as
+  given, so the lemma that states the property is also what lets the
+  body sort. The pass, `pieces_over`, keeps how far the masks read so
+  far hide (`reach`); its invariant is `spec_copied` itself for the
+  stretch up to the last start, with `spec_walked` for what is known of
+  the masks. A list that is not rising takes a number of steps that
+  grows with the square of its length, which no list of the shell's is.
