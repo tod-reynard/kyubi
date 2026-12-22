@@ -257,6 +257,10 @@ fn failure_text(failure: AddFailure) -> &'static str {
             "No Matrix homeserver was found there. If its address differs from the name in the \
              username, enter it as the homeserver address."
         }
+        AddFailure::NotThrough => {
+            "No Matrix homeserver answered through the address this account connects through. \
+             Check that your proxy or Tor runs there, then the server's name."
+        }
         AddFailure::NoSlidingSync => {
             "That homeserver does not support simplified sliding sync, which is needed to read \
              rooms."
@@ -284,6 +288,10 @@ fn failure_text(failure: AddFailure) -> &'static str {
              not name Kyubi."
         }
         AddFailure::BrowserRefused => "The server's page did not let you in.",
+        AddFailure::AnswerRefused => {
+            "The homeserver no longer takes this answer from the browser: it was used already, or \
+             is too old. Log in with the browser again."
+        }
         AddFailure::Closed => "The homeserver has closed or locked this user's account.",
         AddFailure::Login => "The homeserver did not complete the login. Try again later.",
         AddFailure::NoAnswer => "No answer to the login came back.",
@@ -341,7 +349,10 @@ pub(super) struct Sending {
     target: Target,
     /// Whether the user has stopped it: its outcome is still awaited.
     pub(super) stopping: bool,
-    /// The page to log in on, once the server gave one.
+    /// Whether the account stays now, so that nothing stops it any more.
+    pub(super) kept: bool,
+    /// The page to log in on, once the server gave one and until the
+    /// browser's answer is there.
     pub(super) page: Option<LoginPage>,
 }
 
@@ -1025,6 +1036,7 @@ impl Workspace {
                 control: Some(control),
                 target,
                 stopping: false,
+                kept: false,
                 page: None,
             });
         }
@@ -1037,6 +1049,9 @@ impl Workspace {
             return;
         };
         if let Some(sending) = &mut form.sending {
+            if sending.kept {
+                return;
+            }
             sending.stopping = true;
             if let Some(control) = &sending.control {
                 control.stop();
@@ -1260,6 +1275,16 @@ impl Workspace {
                     page.not_an_answer = true;
                 }
             }
+            AddNews::Answered => {
+                sending.page = None;
+                if in_form {
+                    self.focus_add_field(asked.panel, window, cx);
+                }
+            }
+            AddNews::Kept => {
+                sending.kept = true;
+                sending.stopping = false;
+            }
         }
         self.data_revision += 1;
         cx.notify();
@@ -1415,7 +1440,7 @@ impl Workspace {
 
     /// `tor::Restart`.
     pub(super) fn restart_tor(&mut self, cx: &mut Context<'_, Self>) {
-        self.status = Some(if self.tor_runs(cx) {
+        self.status = Some(if self.tor_gave_up(cx) {
             if let Some(tor) = cx
                 .try_global::<AccountsGlobal>()
                 .and_then(|accounts| accounts.0.tor())
@@ -1429,10 +1454,10 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Whether kyubi's own Tor runs, or has given up while an account needs
-    /// it.
-    pub(super) fn tor_runs(&self, cx: &gpui::App) -> bool {
-        self.tor_status(cx).is_some()
+    /// Whether kyubi's own Tor has given up while an account needs it. Until
+    /// then it starts again by itself (RS-5), and a restart does nothing.
+    pub(super) fn tor_gave_up(&self, cx: &gpui::App) -> bool {
+        matches!(self.tor_status(cx), Some(TorStatus::GaveUp { .. }))
     }
 
     /// How kyubi's own Tor is doing.
@@ -1464,6 +1489,7 @@ impl Workspace {
             control: None,
             target: form.target(policy, cx).ok()?,
             stopping: false,
+            kept: false,
             page: None,
         });
         Some(FormRef { panel, id: form.id })

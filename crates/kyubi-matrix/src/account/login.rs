@@ -20,6 +20,7 @@
 //! typed user ID holds never reaches a log line or an error's text.
 
 use std::fmt;
+use std::time::Duration;
 
 use kyubi_core::egress::Stage;
 use matrix_sdk::authentication::oauth::error::{
@@ -43,6 +44,7 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::store::RoomLoadSettings;
 use matrix_sdk::utils::UrlOrQuery;
 use matrix_sdk::{AuthSession, Client};
+use tokio::time::timeout;
 
 use super::{BuildError, ClientSpec, LoginError, TellHost, Versions, build_client_telling};
 use crate::log_events;
@@ -97,6 +99,10 @@ pub(super) async fn password(
     .await
 }
 
+/// How long the questions before a login page may take: a server that
+/// answers with a fault of its own is asked again for minutes otherwise.
+const PAGE_LIMIT: Duration = Duration::from_secs(60);
+
 /// The one login request of an add. No `initial_device_display_name` goes
 /// with it (D23).
 async fn send(client: &Client, info: LoginInfo) -> Result<(), LoginError> {
@@ -118,16 +124,22 @@ async fn send(client: &Client, info: LoginInfo) -> Result<(), LoginError> {
 /// it answers with that status. `None` for no answer and for any other.
 #[must_use]
 pub fn refusal_status(error: &LoginError) -> Option<u16> {
-    let LoginError::Rejected(error) = error else {
-        return None;
-    };
+    match error {
+        LoginError::Rejected(error) | LoginError::GrantRejected(error) => refused_with(error),
+        _ => None,
+    }
+}
+
+/// The status `error` says that the server refused with, as
+/// [`refusal_status`] gives it.
+pub(super) fn refused_with(error: &matrix_sdk::Error) -> Option<u16> {
     if let Some(answer) = error.as_client_api_error() {
         return answer
             .error_kind()
             .is_some()
             .then(|| answer.status_code.as_u16());
     }
-    match &**error {
+    match error {
         matrix_sdk::Error::OAuth(oauth) => match &**oauth {
             OAuthError::AuthorizationCode(OAuthAuthorizationCodeError::RequestToken(
                 RequestTokenError::ServerResponse(answer),
@@ -162,6 +174,13 @@ pub struct Offered {
 ///
 /// [`LoginError::Offers`] when the server did not say.
 pub(super) async fn offered(client: &Client) -> Result<Offered, LoginError> {
+    timeout(PAGE_LIMIT, ask_offered(client))
+        .await
+        .map_err(|_late| LoginError::Offers)?
+}
+
+/// [`offered`], for as long as it takes.
+async fn ask_offered(client: &Client) -> Result<Offered, LoginError> {
     let sso = match client.matrix_auth().get_login_types().await {
         Ok(types) => types.flows.iter().any(|f| matches!(f, LoginType::Sso(_))),
         // A server that leaves every login to OAuth may not have the
@@ -228,25 +247,34 @@ pub(super) async fn browser_page(
         }
         BrowserKind::OAuth => {
             let oauth = client.oauth();
-            let server = oauth
-                .cached_server_metadata()
-                .await
-                .map_err(|_unnamed| LoginError::Page)?;
-            for endpoint in [
-                Some(&server.token_endpoint),
-                Some(&server.revocation_endpoint),
-                server.registration_endpoint.as_ref(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                admit(endpoint).map_err(LoginError::Build)?;
-            }
-            let ready = oauth
-                .login(redirect.clone(), None, Some(registration()?), None)
-                .build()
-                .await
-                .map_err(|_unnamed| LoginError::Page)?;
+            let judge = async || {
+                let server = oauth
+                    .cached_server_metadata()
+                    .await
+                    .map_err(|_unnamed| LoginError::Page)?;
+                [
+                    Some(&server.token_endpoint),
+                    Some(&server.revocation_endpoint),
+                    server.registration_endpoint.as_ref(),
+                ]
+                .into_iter()
+                .flatten()
+                .try_for_each(admit)
+                .map_err(LoginError::Build)
+            };
+            judge().await?;
+            let ready = timeout(
+                PAGE_LIMIT,
+                oauth
+                    .login(redirect.clone(), None, Some(registration()?), None)
+                    .build(),
+            )
+            .await
+            .map_err(|_late| LoginError::Page)?
+            .map_err(|_unnamed| LoginError::Page)?;
+            // The SDK reads the endpoints again for the page, and the login
+            // goes to what it read then.
+            judge().await?;
             Ok(BrowserLogin {
                 page: ready.url,
                 state: Some(ready.state),
@@ -336,21 +364,47 @@ impl BrowserLogin {
     ///
     /// # Errors
     ///
-    /// As [`password`].
-    pub(super) async fn finish(self, client: &Client, grant: Grant) -> Result<(), LoginError> {
-        match grant {
-            Grant::Token(token) => send(client, LoginInfo::Token(TokenInfo::new(token))).await,
-            Grant::Code(query) => match client.oauth().finish_login(UrlOrQuery::Query(query)).await
-            {
-                Ok(()) => Ok(()),
-                // The tokens are set as soon as the server gave them; what
-                // follows is reading whose they are.
-                Err(e) if client.session_tokens().is_some() => Err(LoginError::Accepted(Box::new(
-                    LoginError::Restore(Box::new(e)),
-                ))),
-                Err(e) => Err(LoginError::Rejected(Box::new(e))),
-            },
+    /// [`LoginError::GrantRejected`] when the server refused it, and
+    /// [`LoginError::TimedOut`] when it had not answered after `limit`;
+    /// else as [`password`].
+    pub(super) async fn finish(
+        self,
+        client: &Client,
+        grant: Grant,
+        limit: Duration,
+    ) -> Result<(), LoginError> {
+        let sent = async {
+            match grant {
+                Grant::Token(token) => send(client, LoginInfo::Token(TokenInfo::new(token)))
+                    .await
+                    .map_err(|e| match e {
+                        LoginError::Rejected(e) => LoginError::GrantRejected(e),
+                        e => e,
+                    }),
+                Grant::Code(query) => finish_oauth(client, query).await,
+            }
+        };
+        match timeout(limit, sent).await {
+            Ok(answer) => answer,
+            // As below: the server may have given the tokens already.
+            Err(_late) if client.session_tokens().is_some() => {
+                Err(LoginError::Accepted(Box::new(LoginError::TimedOut)))
+            }
+            Err(_late) => Err(LoginError::TimedOut),
         }
+    }
+}
+
+/// Hands the authorization server its code and takes the session.
+async fn finish_oauth(client: &Client, query: String) -> Result<(), LoginError> {
+    match client.oauth().finish_login(UrlOrQuery::Query(query)).await {
+        Ok(()) => Ok(()),
+        // The tokens are set as soon as the server gave them; what
+        // follows is reading whose they are.
+        Err(e) if client.session_tokens().is_some() => Err(LoginError::Accepted(Box::new(
+            LoginError::Restore(Box::new(e)),
+        ))),
+        Err(e) => Err(LoginError::GrantRejected(Box::new(e))),
     }
 }
 

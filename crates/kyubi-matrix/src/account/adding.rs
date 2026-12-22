@@ -21,7 +21,7 @@
 //! or as the address the user pastes: from another browser on another
 //! machine, or from Tor Browser, which refuses loopback addresses.
 
-use std::future::{Future, IntoFuture};
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,14 +29,11 @@ use kyubi_core::add_account::{
     BrowserMethod, Left, PageStep, Reached, browser_method, left_behind, login_page, may_drop,
     same_user, undo,
 };
-use kyubi_core::egress::Stage;
-use kyubi_net::SocksSlots;
+use kyubi_core::egress::{NetworkPolicy as PolicyKind, Stage};
+use kyubi_net::{LoopbackListener, SocksSlots};
 use matrix_sdk::reqwest::Url;
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::api::error::ErrorKind;
-use matrix_sdk::utils::local_server::{
-    LocalServerBuilder, LocalServerIpAddress, LocalServerRedirectHandle, LocalServerResponse,
-};
 use matrix_sdk::{Client, ClientBuildError};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -163,6 +160,9 @@ pub enum AddError {
     /// typed.
     #[error("the server logged in another user than the one typed")]
     OtherUser,
+    /// No homeserver answered through the user's proxy or own Tor.
+    #[error("no homeserver answered through the address the account connects through")]
+    NotThrough,
     /// The server offers no login through the browser.
     #[error("the server offers no login through the browser")]
     NoBrowserLogin,
@@ -210,6 +210,9 @@ pub enum AddFailure {
     TorDown,
     /// No Matrix homeserver answered at that address.
     NoServer,
+    /// None answered through the user's proxy or own Tor, either of which
+    /// may be what does not work.
+    NotThrough,
     /// The server offers no simplified sliding sync (D13).
     NoSlidingSync,
     /// `network.require_tor` is on (NP-4).
@@ -227,6 +230,9 @@ pub enum AddFailure {
     NeedsOAuth,
     /// The server's page did not let the user in.
     BrowserRefused,
+    /// The server refused what the browser brought back: it was used
+    /// already, or is too old.
+    AnswerRefused,
     /// The server closed or locked the user's account.
     Closed,
     /// The server answered that it did not complete the login, for another
@@ -255,6 +261,7 @@ impl AddFailure {
             Self::NotAllowed => "not_allowed",
             Self::TorDown => "tor_down",
             Self::NoServer => "no_server",
+            Self::NotThrough => "not_through",
             Self::NoSlidingSync => "no_sliding_sync",
             Self::TorRequired => "tor_required",
             Self::Credentials => "credentials",
@@ -263,6 +270,7 @@ impl AddFailure {
             Self::NoBrowserLogin => "no_browser_login",
             Self::NeedsOAuth => "needs_oauth",
             Self::BrowserRefused => "browser_refused",
+            Self::AnswerRefused => "answer_refused",
             Self::Closed => "closed",
             Self::Login => "login",
             Self::NoAnswer => "no_answer",
@@ -331,6 +339,22 @@ impl AddError {
                         )
                     })
             }
+            Self::Login(LoginError::GrantRejected(error)) => {
+                match error.as_client_api_error() {
+                    Some(answer) => match AddFailure::from_code(
+                        answer.error_kind(),
+                        answer.status_code.is_server_error(),
+                    ) {
+                        AddFailure::Credentials => AddFailure::AnswerRefused,
+                        // The server took this kind of login a moment ago.
+                        AddFailure::NoPasswordLogin => AddFailure::Login,
+                        failure => failure,
+                    },
+                    // An OAuth server's refusal is no Matrix error.
+                    None if login::refused_with(error).is_some() => AddFailure::AnswerRefused,
+                    None => AddFailure::NoAnswer,
+                }
+            }
             Self::Login(LoginError::Offers | LoginError::Page) => AddFailure::Login,
             Self::Login(LoginError::OtherUser { .. }) | Self::OtherUser => AddFailure::OtherUser,
             Self::Login(
@@ -338,12 +362,13 @@ impl AddError {
             )
             | Self::Session(_)
             | Self::Registry(_) => AddFailure::NotKept,
+            Self::NotThrough => AddFailure::NotThrough,
             Self::NoBrowserLogin => AddFailure::NoBrowserLogin,
             Self::NeedsOAuth => AddFailure::NeedsOAuth,
             Self::BrowserRefused => AddFailure::BrowserRefused,
             Self::Stopped => AddFailure::Stopped,
             // A dropped task may have been past the login or not.
-            Self::Dropped => AddFailure::NoAnswer,
+            Self::Dropped | Self::Login(LoginError::TimedOut) => AddFailure::NoAnswer,
             Self::Key(_) | Self::Seed | Self::Listen(_) => AddFailure::Local,
         }
     }
@@ -352,8 +377,10 @@ impl AddError {
     fn step(&self) -> &'static str {
         match self {
             Self::Key(_) => "key",
-            Self::Login(LoginError::Build(_)) => "client",
-            Self::Login(LoginError::Rejected(_)) => "login",
+            Self::Login(LoginError::Build(_)) | Self::NotThrough => "client",
+            Self::Login(
+                LoginError::Rejected(_) | LoginError::GrantRejected(_) | LoginError::TimedOut,
+            ) => "login",
             Self::Login(LoginError::OtherUser { .. }) | Self::OtherUser => "user",
             Self::Login(LoginError::Offers) | Self::NoBrowserLogin | Self::NeedsOAuth => "offers",
             Self::Login(LoginError::Page) | Self::BrowserRefused | Self::Listen(_) => "browser",
@@ -430,6 +457,11 @@ pub enum AddNews {
     /// The text given to [`AddControl::answer`] is no answer to this login;
     /// the add goes on waiting.
     NotAnAnswer,
+    /// The browser's answer is there, and the add goes on without the page.
+    Answered,
+    /// The account stays from here on, and a stop does nothing any more
+    /// (AA-2).
+    Kept,
 }
 
 impl std::fmt::Debug for AddNews {
@@ -437,6 +469,8 @@ impl std::fmt::Debug for AddNews {
         f.write_str(match self {
             Self::Page { .. } => "Page(..)",
             Self::NotAnAnswer => "NotAnAnswer",
+            Self::Answered => "Answered",
+            Self::Kept => "Kept",
         })
     }
 }
@@ -601,7 +635,7 @@ async fn add(
         with_form: matches!(login.how, LoginBy::Browser { .. }),
     };
     match Box::pin(adding.run(login, stop, answers, news)).await {
-        Ok(kept) => Ok(kept.start(adding).await),
+        Ok(kept) => Ok(kept.start(adding)),
         Err(error) => Err(AddFailed {
             error,
             left: adding.undo().await,
@@ -707,7 +741,8 @@ impl Adding {
                     login::onboard(&spec, &tell).await
                 }),
             )
-            .await?;
+            .await
+            .map_err(|error| self.on_the_way(error, network.kind()))?;
         self.client = Some(client.clone());
 
         // The one login request.
@@ -723,7 +758,7 @@ impl Adding {
                     .browser(&client, &spec, oauth, &mut stop, answers, &news, &tell)
                     .await?;
                 self.reached = Reached::Sent;
-                let answer = grant.0.finish(&client, grant.1).await;
+                let answer = grant.0.finish(&client, grant.1, shared.answer_limit).await;
                 self.answered(answer)?;
                 None
             }
@@ -756,6 +791,7 @@ impl Adding {
 
         // From here on the account stays.
         self.reached = Reached::Published;
+        let _told = news.send(AddNews::Kept);
         let stored = client.session_tokens();
         login::publish(&client, password.as_deref()).await;
         // Its tokens may have been refreshed since they were stored.
@@ -778,6 +814,22 @@ impl Adding {
             network,
             key,
         })
+    }
+
+    /// What a server that was not reached comes to under `policy`: the
+    /// error looks the same whether the server or what stands before it did
+    /// not answer.
+    fn on_the_way(&self, error: AddError, policy: PolicyKind) -> AddError {
+        if error.failure() != AddFailure::NoServer {
+            return error;
+        }
+        match (policy, &self.tor) {
+            (PolicyKind::Tor, Some(tor)) if tor.lease().access().is_none() => {
+                BuildError::Tor(None).into()
+            }
+            (PolicyKind::TorExternal | PolicyKind::Proxy, _) => AddError::NotThrough,
+            _ => error,
+        }
     }
 
     /// Takes in how the login request ended.
@@ -817,18 +869,17 @@ impl Adding {
     ) -> Result<(BrowserLogin, login::Grant), AddError> {
         let offered = stop.over(self.reached, login::offered(client)).await?;
         let kind = browser_kind(offered, oauth)?;
-        let (redirect, listener) = stop
+        let mut listener = stop
             .over(self.reached, async {
-                listen(None).await.map_err(AddError::Listen)
+                LoopbackListener::bind().await.map_err(AddError::Listen)
             })
             .await?;
-        let port = redirect.port();
-        let redirect = match kind {
-            BrowserKind::Sso => redirect,
-            BrowserKind::OAuth => redirect
-                .join("callback")
-                .map_err(|_never| LoginError::Page)?,
+        let path = match kind {
+            BrowserKind::Sso => "",
+            BrowserKind::OAuth => "callback",
         };
+        let redirect = Url::parse(&format!("http://127.0.0.1:{}/{path}", listener.port()))
+            .map_err(|_never| LoginError::Page)?;
         let admit = |endpoint: &Url| {
             let parts = url_parts(endpoint.as_str(), "homeserver")?;
             tell(&parts.host);
@@ -853,13 +904,9 @@ impl Adding {
             step,
         });
         let waiting = async {
-            let mut heard = Heard {
-                listener: Some(listener.into_future()),
-                port,
-            };
             loop {
                 let answer = tokio::select! {
-                    query = heard.next() => page.read(&query),
+                    query = listener.next_query() => page.read(&query),
                     Some(text) = answers.recv() => {
                         let read = page.read(&text);
                         if read.is_none() {
@@ -876,6 +923,7 @@ impl Adding {
             }
         };
         let grant = stop.over(self.reached, waiting).await?;
+        let _told = news.send(AddNews::Answered);
         Ok((page, grant))
     }
 
@@ -923,8 +971,9 @@ impl Adding {
 
 impl Kept {
     /// Starts the account. Whatever fails from here on is the account's
-    /// state, as at any later start.
-    async fn start(self, mut adding: Adding) -> Started {
+    /// state, as at any later start, and so is a wait for Tor: the start
+    /// runs on by itself, and the window has the account at once.
+    fn start(self, mut adding: Adding) -> Started {
         // The onboarding client goes before the account's own opens the
         // same stores.
         drop(adding.client.take());
@@ -933,24 +982,21 @@ impl Kept {
         }
         let (handle, pending, events) = prepare(adding.acct);
         let state = StateCell::starting(pending.events());
-        Box::pin(launch(
-            &adding.shared,
-            adding.settings,
-            Launch {
-                acct: adding.acct,
-                homeserver: self.homeserver.clone(),
-                network: self.network.clone(),
-                profile: self.profile.clone(),
-                key: self.key,
-                slots: self.slots,
-                tor: adding.tor.take(),
-                session: self.session,
-                pending,
-                state,
-                facts_timer: self.facts_timer,
-            },
-        ))
-        .await;
+        let start = Launch {
+            acct: adding.acct,
+            homeserver: self.homeserver.clone(),
+            network: self.network.clone(),
+            profile: self.profile.clone(),
+            key: self.key,
+            slots: self.slots,
+            tor: adding.tor.take(),
+            session: self.session,
+            pending,
+            state,
+            facts_timer: self.facts_timer,
+        };
+        let (shared, settings) = (adding.shared, adding.settings);
+        tokio::spawn(async move { Box::pin(launch(&shared, settings, start)).await });
         Started {
             acct: adding.acct,
             user_id: Some(self.user_id),
@@ -974,57 +1020,11 @@ fn browser_kind(offered: Offered, agreed: bool) -> Result<BrowserKind, AddError>
     }
 }
 
-/// Listens on the IPv4 loopback address, on `port` or on any: the address
-/// the server's page sends the browser back to, and what comes there. The
-/// port range and the plain-text answer are the SDK's own; the answer
-/// names no program.
-async fn listen(port: Option<u16>) -> Result<(Url, LocalServerRedirectHandle), std::io::Error> {
-    let server = LocalServerBuilder::new()
-        .ip_address(LocalServerIpAddress::Localhostv4)
-        .response(LocalServerResponse::PlainText(
-            "You can close this page.".to_owned(),
-        ));
-    match port {
-        Some(port) => server
-            .port_range(port..port.saturating_add(1))
-            .bind_tries(0),
-        None => server,
-    }
-    .spawn()
-    .await
-}
-
-/// How long a listener that has heard something waits before it listens on
-/// its port again.
-const LISTEN_AGAIN: Duration = Duration::from_millis(100);
-
-/// What comes to the listener, one query at a time.
-struct Heard {
-    /// The SDK's listener, until it has heard its one request.
-    listener: Option<<LocalServerRedirectHandle as IntoFuture>::IntoFuture>,
-    port: Option<u16>,
-}
-
-impl Heard {
-    /// The next query. The SDK's listener hears one request, and any
-    /// program on this machine may send it, so it is put up again until the
-    /// login has its answer. A call may be dropped at any await.
-    async fn next(&mut self) -> String {
-        loop {
-            if let Some(listener) = &mut self.listener {
-                let query = listener.await;
-                self.listener = None;
-                if let Some(query) = query {
-                    return query.0;
-                }
-            }
-            tokio::time::sleep(LISTEN_AGAIN).await;
-            if let Ok((_same, listener)) = listen(self.port).await {
-                self.listener = Some(listener.into_future());
-            }
-        }
-    }
-}
+/// How long the server may take over an answer that logs in. An OAuth
+/// server is asked without the SDK's own limits, and an add that waits for
+/// this answer cannot be dropped (AA-1). Longer than a password login's
+/// request may take.
+pub(super) const ANSWER_LIMIT: Duration = Duration::from_secs(60);
 
 #[cfg(test)]
 mod tests {

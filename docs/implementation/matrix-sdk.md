@@ -313,11 +313,19 @@ the routes. What an implementer must carry:
   `/login` up to three times and report the last answer, so a refusal
   does not say that no device was made. `account/login.rs` sends
   `/login` itself, once, and hands the answer to `restore_session`.
-- **The way back from a browser (2026-12-22).** `LocalServerBuilder`
-  (feature `local-server`, which `sso-login` turns on) hears one request
-  and then ends, and any local program may send it. `adding.rs` puts it
-  up again until the login has its own answer. The answer it shows in
-  the browser is a plain sentence that names no program.
+- **The way back from a browser (2026-12-22, read in 0.20.1).** Don't
+  use `utils::local_server`: it ends with the first request it hears,
+  which any local user can send, and frees its port for them to take.
+  `kyubi_net::LoopbackListener` keeps the port, takes it from the same
+  range, and answers with a sentence that names no program.
+- **OAuth requests have no time limit (2026-12-22, read in 0.20.1).**
+  `oauth()` sends registration, tokens, refresh and revocation through
+  the bare reqwest client, without `RequestConfig`. Put a timeout around
+  every call: `login.rs`'s `PAGE_LIMIT`, `adding.rs`'s `ANSWER_LIMIT`
+  and the actor's `SIGN_OUT_LIMIT` are those. `finish_login` also asks
+  `whoami` after the tokens are set, and retries it for minutes. And
+  `login(..).build()` fetches the server's metadata again after
+  `cached_server_metadata()`, so judge it after the build as well.
 - **Persist.** On login and on every `SessionChange::TokensRefreshed`,
   write `Client::session()` to the keyring under the `acct-id` (or
   `session.enc`), then the registry entry.

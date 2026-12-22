@@ -507,7 +507,9 @@ impl Workspace {
         sending: &Sending,
         cx: &App,
     ) -> gpui::Div {
-        let text: SharedString = if sending.stopping {
+        let text: SharedString = if sending.kept {
+            "Logged in. Setting the account up…".into()
+        } else if sending.stopping {
             "Stopping the login…".into()
         } else if policy == NetworkPolicy::Tor {
             tor_words(self.tor_status(cx).as_ref()).into()
@@ -521,7 +523,7 @@ impl Workspace {
                 Role::Status,
                 text,
             ))
-            .when(!sending.stopping, |d| {
+            .when(!sending.stopping && !sending.kept, |d| {
                 d.child(self.text_button(
                     p,
                     format!("{base}.cancel"),

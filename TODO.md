@@ -270,8 +270,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the user types or generates; clearing the device name an OAuth
       server makes from the browser, which waits on
       [Q12](docs/open-questions.md#settled-by-a-test-or-prototype); and
-      filling in the Tor address of Tails and Whonix, for which the form
-      passes `unchanged` as `false`. OAuth was tested against a mock
+      three limits of matrix-sdk 0.20.1's OAuth, for a running account
+      (found by the shell-reviewer, 2026-12-22): a refresh of the tokens
+      that the server never answers holds up every request of the
+      account, since the SDK gives it no time limit; the endpoints are
+      read again for each refresh and for the sign-out without the core
+      judging them; and after a restart the log's redactor is not told
+      the OAuth server's name, which reqwest's `debug` records then show
+      if the user has turned those on. OAuth was tested against a mock
       server and a stand-in, not against MAS or another real server.
       Done when each is built with a view test or refused by a decision,
       and one OAuth login has run against Synapse with MAS.

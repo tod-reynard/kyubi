@@ -192,6 +192,14 @@ fn query(url: &Url, name: &str) -> String {
         .expect("the query has it")
 }
 
+/// What the browser of a user who was let in on `page` comes back with.
+fn answer_to(lists: Lists, page: &Url) -> String {
+    match lists {
+        Lists::OAuth => format!("code=synthetic&state={}", query(page, "state")),
+        _ => "loginToken=synthetic-login-token".to_owned(),
+    }
+}
+
 /// What a browser does with the redirect: one plain GET.
 #[expect(
     clippy::disallowed_methods,
@@ -229,11 +237,16 @@ fn single_sign_on_completes_on_the_loopback_address() {
         let mut back = Url::parse(&query(&page, "redirectUrl")).expect("the redirect");
         assert_eq!(back.host_str(), Some("127.0.0.1"));
 
-        // Another program on this machine asks first: the login goes on.
+        // Another program on this machine asks first: the login goes on, and
+        // nobody can take its port meanwhile (B251).
         let mut junk = back.clone();
         junk.set_query(Some("x=1"));
-        visit(&junk).await;
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        for _ in 0..3 {
+            visit(&junk).await;
+            tokio::net::TcpListener::bind(("127.0.0.1", back.port().expect("a port")))
+                .await
+                .expect_err("the login keeps its port");
+        }
 
         back.set_query(Some("loginToken=synthetic-login-token"));
         let answer = visit(&back).await;
@@ -363,6 +376,77 @@ fn a_refusal_in_the_browser_ends_the_login() {
         let refused = add.end().await.expect_err("refused");
         assert_eq!(refused.failure(), AddFailure::BrowserRefused);
         assert_eq!(refused.left, Left::Nothing);
+        add.assert_no_trace();
+    });
+}
+
+/// What the server refuses of the browser's answer is said of that answer,
+/// and not of a password nobody typed; and nothing is left behind (B254).
+#[test]
+fn a_refused_answer_is_told_as_one() {
+    run(async {
+        let refusal = |code| ResponseTemplate::new(400).set_body_json(json!({ "error": code }));
+        for lists in [Lists::Sso, Lists::OAuth] {
+            let server = Server::new(lists).await;
+            for (at, answer) in [
+                (
+                    "/_matrix/client/v3/login",
+                    ResponseTemplate::new(403).set_body_json(json!({
+                        "errcode": "M_FORBIDDEN",
+                        "error": "synthetic"
+                    })),
+                ),
+                ("/oauth2/token", refusal("invalid_grant")),
+            ] {
+                Mock::given(method("POST"))
+                    .and(path(at))
+                    .respond_with(answer)
+                    .with_priority(1)
+                    .mount(server.mock.server())
+                    .await;
+            }
+            let mut add = begin(&server, "", LoginBy::Browser { oauth: true });
+            let (page, _) = add.page().await;
+            add.run.control.answer(answer_to(lists, &page));
+            let refused = add.end().await.expect_err("refused");
+            assert_eq!(refused.failure(), AddFailure::AnswerRefused);
+            assert_eq!(refused.left, Left::Nothing);
+            add.assert_no_trace();
+        }
+    });
+}
+
+/// An OAuth server that takes the answer and says nothing does not hold the
+/// add for good: a stop cannot end it there (AA-1). Nobody knows then
+/// whether a device was made (B252).
+#[test]
+fn an_oauth_server_that_never_answers_ends_the_add() {
+    run(async {
+        let server = Server::new(Lists::OAuth).await;
+        Mock::given(method("POST"))
+            .and(path("/oauth2/token"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
+            .with_priority(1)
+            .mount(server.mock.server())
+            .await;
+        let temp = Temp::new("adding");
+        let store = Arc::new(MemoryStore::default());
+        let homeserver = server.mock.uri();
+        let run = manager(&temp, &store, std::slice::from_ref(&homeserver))
+            .with_answer_limit(Duration::from_millis(300))
+            .add(NewLogin {
+                homeserver,
+                user: String::new(),
+                how: LoginBy::Browser { oauth: true },
+                profile: DEFAULT_PROFILE.to_owned(),
+                network: NetworkPolicy::Direct,
+            });
+        let mut add = Added { temp, store, run };
+        let (page, _) = add.page().await;
+        add.run.control.answer(answer_to(Lists::OAuth, &page));
+        let ended = add.end().await.expect_err("no answer");
+        assert_eq!(ended.failure(), AddFailure::NoAnswer);
+        assert_eq!(ended.left, Left::Unknown);
         add.assert_no_trace();
     });
 }
@@ -505,6 +589,14 @@ fn a_bad_proxy_and_a_missing_helper_send_nothing() {
                     external_socks: "socks5h://127.0.0.1".to_owned(),
                 },
                 AddFailure::ProxyAddress,
+            ),
+            // Nothing listens there: whichever of the two is at fault, the
+            // form must not blame the homeserver alone (B254).
+            (
+                NetworkPolicy::Proxy {
+                    url: "http://127.0.0.1:9".to_owned(),
+                },
+                AddFailure::NotThrough,
             ),
             (NetworkPolicy::Tor, AddFailure::TorDown),
         ] {

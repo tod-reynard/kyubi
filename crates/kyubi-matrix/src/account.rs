@@ -551,8 +551,9 @@ async fn admit(spec: &ClientSpec<'_>, homeserver: &UrlParts) -> Result<Admitted,
 /// of the host the answer names, and the core judges that host before the
 /// client's first request to it, `/versions`. A refusal there drops the
 /// client unused. The login response's own `well_known` never moves the
-/// homeserver (`respect_login_well_known(false)`), so every host the
-/// client talks to is one the core admitted. The account stage takes the
+/// homeserver (`respect_login_well_known(false)`), so every
+/// homeserver the client talks to is one the core admitted; an OAuth
+/// server's endpoints are judged at the login (`login::browser_page`). The account stage takes the
 /// URL resolved at login as it is.
 ///
 /// # Errors
@@ -711,6 +712,12 @@ pub enum LoginError {
     /// The server refused the login.
     #[error("the server refused the login")]
     Rejected(#[source] Box<matrix_sdk::Error>),
+    /// The server refused what the browser brought back.
+    #[error("the server refused the browser's answer")]
+    GrantRejected(#[source] Box<matrix_sdk::Error>),
+    /// The server had not answered the login in time.
+    #[error("the server did not answer the login")]
+    TimedOut,
     /// The server did not say which logins it offers.
     #[error("the server did not say which logins it offers")]
     Offers,

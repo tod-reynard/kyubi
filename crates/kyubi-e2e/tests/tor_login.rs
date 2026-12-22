@@ -43,7 +43,7 @@ impl Drop for Temp {
 }
 
 struct Fixture {
-    _server: MatrixMockServer,
+    server: MatrixMockServer,
     recorder: Recorder,
     tor: TorService,
     manager: Manager,
@@ -51,6 +51,15 @@ struct Fixture {
 }
 
 async fn fixture(name: &str, env: Environment, helper: &[&str]) -> Fixture {
+    fixture_with_delay(name, env, helper, 0).await
+}
+
+async fn fixture_with_delay(
+    name: &str,
+    env: Environment,
+    helper: &[&str],
+    gate_delay_max_secs: u32,
+) -> Fixture {
     let server = MatrixMockServer::new().await;
     server
         .mock_versions()
@@ -96,7 +105,7 @@ async fn fixture(name: &str, env: Environment, helper: &[&str]) -> Fixture {
                 cache: temp.0.join("cache/tor"),
             },
             config: TorConfig::default(),
-            gate_delay_max_secs: 0,
+            gate_delay_max_secs,
             linger: Duration::from_millis(300),
         },
     );
@@ -116,7 +125,7 @@ async fn fixture(name: &str, env: Environment, helper: &[&str]) -> Fixture {
     .with_profile(DEFAULT_PROFILE, ClientSettings::default())
     .with_tor(tor.clone());
     Fixture {
-        _server: server,
+        server,
         recorder,
         tor,
         manager,
@@ -208,4 +217,42 @@ async fn tails_never_starts_the_helper() {
     assert_eq!(refused.failure(), AddFailure::NotAllowed);
     assert_eq!(*fixture.tor.status().borrow(), None);
     assert_eq!(fixture.recorder.attempts().len(), 0);
+}
+
+/// Tor that goes away once the account is kept is the account's state, not
+/// the login's: the window has the account at once, waiting for Tor (B253).
+/// After a restart its gate opens only after a random delay, up to an hour
+/// here.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_account_is_there_while_it_waits_for_tor() {
+    let fixture = fixture_with_delay(
+        "kept",
+        Environment::Plain,
+        &["--exit-after-ready-ms", "4000", "--exit-only-first"],
+        3600,
+    )
+    .await;
+    // The first request after the account is kept is answered once the
+    // helper is gone.
+    Mock::given(method("POST"))
+        .and(path("/_matrix/client/v3/keys/query"))
+        .respond_with(ResponseTemplate::new(403).set_delay(Duration::from_secs(6)))
+        .with_priority(1)
+        .mount(fixture.server.server())
+        .await;
+    let mut started = tokio::time::timeout(STEP, fixture.login().outcome)
+        .await
+        .expect("the add ends")
+        .expect("answered")
+        .expect("the account is added");
+    until(&mut started, AccountState::WaitingForTor).await;
+    let (done, stopped) = tokio::sync::oneshot::channel();
+    started
+        .handle
+        .command(Command::Stop { done })
+        .expect("the start listens");
+    tokio::time::timeout(STEP, stopped)
+        .await
+        .expect("stopped in time")
+        .expect("the start stopped");
 }

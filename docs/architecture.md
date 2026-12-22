@@ -5913,13 +5913,17 @@ browser the login page opens in.
   or with `network.require_tor` on, there is no such button (AA-7,
   AA-8).
 - **The listener** for the redirect is on `127.0.0.1` only, on a port of
-  its own, and only while the form waits. For OAuth it takes an answer
-  only with this login's `state`. Single sign-on has no such value in
-  the specification, so another program on this computer, or a page that
-  knows the port, could hand kyubi a login token of its own choosing. A
-  user ID typed in full guards against that: another user's login adds
-  no account (D96). This is accepted, as in matrix-sdk's own
-  `login_sso`.
+  its own, and only while the form waits. It is kyubi's own
+  (`kyubi_net::LoopbackListener`) and keeps its port from before the
+  page is asked for until the answer is there. matrix-sdk's gives its
+  port up after one request, which any user of the computer can send,
+  and whoever takes the port then gets the login token. For OAuth it
+  takes an answer only with this login's `state`. Single sign-on has no
+  such value in the specification, so another program on this computer,
+  or a page that knows the port, could hand kyubi a login token of its
+  own choosing. A user ID typed in full guards against that: another
+  user's login adds no account (D96). This is accepted, as in
+  matrix-sdk's own `login_sso`.
 - **The device's name after OAuth** may be made by the server from the
   browser. D23 asks to clear it where the server allows. That is not
   built ([Q12](open-questions.md#settled-by-a-test-or-prototype)).
@@ -5946,8 +5950,9 @@ started it.
   restricted). `network.tor.transports` is not registered yet, so
   bridges that need a pluggable transport do not work.
 - **The user sees it.** The form shows how far Tor is, and that it seems
-  blocked where it does. "Restart Tor" (`tor::Restart`) is in the
-  palette while a helper runs.
+  blocked where it does. Once Tor has given up, "Restart Tor"
+  (`tor::Restart`) is in the palette; until then it starts again by
+  itself (RS-2, RS-3).
 
 Reason: an app that starts Tor for people who do not use it gives every
 one of them a connection to the Tor network that an observer can see.

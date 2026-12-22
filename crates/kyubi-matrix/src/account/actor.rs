@@ -2422,7 +2422,9 @@ async fn serve(mut actor: Actor) {
             }
             Command::SignOut { done } => {
                 let _busy = actor.busy.raise();
-                let ok = actor.client.logout().await.is_ok();
+                let ok = tokio::time::timeout(SIGN_OUT_LIMIT, actor.client.logout())
+                    .await
+                    .is_ok_and(|answer| answer.is_ok());
                 tracing::info!(name: log_events::ACCOUNT_SIGNED_OUT, ok);
                 let _answered = done.send(ok);
             }
@@ -2491,6 +2493,11 @@ async fn serve(mut actor: Actor) {
 /// viewport is the performance plan's item 6
 /// (performance-and-responsiveness.md).
 const WHOLE_LIST: usize = usize::MAX;
+
+/// How long the server may take over a sign-out: an OAuth server is asked
+/// without the SDK's own limits, and the actor serves nothing else
+/// meanwhile.
+const SIGN_OUT_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long [`stop_sync`] waits before it asks the room list's sync loop
 /// to stop again.

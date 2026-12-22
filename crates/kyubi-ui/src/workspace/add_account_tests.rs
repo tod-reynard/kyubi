@@ -423,6 +423,39 @@ fn the_login_page_is_copied_and_answered(cx: &mut TestAppContext) {
     assert_eq!(field_focused(&workspace, cx), Some(0));
 }
 
+/// Once the browser's answer is there the form says so by going on without
+/// the page, and the window counts as busy again; and once the account stays,
+/// a stop does nothing and is not told as one.
+#[gpui::test]
+fn an_answered_login_goes_on_and_a_kept_one_is_not_stopped(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    cx.dispatch_action(add::Add);
+    cx.run_until_parked();
+    fill(&workspace, cx);
+    let sent = give_page(&workspace, PageStep::Open, cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.login_news(sent, AddNews::Answered, window, cx);
+    });
+    cx.run_until_parked();
+    let snap = form(&workspace, cx).expect("the form is open");
+    assert_eq!((snap.page, snap.sending), (None, true));
+    assert_eq!(field_focused(&workspace, cx), Some(0), "focus stays in it");
+    for (kept, stopping) in [(true, false), (false, true)] {
+        if kept {
+            workspace.update_in(cx, |ws, window, cx| {
+                ws.login_news(sent, AddNews::Kept, window, cx);
+            });
+        } else {
+            let (panel, _) = focused(&workspace, cx);
+            workspace.update(cx, |ws, cx| ws.add_sent(panel, cx));
+        }
+        cx.dispatch_action(add::Cancel);
+        cx.run_until_parked();
+        let snap = form(&workspace, cx).expect("the form is open");
+        assert_eq!((snap.sending, snap.stopping), (true, stopping));
+    }
+}
+
 /// A page that this account may not open is copied by the key that opens
 /// it elsewhere, and `alt-o` is refused. Without a settings store the
 /// policy is not known, so not even a direct account's page opens (LA-11).

@@ -115,6 +115,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::DevNetwork,
     ),
     (
+        "crates/kyubi-net/tests/loopback.rs",
+        "open",
+        Class::DevNetwork,
+    ),
+    (
         "crates/kyubi-matrix/tests/adding.rs",
         "visit",
         Class::DevNetwork,
@@ -170,6 +175,7 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
             "crates/kyubi-e2e-peer/src/leak.rs",
             "crates/kyubi-e2e-peer/src/relay.rs",
             "crates/kyubi-matrix/tests/adding.rs",
+            "crates/kyubi-net/tests/loopback.rs",
         ],
     ),
     ("UdpSocket", &[]),

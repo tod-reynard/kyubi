@@ -648,9 +648,11 @@ marked.
    name. The clippy rules above enforce this for kyubi's code. D19 made
    one exception, which D25 (accepted) keeps: the automation endpoint's
    listening local socket, in development builds with the `automation`
-   feature only (inventory row 30). A calls module would need a second
-   exception for libwebrtc's own sockets, which no record grants yet
-   ([Calls](#calls)).
+   feature only (inventory row 30). `kyubi-net` itself listens on one
+   socket, `LoopbackListener` on `127.0.0.1`, while a login waits for
+   the browser's answer ([D311](architecture.md#decision-records), row
+   5). A calls module would need a second exception for libwebrtc's own
+   sockets, which no record grants yet ([Calls](#calls)).
 6. **Test (proposed):** `kyubi-net`'s test
    `tor_policy_never_connects_directly` starts a fake SOCKS5 server and
    a plain TCP listener standing in for a direct destination. It sends
@@ -919,9 +921,12 @@ choice, or departs from it:
   (*built and tested, 2026-12-02*:
   `crates/kyubi-e2e/tests/supervisor.rs` covers a binary that cannot
   start).
-- **Not built:** `dormant` is never sent; nothing asks `helper_needed`
-  (RS-9), because the app does not start the supervisor yet, and the
-  tests pass a gate delay bound of 0; and nothing rebuilds a running
+- *Built, 2026-12-22 ([D312](architecture.md#decision-records)):* the
+  app starts the supervisor with the first account or login that needs
+  it, as `helper_needed` (RS-9) answers, stops it a minute after the
+  last, and gives it `privacy.timing.startup_delay_max_secs` as the
+  bound of the gates' delays.
+- **Not built:** `dormant` is never sent; and nothing rebuilds a running
   account's client when the helper's port changes (step 5 of
   [Restart](#restart)). Such a client stays shut: the supervisor opens
   an account's gate on the helper's port, and each client's gate admits
@@ -1838,7 +1843,7 @@ is open.
 | 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`). After a password login the onboarding client also gives the account a cross-signing identity if it has none, before the account's client starts (since 2026-12-02): device and one-time keys, a key query for the user, the cross-signing keys with the server's password challenge answered, and their signatures. The first key backup version is created by the account's client (row 1, since 2026-12-17) ([Cross-signing bootstrap](accounts-and-crypto.md#cross-signing-bootstrap)). A login that gave another user than the one typed is logged out again, before any of that is sent (since 2026-12-17, D96), and so is one that was stopped or could not be kept, in one `/logout` (since 2026-12-22, D310) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
 | 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn | account slot | account slot | proxy | direct | `privacy.media.autoload = joined` | D6 |
 | 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
-| 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)). The browser's way back is a listener on `127.0.0.1`, which any local program can reach while the form waits (D311) | never opened: copy, paste back (a QR code is not built) | as `tor` | opened in the browser after a warning that it bypasses the proxy; copy, paste back | opened in the browser; copy, paste back | when the user presses the form's button for the page | D311 (built 2026-12-22) |
+| 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)). The browser's way back is a listener on `127.0.0.1`, which any local program can reach while the form waits, and whose port nobody else can take until the login ends (D311) | never opened: copy, paste back (a QR code is not built) | as `tor` | opened in the browser after a warning that it bypasses the proxy; copy, paste back | opened in the browser; copy, paste back | when the user presses the form's button for the page | D311 (built 2026-12-22) |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
 | 7 | Resolving the proxy's host name | the operating system: the system resolver | DNS, outside the proxy | The proxy's host name, to the local resolver | n/a: the host is `127.0.0.1` | warning; an IP literal avoids it | warning; an IP literal avoids it | n/a | as entered | P |
 | 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots, `tls_certs_only` | prevented | prevented | allowed | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
@@ -2041,7 +2046,7 @@ it.
 | 1 | `kyubi_matrix::account::build_client` and the private `kyubi_matrix::account::build_client_telling` it shares with `login_password`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination) |
 | 2 | `kyubi_matrix::account::adding::start` (every login of the app, since 2026-12-22) and `kyubi_matrix::account::login_password` (the tests' and probes'), through `kyubi_matrix::account::login::onboard`, `kyubi_matrix::account::login::password`, `kyubi_matrix::account::login::publish` and `kyubi_matrix::account::login::browser_page`; `kyubi_matrix::account::build_client` |
 | 3 | `kyubi_matrix::account::build_client` (media travels on the account's client) |
-| 5 | `kyubi_ui::workspace::link_opener::open_in_browser`, from the login form's button and its action `OpenPage`, where `login_page` allows it (AA-7); `kyubi_matrix::account::adding::listen` (the loopback listener, the SDK's `LocalServerBuilder`) |
+| 5 | `kyubi_ui::workspace::link_opener::open_in_browser`, from the login form's button and its action `OpenPage`, where `login_page` allows it (AA-7); `kyubi_net::loopback::bind` (`LoopbackListener`, the listener the browser comes back to) |
 | 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question, or presses "Join" for an address in the navigator's dialog, D177), on the account's own client |
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
@@ -3397,15 +3402,17 @@ read by outline without seeing their values.
   identifiers of up to 4,096 recent records, as they find the rooms and
   messages the window shows.
 - **Dropped fields.** Before anything is redacted or stored, the layer
-  drops every field named `device_id`, `curve25519_key` or
-  `ed25519_key`, from events and spans alike, whatever their target
-  ([D78](architecture.md#decision-records), Q115). matrix-sdk's `warn`
-  events and its `OlmMachine` span carry the account's device ID and
-  identity keys under these names, which the redactor has no category
-  for. kyubi's own events never use the names, so matching by name alone
-  loses nothing. *Built 2026-12-12* in `kyubi`'s `logs.rs`, with a test
-  that pins the three names and feeds the layer the SDK's shapes (a
-  debug-formatted event field and an empty span field recorded later).
+  drops every field named `device_id`, `curve25519_key`, `ed25519_key`
+  or `scopes` (since 2026-12-22: matrix-sdk's record of an OAuth login
+  has the new device's ID in it), from events and spans alike, whatever
+  their target ([D78](architecture.md#decision-records), Q115).
+  matrix-sdk's `warn` events and its `OlmMachine` span carry the
+  account's device ID and identity keys under these names, which the
+  redactor has no category for. kyubi's own events never use the names,
+  so matching by name alone loses nothing. *Built 2026-12-12* in
+  `kyubi`'s `logs.rs`, with a test that pins the names and feeds the
+  layer the SDK's shapes (a debug-formatted event field and an empty
+  span field recorded later).
 - **Stable event names.** Each event's name is a written-out string
   constant given with the macros' `name:` argument (present in tracing
   0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format

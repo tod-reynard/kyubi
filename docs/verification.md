@@ -7122,10 +7122,10 @@ class, see "Left in the shell without a class" under
 [Exception classes](#exception-classes); nothing was specified, so there
 is no ledger entry). Beside calling the redactor, `kyubi`'s `logs.rs`
 treats two sets of fields by their names. It drops the fields named
-`device_id`, `curve25519_key` and `ed25519_key` before their values are
-read ([D78](architecture.md#decision-records)). And it takes the host of
-the URL in a string field named `homeserver_url` and names that host to
-the redactor before it redacts the record's values
+`device_id`, `curve25519_key`, `ed25519_key` and `scopes` before their
+values are read ([D78](architecture.md#decision-records)). And it takes
+the host of the URL in a string field named `homeserver_url` and names
+that host to the redactor before it redacts the record's values
 ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor),
 built 2026-12-15). Neither is a function of `kyubi-core`, for these
 reasons:
@@ -23904,7 +23904,12 @@ its source at 0.20.1 on 2026-12-22:
   For OAuth it is the authorization server's page, whose scheme the SDK
   holds to `https` unless the homeserver's own is `http`; its other
   endpoints, which kyubi itself sends requests to, pass NP-1 before the
-  first of them.
+  first of them, and again as they stand once the page is there. The SDK
+  reads them anew for the registration, and later for each refresh of
+  the tokens and for the sign-out, and nobody judges those answers: a
+  homeserver that changes them in between can have the account's client
+  ask another `https` host, over the account's own route
+  ([TODO.md](../TODO.md), "What the login form still lacks").
 - `other_browser_login`: whether another account on this machine has
   already logged in through a browser. Where the shell does not know, it
   says `true`, which costs the user a needless "New Identity".
@@ -23935,8 +23940,7 @@ its source at 0.20.1 on 2026-12-22:
 - `env` is the system in force, `env_in_force`'s answer (NP-9), and
   `unchanged` whether the address is still, byte for byte, the one that
   kyubi filled in for that system. An address filled in from
-  `TOR_SOCKS_HOST` on any other system comes with `Plain`. The shell
-  does not fill one in yet, and says `false`.
+  `TOR_SOCKS_HOST` on any other system comes with `Plain`.
 
 What is said of the SDK and of the homeserver here is assumed, not
 proved.

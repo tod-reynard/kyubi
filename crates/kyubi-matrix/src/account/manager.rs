@@ -263,6 +263,9 @@ pub(super) struct Shared {
     pub(super) own_users: OwnUsers,
     /// The Tor helper of the `tor` accounts, when kyubi has one.
     pub(super) tor: Option<TorService>,
+    /// How long a server may take over the browser's answer:
+    /// [`super::adding::ANSWER_LIMIT`], or less in a test.
+    pub(super) answer_limit: Duration,
 }
 
 impl Shared {
@@ -321,6 +324,7 @@ impl Manager {
                 notify: ProfileInterners::default(),
                 own_users: OwnUsers::new(),
                 tor: None,
+                answer_limit: super::adding::ANSWER_LIMIT,
             },
         }
     }
@@ -656,6 +660,14 @@ impl Manager {
     #[must_use]
     pub fn with_tor(mut self, tor: TorService) -> Self {
         self.shared.tor = Some(tor);
+        self
+    }
+
+    /// Has a login through the browser wait `limit` for the server's answer,
+    /// for a test of a server that gives none.
+    #[must_use]
+    pub fn with_answer_limit(mut self, limit: Duration) -> Self {
+        self.shared.answer_limit = limit;
         self
     }
 

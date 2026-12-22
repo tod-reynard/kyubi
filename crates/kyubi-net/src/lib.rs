@@ -47,6 +47,7 @@ mod gate;
 #[cfg(feature = "leak-harness")]
 pub mod leak_harness;
 pub mod log_events;
+mod loopback;
 mod redirect;
 mod socks;
 pub mod tor;
@@ -58,6 +59,7 @@ use kyubi_core::egress::{AddressFamily, Destination, EgressPermit, OsFetch, Rout
 use kyubi_core::network::{EnvFindings, Environment};
 
 pub use gate::{ConnectGate, GateClosed};
+pub use loopback::LoopbackListener;
 pub use redirect::HopRefused;
 pub use socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots, TorAccess};
 
