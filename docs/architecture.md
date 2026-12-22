@@ -5524,3 +5524,72 @@ bundled faces"; the rest of D133 stands.
 Reason: a private code point costs nothing in the data and is the one
 spelling of these flags DirectWrite passes on whole. Changing how gpui
 shapes text would mean carrying a patch of it.
+
+### D320. What the send queue kept goes again when the account's sync steps into `Syncing`, or after its own growing delay (proposed)
+
+Chosen on 2026-12-22 for bug B39 ([bug-ledger.md](bug-ledger.md)), where
+a message sent during an outage stayed unsent for the rest of the run.
+On an error it calls recoverable, matrix-sdk 0.20.1 switches the room's
+send queue off, keeps the request and leaves switching it on again to
+the caller (`send_queue/mod.rs`, the sending task's `Err` branch and the
+module docs, read 2026-12-22 in the locked registry source). Requests
+that an earlier run left in the store also wait until someone opens
+their room's queue or calls `SendQueue::set_enabled(true)`. The
+account's actor now makes that one call, which covers both, at times
+`kyubi-core` decides:
+
+- **At each step into `Syncing`**, from any other state: the first of a
+  run, and each return from `Offline` or `Error`, which only a sync
+  response makes (AS-16, D107). So what an outage held goes as soon as
+  the account is known to reach its server.
+- **After a delay, for a send that failed while sync runs.** A sending
+  request can fail alone, and one in flight when the network went can
+  fail after sync is back; no step into `Syncing` follows either. So
+  each recoverable send error arms one timer, with D107's window for the
+  number of failures since a request was last sent: 1–2 s, doubling up
+  to 30–60 s. When it ends the queue is switched on if the account is
+  `Syncing` then. If it is not, nothing is sent, and the next step into
+  `Syncing` covers it.
+- **An error that is not recoverable arms nothing.** The SDK marks that
+  request as wedged; sending it again is the user's choice.
+- A request that was sent sets the count of failures back to none. Error
+  or update reports the actor missed (a lagged channel) count as one
+  recoverable error, so that nothing kept is forgotten.
+
+Each delay comes from a seed drawn for that account and that delay
+alone, and each account's step into `Syncing` follows its own server's
+response, so accounts that lose one network together do not send again
+together (D11). The call goes through the account's own `Client`: it
+builds nothing and changes no route (D6). A signed-out, paused, stopped,
+locked or unsupported account, and a Tor account that waits for its
+bridge, is never `Syncing`, so nothing of it is sent again.
+
+Reason: the SDK asks its caller to do this, and the sync's state is the
+one sign the account already has that its server answers. Retrying on
+the state alone would leave a message unsent for good when only the send
+failed. Never giving up is D107's choice, for the same reason.
+
+### D321. A notification's body is escaped where the desktop reads it as markup (proposed)
+
+Chosen on 2026-12-22 for audit finding M-1. The Desktop Notifications
+specification lets a notification server read the *body* as markup, with
+links and image references among its tags, and says nothing of markup in
+the *summary*, which kyubi's title goes to
+([specification, Basic Design and Markup](https://specifications.freedesktop.org/notification/latest-single/),
+read 2026-12-22). gpui passes the body on as given. So on Linux another
+person's message or display name could put a link with a label of their
+choice into a system notification. The core now writes the body so that
+it reads as the text it was: `&`, `<` and `>` become `&amp;`, `&lt;` and
+`&gt;`, and nothing else changes. Windows and macOS take plain text and
+get the body as it is, as does the automation snapshot.
+
+The specification has a server that reads markup say so with the
+`body-markup` capability, and a client escape only for such a server
+([KDE bug 389323](https://bugs.kde.org/show_bug.cgi?id=389323), read
+2026-12-22). gpui 0.3 does not tell kyubi the server's capabilities, so
+kyubi always escapes on Linux, and a server without the capability shows
+the entities as they are written.
+
+Reason: "The OS is never handed a URL to fetch"
+([privacy-and-security.md](privacy-and-security.md)). An entity shown as
+written is ugly; a forged link is harmful.
