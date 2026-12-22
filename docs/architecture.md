@@ -5637,6 +5637,74 @@ the owner reported on 2026-12-21, such as no right-click menus, dividers
 that the mouse could not drag and buttons that did not name their keys,
 came from designing for one side at a time.
 
+### D206. A message's buttons show under the pointer, and lists have scroll bars (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 that what any chat app does by mouse work
+here too. This record is what shows without a key being pressed.
+
+- **Buttons.** The message the pointer is at shows its buttons, whether
+  it is selected or not, and pointing selects nothing. A press on one
+  acts on its message and selects it. The selected message keeps its
+  buttons as before, each with its key and its name. Those of a message
+  that is only pointed at are icons, with the name and the key in the
+  tooltip (**proposed**): a key drawn on them would be wrong, since keys
+  act on the selected message.
+- **Scroll bars.** Each list that scrolls has a bar down its right edge
+  that a drag moves. It is gpui-component's, so it shows as the system
+  shows its own: always, while the pointer is at the edge, or while
+  scrolling. It lies over the list and takes no width from it. A press
+  on the bar beside its thumb moves the list there.
+- **Keys.** Selecting a message shows its buttons, and each list's own
+  keys scroll it. Hint mode labels the buttons of the message pointed at
+  like any others, and labels no scroll bar.
+- **A list that grows past its panel scrolls.** The thread list and the
+  space browser cut off what did not fit. They scroll, and a selection
+  that a key moves is brought into view.
+
+Reason: until now a message had to be selected before anything could be
+pressed on it, which nothing on the screen said, and a long history
+could be crossed only by the wheel or the keys.
+
+### D207. Dragging over messages selects their text (accepted; the choices listed as proposed are proposed)
+
+The owner asked for it on 2026-12-22, with D206.
+
+- **Where.** The text of a message in a timeline, a thread and an event
+  panel. A double click selects a word, a triple click a line, and a
+  click with `shift` extends, as everywhere else. A selection stays in
+  the list it began in and may take in several messages (**proposed**).
+  It ends when the message at one of its ends is scrolled so far that it
+  is no longer drawn.
+- **What is copied is what is shown.** A masked spoiler is copied as
+  "(spoiler)", as the whole message's copy has it, whichever part of it
+  the drag took in, and none of its text. Once revealed it is copied as
+  text. A pill is copied without the space around its name. Each block
+  and each message starts a line. The core decides which parts of a
+  selected stretch are text and which are masked (component 86 of
+  [verification.md](verification.md)).
+- **What copies it.** `ctrl-c` (`cmd-c`) copies the selection from
+  anywhere, the composer included when nothing is selected in it. With
+  no selection and the keys on a timeline's messages it copies the
+  selected message (**proposed**). `timeline::CopyText` (`y`, and
+  *Copy text* in the menu) copies the selection when it takes in some of
+  the selected message, and the whole message otherwise; the menu says
+  which.
+- **A drag presses nothing.** A drag that selected text and ends on the
+  link, the spoiler or the summary it began on does not press it. A
+  click still selects its message, and the keys act on the messages
+  (D99).
+- **Keys.** `timeline::SelectText` (`shift-v`) opens the selected
+  message's text read-only under the messages, with its spoilers masked.
+  The text field's own keys select in it, `y` or `enter` copies the
+  part, or all of it when none is selected, and closes it, and `escape`
+  closes it.
+
+The selected text is kept in memory for as long as it is drawn. It is in
+no log and no snapshot. A copy is a plain one, as a message's is.
+
+Reason: copying a phone number or an address out of a message meant
+copying all of it and cutting it down elsewhere.
+
 ### D211. The bundled emoji fonts are fitted to the text around them and to DirectWrite (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-22 that emoji stand too close together in
