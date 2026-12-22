@@ -3383,6 +3383,36 @@ Backfilled on 2026-12-19 (issue 2).
   permits, in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, every click handler a hint target, slip
+
+- **Check**: `a11y::tests::every_click_handler_is_a_hint_target`,
+  `cargo test -p kyubi-ui --lib` in a cloud session.
+- **Change under test**: kyubi's own window buttons (B123).
+- **What failed**: the buttons took their clicks through a raw
+  `on_click`.
+- **Cause**: carried over from gpui-component's title bar, whose buttons
+  hint mode never reached.
+- **Bug**: none on master.
+- **Follow-up**: on Linux they are `Pressable`, in the commit that adds
+  this entry; on Windows the system takes the press (`TODO.md`, "Named
+  actions for the window's own buttons").
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the format check at a landing, slip
+
+- **Check**: the `fmt` job of this change's first landing, whose commit
+  is on no branch.
+- **Change under test**: kyubi's own window buttons (B123).
+- **What failed**: `mod window_buttons;` stood after
+  `mod window_geometry;` in `workspace.rs`.
+- **Cause**: the session has no `just fmt`, and ran `rustfmt` on the
+  files it had written but not on `workspace.rs`, where it added one
+  line.
+- **Bug**: none.
+- **Follow-up**: `cargo fmt --all --check` before a landing from the
+  cloud, in the project's notes on it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
 
 - **Check**: the same end-to-end test, the `e2e` job (mock tier) of CI
