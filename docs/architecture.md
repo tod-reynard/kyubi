@@ -5685,3 +5685,36 @@ Reason: the owner's report. A list that holds everything, most of it
 inert where it is read, teaches the reader that the palette does not
 work. The table costs a line for each new action, and buys a title
 written for a reader rather than cut from a doc comment.
+
+### D210. The interface's icons are Lucide's (accepted)
+
+The owner chose it on 2026-12-22, from the comparison of icon sets in
+[the research of 2026-12-21](research/2026-12-21-emoji-and-icon-sets.md)
+and a check that Lucide has a drawing for each icon kyubi uses. It
+supersedes the icons that came with D91's design, which a coding agent
+drew for kyubi, and D138's sentence that the pencil, key and clock are
+drawn by contributors.
+
+- **Every icon but the mark.** Each `Icon` that `kyubi-ui` draws is a
+  file of Lucide's. The nine-stroke mark (D129) stays kyubi's own.
+- **The files are not changed.** They are copied from one release of
+  `lucide-static`, under Lucide's names, into
+  `crates/kyubi-ui/assets/icons/lucide/`. The code names an icon by what
+  it is for (`Icon::Members`), and one table in `assets.rs` says which
+  drawing that is. A new icon is taken from the same release
+  ([how](dependencies.md#bundled-icons)); none is drawn by hand while
+  Lucide has one that fits.
+- **A heavier stroke.** Lucide draws a stroke of 2 on a grid of 24. Most
+  of kyubi's icons are 11 to 15 pixels, where that is about one pixel
+  and looks faint, so `assets.rs` gives GPUI each file with a stroke of
+  2.4, about the weight of the icons before.
+- **No choice of sets yet.** The owner also raised switchable icon
+  themes on 2026-12-21. This record gives one better default and no
+  setting; [TODO.md](../TODO.md) holds the question of a second set, and
+  the table in `assets.rs` is where one would go.
+
+Reason: one set drawn by one project to one set of rules reads better
+than icons made one at a time, has a drawing ready for each new button,
+and is the set gpui-component's own widgets ask for by name. Its licence
+(ISC, and MIT for the drawings that come from Feather) is compatible
+with the GPL.
