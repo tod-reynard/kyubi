@@ -67,6 +67,7 @@ use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_re
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, TimelineRow};
 
+use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
 use super::link_opener::{LinkAsk, facts};
@@ -97,7 +98,7 @@ pub mod actions {
     #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = timeline)]
     pub struct OpenLink {
-        /// The timeline panel's ID, as the snapshot gives it; the focused
+        /// The panel's ID, as the snapshot gives it; the focused
         /// panel when absent. A click names the panel it was in.
         #[serde(default)]
         pub panel: Option<u64>,
@@ -111,11 +112,11 @@ pub mod actions {
     }
 
     /// Reveal a message's spoilers, or mask them again. With no arguments,
-    /// the selected message of the focused timeline panel.
+    /// the selected message of the focused panel.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = timeline)]
     pub struct ToggleSpoilers {
-        /// The timeline panel's ID, as the snapshot gives it; the focused
+        /// The panel's ID, as the snapshot gives it; the focused
         /// panel when absent. A click names the panel it was in.
         #[serde(default)]
         pub panel: Option<u64>,
@@ -132,7 +133,7 @@ pub mod actions {
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = timeline)]
     pub struct ToggleDetails {
-        /// The timeline panel's ID, as the snapshot gives it; the focused
+        /// The panel's ID, as the snapshot gives it; the focused
         /// panel when absent. A click names the panel it was in.
         #[serde(default)]
         pub panel: Option<u64>,
@@ -438,9 +439,8 @@ pub(super) fn rich_html(source: &RowSource) -> Option<&Arc<str>> {
     source.html.as_ref().or(source.caption_html.as_ref())
 }
 
-/// A message's text where a view cannot reveal a spoiler (the labels and
-/// snapshots of the event panel, a thread panel and the pinned list, which
-/// draw its rich text read-only): [`spoiler_free`] over the HTML its rich
+/// A message's text where a view cannot reveal a spoiler (the pinned
+/// list): [`spoiler_free`] over the HTML its rich
 /// text is drawn from, its formatted body or its formatted caption.
 pub(super) fn plain_body(row: &TimelineRow, body: &str) -> String {
     spoiler_free(
@@ -524,7 +524,7 @@ impl Workspace {
         formatted_text(cached(html, background(&self.tokens)), revealed)
     }
 
-    /// Whether timeline panel `p` reveals row `key`'s spoilers.
+    /// Whether panel `p` reveals row `key`'s spoilers.
     pub(super) fn spoilers_revealed(&self, p: u64, key: RowKey) -> bool {
         self.timeline_ui
             .get(&p)
@@ -1023,12 +1023,13 @@ type RichPress = (String, Range<usize>, Box<dyn gpui::Action>);
 /// a click reveals, then each link and mention a spoiler does not still
 /// hide, which a click opens. None names a Matrix identifier.
 fn rich_pressables(
+    view: &'static str,
     (p, key, at): (u64, RowKey, usize),
     block: &Block,
     revealed: bool,
     masked: &dyn Fn(&Range<usize>) -> bool,
 ) -> Vec<RichPress> {
-    let row = format!("kyubi.panel.timeline.{p}.row.{}", key.0);
+    let row = format!("kyubi.panel.{view}.{p}.row.{}", key.0);
     let mut parts: Vec<RichPress> = Vec::new();
     if !revealed {
         for (n, range) in block.spoilers.iter().enumerate() {
@@ -1345,8 +1346,8 @@ fn highlight(inline: Inline, revealed: bool, t: &Tokens) -> HighlightStyle {
 
 impl Workspace {
     /// What a timeline row of panel `p`, of (`account`, `room`) and at
-    /// place `ix` of its list, shows of its message: its rich text when it has some the sanitizer keeps, or
-    /// else `text`. A body not parsed yet is asked for on the background
+    /// place `ix` of its list, shows of its message: its rich text when it
+    /// has some the sanitizer keeps, or else `text`. A body not parsed yet is asked for on the background
     /// executor, and `text` shows until it is in.
     pub(super) fn render_body(
         &self,
@@ -1356,39 +1357,39 @@ impl Workspace {
         text: String,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let text = self.render_rich((p, ix), place, row, text, true, cx);
+        let text = self.render_rich("timeline", (p, ix), place, row, text, cx);
         self.with_media(p, place, row, true, text)
     }
 
-    /// What a row of panel `p` that is no timeline panel (a thread panel,
-    /// the event panel, the pinned list) shows of its message, of
-    /// (`account`, `room`): its rich text drawn as a timeline row draws it,
-    /// or else `text`, as [`Self::render_body`] chooses (D136). Nothing in
-    /// it takes a click: its links are drawn as links, and its spoilers stay
-    /// masked, since opening a link and revealing a spoiler are a timeline
-    /// panel's actions.
-    pub(super) fn render_read_only_body(
+    /// What a row of thread or event panel `p`, whose view is named `view`,
+    /// shows of its message, of (`account`, `room`): as
+    /// [`Self::render_body`] draws it, with links, spoilers and `details`
+    /// that act there (D382), but for the notice of a shortened message and
+    /// the tile of an image held back, whose actions are a timeline
+    /// panel's.
+    pub(super) fn render_panel_body(
         &self,
+        view: &'static str,
         (p, ix): (u64, usize),
         place: (usize, RoomKey),
         row: &TimelineRow,
         text: String,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let text = self.render_rich((p, ix), place, row, text, false, cx);
+        let text = self.render_rich(view, (p, ix), place, row, text, cx);
         self.with_media(p, place, row, false, text)
     }
 
-    /// [`Self::render_body`] and [`Self::render_read_only_body`]: with
-    /// `interactive`, its links and spoilers take clicks and its "Message
-    /// shortened" notice is a control.
+    /// [`Self::render_body`] and [`Self::render_panel_body`], in a panel
+    /// whose view is named `view`: its links, spoilers and `details` take
+    /// clicks.
     fn render_rich(
         &self,
+        view: &'static str,
         (p, ix): (u64, usize),
         (account, room): (usize, RoomKey),
         row: &TimelineRow,
         text: String,
-        interactive: bool,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
@@ -1435,15 +1436,9 @@ impl Workspace {
             }
         };
         let key = row.key;
-        let revealed = interactive
-            && self
-                .timeline_ui
-                .get(&p)
-                .is_some_and(|ui| ui.spoilers.contains(&key));
-        // A `details` is closed until the panel opens it; one that cannot
-        // take a click is drawn open, so nothing in it is out of reach
-        // (D139).
-        let open = |d: usize| !interactive || self.details_open(p, key, d);
+        let revealed = self.spoilers_revealed(p, key);
+        // A `details` is closed until the panel opens it (D139).
+        let open = |d: usize| self.details_open(p, key, d);
         let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
         for (at, block) in rich.blocks.iter().enumerate() {
             if !block.fold.inside.iter().all(|d| open(*d)) {
@@ -1503,10 +1498,8 @@ impl Workspace {
                 .collect();
             let layout = styled.layout().clone();
             let text = block.text.clone();
-            let pressed = interactive.then(|| {
-                let pressables = rich_pressables((p, key, at), block, revealed, &masked);
-                rich_targets(styled.layout().clone(), block.text.clone(), pressables)
-            });
+            let pressables = rich_pressables(view, (p, key, at), block, revealed, &masked);
+            let pressed = rich_targets(styled.layout().clone(), block.text.clone(), pressables);
             let under = (!pills.is_empty()).then(|| {
                 canvas(
                     |_, _, _| (),
@@ -1548,52 +1541,46 @@ impl Workspace {
                 Rc::new(move |r| rich.said(at, r, revealed))
             };
             let over = selectable(at, SharedString::from(block.text.clone()), &styled, said);
-            let drawn = if interactive {
-                InteractiveText::new(
-                    SharedString::from(format!("rich-{p}-{}-{at}", key.0)),
-                    styled,
-                )
-                .on_click(ranges, move |ix, window, cx| {
-                    // The end of a drag that selected text presses nothing.
-                    if text_select::selecting(window, cx) {
-                        return;
-                    }
-                    // The click is the link's, and not the row's too.
-                    cx.stop_propagation();
-                    let action: Box<dyn gpui::Action> = match targets.get(ix) {
-                        Some(Some(link)) => Box::new(actions::OpenLink {
-                            panel: Some(p),
-                            row: Some(key.0),
-                            link: *link,
-                        }),
-                        Some(None) => Box::new(actions::ToggleSpoilers {
-                            panel: Some(p),
-                            row: Some(key.0),
-                        }),
-                        None => return,
-                    };
-                    window.dispatch_action(action, cx);
-                })
-                .tooltip(move |ix, window, cx| {
-                    let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
-                    Some(tip(said.clone())(window, cx))
-                })
-                .into_any_element()
-            } else {
-                styled.into_any_element()
-            };
+            let drawn = InteractiveText::new(
+                SharedString::from(format!("rich-{p}-{}-{at}", key.0)),
+                styled,
+            )
+            .on_click(ranges, move |ix, window, cx| {
+                // The end of a drag that selected text presses nothing.
+                if text_select::selecting(window, cx) {
+                    return;
+                }
+                // The click is the link's, and not the row's too.
+                cx.stop_propagation();
+                let action: Box<dyn gpui::Action> = match targets.get(ix) {
+                    Some(Some(link)) => Box::new(actions::OpenLink {
+                        panel: Some(p),
+                        row: Some(key.0),
+                        link: *link,
+                    }),
+                    Some(None) => Box::new(actions::ToggleSpoilers {
+                        panel: Some(p),
+                        row: Some(key.0),
+                    }),
+                    None => return,
+                };
+                window.dispatch_action(action, cx);
+            })
+            .tooltip(move |ix, window, cx| {
+                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
+                Some(tip(said.clone())(window, cx))
+            })
+            .into_any_element();
             let mut line = div()
                 .debug_selector(|| format!("text-{p}-{}-{at}", key.0))
                 .relative()
                 .ml(left)
                 // A summary is pressed as well as selected.
-                .when(block.fold.summary.is_none() || !interactive, |d| {
-                    d.cursor_text()
-                })
+                .when(block.fold.summary.is_none(), Styled::cursor_text)
                 .children(under)
                 .child(drawn)
                 .child(over)
-                .children(pressed);
+                .child(pressed);
             line = match block.kind {
                 BlockKind::Heading => line.font_weight(FontWeight::BOLD),
                 BlockKind::Quote => line
@@ -1614,11 +1601,12 @@ impl Workspace {
                 BlockKind::Text | BlockKind::Rule => line,
             };
             column = match block.fold.summary {
-                Some(d) => column.child(self.summary_line(line, (p, key, d), open(d), interactive)),
+                Some(d) => column.child(self.summary_line(line, view, (p, key, d), open(d))),
                 None => column.child(line),
             };
         }
-        if rich.shortened && !interactive {
+        if rich.shortened && view != "timeline" {
+            // The source panel opens from a timeline panel's row only.
             column = column.child(
                 div()
                     .text_sm()
@@ -1664,14 +1652,14 @@ impl Workspace {
 
     /// A `details`' summary line, `(p, key, d)` naming the panel, the row
     /// and the block's place among the row's `details`: a chevron that
-    /// says whether it is `open` before the text, and, where it is
-    /// `interactive`, a control that opens and closes it (D139).
+    /// says whether it is `open` before the text, in a control that opens
+    /// and closes it (D139), in the panel view named `view`.
     fn summary_line(
         &self,
         text: gpui::Div,
+        view: &'static str,
         (p, key, d): (u64, RowKey, usize),
         open: bool,
-        interactive: bool,
     ) -> AnyElement {
         let t = &self.tokens;
         let which = if open {
@@ -1686,9 +1674,6 @@ impl Workspace {
             .min_w_0()
             .child(icon(which, 12.).flex_none().text_color(t.text_muted))
             .child(text.min_w_0());
-        if !interactive {
-            return line.into_any_element();
-        }
         let toggle = move |window: &mut Window, cx: &mut App| {
             window.dispatch_action(
                 Box::new(actions::ToggleDetails {
@@ -1711,7 +1696,7 @@ impl Workspace {
                 toggle(window, cx);
             })
             .pressable(
-                format!("kyubi.panel.timeline.{p}.row.{}.details.{d}", key.0),
+                format!("kyubi.panel.{view}.{p}.row.{}.details.{d}", key.0),
                 move |_, window, cx| {
                     if text_select::selecting(window, cx) {
                         return;
@@ -1725,7 +1710,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Whether timeline panel `p` shows the `details` at place `d` of row
+    /// Whether panel `p` shows the `details` at place `d` of row
     /// `key` open (D139).
     pub(super) fn details_open(&self, p: u64, key: RowKey, d: usize) -> bool {
         self.timeline_ui
@@ -1822,24 +1807,22 @@ impl Workspace {
         self.focused.remeasure_rows(account, room, which);
     }
 
-    /// `timeline::ToggleSpoilers`: reveals the spoilers of a message of a
-    /// timeline panel, or masks them again.
+    /// `timeline::ToggleSpoilers`: reveals the spoilers of a message in the
+    /// panel that shows it, or masks them again.
     pub(super) fn toggle_spoilers(
         &mut self,
         action: &actions::ToggleSpoilers,
         cx: &mut Context<'_, Self>,
     ) {
         match self.find_spoilers(action, cx) {
-            Ok((panel, row, place)) => {
-                let shown = &mut self.timeline_ui.entry(panel).or_default().spoilers;
-                if !shown.remove(&row) {
-                    shown.insert(row);
+            Ok(found) => {
+                let ui = self.timeline_ui.entry(found.at.panel).or_default();
+                if !ui.spoilers.remove(&found.row) {
+                    ui.spoilers.insert(found.row);
                 }
                 // A fallback row's spoilers are text, whose length the
                 // reveal changes, so its height may change too.
-                if let Some(list) = self.lists.list(panel) {
-                    list.remeasure_items(place..place + 1);
-                }
+                self.remeasure_row(found);
                 self.status = None;
             }
             Err(why) => self.status = Some(why.into()),
@@ -1848,8 +1831,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `timeline::ToggleDetails`: opens a message's `details` blocks in a
-    /// timeline panel, or closes them again (D139). One block named by its
+    /// `timeline::ToggleDetails`: opens a message's `details` blocks in the
+    /// panel that shows it, or closes them again (D139). One block named by its
     /// place turns over; with none named, every block opens when any is
     /// closed, and every block closes when all are open.
     pub(super) fn toggle_details(
@@ -1858,8 +1841,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         match self.find_details(action) {
-            Ok((panel, row, place, count)) => {
-                let open = &mut self.timeline_ui.entry(panel).or_default().details;
+            Ok((found, count)) => {
+                let row = found.row;
+                let open = &mut self.timeline_ui.entry(found.at.panel).or_default().details;
                 match action.details {
                     Some(d) => {
                         if !open.remove(&(row, d)) {
@@ -1871,9 +1855,7 @@ impl Workspace {
                     }
                     None => open.extend((0..count).map(|d| (row, d))),
                 }
-                if let Some(list) = self.lists.list(panel) {
-                    list.remeasure_items(place..place + 1);
-                }
+                self.remeasure_row(found);
                 self.status = None;
             }
             Err(why) => self.status = Some(why.into()),
@@ -1882,61 +1864,43 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The timeline panel and row `action` names, with the row's place in
-    /// the room's timeline and how many `details` its message holds, where
-    /// it holds one, and the one `action` names if it names one (D139).
+    /// The row `action` names, and how many `details` its message holds,
+    /// where it holds one, and the one `action` names if it names one
+    /// (D139).
     pub(super) fn find_details(
         &self,
         action: &actions::ToggleDetails,
-    ) -> Result<(u64, RowKey, usize, usize), &'static str> {
+    ) -> Result<(PanelRow, usize), &'static str> {
         const NONE: &str = "Refused: the message has no details to open";
-        let (panel, account, room) = self.find_panel(action.panel)?;
-        let row = self.find_row(panel, action.row)?;
-        let html = self.row_html(account, room, row)?.ok_or(NONE)?;
-        let place = self
-            .accounts
-            .get(account)
-            .and_then(|m| m.timelines.get(&room))
-            .and_then(|rows| rows.iter().position(|r| r.key == row))
-            .ok_or("Refused: no such message")?;
+        let found = self.message_row(action.panel, action.row)?;
+        let html = self.row_html(found).ok_or(NONE)?;
         let count = prepared_now(&html, background(&self.tokens)).map_or(0, |rich| rich.details);
         match action.details {
             _ if count == 0 => Err(NONE),
             Some(d) if d >= count => Err("Refused: the message has no such details"),
-            _ => Ok((panel, row, place, count)),
+            _ => Ok((found, count)),
         }
     }
 
-    /// The timeline panel and row `action` names, with the row's place in
-    /// the room's timeline, where the row's message holds a spoiler, or
-    /// the representation of its `m.text` the fallback shows does
-    /// ([`Self::fallback_html`]).
+    /// The row `action` names, where its message holds a spoiler, or the
+    /// representation of its `m.text` the fallback shows does
+    /// ([`Self::fallback_html`]). An event panel draws a row of a module or
+    /// the fallback as one line of its own, which holds none.
     pub(super) fn find_spoilers(
         &self,
         action: &actions::ToggleSpoilers,
         cx: &App,
-    ) -> Result<(u64, RowKey, usize), &'static str> {
+    ) -> Result<PanelRow, &'static str> {
         const NONE: &str = "Refused: the message has no spoilers";
-        let (panel, account, room) = self.find_panel(action.panel)?;
-        let row = self.find_row(panel, action.row)?;
-        let html = match self.row_html(account, room, row)? {
-            Some(html) => html,
-            None => self
-                .accounts
-                .get(account)
-                .and_then(|m| m.timelines.get(&room))
-                .and_then(|rows| rows.iter().find(|r| r.key == row))
-                .and_then(|r| self.fallback_html((account, room), r, cx))
-                .ok_or(NONE)?,
+        let found = self.message_row(action.panel, action.row)?;
+        let place = (found.at.account, found.at.room);
+        let fallback = || match found.at.shows {
+            Shows::Room | Shows::Thread(_) => self.fallback_html(place, self.row_at(found)?, cx),
+            Shows::Event(_) => None,
         };
-        let place = self
-            .accounts
-            .get(account)
-            .and_then(|m| m.timelines.get(&room))
-            .and_then(|rows| rows.iter().position(|r| r.key == row))
-            .ok_or("Refused: no such message")?;
+        let html = self.row_html(found).or_else(fallback).ok_or(NONE)?;
         match prepared_now(&html, background(&self.tokens)) {
-            Some(rich) if rich.has_spoilers() => Ok((panel, row, place)),
+            Some(rich) if rich.has_spoilers() => Ok(found),
             _ => Err(NONE),
         }
     }
@@ -1971,30 +1935,14 @@ impl Workspace {
         .ok_or("Refused: no message selected")
     }
 
-    /// The HTML body of row `row` of (`account`, `room`), if it has one.
-    fn row_html(
-        &self,
-        account: usize,
-        room: RoomKey,
-        row: RowKey,
-    ) -> Result<Option<Arc<str>>, &'static str> {
-        let model = self
-            .accounts
-            .get(account)
-            .ok_or("Refused: no such account")?;
-        Ok(model
-            .timelines
-            .get(&room)
-            .and_then(|rows| rows.iter().find(|r| r.key == row))
-            .ok_or("Refused: no such message")?
-            .source
-            .as_deref()
-            .and_then(rich_html)
-            .cloned())
+    /// The HTML body of the message `found` names, if it has one.
+    fn row_html(&self, found: PanelRow) -> Option<Arc<str>> {
+        let source = self.row_at(found)?.source.as_deref()?;
+        rich_html(source).cloned()
     }
 
-    /// `timeline::OpenLink`: does with a link of a message of a timeline
-    /// panel what the core's `link_action_for` answers for the panel's
+    /// `timeline::OpenLink`: does with a link of a message, in the panel
+    /// that shows it, what the core's `link_action_for` answers for the panel's
     /// network policy (LA-1 to LA-11): a Matrix link opens in the app
     /// through the panel's account; a link to confirm or to copy waits
     /// behind the link opener's question; a refused link opens nothing.
@@ -2031,15 +1979,14 @@ impl Workspace {
         }
     }
 
-    /// The timeline panel, account and target of the link `action` names.
+    /// The panel, account and target of the link `action` names.
     pub(super) fn find_link(
         &self,
         action: &actions::OpenLink,
     ) -> Result<(u64, usize, String), &'static str> {
-        let (panel, account, room) = self.find_panel(action.panel)?;
-        let row = self.find_row(panel, action.row)?;
+        let found = self.message_row(action.panel, action.row)?;
         let html = self
-            .row_html(account, room, row)?
+            .row_html(found)
             .ok_or("Refused: the message has no links")?;
         let rich = prepared_now(&html, background(&self.tokens))
             .ok_or("Refused: the message has no links")?;
@@ -2047,11 +1994,11 @@ impl Workspace {
             .links
             .get(action.link)
             .ok_or("Refused: the message has no such link")?;
-        Ok((panel, account, href.clone()))
+        Ok((found.at.panel, found.at.account, href.clone()))
     }
 
     /// Asks `account`'s actor what the Matrix link `href` names, from
-    /// timeline panel `panel`, and carries out the core's answer: opens the
+    /// panel `panel`, and carries out the core's answer: opens the
     /// room and goes to the event the link names, or asks the user before a
     /// join or a chat. With `confirmed`, the user agreed to the join or the
     /// chat this link asked about (LA-9).

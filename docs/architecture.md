@@ -4438,9 +4438,9 @@ captions included.
   way. Thread panels and the event panel draw a message's rich text read
   only: its links are drawn but take no click, and its spoilers stay
   masked, since `timeline::OpenLink` and `timeline::ToggleSpoilers` act
-  on a timeline panel (**proposed**; making them act there is a
-  [TODO.md](../TODO.md) item). The pinned list and reply previews stay
-  one line of plain text.
+  on a timeline panel (**proposed**; superseded by D382 on 2026-12-22:
+  they act there too). The pinned list and reply previews stay one line
+  of plain text.
 
 Reason: the owner's request. The white-space rule is the one every
 browser applies, so a message reads as its sender's client showed it;
@@ -4592,8 +4592,9 @@ log or answer showed in full.
 - **Other panels.** Thread panels and the event panel, which draw rich
   text read only (D136), draw every `details` open with its chevron
   down, so nothing in them is out of reach while they take no click
-  (**proposed**). Copying a row, its label and its snapshot text keep
-  the whole text, closed blocks included.
+  (**proposed**; superseded by D382 on 2026-12-22: they start closed
+  there too and take the click). Copying a row, its label and its
+  snapshot text keep the whole text, closed blocks included.
 - **Where the rule lives.** Whether a row takes the toggle is decided in
   the shell, as `timeline::ToggleSpoilers`' is: its message's parsed
   body holds a `details`. Both choices belong in `kyubi-core` beside
@@ -5793,6 +5794,57 @@ inert where it is read, teaches the reader that the palette does not
 work. The table costs a line for each new action, and buys a title
 written for a reader rather than cut from a doc comment.
 
+### D205. What a click opens stays in one place, and back leads through it (accepted; the rules for back are proposed)
+
+The owner agreed on 2026-12-22 to close the gaps D200 found for someone
+who uses only the mouse. This record is the part about opening and going
+back.
+
+- **A click on a room is ready to type** (D200). It opens the preview
+  and puts the keyboard in the room's composer, also when the room is
+  open already. A second click keeps the room as a tab and ends there
+  too, and so does a click on a room in the navigator's *On screen* and
+  *Open* on a room's menu. The action is `navigator::Write`, on `i` in
+  the navigator, the key that goes to the composer in a timeline.
+- **Settings, the account manager and the Features view are previews.**
+  They open as the navigator's preview and take focus, whether by click,
+  key or palette, so the next room takes their place. With no navigator
+  open they land by the other rules, as before. What is typed in them
+  does not keep them. An account manager that opens again begins at the
+  account last selected in the window.
+- **A view alone in its group has a header, not a tab bar.** In the
+  centre, a group whose only panel is such a view draws a header with
+  its name and a button that closes it, as a room alone draws its own.
+- **The mouse's back and forward buttons** run `workspace::JumpBack` and
+  `JumpForward`, wherever in the window the pointer is, and do not focus
+  the panel under it first. A room they lead to is ready to type in, and
+  with nowhere to go they leave the keys where they are. They do nothing
+  while something over the panels has the keys (the palette, a menu, the
+  room picker, the image viewer, hint mode, a setting's list of values)
+  or a dialog is open in the focused panel (a poll, a report, an
+  invitation, a file before it is sent, a new room): what is typed next
+  would go to a room, and a preview's dialog would be lost.
+- **Back leads to the room last looked at** (**proposed**). When no tab
+  group has the jump list's current entry in front, back goes to that
+  entry, and otherwise to the one before it. The room that a restored
+  window shows with focus is the list's first entry. So back from the
+  settings leads to the room they replaced and not to the one before
+  that.
+- **A closed room comes back as the preview** (**proposed**). When back
+  or forward leads to something that no panel shows (a room, a thread, a
+  space, or a room's members, threads or source), it takes the place of
+  the preview and is the preview after it: the first preview tab of the
+  most recently focused centre group that holds one. With no such
+  preview it is made as before, a tab of the centre's most recent group.
+  Without this, back made a second tab each time, since the room it
+  leads to had been replaced by the one on screen.
+- **The start panel's next steps are buttons,** with their keys beside
+  them, in plain words. What only the keyboard does is not listed there;
+  which-key, the palette and hint mode teach it.
+
+Reason: a newcomer who only clicks should see one conversation, and find
+their way back through it, without a tab they did not ask for.
+
 ### D210. The interface's icons are Lucide's (accepted)
 
 The owner chose it on 2026-12-22, from the comparison of icon sets in
@@ -5996,6 +6048,64 @@ finds that, at the cost of a run.
 Rejected: compiling each batch before it goes to CI. It would find those
 clashes sooner, but nothing compiles on the user's machine (D93), and a
 cloud session without a warm build can take as long as CI does to fail.
+
+### D224. Entries that two features took out merge too (accepted)
+
+A feature that finishes an open item takes it out of `TODO.md` and adds
+it under *Done*. Where two features finished neighbouring items, git
+sees one conflict, though neither touched the other's item, and on
+2026-12-22 that alone kept two features out of one CI run (D220).
+`scripts/merge_records.py`, which merges what both sides added
+([D221, D223](#decision-records)), therefore also settles a conflict in
+the records where each side only took out whole entries that the other
+left as they were: all of them go.
+
+An entry that both sides took out, or that one changed, stays a
+conflict: two features that finish the same item have done the same
+work, which someone has to look at.
+
+### D225. Neighbouring table rows that each side changed merge too (accepted)
+
+Git also calls it a conflict when two features each change a row of a
+table and the rows are neighbours, as in the tables of
+[verification.md](verification.md). For the reason of
+[D224](#decision-records), `scripts/merge_records.py` takes each row
+from the side that changed it, in the documents of the records and of
+lists, if both sides have as many rows there as before and no row's
+first cell changed. Words may have been taken out: the other side did
+not touch that row. A row that both sides changed follows
+[D223](#decision-records), so it merges only if both added words.
+
+### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
+
+Decided on 2026-12-22 at the owner's request: pointing at a reaction
+under a message shows its emoji larger, and who reacted.
+
+- **The tooltip** has the emoji at 44 design pixels, four times its size
+  in the reaction. A reaction that is words is drawn as text that wraps,
+  in full, where the reaction under the message cuts it off. Beside it
+  stands a line for each person: "You" first where the account reacted,
+  then the others in the order their reactions came, each by display
+  name and user ID (D123). Past twenty people, and for anybody whose
+  name is not read yet, it ends with a count, so that names and count
+  always add up to the number on the reaction (**proposed**).
+- **By key.** `timeline::ShowReactions` (`g +`, "Who reacted" in the
+  message's menu, and the palette) shows the same for the selected
+  message in a card under the rows: every reaction at once, each of the
+  first nine with the digit that adds it or takes it back. The card
+  takes no keys from the rows: it follows the selection, `pagedown` and
+  `pageup` scroll it, and `escape` or the same command closes it
+  (**proposed**). On the selected message the tooltip names that digit
+  too.
+- **For screen readers** each reaction's label names the people by
+  display name alone, never by user ID (D92).
+- **Nothing is asked and nothing is sent.** The SDK already holds who
+  sent each reaction; their names come from the account's own store, as
+  the readers' do (D185), and change with it.
+
+Reason: the owner's request. The card is there because the keyboard must
+reach what hovering shows (D200), and one card for all reactions needs
+one command where a tooltip for each would need a way to walk them.
 
 ### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
 
@@ -6202,6 +6312,31 @@ Reason: an overlay is what a newcomer expects of a click on a picture
 and costs a power user no layout (D200's intent). Fetching only what is
 looked at keeps the request pattern to what the user did.
 
+### D302. A saved name begins with no space and holds no percent sign (accepted)
+
+An addition to D300's rule for the name, made on 2026-12-22 after the
+audit of AT-36 doubted what Windows' save dialog does with a name.
+Tested that day on Windows Server 2025 with .NET's `SaveFileDialog`,
+which opens the same system dialog as GPUI does; GPUI's own call was not
+run.
+
+- **Spaces at the start are left out** (AT-40). The dialog drops them,
+  so `.yarnrc.yml` behind a space came back as `.yarnrc.yml`, the name
+  of a settings file that D300 never lets stay, and `NUL.txt` behind one
+  as a device's name on older Windows. Other blank characters came back
+  as they were and stay.
+- **`%` becomes `_`** (AT-41). The dialog puts in the values of
+  environment variables: `%APPDATA%.txt` came back as `Roaming.txt` in
+  the folder above, so a sender could choose the folder, and
+  `a%OS%b.txt` as `aWindows_NTb.txt`. Firefox replaces the character for
+  the same reason.
+- **On every system,** as D300 does with the characters Windows refuses,
+  so that one file has one name. The cost is that `100%.txt` is offered
+  as `100_.txt`.
+
+Reason: D300 decides over the name it offers, so what a dialog changes
+in it afterwards goes round every rule there.
+
 ### D320. What the send queue kept goes again when the account's sync steps into `Syncing`, or after its own growing delay (proposed)
 
 Chosen on 2026-12-22 for bug B39 ([bug-ledger.md](bug-ledger.md)), where
@@ -6400,3 +6535,91 @@ made so that they can be changed after the owner has used it.
 Reason: finding a room by name is the fastest way to it for both of
 D200's readers, whichever account it is on. The navigator's filter only
 finds rooms of one tab of one account.
+
+### D380. An unpin removes every entry of the event (accepted)
+
+Chosen on 2026-12-22 under the owner's go-ahead of that day, by which a
+choice that can be reversed is made without asking and undone later if
+the owner dislikes it. It answers
+[Q316](open-questions.md#for-the-user).
+
+- **The rule.** An unpin sends the room's `m.room.pinned_events` list
+  without any entry of the event, however often the list holds it. The
+  entries of other events keep their order and their repeats. An unpin
+  of an event the list does not hold still sends nothing, and a pin is
+  unchanged: it adds the event at the end, once.
+- **Unlike the SDK.** matrix-sdk 0.20.0's `Room::unpin_event` removes
+  the first entry alone (the locked 0.20.1 does the same). For a list
+  that holds the event once, as a client that checks before it pins
+  leaves it, the two send the same list.
+- **Where it lives.** `kyubi-core::pins`, PN-3
+  ([verification.md §40](verification.md#40-pinned-events)).
+
+Reason: a list can hold an event twice through another client's doing,
+and the specification's schema says nothing against it. Removing one
+entry then leaves the event pinned after kyubi has said "Unpinned", and
+the user has to unpin it again to get what they asked for. Nothing is
+lost by removing the repeats, since a second entry of one event says
+nothing the first does not.
+
+It can be reversed: PN-3 goes back to the first entry, whose
+specification and proof are in the history, and no stored data or
+setting depends on the choice.
+
+### D381. The readings of Q285, Q286 and Q320 hold (accepted)
+
+Three questions held calls of the core that were proved and not wired:
+the parent of a room added to a space
+([Q285](open-questions.md#for-the-user)), a poll's back-fill when sync
+returns ([Q286](open-questions.md#for-the-user)) and the move to an
+unread thread that waits for the thread list
+([Q320](open-questions.md#for-the-user)). On 2026-12-22, under the
+owner's go-ahead of that day for choices that can be reversed, the
+specifier's readings are kept as the questions list them, and the shell
+calls the core on them. One detail of the first differs from how
+verification.md §14 had the shell ask:
+
+- **An add asks twice.** The window asks `space_add_permit` for the
+  account shown, with what the accounts reported when the dialog opened
+  and when the room was picked. The account's actor, before it sends
+  anything, asks again with its own reports as they are then. A level
+  that dropped in between sends neither event, and the user is told
+  which of the two the account may no longer send. A removal asks
+  `space_edit_permit` again in the same way.
+- **A pick is asked about once.** What an account's actor says of a room
+  counts for the pick that asked; an answer that comes after the user
+  went on is dropped.
+- **A room added again** to a space that lists it keeps the order and
+  the suggestion the space gives it. The core does not decide this: the
+  shell copies two fields of the event it replaces.
+
+Reason: each reading is the careful one of its question (nothing is sent
+that was not asked for, one wait for each return, at most one move for a
+press), and the proofs stood unused. Any of them can be changed later by
+a change of the specification, and none is stored.
+
+### D382. Links, spoilers and details act wherever a message is drawn (accepted)
+
+Replaces two proposed points: D136's that thread panels and the event
+panel draw rich text read only, and D139's that they draw every
+`details` open. Chosen on 2026-12-22 under the owner's go-ahead of that
+day.
+
+- **The same in three panels.** In a timeline panel, a thread panel and
+  an event panel a click on a link, a masked spoiler or a summary, and
+  `o`, `g h` and `g d` on the selected message, do the same. The actions
+  keep their names, `timeline::OpenLink`, `timeline::ToggleSpoilers` and
+  `timeline::ToggleDetails`.
+- **Each panel for itself.** What is revealed or open, and the link's
+  question, belong to the panel. The question is decided by the network
+  policy of the panel's own account, and the core is asked again when
+  the user confirms.
+- **`details` start closed** in all three.
+- **Forgotten with the rows.** When a thread or an event is loaded
+  again, its rows may be numbered anew, so what the panel had revealed
+  is masked.
+- The pinned list and reply previews stay one line of plain text.
+
+Reason: a message that reads one way in the room and another in its
+thread is a surprise, and a spoiler in a thread could not be read at
+all.

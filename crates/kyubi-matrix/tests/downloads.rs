@@ -101,6 +101,19 @@ impl Account {
         }
     }
 
+    /// Waits until the account counts no work. A fetch counts as work until
+    /// just after its answer, so that nothing takes the account for idle
+    /// before the asker has it.
+    async fn rests(&self) {
+        for _ in 0..200 {
+            if self.busy.get() == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(self.busy.get(), 0, "a fetch goes on with nobody waiting");
+    }
+
     /// The homeserver answers for the file `id` with `answer`.
     async fn answers(&self, id: &str, answer: ResponseTemplate) {
         Mock::given(matchers::path(download(id)))
@@ -226,7 +239,7 @@ async fn a_file_is_fetched_to_be_saved_and_named_by_what_it_is() {
     }
     let gone = sent(plain("gone"), "gone.png");
     assert_eq!(account.fetch(&gone).await, Err(NotFetched::Failed));
-    assert_eq!(account.busy.get(), 0);
+    account.rests().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -334,13 +347,7 @@ async fn a_fetch_ends_with_its_asker() {
     account.downloads.fetch(key, room, done);
     assert_eq!(account.busy.get(), 1);
     drop(answer);
-    for _ in 0..200 {
-        if account.busy.get() == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    assert_eq!(account.busy.get(), 0, "it goes on with nobody waiting");
+    account.rests().await;
 
     let (done, answer) = oneshot::channel();
     account.downloads.view(key, room, done);

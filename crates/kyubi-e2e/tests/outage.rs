@@ -22,6 +22,7 @@ use kyubi_e2e_peer::relay::Relay;
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle, ActorHandle, Command, Options, RestartBounds, SessionWriter,
 };
+use kyubi_matrix::account::polls::PollCommand;
 use kyubi_matrix::account::wake::{self, WakeCause};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
@@ -33,6 +34,8 @@ use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use matrix_sdk::ruma::{RoomId, event_id, owned_device_id, room_id, user_id};
 use matrix_sdk::send_queue::RoomSendQueueUpdate;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
@@ -323,6 +326,159 @@ async fn an_account_syncs_again_after_its_network_comes_back() {
         "sync requests reach the server again"
     );
     let _disk = account.stop().await;
+}
+
+/// How many polls the room of [`PollRoom`] holds. Each draws a wait of its
+/// own, any second from none to 30, so that all of them take longer than 20
+/// seconds is a chance of (10/31)^12, about one in a million.
+const POLLS: usize = 12;
+
+/// The room with the polls, given once to the room list's connection; every
+/// other sync is answered with nothing new after a short wait.
+struct PollRoom(std::sync::Mutex<Option<serde_json::Value>>);
+
+impl PollRoom {
+    fn new() -> Self {
+        let event = |id: usize, kind: &str, key: Option<&str>, content: serde_json::Value| {
+            let mut event = json!({
+                "type": kind,
+                "event_id": format!("${kind}{id}:hs.test"),
+                "sender": "@other:hs.test",
+                "origin_server_ts": 1_000,
+                "content": content,
+            });
+            if let Some(key) = key {
+                event["state_key"] = json!(key);
+            }
+            event
+        };
+        let poll = json!({
+            "org.matrix.msc3381.poll.start": {
+                "question": { "org.matrix.msc1767.text": "Lunch?" },
+                "kind": "org.matrix.msc3381.poll.disclosed",
+                "max_selections": 1,
+                "answers": [
+                    { "id": "a", "org.matrix.msc1767.text": "Pizza" },
+                    { "id": "b", "org.matrix.msc1767.text": "Soup" },
+                ],
+            },
+        });
+        let create = json!({ "room_version": "11", "creator": "@other:hs.test" });
+        let polls: Vec<_> = (0..POLLS)
+            .map(|id| event(id, "org.matrix.msc3381.poll.start", None, poll.clone()))
+            .collect();
+        Self(std::sync::Mutex::new(Some(json!({
+            "pos": "1",
+            "lists": { "all_rooms": { "count": 1 } },
+            "rooms": {
+                "!polls:hs.test": {
+                    "name": "Polls",
+                    "initial": true,
+                    "required_state": [event(0, "m.room.create", Some(""), create)],
+                    "timeline": polls,
+                }
+            },
+        }))))
+    }
+}
+
+impl Respond for PollRoom {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let room_list = serde_json::from_slice::<serde_json::Value>(&request.body)
+            .is_ok_and(|body| body["conn_id"] == "room-list");
+        let first = room_list
+            .then(|| self.0.lock().ok().and_then(|mut first| first.take()))
+            .flatten();
+        match first {
+            Some(body) => ResponseTemplate::new(200).set_body_json(body),
+            None => ResponseTemplate::new(200)
+                .set_body_json(json!({ "pos": "2" }))
+                .set_delay(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// PL-26 in a running account: a poll whose votes could not be loaded is
+/// asked for again after the network comes back, and not only by its own
+/// retry, whose first wait is 30 seconds at the least. A return draws a
+/// wait of up to 30 seconds for each poll, so the room holds several, and
+/// one of the waits ends well before that retry could. The network goes
+/// only once: a wait that ends after it went, but before the account shows
+/// `Offline`, asks into the dead network, and the server never hears it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_poll_is_asked_for_again_after_an_outage() {
+    let (server, relay) = server().await;
+    Mock::given(method("POST"))
+        .and(path_regex(r"simplified_msc3575/sync$"))
+        .respond_with(PollRoom::new())
+        .mount(server.server())
+        .await;
+    // `/relations` has no mock, so every back-fill of the votes fails.
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let room = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Some(AccountEvent::Rooms(diffs)) = account.events.recv().await {
+                let mut rooms = eyeball_im::Vector::new();
+                for diff in diffs {
+                    diff.apply(&mut rooms);
+                }
+                if let Some(entry) = rooms.iter().next() {
+                    return entry.room;
+                }
+            }
+        }
+    })
+    .await
+    .expect("the room is listed");
+    for command in [
+        Command::OpenTimeline {
+            room,
+            claims: kyubi_matrix::account::filter::TimelineClaims::none(),
+        },
+        Command::Polls(PollCommand::Room { room, active: true }),
+    ] {
+        account.handle.command(command).expect("the actor runs");
+    }
+    let asked = async |want: usize, limit: Duration| {
+        tokio::time::timeout(limit, async {
+            loop {
+                let requests = server.server().received_requests().await;
+                let requests = requests.unwrap_or_default();
+                let relations = requests
+                    .iter()
+                    .filter(|r| r.url.path().contains("/relations/"));
+                if relations.count() >= want {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .is_ok()
+    };
+    assert!(
+        asked(1, Duration::from_secs(20)).await,
+        "the votes are asked for"
+    );
+    let first = tokio::time::Instant::now();
+    assert!(
+        asked(POLLS, Duration::from_secs(5)).await,
+        "every poll's votes are asked for"
+    );
+    relay.cut(true);
+    let _lost = account
+        .until(AccountState::Offline, Duration::from_secs(20))
+        .await;
+    relay.cut(false);
+    let _back = account
+        .until(AccountState::Syncing, Duration::from_secs(20))
+        .await;
+    let left = Duration::from_secs(29).saturating_sub(first.elapsed());
+    assert!(
+        asked(POLLS + 1, left).await,
+        "no return asked for the votes again"
+    );
+    account.stop().await;
 }
 
 /// D107: an error that is no lost network, a sync the server refuses,

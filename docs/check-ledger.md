@@ -3776,6 +3776,24 @@ Backfilled on 2026-12-19 (issue 2).
   mock that ends with its guard a priority.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the palette's test of keys that run where an action is offered, a limit of the test
+
+- **Check**: `kyubi-ui`'s
+  `palette_tests::an_action_is_offered_wherever_a_key_runs_it`, in the
+  cloud container.
+- **Change under test**: links, spoilers and `details` that act in
+  thread and event panels (D382).
+- **What failed**: the rows of `timeline::OpenLink` and its two
+  neighbours, although each names the contexts of its keys.
+- **Cause**: GPUI's `KeyBindingContextPredicate::is_superset` does not
+  take an `||` inside a `>` or `&&` apart, so
+  `(Timeline || ThreadPanel || EventPanel) && !Input` was not found to
+  cover its own three cases.
+- **Bug**: none.
+- **Follow-up**: the test compares each case of an `||` by itself
+  (`covers`).
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the switcher's first test run, slip
 
 - **Check**: `cargo test -p kyubi-ui --lib`, 674 of 679 passed.
@@ -3946,4 +3964,83 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none in kyubi; the test's.
 - **Follow-up**: the outage tests wait for the queue's own report before
   they cut the network.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `gui::the_form_for_a_new_account_logs_in`, bug
+
+- **Check**: end-to-end, the gui tier on Linux, job 158026643199 of the
+  shared landing run on a96bcc36.
+- **Change under test**: settings and accounts as previews (D205),
+  landing beside other features.
+- **What failed**: `account_manager::RenameDevice` was refused with
+  "select an account first" after the test had been to the settings.
+- **Cause**: the selection was kept by panel, and the settings now
+  replace the account manager's panel.
+- **Bug**: B163.
+- **Follow-up**: the fix in this entry's commit. The gui tier runs on no
+  push to a branch, so a change to how views open has to run it on
+  demand before it asks to land.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a test of a space edit that never ends, wrong check
+
+- **Check**: `kyubi-matrix`'s
+  `space_edits::an_account_with_the_level_adds_a_child_under_its_permit`,
+  run in the cloud container on the merge that was about to land.
+- **Change under test**: threads, spaces, pins and polls (D380 to D382),
+  merged with sign-in (D310).
+- **What failed**: the test's own checks passed, and then it used a
+  whole core without end: 8 of 861 runs.
+- **Cause**: `wiremock` 0.6.5 waits for its own locks with
+  `futures::executor::block_on` when a `MockServer` is dropped. In an
+  async test that happens inside one poll of tokio's. `tokio` 1.54.1
+  lets a poll take a fixed number of steps, and a lock past them says
+  "not yet" and wakes itself, which `block_on` answers by asking again,
+  in the same poll, for ever. The test's last poll used the steps up in
+  about one run in a hundred.
+- **Bug**: none in kyubi.
+- **Follow-up**: `Space::sent`, which that test ends with, begins a new
+  poll; 0 of 891 runs hung after that. The other tests over a mock
+  server can hang in the same way: `TODO.md`, "Mock servers dropped in a
+  fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a poll asked for again after an outage, wrong check
+
+- **Check**:
+  `kyubi-e2e::it outage::a_failed_poll_is_asked_for_again_after_an_outage`,
+  run by another thread on the merge that was about to land.
+- **Change under test**: threads, spaces, pins and polls (PL-26 in the
+  shell).
+- **What failed**: "no return asked for the votes again", in 4 of 7
+  runs; 6 of 6 passed on another machine, in 15 to 23 of the 29 seconds
+  they had.
+- **Cause**: the test cut the network eight times. A wait that ended
+  after a cut, but before the account showed `Offline`, asked into the
+  dead network, and its request made the waits drawn before it void.
+  Only the last returns counted, whose waits could be longer than the
+  time left.
+- **Bug**: none in the actor.
+- **Follow-up**: the room holds twelve polls, each with a wait of its
+  own, and the network goes once: 60 of 60 runs passed, and the test
+  still fails when a return arms no wait.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a download test that reads the count of work too early
+
+- **Check**:
+  `downloads::a_file_is_fetched_to_be_saved_and_named_by_what_it_is` in
+  `kyubi-matrix`, run by another session in a loaded cloud container; it
+  failed once, and five runs of it alone passed.
+- **Change under test**: none that reaches it; it is on master since
+  97100acb (D300).
+- **What failed**: the account counted one piece of work after the last
+  answer, and the test expects none.
+- **Cause**: a flaky test. The task answers first and leaves the count
+  after, on purpose: otherwise `kyubi-ctl` could take the app for idle
+  before the answer has reached it. The test could read the count in
+  between.
+- **Bug**: none.
+- **Follow-up**: it waits for the count, for 5 s at most, as
+  `a_fetch_ends_with_its_asker` did.
 - **Model**: `claude-opus-5-6`, in Claude Code.

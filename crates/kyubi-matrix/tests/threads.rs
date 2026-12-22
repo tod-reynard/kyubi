@@ -96,6 +96,10 @@ fn root(id: &str, sender: &str, body: &str, replies: u64) -> serde_json::Value {
 struct Seen {
     entries: eyeball_im::Vector<ThreadEntry>,
     paging: Option<Paging>,
+    /// How many lists were opened.
+    opened: usize,
+    /// The rooms whose list the actor said could not be loaded.
+    failed: Vec<RoomKey>,
     infos: Vec<(ThreadKey, Subscription)>,
 }
 
@@ -103,14 +107,19 @@ impl Seen {
     fn drain(&mut self, rx: &mut mpsc::UnboundedReceiver<AccountEvent>) {
         while let Ok(event) = rx.try_recv() {
             match event {
-                AccountEvent::Threads(ThreadEvent::List { update, .. }) => match update {
+                AccountEvent::Threads(ThreadEvent::List { room, update }) => match update {
                     ListUpdate::Entries(diffs) => {
                         for diff in diffs {
                             diff.apply(&mut self.entries);
                         }
                     }
                     ListUpdate::Paging(paging) => self.paging = Some(paging),
-                    ListUpdate::Main(_) | ListUpdate::Failed => {}
+                    ListUpdate::Failed => self.failed.push(room),
+                    ListUpdate::Opened => {
+                        self.opened += 1;
+                        self.paging = None;
+                    }
+                    ListUpdate::Main(_) => {}
                 },
                 AccountEvent::Threads(ThreadEvent::Info { thread, info, .. }) => {
                     self.infos.push((thread, info.subscription));
@@ -606,6 +615,27 @@ async fn main_timeline_rows_carry_their_thread() {
     assert_eq!(seen.entries[0].thread, summary.thread);
     threads.stop();
     let _removed = std::fs::remove_dir_all(dir);
+}
+
+/// The list of a room the account does not have is answered: it could not
+/// be loaded, and nothing is asked of the server, so a move that waits for
+/// it ends (bug B324).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unknown_rooms_list_fails() {
+    let mut a = account(
+        ThreadingSupport::Enabled {
+            with_subscriptions: false,
+        },
+        &[],
+        Vec::new(),
+    )
+    .await;
+    let gone = a.keys.room(room_id!("!gone:hs.test"));
+    a.command(ThreadCommand::OpenList { room: gone }).await;
+    let mut seen = Seen::default();
+    seen.until(&mut a.events, "the failure", |s| s.failed == [gone])
+        .await;
+    assert_eq!(seen.paging, None, "no page started");
 }
 
 /// A poll that roots a thread is a row a module's renderer draws

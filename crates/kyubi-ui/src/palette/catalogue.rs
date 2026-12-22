@@ -268,13 +268,22 @@ pub(crate) const ROWS: &[Row] = &[
         "Save the selected message's file",
         "download",
     ),
-    on_message("timeline::OpenLink", "Open the selected message's link"),
+    one(
+        MESSAGE,
+        IN_MESSAGES,
+        "timeline::OpenLink",
+        "Open the selected message's link",
+    ),
     on_message("timeline::ShowImage", "Load the selected message's image"),
-    on_message(
+    one(
+        MESSAGE,
+        IN_MESSAGES,
         "timeline::ToggleSpoilers",
         "Reveal or hide the selected message's spoilers",
     ),
-    on_message(
+    one(
+        MESSAGE,
+        IN_MESSAGES,
         "timeline::ToggleDetails",
         "Open or close the selected message's details",
     ),
@@ -285,6 +294,10 @@ pub(crate) const ROWS: &[Row] = &[
     on_message(
         "timeline::ShowRowNotes",
         "Say what the selected message's icons mean",
+    ),
+    on_message(
+        "timeline::ShowReactions",
+        "Show who reacted to the selected message",
     ),
     on_message(
         "timeline::ViewSource",
@@ -442,6 +455,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NAVIGATOR,
         "navigator::Preview",
         "Preview the selected room",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::Write",
+        "Write in the selected room",
     ),
     one(
         NAVIGATOR,

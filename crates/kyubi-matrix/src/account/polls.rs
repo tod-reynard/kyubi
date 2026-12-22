@@ -56,8 +56,10 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::attachment::{Generated, generated_text};
+use kyubi_core::gate::SyncPhase;
 use kyubi_core::poll::{
-    Backfill, BackfillWatch, BallotRefusal, DraftFault, RetryWait, VoteRefusal, check_poll_draft,
+    Backfill, BackfillWatch, BallotRefusal, DraftFault, RetryWait, ReturnWait, VoteRefusal,
+    check_poll_draft,
 };
 use kyubi_core::send::SendPermit;
 use matrix_sdk::event_handler::EventHandlerHandle;
@@ -89,7 +91,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
 use tracing::Instrument as _;
 
-use super::actor::SendError;
+use super::actor::{SendError, StateCell};
 use super::poll_start::{AnswerRef, ballot, parse_start};
 use super::rows::{ContentKind, Keys, RoomKey, RowContent, RowKey, TimelineRow, UserKey};
 use super::send_as::{SendAs, Target};
@@ -637,7 +639,7 @@ const UNMATCHED_REPORTS: usize = 64;
 struct Entry {
     /// Its related events, in the order learnt.
     kept: Vec<KeptEvent>,
-    /// Where its back-fill stands: the core's watch (PL-20 to PL-25).
+    /// Where its back-fill stands: the core's watch (PL-20 to PL-28).
     watch: BackfillWatch,
     /// The watch's tag, which no other watch of the store had: the
     /// back-fills and timers started for it carry it.
@@ -690,6 +692,8 @@ enum Request {
     Cancelled(OwnedRoomId, OwnedTransactionId),
     /// The room's polls were dropped: stop its back-fills and timers.
     Dropped(OwnedRoomId),
+    /// The account's sync came back after it was offline (PL-26).
+    Returned,
 }
 
 /// What asked for a back-fill, for the log.
@@ -701,6 +705,8 @@ enum Asked {
     Wait,
     /// The user toggled an answer of a failed poll (PL-23).
     Vote,
+    /// A wait the core gave when sync came back was over (PL-26, PL-27).
+    Return,
 }
 
 impl Asked {
@@ -709,6 +715,7 @@ impl Asked {
             Self::Shown => "shown",
             Self::Wait => "wait",
             Self::Vote => "vote",
+            Self::Return => "return",
         }
     }
 }
@@ -1030,6 +1037,50 @@ fn take_due(
     })
 }
 
+/// The waits before the polls whose back-fill is not complete are asked for
+/// again, now that sync came back (PL-26): each poll's watch is asked with a
+/// seed of its own from `seed`, and a poll for which that gives none gets
+/// no wait, which is logged. Each wait comes with the back-fill its poll asked for last.
+fn returned(store: &Store, mut seed: impl FnMut() -> Option<u64>) -> Vec<(Run, ReturnWait)> {
+    let mut waits = Vec::new();
+    for (room, polls) in &store.polls {
+        for (poll, entry) in polls {
+            let seed = seed();
+            let Some(wait) = entry.watch.returned(seed.unwrap_or(0)) else {
+                continue;
+            };
+            if seed.is_none() {
+                tracing::warn!(name: log_events::ACCOUNT_POLL_BACKFILL_UNSEEDED, failure = 0);
+                continue;
+            }
+            let run = Run {
+                room: room.clone(),
+                poll: poll.clone(),
+                tag: entry.tag,
+                run: wait.run,
+            };
+            waits.push((run, wait));
+        }
+    }
+    waits
+}
+
+/// Takes a return's wait that is over, given at the back-fill `last`: steps
+/// the poll's watch with `back_due` (PL-27) and the account's sync state
+/// `now` when it is still the watch that gave the wait, and gives the
+/// back-fill to start where the core asks for one.
+fn take_back(store: &mut Store, last: Run, now: SyncPhase) -> Option<Run> {
+    let entry = store
+        .polls
+        .get_mut(&last.room)
+        .and_then(|polls| polls.get_mut(&last.poll))
+        .filter(|entry| entry.tag == last.tag)?;
+    entry.watch.back_due(last.run, now).then(|| Run {
+        run: entry.watch.run(),
+        ..last
+    })
+}
+
 /// Whether the back-fill `run` is for is still its poll's: one whose
 /// watch was dropped meanwhile is not started.
 fn current(store: &Store, run: &Run) -> bool {
@@ -1077,13 +1128,15 @@ pub struct Polls {
 impl Polls {
     /// Starts the aggregator task for an account's client, whose waits
     /// before a failed back-fill is asked for again are tokio's timer.
-    pub fn new(client: Client, keys: Keys) -> Self {
-        Self::with_waits(client, keys, timer_waits())
+    /// `state` is the account's, which a return's wait asks when it is over
+    /// (PL-27).
+    pub fn new(client: Client, keys: Keys, state: StateCell) -> Self {
+        Self::with_waits(client, keys, state, timer_waits())
     }
 
     /// As [`Polls::new`], with `waits` in place of the timer: a test
     /// releases a wait when it chooses, and reads the seconds asked.
-    pub fn with_waits(client: Client, keys: Keys, waits: Waits) -> Self {
+    pub fn with_waits(client: Client, keys: Keys, state: StateCell, waits: Waits) -> Self {
         let (changes, _) = broadcast::channel(64);
         let (requests, receiver) = mpsc::unbounded_channel();
         let watch = PollWatch {
@@ -1095,6 +1148,7 @@ impl Polls {
             client: client.clone(),
             keys: keys.clone(),
             watch: watch.clone(),
+            state,
             waits,
             tasks: JoinSet::new(),
             rooms: HashMap::new(),
@@ -1113,6 +1167,13 @@ impl Polls {
     /// The handle for the timeline tasks.
     pub fn watch(&self) -> PollWatch {
         self.watch.clone()
+    }
+
+    /// The account's sync came back after it was offline: the polls whose
+    /// back-fill failed are asked for again, each after a wait of its own
+    /// (PL-26 to PL-28, D80).
+    pub fn returned(&self) {
+        let _asked = self.watch.requests.send(Request::Returned);
     }
 
     /// Stops the aggregator and removes the event handlers.
@@ -1560,6 +1621,9 @@ enum Outcome {
         tag: u64,
         failure: u32,
     },
+    /// A wait the core gave when sync came back is over: the back-fill the
+    /// poll had asked for last by then.
+    Back(Run),
 }
 
 /// The task that back-fills and keeps poll relations, and steps each
@@ -1568,6 +1632,8 @@ struct Aggregator {
     client: Client,
     keys: Keys,
     watch: PollWatch,
+    /// The account's state, for its sync state when a return's wait is over.
+    state: StateCell,
     waits: Waits,
     /// The back-fills and timers running.
     tasks: JoinSet<Outcome>,
@@ -1616,6 +1682,12 @@ impl Aggregator {
                 }
                 !dropped
             }),
+            Request::Returned => {
+                let waits = returned(&self.watch.lock(), fresh_seed);
+                for (run, wait) in waits {
+                    self.arm_return(run, wait);
+                }
+            }
             Request::Live(room, raw) => {
                 let related = parse_related(raw.json().get());
                 // The power levels decide every end's `can_redact` and the
@@ -1695,6 +1767,12 @@ impl Aggregator {
                     self.start(run, Asked::Wait);
                 }
             }
+            Outcome::Back(last) => {
+                let asked = take_back(&mut self.watch.lock(), last, self.state.phase());
+                if let Some(run) = asked {
+                    self.start(run, Asked::Return);
+                }
+            }
         }
     }
 
@@ -1729,6 +1807,19 @@ impl Aggregator {
             }
         };
         self.spawn(run.room.clone(), task);
+    }
+
+    /// Arms one timer for a wait the core gave the poll of the back-fill
+    /// `run` when sync came back.
+    fn arm_return(&mut self, run: Run, wait: ReturnWait) {
+        tracing::info!(name: log_events::ACCOUNT_POLL_RETURN_WAITING, secs = wait.secs);
+        let waits = Arc::clone(&self.waits);
+        let room = run.room.clone();
+        let task = async move {
+            waits(wait.secs).await;
+            Outcome::Back(run)
+        };
+        self.spawn(room, task);
     }
 
     fn spawn(&mut self, room: OwnedRoomId, task: impl Future<Output = Outcome> + Send + 'static) {

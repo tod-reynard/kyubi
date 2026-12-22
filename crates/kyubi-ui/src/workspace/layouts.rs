@@ -222,6 +222,11 @@ impl Workspace {
             _ => None,
         };
         self.layout = layout;
+        // A loaded workspace has no jump list yet. Focusing its focused group
+        // again changes nothing else and records the room it shows, so that
+        // back leads there (LT-35, D205).
+        let focus = self.layout.focus();
+        let _live = self.layout.focus_group(focus);
         self.forget_panels(cx);
         let now = self.layout.focused_panel();
         if let Some((facts, composer, ui)) = carried

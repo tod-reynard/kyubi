@@ -43,7 +43,9 @@ use super::key_tip::Words;
 use super::navigator_view::{id_tip, id_wrap};
 use super::row_actions::PointedAt;
 use super::row_readers::{self, Group};
-use super::{DrawnRows, Workspace, labels, row_actions, send_as, thread_rows, trust_mark};
+use super::{
+    DrawnRows, Workspace, labels, row_actions, send_as, thread_rows, trust_mark, who_reacted,
+};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
@@ -58,7 +60,7 @@ use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
 pub(super) const ROW_ABOUT: f32 = 44.;
 
 /// The height of a panel's header.
-const HEADER: f32 = 41.;
+pub(super) const HEADER: f32 = 41.;
 /// The least width a sender's display name gives way to, in design pixels
 /// (D125).
 const NAME_LEAST: f32 = 40.;
@@ -334,6 +336,7 @@ impl Workspace {
                                     .children(self.render_invite(p, &room_name))
                                     .children(self.render_poll_dialog(p))
                                     .children(self.render_message_text(p))
+                                    .children(self.render_who_reacted(p, account, room))
                                     .children(self.render_review(p, model, cx)),
                             )
                             .child(self.render_typing(p, account, room))
@@ -1625,13 +1628,13 @@ impl Workspace {
         let row = r.key.0;
         let count = r.reactions.len();
         let pill = |(i, reaction): (usize, &Reaction)| {
-            let Reaction { key, count: n, own } = reaction;
-            let own = *own;
-            let mine = if own { ", with yours" } else { "" };
+            let Reaction { key, count: n, .. } = reaction;
+            let own = reaction.own;
             div()
                 .id(SharedString::from(format!("reaction-{p}-{row}-{i}")))
                 .role(Role::Button)
-                .aria_label(format!("{key} {n}{mine}"))
+                .aria_label(who_reacted::label(reaction))
+                .tooltip(self.reaction_tip(p, r, i, reaction))
                 .aria_toggled(own.into())
                 .aria_position_in_set(i + 1)
                 .aria_size_of_set(count)

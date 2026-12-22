@@ -182,14 +182,19 @@ pub const ACCOUNT_POLL_SENT: &str = "account.poll_sent";
 pub const ACCOUNT_POLL_BACKFILLED: &str = "account.poll_backfilled";
 /// A back-fill of a poll's related events was started; `by` says what asked
 /// for it (`shown`, the poll's row showing first; `wait`, a wait the core
-/// gave after a failure; `vote`, a toggle on a failed poll) and `run` is
-/// the number the poll's watch gave it.
+/// gave after a failure; `vote`, a toggle on a failed poll; `return`, a wait
+/// given when sync came back) and `run` is the number the poll's watch gave
+/// it.
 pub const ACCOUNT_POLL_BACKFILL_ASKED: &str = "account.poll_backfill_asked";
 /// A failed back-fill is asked for again after `secs` seconds, the wait
 /// the core gave for failure number `failure`.
 pub const ACCOUNT_POLL_BACKFILL_WAITING: &str = "account.poll_backfill_waiting";
+/// Sync came back, and a poll whose back-fill is not complete is asked for
+/// again after `secs` seconds, the wait the core gave it.
+pub const ACCOUNT_POLL_RETURN_WAITING: &str = "account.poll_return_waiting";
 /// The operating system gave no seed for the wait after failure number
-/// `failure`, so none was armed: only a vote asks for the back-fill again.
+/// `failure` (0 for the wait given when sync came back), so none was armed:
+/// only a vote, or the next return of sync, asks for the back-fill again.
 pub const ACCOUNT_POLL_BACKFILL_UNSEEDED: &str = "account.poll_backfill_unseeded";
 /// An event the push rules flagged was not reported for a desktop
 /// notification; `reason` is `settings_gone` or `setting_unread`.
@@ -650,6 +655,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_POLL_BACKFILL_WAITING,
         level: "info",
         fields: &[("secs", "number"), ("failure", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_POLL_RETURN_WAITING,
+        level: "info",
+        fields: &[("secs", "number")],
     },
     EventDecl {
         name: ACCOUNT_POLL_BACKFILL_UNSEEDED,

@@ -291,6 +291,10 @@ pub struct Reaction {
     pub count: usize,
     /// Whether the account itself did.
     pub own: bool,
+    /// The others who did, in the order their reactions came: those whose
+    /// profiles are read from the account's store, where the readers are
+    /// (`account::readers`); empty elsewhere.
+    pub others: Vec<Person>,
 }
 
 impl std::fmt::Debug for Reaction {
@@ -1065,6 +1069,11 @@ impl Keys {
         self.inner.lock().unwrap().own = Some(user.to_owned());
     }
 
+    /// Whether `user` is the account's own.
+    pub(crate) fn is_own(&self, user: &UserId) -> bool {
+        self.inner.lock().unwrap().own.as_deref() == Some(user)
+    }
+
     /// What stands for `room`: its avatar, and its ID's colour seed.
     pub fn room_face(&self, room: &RoomId, avatar: Option<&MxcUri>) -> Face {
         self.face(room.as_str(), avatar)
@@ -1566,7 +1575,8 @@ fn reply(keys: &Keys, content: &TimelineItemContent) -> Option<ReplyPreview> {
     })
 }
 
-/// The reactions to an event, as the SDK aggregated them.
+/// The reactions to an event, as the SDK aggregated them and in its order.
+/// Who sent each is filled in by `account::readers`.
 fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
     let own = keys.inner.lock().unwrap().own.clone();
     event
@@ -1576,6 +1586,7 @@ fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
             key: key.clone(),
             count: senders.len(),
             own: own.as_ref().is_some_and(|own| senders.contains_key(own)),
+            others: Vec::new(),
         })
         .collect()
 }
