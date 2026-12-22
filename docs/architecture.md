@@ -295,6 +295,7 @@ implementation document.
 | **start panel** | The panel a centre tab group shows when nothing is open in it: recent contexts and the main keys. It is never the only thing keeping a dock alive. |
 | **new-tab panel** | A panel listing everything that opens in a tab (the profile's rooms and the other views), with a filter; what is chosen opens in its place. `secondary-t` and the split keys open one. It is not a start panel and not a navigation panel (D104, D105, D112). |
 | **focus** | The one panel that receives keystrokes. It is also the context that receipts and typing notices may be sent from (D11). |
+| **interface zoom** | The percentage everything in a window is drawn at, `appearance.zoom` (D170). Not a *zoomed* tab group, which fills the window while the others are hidden. |
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
 | **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), the machine policy file, and the user's lock file. |
@@ -2610,7 +2611,7 @@ what one specification task on Fable had cost. A clean audit does not
 show a spec right: both models missed one flaw, and a rule the design
 never states can only be asked of the owner.
 
-### D90. Risky changes to unverified code are reviewed once before they land (accepted)
+### D90. Risky changes to unverified code are reviewed once before they land (accepted; its model superseded by D195 on 2026-12-22)
 
 The owner chose it on 2026-12-16. A change to code outside `verus!` that
 touches one of these is reviewed once by the `shell-reviewer` subagent
@@ -3197,7 +3198,7 @@ keep D11. Never giving up is the reversible choice: a limit can be added
 later, while a limit now would bring B2 back for any outage longer than
 it.
 
-### D108. The log viewer: values revealed by name, the bottom dock, outline copies marked when they carry values, and a session log filter (accepted)
+### D108. The log viewer: values revealed by name, the bottom dock, outline copies marked when they carry values, and a session log filter (accepted; values by name and the outline copies superseded by D155)
 
 The owner answered Q358 to Q361 on 2026-12-18, each as the
 [log viewer plan](plans/log-viewer.md) recommends.
@@ -4915,3 +4916,332 @@ Reason: the owner's request. Taking the widget from the schema keeps
 [configuration.md](configuration.md#the-settings-ui)'s rule that no
 hand-written table of settings exists, so a new setting gets its control
 without a change to the editor.
+
+### D155. The log viewer is a sortable table of the owner's values in the clear, with a redacted and an unredacted copy (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for the log viewer to be a detailed list,
+a table whose columns sort; for it to show records unredacted, since the
+log is the user's own data and redaction exists to keep it from others;
+for copies as JSON Lines both with and without redactions; and for a
+dock tall enough to read. This supersedes D108's "Outline first, values
+by name" and its "Copies are outline JSON Lines", and, for the memory of
+the running process alone, D22's and D33's rule that no value is stored
+before redaction. The rest of D108 stands: the bottom dock, the session
+filter, and a query that reads no value.
+
+- **The table.** One row a record, in six columns: time, level, account,
+  event, source (the target) and details (the event's message, then its
+  other fields and its spans' as `name=value`). The account is the
+  account's user ID as the window knows it, or its `acct-id` tag for an
+  account that is gone. A press on a column's header sorts by it, and a
+  second press reverses it. `log::SortBy`, `log::SortNextColumn` (`s`)
+  and `log::ReverseSort` (`shift-s`) do the same from the keyboard. The
+  order is decided in the core (component 58 of
+  [verification.md](verification.md)). Time sorts by the order recorded,
+  so a clock set back does not shuffle the rows (**proposed**). Sorting
+  by another column stops following the newest record (**proposed**).
+- **Both forms are kept.** The logging layer redacts every string value
+  as before and keeps beside it, in the ring and in the open spans whose
+  fields it reads, the text it was given where the two differ. The
+  redacted form is what every reader gets by default: `kyubi-ctl logs`,
+  the `Debug` form, the snapshot, and a log file once
+  `privacy.logs.to_file` is built. The clear form has a name of its own,
+  and only the log view reads it. It is wiped when its record leaves the
+  ring, and it is cut at the redactor's length limit.
+- **As drawn.** A value the redactor hides something of holds an
+  identifier, so all of it is drawn with each character outside
+  printable ASCII escaped (D124, D130): a look-alike letter or a
+  bidirectional control in an ID from another server shows as what it
+  is, at the price of the other words of that value. Any other value
+  keeps its letters. A control character is escaped in the fields under
+  the table and is a space in a row (**proposed**).
+- **What stays hidden.** A value in which the redactor finds a
+  credential (an `Authorization` value or an `access_token=`) keeps no
+  clear form, so the view shows it redacted: nobody reads a log for a
+  token, and one copied into a bug report gives the account away
+  (**proposed**). The fields D78 drops are still dropped.
+- **Copies.** `log::CopySelected` (`y`) copies the selected records
+  whole, as shown. `log::CopySelectedRedacted` (`shift-y`) copies the
+  same records with every value redacted. Both write the log file's line
+  shape, one object a record, not the outline. `log::SelectAll` selects
+  every record the filter keeps and replaces `log::CopyShown`. The
+  unredacted copy is marked as a secret and refused where it cannot be
+  marked, as D108 has it. The redacted copy is a plain one, since it is
+  made to be handed on (**proposed**). The status line says which of the
+  two was made.
+- **Nothing to reveal.** `log::RevealField` and `log::HideValues` are
+  gone. Accessible labels and snapshots still hold names and types and
+  never a value (D25), so a clear value is drawn and nowhere else.
+- **Its height.** `workspace::OpenLog` gives the bottom dock 16 lines
+  when the dock has the least size, 4 lines, which it has until someone
+  sizes it. The layout does not record who sized a dock, so one the user
+  made that small grows too; any other size is left alone.
+- **What an agent can still learn.** In a session that is not a fixture
+  one, the endpoint carries no value, but a `do` can make the unredacted
+  copy, and the snapshot's rows stand in the order of the values when
+  the table is sorted by them ([Q440](open-questions.md#for-the-user)).
+
+Agents still read logs by outline (D22): this record changes what the
+user sees in their own window and what they choose to copy, not what an
+agent may read unasked.
+
+Reason: the owner's request. The tags hid from the user what the rooms
+beside the log already show, and made the log useless for telling which
+room or server a failure was about. Keeping the redacted form as the
+default one means a new reader of the ring cannot leak by omission.
+
+### D160. A dock is not closed or split as the centre's groups are (accepted; the choices listed as proposed are proposed)
+
+The owner reported on 2026-12-21 that the navigator's sidebar and the
+bottom dock are special but are still treated as the centre's tab groups
+are, and that the close key closing them is surprising. D94 had made
+that true of the navigator only in part: closing it hid its dock. This
+narrows D17 and D94 for the keys that act on "the focused group".
+
+- **What a dock refuses.** While focus is in a dock, closing the focused
+  tab, its group, the group's other tabs or the region's other groups,
+  splitting, splitting out and collapsing do nothing but say so in the
+  status line, which names the dock and the key that hides it. The close
+  key in the navigator therefore no longer hides it.
+- **What stays.** Showing, hiding, auto-hiding, resizing and focusing a
+  dock, switching between its tabs, zooming, and moving panels into a
+  dock and out of one work as before, within what D94 leaves the
+  navigator.
+- **Closing a dock's panel names the panel** (**proposed**).
+  `panel::Close { panel }` closes the panel it names wherever it is: the
+  context menu of a tab offers it and a middle click on a tab does it.
+  On the navigator it still hides the dock (D94), so there is always one
+  navigator.
+- **A dock looks like one** (**proposed**). Its tabs carry no X. Its tab
+  bar ends in a button that hides the dock.
+- **Where the rule lives.** `kyubi-core::layout` answers whether an edit
+  meant for the centre's groups may run on a group
+  ([component 61](verification.md#61-docks-and-the-centres-edits)); the
+  shell asks before it runs one. The layout's own rules and proofs do
+  not change, as with D94.
+
+Reason: the owner's report. A dock is furniture that is shown and
+hidden, and what the user opens and closes all day is in the centre, so
+one key press too many must not take a dock's view away.
+
+### D161. Context menus, and dividers the mouse drags (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21, and for the menus on 2026-12-18, for
+menus on a right click and for groups and docks that the mouse resizes.
+
+- **One menu, many subjects.** A right click on a message, a room, a
+  space's tab, an account, a panel's tab, a member or a dock opens a
+  menu of the actions that exist for it, with their keys. `shift-f10`
+  and the menu key open it for what is selected (D25), at the selected
+  row. `context_menu::Open { on, at }` names the subject by the interned
+  keys the other actions use, so `kyubi-ctl do` opens it too.
+- **A menu runs actions and holds no rule.** An entry dispatches a named
+  action that a key or the palette also reaches. Before it does, the
+  menu selects its subject again by key, and says so and does nothing
+  when the subject is gone: a sync may have moved or removed the row
+  while the menu was open. A feature module's action is listed only
+  where the palette would list it.
+- **Settings for one room** are to be reached from the room's menu. How
+  settings are scoped is being designed apart, so the menu has the place
+  and no entry yet.
+- **Dragging resizes as it goes** (**proposed**). Each move of the
+  pointer makes one core `resize` or `resize_dock` edit, so the user
+  sees the result, and the core clamps it. It replaces the plan of one
+  edit when the drag ends. Consecutive resizes of one split are already
+  one step of undo (LT-36), and a dock's size is no part of undo. The
+  part that takes the pointer is wider than the line that is drawn, and
+  belongs to the pointer only: the `Splitter` keeps the role, the label
+  and the keyboard path. The pixel arithmetic is EX-1.
+
+Reason: the owner's request, and D25's rule that a mouse affordance and
+a named action ship together.
+
+### D195. Opus reviews risky changes to unverified code (accepted)
+
+The owner chose it on 2026-12-22. It supersedes the model D90 names; the
+rest of D90 stands: which changes are reviewed, once, before they land,
+and how each finding is answered.
+
+- **Model.** The `shell-reviewer` runs on Opus 5.6 at `high`. The effort
+  is set in the agent's definition, not left to the model's default.
+- **Without Opus.** When Opus cannot be used, the owner is asked before
+  another model reviews.
+- **Not the auditor.** The `verus-auditor` keeps the model D89 names.
+
+Reason: Opus 5.6 leads Fable 5.2 on the coding benchmarks of Anthropic's
+own comparison (FrontierCode 2.0, 57.6% to 50.2%; Terminal-Bench 4.1,
+73% to 68%;
+[reported](https://officechai.com/ai/claude-opus-5-6-benchmarks-sonnet-5-6-benchmarks/),
+read 2026-12-22) and costs half as much for each token
+([models](https://platform.claude.com/docs/en/models/overview), read
+2026-12-22). The two were not compared on kyubi's own shell reviews. The
+author of a change is now often Opus too, so the reviewer is always a
+separate agent that did not write it, as D90 has it.
+
+### D175. The navigator's rooms are sorted, and its rows drawn, as the user chooses (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for a toggle between ways to sort the
+navigator's rooms, naming alphabetic, recent and space order, and
+between ways to list them, naming one with a larger picture and the
+room's latest message, cut to fit, under its name.
+
+- **Two settings.** `navigator.sort` is `recent` (the default, and what
+  was built: the order the SDK's room list gives, by latest activity),
+  `name` or `space-order`. `navigator.rows` is `compact` (the default)
+  or `preview`. Both can be set for the application, a profile and an
+  account, and the navigator reads them for the account it browses.
+- **Two buttons and their actions.** The tree's head has a button that
+  goes on to the next order (`navigator::NextSort`, `space n s`) and one
+  that changes the rows (`navigator::ToggleRows`, `space n v`).
+  `navigator::SetSort {sort}` and `SetRows {rows}` name one. The
+  selected room stays selected. Each writes the setting where it is set
+  now, in the account's file or the profile's, and in the profile's file
+  when neither sets it (**proposed**, with
+  [Q461](open-questions.md#for-the-user)). Where something else still
+  decides the setting after the write (a policy, the command line, a
+  condition), the status line says so.
+- **What each order means.** Under every order plain rooms stand before
+  subspaces, as RT-3 has it, and rooms the order does not tell apart
+  keep the recent order. `name` compares names folded as the filter
+  folds them (EX-3). `space-order` puts a space's rooms in the order the
+  Matrix spec gives a space's children (`order`, then the child event's
+  time, then the room ID; ruma's `SpaceChildOrd`), for each space on its
+  own, so a room in two spaces stands at its place in each. A tab that
+  is no space has no such order and keeps the recent one. A child the
+  space has no `m.space.child` event for, known only by its own
+  `m.space.parent`, stands after the others, by room ID. A subspace has
+  one place in the tree (RT-2) and is ordered by the list of the space
+  it stands under there; a space with no row in the tree never orders
+  another's rooms.
+- **The filter** ranks by match under every order, as before.
+- **The latest message** is the SDK's `latest_event`, read from the
+  account's own store. The SDK works it out for every room a sync names,
+  whether or not a row shows it, and keeps it with the room; showing it
+  asks no server anything (matrix-sdk 0.20.1's
+  `subscribe_to_room_latest_events`; its automatic back-pagination,
+  which would, is off). A message the account cannot decrypt is no
+  candidate, so the line then shows the one before it. The line shows a
+  message's text on one line, "Message with a spoiler" in place of one
+  that holds one, and names what has no text; the account's own messages
+  begin with "You:". Another sender's name is not shown yet (TODO.md).
+  The text is message content: it is in no log, and the snapshot redacts
+  it as it does a row's.
+- **Where the rules live.** The orders, the order after each one, and
+  the file a change is written to are `kyubi-core`'s
+  (`kyubi_core::room_order`, RO-1 to RO-8,
+  [verification.md §70](verification.md#70-room-order)).
+
+Reason: the owner's request. The settings keep the choice between runs
+and let one account differ; the buttons make it a click.
+
+### D176. Direct messages have a tab of their own on the space rail (accepted; what the Rooms tab lists is proposed)
+
+The owner asked on 2026-12-21 for a button on the space rail for direct
+messages, like the one for rooms outside spaces. D38 had proposed it.
+
+- **The tab** stands second on the rail, after the rooms outside spaces
+  and before the spaces, whatever spaces the account has. It lists every
+  room the account has not left that its `m.direct` account data names,
+  spaces excepted, also one that a space holds.
+- **The Rooms tab no longer lists them** (**proposed**,
+  [Q460](open-questions.md#for-the-user)): with both tabs side by side
+  each direct room outside a space would otherwise be in both. Every
+  room is still on at least one tab.
+- An invitation to a direct chat is not in `m.direct` until it is
+  accepted, so it is on the Rooms tab until then.
+- **Actions.** `navigator::ShowDirect` (`space n m`, and
+  `secondary-shift-d` in the `kyubi` preset) shows it, beside
+  `navigator::ShowOutside`. The tab counts as the strip's second for
+  `navigator::ShowNthTab`; the chords that count spaces (D119) do not
+  count it. Revealing a direct room no space holds goes to it.
+- A dot on either pinned tab says one of its rooms is unread, as a
+  space's does.
+
+Reason: the owner's request. The tab is one more answer of the core's
+`tab_lists` (RL-23), so the rail, the reveal and the saved browsing
+follow one rule.
+
+### D177. Rooms and spaces are created and joined from the navigator (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for buttons and UI to create or join rooms
+and spaces from the navigator. D98 had placed the button.
+
+- **The button** is a `+` after the rail's last space
+  (`navigator::OpenCreateJoin`, `space n c`, and `secondary-n` in the
+  `kyubi` preset). It opens a dialog in the navigator for the browsed
+  account, which the dialog names, with three pages: a new room, a new
+  space, and an address.
+- **A new room** takes a name and whether it is encrypted, which it is
+  unless the user turns that off. **A new space** takes a name. Both are
+  created on the account's homeserver, invite-only, in the server's
+  default room version (**proposed**: no choice of a public room or an
+  address here). The dialog says that the name is not encrypted. A space
+  asks for power level 100 to send messages in it, as the Matrix spec
+  recommends, so that nobody writes into a room no client shows.
+- **An address** is `#room:server`, `@user:server`, a room ID, or a
+  `matrix.to` or `matrix:` link. It is read by the core's parser alone
+  and goes the way a link in a message goes (LA-8 to LA-10): a room the
+  account is in opens, and otherwise the account joins it, or starts a
+  chat with the user. The dialog is the question LA-9 asks: its button
+  names what it will do, "Join" or "Start a chat", for the address as
+  typed, and nothing is sent before it is pressed.
+- What was created or joined opens, and the navigator shows it. A room
+  created while a space is browsed is not put in that space yet, and the
+  dialog says where it goes ([TODO.md](../TODO.md)). The homeserver's
+  public directory is not offered yet either.
+- **Egress** (D16): inventory row 49 is the room creation; joins and
+  chats stay rows 29 and 47.
+
+Reason: the owner's request. Reusing the link's way for addresses keeps
+one join, one chat and one parser.
+
+### D170. The interface zoom, and a button's key in its tooltip (accepted; the choices listed as proposed are proposed)
+
+On 2026-12-21 the owner reported that everything renders very small, and
+asked for `ctrl-+`, `ctrl--` and `ctrl-0` to control a zoom kept in the
+settings, for no image to turn jagged at any zoom or window size, and
+for button tooltips to show the keyboard shortcut. D119 had kept
+`secondary-0` free for it.
+
+- **One percentage, `appearance.zoom`,** a whole number from 50 to 300,
+  100 by default. The window's text size is 16 logical pixels times it,
+  and everything the interface draws is measured in that text size
+  (`theme::scaled`): text, icons, avatars, spacing, rows, docks and the
+  frame. Hairlines, which are one pixel by design, and the distances a
+  pointer must travel stay as they are. The display's own scale factor
+  applies on top.
+- **Three actions,** `app::ZoomIn`, `app::ZoomOut` and `app::ResetZoom`,
+  on `secondary-=` and `secondary-+`, `secondary--` and `secondary-0`,
+  in every preset and in text too.
+- **Steps are levels** (*proposed*): 50, 60, 70, 80, 90, 100, 110, 125,
+  150, 175, 200, 250 and 300. Zooming in goes to the nearest level above
+  the zoom in force and zooming out to the nearest below, so a zoom
+  typed into the settings that is no level joins them at the first step;
+  at an end the zoom stays at 300 or 50. The core decides the next zoom
+  (`appearance::zoom_after`).
+- **Kept in the window's profile** (*proposed*): the setting's max scope
+  is `profile`, and an action writes the profile's settings file, so
+  that a profile can hold its own zoom and a press always takes effect
+  over the application's value. A policy or `--set` that holds the
+  setting still wins, and the status line says so.
+- **Images follow.** D143 draws each raster image one image pixel to one
+  device pixel, from the bounds it is painted at; those bounds now
+  follow the zoom, so every zoom gets its own resize of the decoded
+  image.
+- **A button's tooltip ends with its key,** as a key cap, read from the
+  keymap in force when the tooltip opens and where the button acts: its
+  panel, or the focused panel for a button of the window. A button whose
+  action no key reaches shows its words alone, and one with its word
+  drawn on it has a tooltip only when it has a key.
+- **A reset is to 100 %** (*proposed*), not to the application's value
+  where that differs: the audit of the zoom's specification asked, and
+  this is what the owner's `ctrl-0` does in most programs.
+
+**Zoom, the word.** A zoomed *tab group* (`tab_group::ToggleZoom`) fills
+the window; this record's zoom is the *interface zoom*, and the glossary
+tells them apart.
+
+Reason: the owner's request. Text units rather than a changed scale
+factor because GPUI lets an application set the first (`set_rem_size`)
+and not the second, and because docks are sized in text units already
+(D17).

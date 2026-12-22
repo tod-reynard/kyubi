@@ -117,6 +117,16 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["log::SelectNext", "log::SelectPrev"],
     ),
     (
+        "log::SelectTo",
+        "a shift-click on a row",
+        &["log::SelectRange", "log::SelectNext", "log::SelectPrev"],
+    ),
+    (
+        "log::SortBy",
+        "a press on a column's header",
+        &["log::SortNextColumn", "log::ReverseSort"],
+    ),
+    (
         "timeline::SelectPinned",
         "absolute select",
         &["timeline::NextPinned", "timeline::PrevPinned"],
@@ -164,9 +174,31 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "panel::Close",
+        "closes the panel it names (D160): a middle click on a tab, a tab's X and its menu",
+        &["tab_group::Close", "context_menu::Open"],
+    ),
+    (
         "tab_group::ResizeSplit",
         "a divider's accessibility Increment, Decrement and SetValue",
         RESIZES,
+    ),
+    (
+        "navigator::SetSort",
+        "names the order as its argument, for a keymap and the automation \
+         endpoint; the button and its key go round the orders",
+        &["navigator::NextSort"],
+    ),
+    (
+        "navigator::SetRows",
+        "names the rows as its argument, for a keymap and the automation \
+         endpoint; the button and its key change between the two",
+        &["navigator::ToggleRows"],
+    ),
+    (
+        "create_join::ShowPage",
+        "a click on one of the dialog's pages",
+        &["create_join::NextPage", "create_join::PrevPage"],
     ),
     (
         "account_manager::AddPassword",

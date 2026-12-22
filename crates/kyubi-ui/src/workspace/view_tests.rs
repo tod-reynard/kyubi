@@ -148,6 +148,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         profile: "default".to_owned(),
         marker: Marker::default(),
         muted: false,
+        navigator: kyubi_settings::groups::Navigator::default(),
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -173,6 +174,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         face: kyubi_matrix::account::avatars::Face::default(),
         address: "#room:example.org".to_owned(),
         direct_with: Vec::new(),
+        latest: None,
     });
     model
 }
@@ -829,6 +831,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
                     face: kyubi_matrix::account::avatars::Face::default(),
                     address: "#room:example.org".to_owned(),
                     direct_with: Vec::new(),
+                    latest: None,
                 });
             }
             model.tab_rooms_for = Some(tab);
@@ -2623,7 +2626,7 @@ fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppConte
 
 /// Sends `diffs` of room 1's timeline through account 0's mirror and the
 /// lists of the panels that show it, as one batch from the actor would.
-fn feed(
+pub(super) fn feed(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     diffs: Vec<VectorDiff<kyubi_matrix::account::rows::TimelineRow>>,
@@ -2892,17 +2895,17 @@ fn the_timeline_asks_for_older_rows_one_request_at_a_time(cx: &mut TestAppContex
 }
 
 /// The navigator's tabs in the snapshot of the focused panel: each tab's
-/// space, name and whether it is selected.
+/// key, name and whether it is selected.
 fn nav_tab_snaps(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
-) -> Vec<(Option<u64>, String, bool)> {
+) -> Vec<(String, String, bool)> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         match ws.panel_model(ws.layout.focused_panel(), cx) {
             Some(ModelSnap::Navigator { tabs, .. }) => tabs
                 .into_iter()
-                .map(|tab| (tab.space, tab.name, tab.selected))
+                .map(|tab| (tab.key, tab.name, tab.selected))
                 .collect(),
             _ => Vec::new(),
         }
@@ -2962,11 +2965,14 @@ fn the_tab_strip_holds_through_a_replacement_in_two_batches(cx: &mut TestAppCont
         }],
     );
     workspace.update(cx, |ws, _| ws.nav.tab = Tab::Space(RoomKey(7)));
-    let outside = (None, "Rooms outside spaces".to_owned(), false);
+    let tab = |key: &str, name: &str, chosen: bool| (key.to_owned(), name.to_owned(), chosen);
+    let outside = tab("outside", "Rooms outside spaces", false);
+    let direct = tab("direct", "Direct messages", false);
     let before = vec![
         outside.clone(),
-        (Some(7), "Seven".to_owned(), true),
-        (Some(8), "Eight".to_owned(), false),
+        direct.clone(),
+        tab("7", "Seven", true),
+        tab("8", "Eight", false),
     ];
     assert_eq!(nav_tab_snaps(&workspace, cx), before);
 
@@ -3002,9 +3008,10 @@ fn the_tab_strip_holds_through_a_replacement_in_two_batches(cx: &mut TestAppCont
         nav_tab_snaps(&workspace, cx),
         vec![
             outside,
-            (Some(8), "Eight".to_owned(), false),
-            (Some(7), "Seven".to_owned(), true),
-            (Some(9), "Nine".to_owned(), false),
+            direct,
+            tab("8", "Eight", false),
+            tab("7", "Seven", true),
+            tab("9", "Nine", false),
         ],
         "the append shows the new list"
     );

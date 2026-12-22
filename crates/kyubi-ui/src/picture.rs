@@ -22,18 +22,21 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, Bounds, Canvas, Corners, Pixels, RenderImage, Styled as _, Window, canvas, px};
+use gpui::{
+    App, Bounds, Canvas, Corners, Pixels, Rems, RenderImage, Styled as _, Window, canvas, px,
+};
 use image::{Frame, RgbaImage};
 
 use crate::device_px::{device_span, thumbnail_size};
+use crate::theme::scaled;
 
 /// How many sizes of one picture are kept: a window moved to a display of
-/// another scale, or a picture drawn at two sizes at once (the rail and a
-/// row), makes a second.
+/// another scale, a zoom, or a picture drawn at two sizes at once (the rail
+/// and a row), makes another.
 const SIZES_KEPT: usize = 4;
 
-/// The longest a module's thumbnail is drawn, in logical pixels, as the
-/// widget kit drew it before D143.
+/// The longest a module's thumbnail is drawn, in design pixels, as the
+/// widget kit drew it before D143; it grows with the zoom (D170).
 const THUMBNAIL_MOST: f32 = 240.;
 
 /// The shorter side a module's thumbnail is kept at once decoded: its
@@ -100,7 +103,7 @@ pub(crate) enum Cut {
     /// Square corners.
     Square,
     /// Corners rounded by this radius.
-    Rounded(Pixels),
+    Rounded(Rems),
     /// Round: corners of half the shorter side.
     Round,
 }
@@ -124,7 +127,7 @@ fn paint(picture: &Picture, cut: Cut, bounds: Bounds<Pixels>, window: &mut Windo
     }
     let radius = match cut {
         Cut::Square => px(0.),
-        Cut::Rounded(radius) => radius,
+        Cut::Rounded(radius) => radius.to_pixels(window.rem_size()),
         Cut::Round => bounds.size.width.min(bounds.size.height) / 2.,
     };
     let image = picture.at(width, height);
@@ -158,7 +161,7 @@ pub(crate) enum Shown {
     /// Not decoded yet: the element that asks for it, to draw in its place.
     Waiting(Canvas<()>),
     /// Decoded: the picture and the logical size to draw it at.
-    Ready(Canvas<()>, (Pixels, Pixels)),
+    Ready(Canvas<()>, (Rems, Rems)),
     /// Not an image kyubi decodes.
     Refused,
 }
@@ -172,7 +175,10 @@ pub(crate) fn thumbnail(bytes: &Arc<[u8]>) -> Shown {
         Some(Thumbnail::Decoded(picture)) => {
             let (width, height) = picture.dimensions();
             let (width, height) = thumbnail_size(width, height, THUMBNAIL_MOST);
-            Shown::Ready(pictured(picture, Cut::Square), (px(width), px(height)))
+            Shown::Ready(
+                pictured(picture, Cut::Square),
+                (scaled(width), scaled(height)),
+            )
         }
         Some(Thumbnail::Failed) => Shown::Refused,
         Some(Thumbnail::Decoding) => {
@@ -242,11 +248,11 @@ mod tests {
 
     use gpui::{
         Context, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window, div,
-        px,
     };
     use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
     use super::{Picture, Shown, thumbnail};
+    use crate::theme::scaled;
 
     /// A PNG of `width` by `height` pixels of one colour.
     fn png(width: u32, height: u32) -> Arc<[u8]> {
@@ -275,7 +281,7 @@ mod tests {
     }
 
     /// A thumbnail is decoded once it is first drawn, off the main thread,
-    /// and is then drawn at its own size, shrunk to fit 240 logical pixels;
+    /// and is then drawn at its own size, shrunk to fit 240 design pixels;
     /// bytes that are no image kyubi decodes are refused.
     #[gpui::test]
     fn a_thumbnail_is_decoded_when_drawn(cx: &mut TestAppContext) {
@@ -296,13 +302,13 @@ mod tests {
         let Shown::Ready(_, size) = thumbnail(&large) else {
             panic!("the large thumbnail was decoded");
         };
-        assert_eq!(size, (px(240.), px(60.)));
+        assert_eq!(size, (scaled(240.), scaled(60.)));
         let Shown::Ready(_, size) = thumbnail(&small) else {
             panic!("the small thumbnail was decoded");
         };
         assert_eq!(
             size,
-            (px(30.), px(20.)),
+            (scaled(30.), scaled(20.)),
             "nothing is drawn larger than it is"
         );
         assert!(matches!(thumbnail(&junk), Shown::Refused));

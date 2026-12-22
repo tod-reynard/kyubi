@@ -16,15 +16,15 @@ use gpui::{
     relative, rems,
 };
 use gpui_base::input::{InputAccessibility, TextareaState};
-use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
+use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode, ZoomStep};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::composer::{
     ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
 };
 use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::layout::{
-    AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
-    OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef, Region, Side,
+    AcctRef, Axis, CentreAnswer, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId,
+    NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef, Region, Side,
     SidebarAnswer, SidebarEdit, Visibility,
 };
 use kyubi_core::navigator::Step;
@@ -51,7 +51,7 @@ use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
-use crate::theme::Tokens;
+use crate::theme::{Tokens, scaled};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
@@ -65,6 +65,12 @@ mod announcer;
 mod attachment_review;
 mod avatars;
 mod chrome;
+mod context_menu;
+#[cfg(test)]
+mod context_menu_tests;
+pub(crate) mod create_join;
+#[cfg(test)]
+mod create_join_tests;
 pub use attachment_review::ReviewSnap;
 mod dividers;
 mod drag;
@@ -90,6 +96,7 @@ mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
 #[cfg(test)]
 mod invite_tests;
+mod key_tip;
 mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
@@ -100,6 +107,7 @@ mod members;
 mod nav_keys;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
+mod nav_style;
 mod nav_tab;
 mod navigator;
 mod navigator_view;
@@ -153,11 +161,17 @@ mod view_tests;
 mod walk_tests;
 pub(crate) mod window_geometry;
 mod window_place;
+mod zoom;
+#[cfg(test)]
+mod zoom_tests;
 
 pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
 pub use add_account::actions as add_account_actions;
 pub use attachment_review::actions as attachment_review_actions;
+pub use context_menu::actions as context_menu_actions;
+pub use create_join::actions as create_join_actions;
+pub use create_join::{CreateJoinSnap, Page as CreateJoinPage};
 pub use focused::actions as event_panel_actions;
 pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
@@ -273,6 +287,9 @@ pub struct Workspace {
     identity_colours: kyubi_settings::groups::IdentityColours,
     /// `appearance.focus_border` (D117), as of the last read.
     focus_border: kyubi_settings::groups::FocusBorder,
+    /// `appearance.zoom` (D170), as of the last read: what everything is
+    /// drawn at.
+    zoom: kyubi_settings::groups::Zoom,
     /// What the last action said, refused or not, shown in the status line.
     status: Option<StatusLine>,
     /// A notice that is not a refusal (the screen-capture notice, D42),
@@ -283,6 +300,8 @@ pub struct Workspace {
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
+    /// The open context menu (D161).
+    menu: Option<Entity<context_menu::ContextMenu>>,
     which_key: Entity<WhichKey>,
     /// Every account, in the order they were added; a panel's account is
     /// its index here plus one, as an `AcctRef`.
@@ -453,10 +472,12 @@ impl Workspace {
             tokens: Tokens::for_mode(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
             focus_border: kyubi_settings::groups::FocusBorder::default(),
+            zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
             revision: 0,
             palette: None,
+            menu: None,
             which_key,
             accounts: Vec::new(),
             timeline_contexts: HashMap::new(),
@@ -611,6 +632,7 @@ impl Workspace {
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
         let expand = setting.expand_palette;
+        let zoom = setting.zoom;
         let setting = match setting.mode {
             kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,
             kyubi_settings::groups::AppearanceMode::Light => AppearanceMode::Light,
@@ -618,7 +640,17 @@ impl Workspace {
         };
         self.mode = appearance::resolve(setting, os);
         self.tokens = Tokens::with_expansion(self.mode, expand);
-        crate::theme::apply_to_components(self.mode, window, cx);
+        if self.zoom != zoom {
+            self.zoom = zoom;
+            // The lists keep each row's height, and every height changed.
+            self.lists.remeasure();
+            self.threads.remeasure();
+            self.focused.remeasure();
+            for editor in self.editors.values() {
+                editor.remeasure();
+            }
+        }
+        crate::theme::apply_to_components(self.mode, zoom, window, cx);
         cx.notify();
     }
 
@@ -953,6 +985,7 @@ impl Workspace {
             // No tag until the store is read just below.
             marker: Marker::default(),
             muted: false,
+            navigator: kyubi_settings::groups::Navigator::default(),
             homeserver: start.homeserver,
             state: start.state,
             rooms: eyeball_im::Vector::new(),
@@ -989,6 +1022,7 @@ impl Workspace {
             tab: Tab::Outside,
             selection: 0,
         };
+        self.drop_create_join();
         self.status = None;
         self.data_revision += 1;
         // The account browsed is saved with the window (D118).
@@ -1035,6 +1069,7 @@ impl Workspace {
         };
         let mut failed = false;
         let mut mute_failed = false;
+        let mut list_failed = false;
         // A removed account's slot keeps its last look; the settings store
         // has forgotten it, so its context resolves nothing.
         for account in self.accounts.iter_mut().filter(|a| !a.removed) {
@@ -1045,9 +1080,22 @@ impl Workspace {
                     account: &acct,
                     place: kyubi_settings::store::Place::Account,
                 })
-                .and_then(|stack| stack.group::<kyubi_settings::groups::AccountMarkers>());
+                .and_then(|stack| {
+                    Ok((
+                        stack.group::<kyubi_settings::groups::AccountMarkers>()?,
+                        stack.group::<kyubi_settings::groups::Navigator>(),
+                    ))
+                });
             match read {
-                Ok(markers) => account.marker = Marker::new(&markers),
+                Ok((markers, list)) => {
+                    account.marker = Marker::new(&markers);
+                    // How the navigator lists the account's rooms (D175); it
+                    // keeps its last look too.
+                    match list {
+                        Ok(list) => account.navigator = list,
+                        Err(_) => list_failed = true,
+                    }
+                }
                 Err(_) => failed = true,
             }
             // An account's mute (D66). What reading it gave counts as for
@@ -1064,6 +1112,9 @@ impl Workspace {
             self.status = Some("An account marker could not be read from the settings".into());
         } else if mute_failed {
             self.status = Some("An account's mute could not be read from the settings".into());
+        } else if list_failed {
+            self.status =
+                Some("The navigator's order and rows could not be read from the settings".into());
         }
         // What reading `key_pool.enabled` gave for each profile with an
         // account here goes to the key pool (D46), which asks the core's
@@ -1481,6 +1532,7 @@ impl Workspace {
         self.keep_review_dialogs(&live);
         self.keep_manager(&live);
         self.keep_add_forms(&live);
+        self.keep_create_join(&live);
         self.keep_removal(&live);
         for panel in panels {
             match self.panel_kind(panel) {
@@ -1593,7 +1645,7 @@ impl Workspace {
         // A new-tab panel that an edit made or brought back (undo, redo,
         // `ReopenClosed`, a layout) gets its filter before focus is given.
         self.reconcile_new_tabs(window, cx);
-        if self.palette.is_some() {
+        if self.palette.is_some() || self.menu.is_some() {
             return;
         }
         let panel = self.layout.focused_panel();
@@ -1628,8 +1680,14 @@ impl Workspace {
 
     /// Where `panel`'s keys go when it takes focus: its active sidebar, a
     /// new-tab panel's filter (D112), a settings editor's open value field,
-    /// or else the panel's own handle.
+    /// the field of the navigator's dialog (D177), or else the panel's own
+    /// handle.
     fn focus_target(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
+        if self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator)
+            && let Some(field) = self.create_focus(cx)
+        {
+            return field;
+        }
         let sidebar = self.active_sidebar(panel.raw()).cloned();
         let field = self.new_tabs.filter_handle(panel.raw(), cx).or_else(|| {
             self.editors
@@ -1691,7 +1749,7 @@ impl Workspace {
 
     /// The focused panel, where GPUI's focus is on its own handle
     /// ([`Self::list_keys`]).
-    fn read_list_keys(&self, window: &Window) -> Option<u64> {
+    pub(super) fn read_list_keys(&self, window: &Window) -> Option<u64> {
         let panel = self.layout.focused_panel().raw();
         self.focus_handles
             .get(&panel)
@@ -1793,6 +1851,58 @@ impl Workspace {
         }
     }
 
+    /// Runs `act` on the focused group where the core says that an edit
+    /// meant for the centre's groups may run on it (D160). In a dock nothing
+    /// is done, and the status line names the dock and the key that hides
+    /// it. Every action that closes, splits or collapses what has focus
+    /// comes through here, before it asks about the navigator's sidebar:
+    /// asked first, that would hide the dock.
+    fn in_the_centre(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+        act: impl FnOnce(&mut Self, NodeId, &mut Window, &mut Context<'_, Self>),
+    ) {
+        let group = self.layout.focus();
+        match self.layout.centre_answer(group) {
+            CentreAnswer::Run => act(self, group, window, cx),
+            CentreAnswer::Dock(dock) => {
+                let keys = context_menu::side_of(dock).and_then(|side| {
+                    let focus = window.focused(cx)?;
+                    let toggle = actions::ToggleDock { side };
+                    crate::a11y::shortcut(&toggle, &focus, window, cx)
+                });
+                let hides = keys.map_or_else(
+                    || "its button in the window bar hides it".to_owned(),
+                    |keys| format!("{keys} hides it"),
+                );
+                let refused = format!("Refused: the {dock} is not closed or split; {hides}");
+                self.status = Some(refused.into());
+                cx.notify();
+            }
+        }
+    }
+
+    /// The dock tab group `group` is in, or none in the centre, as the core
+    /// answers it (D160).
+    fn dock_of(&self, group: NodeId) -> Option<Region> {
+        match self.layout.centre_answer(group) {
+            CentreAnswer::Dock(dock) => Some(dock),
+            CentreAnswer::Run => None,
+        }
+    }
+
+    /// `panel::Close`: closes the panel numbered `raw` wherever it is, a
+    /// dock's too (D160). The navigator only hides its dock (D94).
+    fn close_panel(&mut self, raw: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.panel_numbered(raw) else {
+            self.status = Some("Refused: no panel has that number".into());
+            cx.notify();
+            return;
+        };
+        self.sidebar_edit(SidebarEdit::Close(panel), window, cx, |l| l.close(panel));
+    }
+
     /// Opens `kind` from the focused panel by the core's rules for where an
     /// open lands (LT-16, LT-19): an open context is focused, else a panel is
     /// made in the focused panel's target.
@@ -1848,6 +1958,7 @@ impl Workspace {
         if self.palette.is_some() {
             return;
         }
+        self.menu = None;
         let workspace = cx.entity().downgrade();
         let offer = crate::palette::Offer {
             mode: self.mode,
@@ -2009,21 +2120,24 @@ impl Workspace {
                         .nav_tabs()
                         .into_iter()
                         .map(|tab| TabSnap {
-                            space: match tab {
-                                Tab::Outside => None,
-                                Tab::Space(k) => Some(k.0),
-                            },
-                            name: match tab {
-                                Tab::Outside => "Rooms outside spaces".to_owned(),
-                                Tab::Space(k) => spaces
-                                    .iter()
-                                    .find(|s| s.space == k)
-                                    .map_or_else(String::new, |s| s.name.clone()),
-                            },
+                            key: navigator::tab_key(tab),
+                            space: matches!(tab, Tab::Space(_)),
+                            name: navigator::pinned_title(tab).map_or_else(
+                                || {
+                                    spaces
+                                        .iter()
+                                        .find(|s| tab == Tab::Space(s.space))
+                                        .map_or_else(String::new, |s| s.name.clone())
+                                },
+                                str::to_owned,
+                            ),
                             selected: tab == self.nav.tab,
                         })
                         .collect(),
                     filter: self.nav_filter(cx),
+                    sort: browsed.map_or("recent", |m| nav_style::sort_name(m.navigator.sort)),
+                    rows: browsed.map_or("compact", |m| nav_style::rows_name(m.navigator.rows)),
+                    create: self.create_snap(cx),
                     entries: self
                         .nav_rows()
                         .into_iter()
@@ -2212,16 +2326,23 @@ impl Workspace {
                 weights,
             }) => {
                 let total: u32 = weights.iter().sum::<u32>().max(1);
-                let mut split = div()
+                let split = div()
                     .flex()
+                    .relative()
                     .size_full()
                     .id(SharedString::from(format!("split-{}", node_name(id))));
+                let mut split = Self::split_drags(id, split, cx);
                 split = match axis {
                     Axis::Horizontal => split.flex_row(),
                     Axis::Vertical => split.flex_col(),
                 };
                 let border = self.tokens.divider;
-                let mut kids: Vec<AnyElement> = Vec::with_capacity(2 * children.len());
+                let dividers = children.len().saturating_sub(1);
+                let mut kids: Vec<AnyElement> = Vec::with_capacity(3 * children.len());
+                // What the mouse drags lies over the children, so it comes
+                // after them.
+                let mut handles = Vec::with_capacity(dividers);
+                let mut up_to = 0;
                 for (c, (child, w)) in children
                     .into_iter()
                     .zip(weights.iter().copied())
@@ -2232,7 +2353,10 @@ impl Workspace {
                         && let Some(&weight) = weights.get(before)
                     {
                         kids.push(self.render_divider(id, axis, before, weight));
+                        let share = (up_to, total);
+                        handles.push(self.divider_handle(id, axis, before, share, dividers));
                     }
+                    up_to += w;
                     // EX-1: the weight becomes a flex fraction; the integer
                     // geometry, not pixels, decides adjacency.
                     #[expect(
@@ -2250,7 +2374,7 @@ impl Workspace {
                             .into_any_element(),
                     );
                 }
-                split.children(kids).into_any_element()
+                split.children(kids).children(handles).into_any_element()
             }
             Some(NodeView::TabGroup {
                 panels,
@@ -2327,6 +2451,9 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::AccountManager) if self.adding_account(panel.raw()) => {
                     "AccountManager adding"
+                }
+                PanelKind::View(ViewKind::Navigator) if self.creating() => {
+                    "Navigation NavigatorDialog"
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(kind) => kind.key_context(),
@@ -2549,9 +2676,9 @@ impl Workspace {
                 self.frame_keys.start_accounts(p),
                 StatefulInteractiveElement::aria_keyshortcuts,
             )
-            .mt(gpui::px(6.))
-            .px(gpui::px(14.))
-            .py(gpui::px(6.))
+            .mt(scaled(6.))
+            .px(scaled(14.))
+            .py(scaled(6.))
             .rounded(crate::theme::RADIUS_CONTROL)
             .border_1()
             .border_color(self.tokens.divider)
@@ -2565,6 +2692,11 @@ impl Workspace {
                     window.dispatch_action(Box::new(actions::OpenAccountManager), cx);
                 },
             )
+            .tooltip(self.key_tip(
+                key_tip::Words::OnButton("Open accounts".into()),
+                Some(p),
+                Box::new(actions::OpenAccountManager),
+            ))
             .child("Open accounts")
             .into_any_element()
     }
@@ -2674,9 +2806,9 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(gpui::px(10.))
-                        .px(gpui::px(8.))
-                        .py(gpui::px(6.))
+                        .gap(scaled(10.))
+                        .px(scaled(8.))
+                        .py(scaled(6.))
                         .rounded(crate::theme::RADIUS_CONTROL)
                         .when(chosen, |d| d.bg(t.selection))
                         .selectable(
@@ -2697,7 +2829,7 @@ impl Workspace {
                                 ))
                                 .child(
                                     div()
-                                        .text_size(crate::theme::scaled(11.5))
+                                        .text_size(scaled(11.5))
                                         .text_color(t.text_muted)
                                         .child(format!("{state}{marks}")),
                                 ),
@@ -2712,7 +2844,7 @@ impl Workspace {
             .id(SharedString::from(format!("no-accounts-{p}")))
             .role(Role::Heading)
             .aria_label("No accounts")
-            .text_size(crate::theme::scaled(16.))
+            .text_size(scaled(16.))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .child("No accounts");
         let add = div().flex().flex_row().child(self.text_button(
@@ -2729,7 +2861,7 @@ impl Workspace {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(gpui::px(12.))
+            .gap(scaled(12.))
             .when(!none, |d| d.child(list))
             .when(none && !adding, |d| d.child(heading))
             .when(!adding, |d| d.child(add))
@@ -2779,10 +2911,12 @@ impl Workspace {
             reason = "dock sizes are at most 120 text units, exact in f32"
         )]
         let dock = match r {
-            Region::Bottom => dock.w_full().h(rems(size as f32 * 1.5)),
+            Region::Bottom => dock.w_full().h(rems(size as f32 * dividers::LINE_REMS)),
             _ => dock.h_full().w(rems(size as f32)),
         };
-        Some(dock.child(tree).into_any_element())
+        let dock = Self::dock_drags(r, dock.relative(), cx);
+        let edge = self.dock_handle(r);
+        Some(dock.child(tree).child(edge).into_any_element())
     }
 }
 
@@ -2818,7 +2952,7 @@ fn window_units(window: &Window) -> (u32, u32) {
     let rem: Pixels = window.rem_size();
     let rem = f32::from(rem).max(1.0);
     let em = (f32::from(size.width) / rem).floor().clamp(0.0, 100_000.0);
-    let lines = (f32::from(size.height) / (rem * 1.5))
+    let lines = (f32::from(size.height) / (rem * dividers::LINE_REMS))
         .floor()
         .clamp(0.0, 100_000.0);
     // Clamped above, so the casts cannot truncate a meaningful value.
@@ -2896,7 +3030,7 @@ impl Render for Workspace {
             .bg(t.background)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
-            .text_size(crate::theme::scaled(crate::theme::TEXT))
+            .text_size(scaled(crate::theme::TEXT))
             .on_action(cx.listener(|this, _: &actions::FocusLeft, w, cx| {
                 this.focus_move(Direction::Left, w, cx);
             }))
@@ -2913,16 +3047,24 @@ impl Render for Workspace {
                 this.edit(w, cx, Layout::toggle_dock_focus);
             }))
             .on_action(cx.listener(|this, _: &actions::SplitRight, w, cx| {
-                this.split(Axis::Horizontal, w, cx);
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    this.split(Axis::Horizontal, w, cx);
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::SplitDown, w, cx| {
-                this.split(Axis::Vertical, w, cx);
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    this.split(Axis::Vertical, w, cx);
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::SplitOutRight, w, cx| {
-                this.split_out(Axis::Horizontal, w, cx);
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    this.split_out(Axis::Horizontal, w, cx);
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::SplitOutDown, w, cx| {
-                this.split_out(Axis::Vertical, w, cx);
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    this.split_out(Axis::Vertical, w, cx);
+                });
             }))
             .on_action(cx.listener(|this, a: &actions::MovePanel, w, cx| {
                 this.move_toward(a.direction, w, cx);
@@ -2932,6 +3074,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &actions::panel::Drop, w, cx| {
                 this.drop_onto(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &context_menu::actions::Open, w, cx| {
+                this.open_menu(a, w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::panel::KeepOpen, _, cx| {
                 this.keep_open(a.panel, cx);
@@ -2968,28 +3113,37 @@ impl Render for Workspace {
                 this.edit(w, cx, |l| l.rotate(g, false));
             }))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| {
-                let p = this.layout.focused_panel();
-                this.sidebar_edit(SidebarEdit::Close(p), w, cx, |l| l.close(p));
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    let p = this.layout.focused_panel();
+                    this.sidebar_edit(SidebarEdit::Close(p), w, cx, |l| l.close(p));
+                });
+            }))
+            .on_action(cx.listener(|this, a: &actions::panel::Close, w, cx| {
+                this.close_panel(a.panel, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::CloseGroup, w, cx| {
-                let g = this.layout.focus();
-                this.sidebar_edit(SidebarEdit::CloseGroup(g), w, cx, |l| l.close_group(g));
+                this.in_the_centre(w, cx, |this, g, w, cx| {
+                    this.sidebar_edit(SidebarEdit::CloseGroup(g), w, cx, |l| l.close_group(g));
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::CloseOtherTabs, w, cx| {
-                let g = this.layout.focus();
-                this.edit(w, cx, |l| l.close_other_tabs(g));
+                this.in_the_centre(w, cx, |this, g, w, cx| {
+                    this.edit(w, cx, |l| l.close_other_tabs(g));
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::CloseOthers, w, cx| {
-                let g = this.layout.focus();
-                this.edit(w, cx, |l| l.close_others(g));
+                this.in_the_centre(w, cx, |this, g, w, cx| {
+                    this.edit(w, cx, |l| l.close_others(g));
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleZoom, w, cx| {
                 let g = this.layout.focus();
                 this.sidebar_edit(SidebarEdit::Zoom(g), w, cx, |l| l.toggle_zoom(g));
             }))
             .on_action(cx.listener(|this, _: &actions::Collapse, w, cx| {
-                let g = this.layout.focus();
-                this.sidebar_edit(SidebarEdit::Collapse(g), w, cx, |l| l.collapse(g));
+                this.in_the_centre(w, cx, |this, g, w, cx| {
+                    this.sidebar_edit(SidebarEdit::Collapse(g), w, cx, |l| l.collapse(g));
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::Equalize, w, cx| {
                 let r = this
@@ -3104,6 +3258,41 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &add_account::actions::Cancel, w, cx| {
                     this.add_step(add_account::AddAct::Cancel, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &create_join::actions::OpenCreateJoin, w, cx| {
+                    this.open_create_join(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &create_join::actions::NextPage, w, cx| {
+                    this.create_step(create_join::CreateAct::Move(Step::Next), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &create_join::actions::PrevPage, w, cx| {
+                    this.create_step(create_join::CreateAct::Move(Step::Prev), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &create_join::actions::ShowPage, w, cx| {
+                    this.create_step(create_join::CreateAct::Show(a.page), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &create_join::actions::ToggleEncryption, w, cx| {
+                    this.create_step(create_join::CreateAct::ToggleEncryption, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &create_join::actions::Submit, w, cx| {
+                    this.create_step(create_join::CreateAct::Submit, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &create_join::actions::Cancel, w, cx| {
+                    this.create_step(create_join::CreateAct::Cancel, w, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &actions::OpenSettings, w, cx| {
@@ -3231,11 +3420,20 @@ impl Render for Workspace {
                     this.filter_log_account(w, cx);
                 }),
             )
-            .on_action(cx.listener(|this, a: &log_actions::RevealField, _, cx| {
-                this.reveal_log_field(a.name.clone(), cx);
+            .on_action(cx.listener(|this, a: &log_actions::SortBy, _, cx| {
+                this.sort_log(log_view::Press::Column(a.column), cx);
             }))
-            .on_action(cx.listener(|this, _: &log_actions::HideValues, _, cx| {
-                this.hide_log_values(cx);
+            .on_action(cx.listener(|this, _: &log_actions::SortNextColumn, _, cx| {
+                this.sort_log(log_view::Press::Next, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::ReverseSort, _, cx| {
+                this.sort_log(log_view::Press::Reverse, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::SelectAll, _, cx| {
+                this.select_all_log(cx);
+            }))
+            .on_action(cx.listener(|this, a: &log_actions::SelectTo, _, cx| {
+                this.select_log_to(a.seq, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::ToggleFollow, _, cx| {
                 this.toggle_log_follow(cx);
@@ -3243,9 +3441,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &log_actions::CopySelected, _, cx| {
                 this.copy_log(false, cx);
             }))
-            .on_action(cx.listener(|this, _: &log_actions::CopyShown, _, cx| {
-                this.copy_log(true, cx);
-            }))
+            .on_action(
+                cx.listener(|this, _: &log_actions::CopySelectedRedacted, _, cx| {
+                    this.copy_log(true, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &log_actions::SelectRange, _, cx| {
                 this.log_range(cx);
             }))
@@ -3305,6 +3505,15 @@ impl Render for Workspace {
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
             .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
+                this.zoom_by(ZoomStep::In, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ZoomOut, w, cx| {
+                this.zoom_by(ZoomStep::Out, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ResetZoom, w, cx| {
+                this.zoom_by(ZoomStep::Reset, w, cx);
+            }))
             .on_action(cx.listener(|this, a: &accounts::AddPassword, w, cx| {
                 let _runs = this.log_in(a, None, w, cx);
             }))
@@ -3346,6 +3555,21 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &nav_actions::ShowLastSpace, _, cx| {
                 this.show_last_space(cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::NextSort, _, cx| {
+                this.next_nav_sort(cx);
+            }))
+            .on_action(cx.listener(|this, a: &nav_actions::SetSort, _, cx| {
+                this.set_nav_sort(a.sort, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::ToggleRows, _, cx| {
+                this.toggle_nav_rows(cx);
+            }))
+            .on_action(cx.listener(|this, a: &nav_actions::SetRows, _, cx| {
+                this.set_nav_row_style(a.rows, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::ShowDirect, _, cx| {
+                this.show_direct(cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::ShowOutside, _, cx| {
                 this.show_outside(cx);
@@ -3922,6 +4146,7 @@ impl Render for Workspace {
             .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())
+            .children(self.menu.clone())
             .children(self.room_picker.clone())
     }
 }
@@ -4066,6 +4291,7 @@ impl Workspace {
                 this.lists.rebuilt(account, room);
             }
             this.settle_reveal(cx);
+            this.settle_arrival(cx);
             // What failed while the account was away may load now.
             if synced {
                 this.avatars.ask_again(Some(index));

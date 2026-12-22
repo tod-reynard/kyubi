@@ -159,6 +159,13 @@ pub enum ModelSnap {
         tabs: Vec<TabSnap>,
         /// The text in the filter field.
         filter: String,
+        /// The value of `navigator.sort` for the browsed account.
+        sort: &'static str,
+        /// The value of `navigator.rows` for the browsed account.
+        rows: &'static str,
+        /// The dialog that creates or joins, while it is open in place of
+        /// the rows (D177).
+        create: Option<crate::workspace::CreateJoinSnap>,
         /// The rows shown: the chosen tab's rooms and subspaces as a tree,
         /// or what the filter lists.
         entries: Vec<EntrySnap>,
@@ -432,8 +439,8 @@ pub enum ModelSnap {
         /// The shield's code, as matrix-sdk-ui gives it.
         shield_code: Option<&'static str>,
     },
-    /// The log viewer (D108): its query, the records it keeps by number,
-    /// level and names, and the fields it reveals by name. Never a value.
+    /// The log viewer (D108, D155): its query, its sort and the records it
+    /// keeps by number, level and names. Never a value.
     Log {
         /// The query line's text.
         query: String,
@@ -443,11 +450,13 @@ pub enum ModelSnap {
         kept: usize,
         /// How many records this run dropped from the ring.
         dropped: u64,
-        /// The newest kept records, at most 200, oldest first.
+        /// The kept records in the table's order, at most 200: those around
+        /// the selected one.
         rows: Vec<LogRowSnap>,
         /// The selected record's number.
         selected: Option<u64>,
-        /// The selected range, lowest and highest number, while one is.
+        /// The selected range's first and last record in the table's order,
+        /// while one is.
         range: Option<(u64, u64)>,
         /// Whether the panel follows the newest record.
         follow: bool,
@@ -455,8 +464,10 @@ pub enum ModelSnap {
         detail: bool,
         /// The field under the detail's cursor, by name.
         field: Option<String>,
-        /// The revealed fields, by name, in the order revealed.
-        revealed: Vec<String>,
+        /// The column the table is sorted by, in lower case.
+        sort_column: &'static str,
+        /// Whether that column's first order is reversed.
+        descending: bool,
         /// Whether `log.filter` is set for this session.
         session_filter: bool,
         /// Whether the session filter's field is open.
@@ -723,9 +734,11 @@ pub struct RailSnap {
 /// One space tab of the navigator.
 #[derive(Debug)]
 pub struct TabSnap {
-    /// The space's interned key, or none for the pinned tab of rooms
-    /// outside any space.
-    pub space: Option<u64>,
+    /// `outside` or `direct` for the pinned tabs, or the space's interned
+    /// key.
+    pub key: String,
+    /// Whether it is a space's.
+    pub space: bool,
     /// The space's display name, or the pinned tab's title.
     pub name: String,
     /// Whether it is the chosen tab.
@@ -755,6 +768,9 @@ pub struct EntrySnap {
     pub count: u64,
     /// The badge's unread mentions (TH-6).
     pub mentions: u64,
+    /// The line under the name, where the rows show the latest message
+    /// (D175).
+    pub latest: Option<String>,
 }
 
 /// One timeline row.

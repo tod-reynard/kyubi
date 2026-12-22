@@ -3047,6 +3047,243 @@ Backfilled on 2026-12-19 (issue 2).
 - **Cause**: style slips.
 - **Bug**: none.
 - **Follow-up**: fixed before the commit; clippy clean.
+
+### 2026-12-21, clippy on the first draft of `room_order`, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets` with warnings
+  denied, through `on-ci.yml` on Linux, run 50914519986, job
+  157167442257. The job itself passed, since its command went on after
+  clippy to rustdoc and verusfmt.
+- **Change under test**: the draft of component 70's specification
+  (D175), applied to the branch's head as a patch, before it was
+  committed.
+- **What failed**: `unused_imports` on `TreeRoom` in
+  `crates/kyubi-core/src/room_order.rs`.
+- **Cause**: only specification functions name the type, and the plain
+  build erases them, so the import belongs under `cfg(verus_only)`. The
+  Verus run of the same draft (50914460551) accepts it either way.
+- **Bug**: none.
+- **Follow-up**: the import moved under `cfg(verus_only)` before the
+  spec was frozen in `e4d9162df`; clippy passed there (run 50915496367).
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-21, verusfmt on the revised draft of `room_order`, slip
+
+- **Check**: `verusfmt --check` 0.7.4, through `on-ci.yml` on Linux, run
+  50920227745. Clippy, the plain build and rustdoc passed before it in
+  the same run.
+- **Change under test**: the draft of component 70's specification as
+  revised after its audit, applied to the branch's head as a patch.
+- **What failed**: the layout of one `seq![..]` in `room_order.rs`,
+  which fits on one line.
+- **Cause**: verusfmt is not installed on the machine the draft was
+  written on.
+- **Bug**: none.
+- **Follow-up**: laid out as verusfmt has it before the commit; the
+  frozen text passed (run 50921284381).
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, `room_list::rl20_the_strip_holds_through_a_replacement_in_two_batches`, wrong check
+
+- **Check**: the unit test of that name in `kyubi-matrix`'s
+  `tests/room_list.rs`, run as
+  `cargo test -p kyubi-matrix --test it -- room_list` in a cloud
+  container.
+- **Change under test**: the bodies of `room_list` for the tab of direct
+  messages (D176), before their proof.
+- **What failed**: `nav_tabs(&[])` gave the Rooms tab and the tab of
+  direct messages, and the test expects the Rooms tab alone. The other
+  28 tests passed.
+- **Cause**: the assertion is older than D176, by which RL-10 has two
+  pinned tabs; it held only on the stub. The commit that moved the other
+  expectations of the file to two pinned tabs (`3b0d8b72`) missed it.
+- **Bug**: none.
+- **Follow-up**: the expectation is to be `[Tab::Outside, Tab::Direct]`,
+  and the test's comment to say two pinned tabs. Left to the session
+  that has the shell's part of D176 in hand, which was told; done in
+  `b3cc5a31`.
+- **Model**: not known to this entry's author; the bodies are
+  `claude-opus-5-6`'s, as the verus-prover, in Claude Code.
+
+### 2026-12-22, clippy and rustdoc on the bodies of `room_order`, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets` and
+  `cargo doc -p kyubi-core --no-deps` with warnings denied, in a cloud
+  container.
+- **Change under test**: component 70's bodies and proofs, before they
+  were committed.
+- **What failed**: `semicolon_if_nothing_returned` at three `proof`
+  blocks that end a branch, in `room_order/sorting.rs` and
+  `room_order/walk.rs`; and rustdoc's "redundant explicit link target"
+  at two links to `tree_rows` in `room_order.rs`.
+- **Cause**: the first is the clash of clippy and verusfmt that
+  [verus.md](implementation/verus.md) names. The second came with
+  importing `tree_rows` for the body, which made the full paths in the
+  frozen comments redundant.
+- **Bug**: none.
+- **Follow-up**: the two modules carry the `expect` that `room_tree.rs`
+  has, and the body calls `room_tree::tree_rows` by its path. Both pass.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-22, the workspace's tests after the review's fixes, slip
+
+- **Check**: `cargo nextest run --workspace` through `on-ci.yml` on
+  Linux, run 50943762714: 1481 of 1484 passed.
+- **Change under test**: `67a9ccdc`, the navigator's sort, rows, direct
+  messages and create or join dialog.
+- **What failed**: `inventory::inventory_rows_name_code_that_exists` in
+  `kyubi-e2e`, and two tests of `kyubi-ctl`'s focus part,
+  `snapshot_narrows_to_a_subtree_a_depth_and_a_part` and
+  `the_focus_part_names_an_open_dialog_and_blocks`.
+- **Cause**: egress row 49 put an enum variant in code font, which the
+  test reads as a function's path; and the fake app's navigator had the
+  new dialog open in every test, so one with no dialog was blocked. The
+  machine the change was written on cannot link `kyubi-ctl`.
+- **Bug**: none.
+- **Follow-up**: this entry's commit words the row in prose and opens
+  the fake dialog only for the test of dialogs. Run 50946509321, 1490 of
+  1491 passed, failed `the_focus_part_names_an_open_dialog_and_blocks`
+  once more: the two dialogs were expected in the wrong order.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the live-app tests after the tab of direct messages, wrong check
+
+- **Check**: `just e2e --tier gui` through `on-ci.yml` on Linux, run
+  50943765961: 9 of 11 passed.
+- **Change under test**: `67a9ccdc`, whose navigator has a pinned tab of
+  direct messages (D176).
+- **What failed**:
+  `two_accounts_send_read_and_pool_keys_in_their_own_panels` timed out
+  waiting for the space's tab, and
+  `verification_with_a_peer_user_runs_through_the_panels_named_actions`
+  waiting for a direct room on the tab of rooms outside spaces.
+- **Cause**: both rest on one pinned tab: the space at place two, and
+  the direct room among the rooms outside spaces.
+- **Bug**: none.
+- **Follow-up**: this entry's commit counts two pinned tabs and looks
+  for the direct room on its own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-21, clippy of the log table's sort, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets` through
+  `on-ci.yml`, run 50922069935.
+- **Change under test**: the proofs of LO-1 to LO-8 and LR-13, on the
+  scratch branch `ci/log-order-proof`.
+- **What failed**: `semicolon_if_nothing_returned` on a branch of
+  `log_order.rs` that ended in a `proof` block.
+- **Cause**: the lint reads the erased block as the branch's value;
+  `docs/implementation/verus.md` already says so (2026-12-05).
+- **Bug**: none.
+- **Follow-up**: the `proof` block stands after the branch, in the
+  commit that lands the proofs.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy and a view test of the log table, slips
+
+- **Check**: `cargo clippy --workspace --all-targets` and
+  `cargo test -p kyubi-ui`, in a cloud session.
+- **Change under test**: the log viewer as a table (D155), uncommitted.
+- **What failed**: `kyubi-ctl` did not compile, since its rendering of
+  the `log` model still named `revealed`; `format_push_string` twice in
+  `log_view.rs` and `manual_assert_eq` in `log_order_tests.rs`; and
+  `a_record_dropped_between_polls_leaves_the_list` expected a range to
+  end at 4101 where 4102 is right.
+- **Cause**: a field changed in the protocol crate without a search for
+  its readers; the expected number was counted without the poll that ran
+  in between.
+- **Bug**: none.
+- **Follow-up**: all fixed in the commit that adds this entry.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the log table's height test, merging D155 into D161, slip
+
+- **Check**: `the_log_gives_the_dock_its_height_once`, a view test, with
+  `cargo test -p kyubi-ui --lib` in a cloud session.
+- **Change under test**: the merge of the log table (D155) into the
+  menus and docks (D160, D161).
+- **What failed**: the bottom dock was 12 lines high where 16 were
+  expected.
+- **Cause**: both changes had met the dock of four lines. B110's fix
+  started it at 12 lines, and D155 raises only a dock of the least size.
+- **Bug**: none.
+- **Follow-up**: the dock starts at 16 lines, in the design's table too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the walk's short tests under `cargo test`, flake
+
+- **Check**: `the_navigator_filter_takes_focus_only_from_the_navigator`,
+  a view test, with `cargo test -p kyubi-ui --lib` in a cloud session.
+- **Change under test**: the same merge.
+- **What failed**: it failed in one run of many, and its message was not
+  kept. The walk's short tests, started together, then failed in 11 of
+  40 runs: the settings directory did not exist.
+- **Cause**: `walk_tests.rs` named a run's settings directory after the
+  process and a counter each thread kept for itself, so two tests of one
+  process removed each other's directory. nextest gives each test a
+  process, so CI never met it.
+- **Bug**: none; the fault was the tests'.
+- **Follow-up**: the process shares one counter; 40 runs of 40 pass.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `every_view_meets_the_accessibility_contract` on Windows after the log dock grew, wrong expectation
+
+- **Check**: the trial job `gui-windows` of the log table's landing, run
+  51005179167, which blocks nothing.
+- **Change under test**: the log viewer's 16-line dock (D155).
+- **What failed**: the press on `appearance.mode` in the settings panel
+  matched no element.
+- **Cause**: the test opens the log below the settings and then presses
+  a setting. The taller dock leaves the settings too little of the
+  runner's small window to draw that row, and the list draws only the
+  rows in view. Linux's window is larger.
+- **Bug**: none.
+- **Follow-up**: the test closes the bottom dock before it goes on.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, rustdoc on the module that creates rooms, slip
+
+- **Check**: `cargo doc` in the `clippy` job of the navigator's landing,
+  run 51012164022.
+- **Change under test**: the navigator's create or join dialog (D177).
+- **What failed**: `rustdoc::private-intra-doc-links`, twice: the module
+  documentation of `kyubi-matrix`'s `account::new_room` linked to two
+  functions that are not public.
+- **Cause**: rustdoc was not run before the landing, only clippy, whose
+  lints do not include rustdoc's.
+- **Bug**: none.
+- **Follow-up**: the names are plain code now, and `cargo doc` was run
+  over the workspace before the next attempt.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-21, two keymap tests still held `secondary-0` free, wrong check
+
+- **Check**: `kyubi-ui`'s
+  `keymap::tests::the_kyubi_preset_has_the_chords_of_d119` and
+  `the_kyubi_preset_has_the_digit_chords_of_d119`, in a local run of the
+  library suite in a cloud checkout on Linux.
+- **Change under test**: the interface zoom (D170), which binds
+  `secondary-0` to `app::ResetZoom`.
+- **What failed**: both asserted that no row binds `secondary-0`.
+- **Cause**: D119 kept the key free for exactly this action, and the
+  tests held it to that; the change did not look for them first.
+- **Bug**: none.
+- **Follow-up**: the assertions gave way to
+  `every_preset_has_the_zoom_keys_and_nothing_else_takes_them`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the zoom's profile test, slip
+
+- **Check**: clippy, the `check` run on `claude/project-thread-z87hld`
+  at `640059e8`.
+- **Change under test**: the merge of the zoom (D170) with D145 and
+  D150.
+- **What failed**: `semicolon_if_nothing_returned` on the last statement
+  of a closure in `workspace::zoom_tests`.
+- **Cause**: clippy had passed before `rustfmt` broke the closure over
+  lines, which made the lint apply; it was not run again after.
+- **Bug**: none.
+- **Follow-up**: the semicolon, in the next commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, `device_px::model_check::a_thumbnail_fits_its_bound`, wrong check

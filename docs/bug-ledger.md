@@ -61,23 +61,23 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it | 27: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it | 29: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B125, B128 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 23: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 2: B7, B51 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed) | 2: B6, B80 | no |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed) | 3: B6, B80, B127 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 6: B17, B21, B22, B23, B59, B74 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 2: B16, B93 | nightly only on macOS |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 3: B16, B93, B126 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 2: B49, B110 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
-| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
-| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 4: B82, B83, B85, B86 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
+| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 3: B56, B71, B120 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
+| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 5: B82, B83, B85, B86, B121 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
 | V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one; a sequence with text presentation is drawn in the text face | 2: B89, B94 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
@@ -2559,3 +2559,181 @@ found is answered under I or V, which would have come before it.
   `view_tests/settings.rs::every_setting_is_scrolled_into_view`.
 - **Fixed by**: this entry's commit: the rows are GPUI's variable-height
   `list`, which reveals the selected row.
+
+### B105. 2026-12-22, a look-alike or a line feed in a log value is drawn as it stands
+
+- **Found by**: the shell review (D90) of the log table, before it
+  landed; no build outside the branch had it.
+- **Where**: `detail_lines` and `details_shown` in `kyubi-ui`'s
+  `workspace/log_view.rs`, unverified.
+- **What goes wrong**: values drawn in the clear (D155) skipped the
+  escapes D124 and D130 ask of every identifier. A room alias from
+  another server with a Cyrillic letter or a right-to-left override read
+  as another one, and a line feed in a server's error text began a line
+  of the record's fields that looked like a field of its own.
+- **Since**: the branch's own first draft of the table (2026-12-22).
+- **Would have caught it first**: a view test that puts one hostile
+  identifier (look-alikes, U+202E, a line feed) through every place that
+  draws text from a server and refuses any character outside printable
+  ASCII in it. It did not exist.
+- **Regression test**: `a_look_alike_and_a_line_feed_are_drawn_escaped`
+  in `log_view.rs`.
+
+### B110. 2026-12-21, the log opens four lines high, and the right dock 12 em wide
+
+- **Found by**: a view test of dragging a dock's edge (D161), which
+  could not make the bottom dock smaller.
+- **Where**: the built-in layouts (`kyubi-ui` `workspace/layouts.rs`),
+  unverified shell.
+- **What goes wrong**: the hidden right and bottom dock start at the
+  least size a dock may have, 12 em and 4 lines, where the design's
+  table ([ui-and-keyboard.md](ui-and-keyboard.md#regions)) has 32 em and
+  12 lines. The log, which opens in the bottom dock (D108), then has
+  room for its tab and its fields and hardly a record, until the dock is
+  resized. The session keeps the size, so an existing window keeps its
+  own.
+- **Since**: `f69baa1` (2026-12-18), the first `layouts.rs`.
+- **Would have caught it first**: a test of each built-in layout's sizes
+  against the design's table, written with the change
+  ([E](#checks-the-entries-call-for)). The golden test of the default
+  layout pinned the least sizes instead of asking whether they were the
+  design's.
+- **Regression test**: `golden_tests::the_default_layout_is_pinned`,
+  whose snapshot now has the design's sizes.
+- **Fixed by**: this entry's commit. The bottom dock starts at 16 lines,
+  not 12, the height D155 gives the log's table, and the design's table
+  now says so. D155's own rule still raises a dock that an older session
+  saved at 4 lines.
+- **Fixed by**: this entry's commit.
+
+### B125. 2026-12-22, a late answer to the create or join dialog takes the focus
+
+- **Found by**: the `shell-reviewer`, reading `3b0d8b72` before it
+  landed.
+- **Where**: `kyubi-ui`'s `workspace/create_join.rs`, unverified shell.
+- **What goes wrong**: a join asked for in the navigator's dialog went
+  on after the dialog was closed, and its answer opened the room from
+  whatever panel then had the focus, which could be another account's,
+  and took the focus there.
+- **Since**: `3b0d8b72` (2026-12-22), never on `master`. The link flow
+  in `workspace/rich_rows.rs` opens a late answer the same way and is
+  older ([TODO.md](../TODO.md)).
+- **Would have caught it first**: a walk over random actions of a window
+  with fake accounts whose answers come at random later steps, judged by
+  "the focused panel changes only in a step the user took" (D11)
+  ([W](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**:
+  `create_join_tests::a_late_answer_takes_no_focus`.
+- **Fixed by**: this entry's commit.
+
+### B126. 2026-12-22, typing an accent on macOS turns a new room's encryption off
+
+- **Found by**: the `shell-reviewer`, reading `3b0d8b72` before it
+  landed; not seen on a Mac.
+- **Where**: `kyubi-ui`'s `keymap.rs`, unverified shell.
+- **What goes wrong**: `alt-e` in the name's field toggled encryption,
+  and option-e is the acute accent's dead key on the US and UK layouts
+  (a character on others), so "Café" asked for an unencrypted room.
+- **Since**: `3b0d8b72` (2026-12-22), never on `master`. `alt-n` in the
+  attachment review and `alt-h` in the account form have the same shape
+  ([TODO.md](../TODO.md)).
+- **Would have caught it first**: the keymap's test that no chord takes
+  a character `AltGr` types, walked on macOS as well, with option in
+  place of `AltGr` ([O](#checks-the-entries-call-for)). It exists for
+  Windows and Linux only.
+- **Regression test**: none on macOS; the view test types the new chord,
+  `secondary-e`.
+- **Fixed by**: this entry's commit.
+
+### B127. 2026-12-22, a space's own order goes stale when only the order changes
+
+- **Found by**: the `shell-reviewer`, reading `3b0d8b72` before it
+  landed.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, unverified shell.
+- **What goes wrong**: the spaces' children were read again only when
+  the SDK's space filters changed, and those hold a space's rooms by
+  room ID, so a room its admin moved stayed in its old place until the
+  graph changed or the app started again.
+- **Since**: `3b0d8b72` (2026-12-22), never on `master`.
+- **Would have caught it first**: random syncs of space events into a
+  started actor, judged by "what it says of the spaces is what a new
+  actor over the same store says" ([R](#checks-the-entries-call-for)).
+  It does not exist.
+- **Regression test**:
+  `room_list_whole::a_moved_child_is_listed_in_its_new_place`, in
+  `kyubi-matrix`.
+- **Fixed by**: this entry's commit.
+
+### B128. 2026-12-22, a space made from the navigator is not shown
+
+- **Found by**: an agent running the app on CI with synthetic accounts
+  (`on-ci.yml`, run 50943759671), in the snapshot after creating one.
+- **Where**: `kyubi-ui`'s `workspace/create_join.rs`, unverified shell.
+- **What goes wrong**: the account's list has a new space before a sync
+  says that it is one. The navigator took it for a room, looked for it
+  on the tab of rooms outside spaces and stopped waiting, so its own tab
+  was never browsed.
+- **Since**: `3b0d8b72` (2026-12-22), never on `master`.
+- **Would have caught it first**: the walk over random actions and
+  background events ([W](#checks-the-entries-call-for)), with a room's
+  facts arriving in separate steps as the SDK gives them, judged by
+  "what the user made is what the navigator shows once the lists rest".
+  It does not exist. The change's own view test gave the space's facts
+  all at once.
+- **Regression test**: `create_join_tests::a_new_space_is_browsed` and
+  `a_joined_space_is_browsed_once_it_is_known_as_one`.
+- **Fixed by**: this entry's commit.
+
+### B120. 2026-12-21, the command field's key hangs out of it at a large zoom
+
+- **Found by**: Claude Opus 5.6 looking at a screenshot at 300 % of the
+  interface zoom, before the zoom landed.
+- **Where**: `kyubi-ui`'s `Workspace::render_window_bar`.
+- **What goes wrong**: the bar keeps 240 units free at each end. In a
+  window 1600 pixels wide at 300 % that leaves the field 160 pixels,
+  which hold no word, and its key cap is drawn past its edge.
+- **Since**: the window bar, for a window under about 560 pixels wide;
+  the zoom (D170) made it easy to reach. Not landed with it.
+- **Would have caught it first**: a child that overhangs its parent, in
+  every frame drawn at random text sizes
+  ([Z](#checks-the-entries-call-for)).
+- **Regression test**:
+  `workspace::zoom_tests::the_palette_field_keeps_its_room_at_the_largest_zoom`.
+- **Fixed by**: this entry's commit: the ends give way once the field is
+  160 units wide, and the field clips what does not fit.
+
+### B121. 2026-12-21, a sender's server name runs under the time in a very narrow timeline
+
+- **Found by**: Claude Opus 5.6 looking at screenshots of the interface
+  zoom: a timeline with its member list open beside another panel, at
+  150 % in a window 1600 pixels wide.
+- **Where**: `kyubi-ui`'s row head (`workspace/timeline_view.rs`).
+- **What goes wrong**: with about 150 text units for the timeline, the
+  name is cut to its least, the user ID's server part is not cut, and it
+  is drawn over the time at the row's end.
+- **Since**: not looked into; it depends on the panel's width in text
+  units, so the zoom makes it easier to reach and did not cause it.
+- **Would have caught it first**: texts of a row's head at random panel
+  widths ([G](#checks-the-entries-call-for)), with narrower panels than
+  its two tests draw.
+- **Regression test**: none yet.
+- **Fixed by**: open, in [TODO.md](../TODO.md) ("A row's head in a very
+  narrow timeline").
+
+### B122. 2026-12-22, the zoom of a window in another profile is written to the default one
+
+- **Found by**: Claude Opus 5.6 reading the zoom's code while merging
+  D145, before the zoom landed.
+- **Where**: `kyubi-ui`'s `workspace/zoom.rs`.
+- **What goes wrong**: the zoom keys wrote `appearance.zoom` to the
+  default profile, while the window reads its own profile's settings. In
+  a window of another profile the keys changed nothing there and the
+  zoom of the default profile instead.
+- **Since**: the merge of the zoom (D170) with D145. Neither had it
+  alone, and the merge had no conflict there. Never on master.
+- **Would have caught it first**: the workspace walk over a session with
+  more than one profile, judged by "an action that sets a value shows it
+  in its own window" ([W](#checks-the-entries-call-for)).
+- **Regression test**:
+  `workspace::zoom_tests::each_profile_keeps_its_own_zoom`.
+- **Fixed by**: the merge that would have brought it.

@@ -331,10 +331,13 @@ fn the_navigator_stays_alone_in_its_dock(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(region_of(log, cx), Some(Region::Bottom));
 
-    // Closing it hides it.
+    // The close key leaves it (D160), and closing it by name hides it.
     cx.dispatch_action(actions::OpenNavigator);
     cx.run_until_parked();
     cx.simulate_keystrokes("ctrl-w q");
+    cx.run_until_parked();
+    assert_eq!(focused(&workspace, cx).0, navigator, "it is not closed");
+    cx.dispatch_action(actions::panel::Close { panel: navigator });
     cx.run_until_parked();
     let hidden = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| workspace.read(cx).layout.dock_visibility(Region::Left))

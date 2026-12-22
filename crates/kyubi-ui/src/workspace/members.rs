@@ -96,6 +96,8 @@ use kyubi_matrix::account::members::{
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
+use super::context_menu::HasMenu as _;
+use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
@@ -543,6 +545,11 @@ impl Workspace {
             .get(&panel)
             .filter(|s| s.active)
             .map(|s| &s.focus)
+    }
+
+    /// The member selected in panel `panel`'s members view or sidebar.
+    pub(super) fn members_selected(&self, panel: u64) -> Option<UserKey> {
+        self.members.panels.get(&panel)?.selected
     }
 
     /// Says whether panel `panel`'s keys go to its member sidebar.
@@ -1295,8 +1302,8 @@ impl Workspace {
         div()
             .w_full()
             .h(scaled(MEMBER_LINE))
-            .px(px(12.))
-            .pb(px(3.))
+            .px(scaled(12.))
+            .pb(scaled(3.))
             .flex()
             .flex_row()
             .items_end()
@@ -1374,15 +1381,16 @@ impl Workspace {
                 format!("{}.member.{key}", self.members_id(panel)),
                 crate::a11y::click_handler(None, Box::new(actions::Select { member: key })),
             )
+            .menu_of(Subject::Member { panel, member: key })
             .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
             .cursor_pointer()
             .h(scaled(MEMBER_LINE))
-            .mx(px(6.))
-            .px(px(6.))
+            .mx(scaled(6.))
+            .px(scaled(6.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.))
+            .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
             .map(|d| {
                 if selected {
@@ -1532,8 +1540,8 @@ impl Workspace {
                 .role(Role::Status)
                 .aria_label(text)
                 .accessibility_id(format!("{id}.{part}"))
-                .px(px(12.))
-                .py(px(6.))
+                .px(scaled(12.))
+                .py(scaled(6.))
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
                 .child(text)
@@ -1558,9 +1566,9 @@ impl Workspace {
             .child(
                 div()
                     .flex_none()
-                    .h(px(34.))
-                    .pl(px(12.))
-                    .pr(px(5.))
+                    .h(scaled(34.))
+                    .pl(scaled(12.))
+                    .pr(scaled(5.))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -1576,7 +1584,7 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(6.))
+                            .gap(scaled(6.))
                             .text_size(scaled(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(heading)
@@ -1597,10 +1605,10 @@ impl Workspace {
                         .relative()
                         .child(crate::a11y::field_target(format!("{id}.filter"), focus))
                         .flex_none()
-                        .mx(px(8.))
-                        .mt(px(7.))
-                        .h(px(26.))
-                        .px(px(8.))
+                        .mx(scaled(8.))
+                        .mt(scaled(7.))
+                        .h(scaled(26.))
+                        .px(scaled(8.))
                         .flex()
                         .items_center()
                         .rounded(RADIUS_CONTROL)

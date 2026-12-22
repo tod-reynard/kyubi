@@ -23,7 +23,6 @@ use std::collections::HashMap;
 
 use gpui::{App, Context, FocusHandle, Focusable as _, SharedString, Window};
 use kyubi_core::layout::NodeView;
-use kyubi_matrix::account::actor::Tab;
 
 use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
@@ -297,12 +296,12 @@ impl Workspace {
     }
 
     /// `navigator::ShowTab`: shows the browsed account's tab named `tab`,
-    /// `outside` or a space's interned key, as `]` and `[` do.
+    /// `outside`, `direct` or a space's interned key, as `]` and `[` do.
     pub(super) fn show_tab(&mut self, tab: &str, cx: &mut Context<'_, Self>) {
-        let found = self.nav_tabs().into_iter().find(|t| match t {
-            Tab::Outside => tab == "outside",
-            Tab::Space(key) => tab == key.0.to_string(),
-        });
+        let found = self
+            .nav_tabs()
+            .into_iter()
+            .find(|t| super::navigator::tab_key(*t) == tab);
         let Some(found) = found else {
             self.status = Some("Refused: the browsed account has no such tab".into());
             cx.notify();

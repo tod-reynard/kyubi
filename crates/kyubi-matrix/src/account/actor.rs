@@ -18,7 +18,7 @@
 //! session task and the shutdown each hand what happened to the account's
 //! [`StateCell`], which asks the core for the next state and publishes it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -39,6 +39,7 @@ use matrix_sdk::ruma::events::room::message::{
     MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContent,
     RoomMessageEventContentWithoutRelation,
 };
+use matrix_sdk::ruma::events::space::child::SyncSpaceChildEvent;
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{AuthSession, Client, Room, RoomState};
@@ -68,6 +69,7 @@ use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::links::{self, LinkCommand};
 use super::members::{Members, MembersCommand, MembersEvent};
+use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
 use super::own_users::ProfileUsers;
 use super::pins::{PinCommand, PinEvent, Pins};
@@ -79,6 +81,7 @@ use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
+use super::space_children::space_children;
 use super::space_edits::{self, EditorLocal, SpaceEdit, SpaceEditError};
 use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
@@ -577,6 +580,8 @@ pub enum Command {
     Receipts(ReceiptCommand),
     /// Find what a Matrix link in a message names (`super::links`).
     Links(LinkCommand),
+    /// Create a room or a space the user named (`super::new_room`, D177).
+    CreateRoom(CreateRoom),
     /// Name rooms and threads for a saved layout, or find a saved layout's
     /// again, from local state alone (`super::saved`, D110).
     Saved(super::saved::SavedCommand),
@@ -668,11 +673,33 @@ pub fn page_reply() -> (oneshot::Sender<PageAnswer>, oneshot::Receiver<PageAnswe
 /// A space tab of the navigator (D38).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
-    /// The pinned tab: joined rooms that are no space's descendant and are
-    /// not spaces themselves.
+    /// The first pinned tab: joined rooms that are no space's descendant,
+    /// no spaces themselves and no direct chats.
     Outside,
+    /// The second pinned tab: the direct chats, in a space or not (D176).
+    Direct,
     /// A top-level joined space: its direct children.
     Space(RoomKey),
+}
+
+impl From<Tab> for kyubi_core::room_list::Tab {
+    fn from(tab: Tab) -> Self {
+        match tab {
+            Tab::Outside => Self::Outside,
+            Tab::Direct => Self::Direct,
+            Tab::Space(space) => Self::Space(space.0),
+        }
+    }
+}
+
+impl From<kyubi_core::room_list::Tab> for Tab {
+    fn from(tab: kyubi_core::room_list::Tab) -> Self {
+        match tab {
+            kyubi_core::room_list::Tab::Outside => Self::Outside,
+            kyubi_core::room_list::Tab::Direct => Self::Direct,
+            kyubi_core::room_list::Tab::Space(space) => Self::Space(RoomKey(space)),
+        }
+    }
 }
 
 /// The receiving end of an actor's events, which the UI drains.
@@ -710,7 +737,8 @@ pub enum AccountEvent {
     },
     /// The joined spaces and the rooms the account knows that each lists as
     /// a direct child, when first read and when the space graph changes:
-    /// what the navigator's room tree nests by.
+    /// what the navigator's room tree nests by. Each space's children are
+    /// in its own order (D175).
     SpaceChildren(Vec<(RoomKey, Vec<RoomKey>)>),
     /// The account's own profile, read once the account has started.
     Profile(Profile),
@@ -1630,8 +1658,17 @@ async fn browse_tabs(
     let mut filter_stream = std::pin::pin!(filter_stream);
     let mut tab = Tab::Outside;
     controller.set_filter(tab_filter(tab, &filters, &keys));
-    let children = space_children(&client, &spaces, &keys).await;
-    if events.send(AccountEvent::SpaceChildren(children)).is_err() {
+    // A space's child events order its rooms (D175). The SDK's filters hold
+    // a space's rooms by room ID and do not change with that order, so the
+    // events are followed themselves. Only the last one waits here, which
+    // is enough: each reads every space again from the store.
+    let child_events = client.observe_events::<SyncSpaceChildEvent, ()>();
+    let mut child_events = child_events.subscribe();
+    let mut children = space_children(&client, &spaces, &keys).await;
+    if events
+        .send(AccountEvent::SpaceChildren(children.clone()))
+        .is_err()
+    {
         return;
     }
     loop {
@@ -1657,33 +1694,22 @@ async fn browse_tabs(
                     diff.apply(&mut filters);
                 }
                 controller.set_filter(tab_filter(tab, &filters, &keys));
-                let children = space_children(&client, &spaces, &keys).await;
-                if events.send(AccountEvent::SpaceChildren(children)).is_err() {
+                children = space_children(&client, &spaces, &keys).await;
+                if events.send(AccountEvent::SpaceChildren(children.clone())).is_err() {
                     break;
+                }
+            }
+            Some(_) = child_events.next() => {
+                let now = space_children(&client, &spaces, &keys).await;
+                if now != children {
+                    children = now;
+                    if events.send(AccountEvent::SpaceChildren(children.clone())).is_err() {
+                        break;
+                    }
                 }
             }
         }
     }
-}
-
-/// The direct children of each joined space among the rooms the client
-/// knows, from the space graph the SDK keeps over synced state (no
-/// request). A room two spaces list is a child of both.
-async fn space_children(
-    client: &Client,
-    spaces: &SpaceService,
-    keys: &Keys,
-) -> Vec<(RoomKey, Vec<RoomKey>)> {
-    let mut children: BTreeMap<RoomKey, Vec<RoomKey>> = BTreeMap::new();
-    for room in client.rooms() {
-        for parent in spaces.joined_parent_ids_of_child(room.room_id()).await {
-            children
-                .entry(keys.room(&parent))
-                .or_default()
-                .push(keys.room(room.room_id()));
-        }
-    }
-    children.into_iter().collect()
 }
 
 /// The SDK room-list filter that shows a tab's rooms: one closure that
@@ -1705,16 +1731,14 @@ fn tab_filter(tab: Tab, filters: &eyeball_im::Vector<SpaceFilter>, keys: &Keys) 
             rooms: f.descendants.iter().map(|room| keys.room(room).0).collect(),
         })
         .collect();
-    let tab = match tab {
-        Tab::Outside => kyubi_core::room_list::Tab::Outside,
-        Tab::Space(space) => kyubi_core::room_list::Tab::Space(space.0),
-    };
+    let tab = tab.into();
     let keys = keys.clone();
     Box::new(move |item: &RoomListItem| {
         let room = kyubi_core::room_list::room_facts(
             keys.room(item.room_id()).0,
             membership(item.state()),
             item.is_space(),
+            item.direct_targets_length() != 0,
         );
         kyubi_core::room_list::tab_lists(tab, room, &lists)
     })
@@ -2298,6 +2322,10 @@ async fn serve(mut actor: Actor) {
                     command,
                 )
                 .await;
+            }
+            Command::CreateRoom(command) => {
+                let _busy = actor.busy.raise();
+                new_room::create(&actor.client, &actor.keys, command).await;
             }
             Command::ReadKeyLoss { done } => {
                 let _busy = actor.busy.raise();

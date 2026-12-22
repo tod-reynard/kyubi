@@ -281,11 +281,14 @@ What an implementer must hold to:
   what size come from the core's `dock_extents`, in text units that
   `kyubi-ui` converts to pixels. Auto-hide, the narrow-window yield and
   zoom are core answers ([Regions](../ui-and-keyboard.md#regions)).
-- **Drags make one edit at the end.** A divider drag rounds its pixel
-  delta to an integer weight delta and makes one `resize` edit. A
-  dock-edge drag converts to whole text units and makes one
-  `resize_dock` edit. The conversion is EX-1 and the clamping is the
-  core's.
+- **Drags that resize make an edit for each move**
+  ([D161](../architecture.md#decision-records)). A divider drag turns
+  where the pointer is in the split's drawn bounds into a weight and
+  makes one `resize` edit; a dock-edge drag turns it into whole text
+  units and makes one `resize_dock` edit (`workspace/dividers.rs`).
+  Neither keeps where the drag began. The conversion is EX-1 and the
+  clamping is the core's. The handle is a GPUI drag (`on_drag` with an
+  empty view), so `escape` ends it, at the size it has reached.
 - **Module views follow the gate.** A feature module's view is offered
   only while the core's gate evaluation says the module's gate is open
   for the panel's context.
@@ -700,10 +703,20 @@ converts to the core's enum, asks the core and applies the answer with
 `Theme::change`. Never call `Theme::sync_system_appearance`: it chooses
 the mode without `appearance.mode`.
 
-Sizes go through `crate::theme::scaled(px)`, which follows the text
-size, and the bundled faces are `crate::assets::{SANS, MONO}`, added to
-the text system before the first window. A row's parts that depend on
-its width, such as its buttons, ask a `container_query`.
+Sizes go through `crate::theme::scaled(px)`, which gives them in text
+units, so they follow the interface zoom
+([D170](../architecture.md#decision-records)). `px` is for one-pixel
+lines, pointer distances and window geometry alone. The zoom is applied
+by setting gpui-component's `Theme::font_size`: its `Root` calls
+`Window::set_rem_size` with it before every frame, so a call of kyubi's
+own would not last, and a test that needs the zoom drawn puts the
+workspace under a `Root`. A `list` keeps each row's height, so a new
+zoom needs `ListState::remeasure`. A paint closure turns a size into
+pixels with `to_pixels(window.rem_size())`. A new button takes its
+tooltip from `Workspace::key_tip`, which adds its key. The bundled faces
+are `crate::assets::{SANS, MONO}`, added to the text system before the
+first window. A row's parts that depend on its width, such as its
+buttons, ask a `container_query`.
 
 Kyubi's theme tokens are mapped onto gpui-component's `Theme` at load
 ([Theme files and tokens](../ui-and-keyboard.md#theme-files-and-tokens)).

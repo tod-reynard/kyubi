@@ -13,8 +13,8 @@
 
 use gpui::{Context, Window};
 use kyubi_core::layout::{
-    Axis, DOCK_MIN_EM, DOCK_MIN_LINES, Layout, LayoutDesc, NodeDesc, NodeRef, PanelDesc,
-    ProfileRef, Region, RegionDesc, Visibility, WEIGHT_TOTAL,
+    Axis, Layout, LayoutDesc, NodeDesc, NodeRef, PanelDesc, ProfileRef, Region, RegionDesc,
+    Visibility, WEIGHT_TOTAL,
 };
 
 use super::{PanelKind, Workspace};
@@ -24,6 +24,12 @@ use crate::views::ViewKind;
 /// How wide the left dock starts, in em: the space rail and a room tree
 /// whose names are not cut short.
 pub(super) const NAVIGATOR_EM: u32 = 18;
+/// How wide the right dock is when something first moves there, in em.
+const RIGHT_EM: u32 = 32;
+/// How high the bottom dock is when something first moves there, in lines:
+/// the height the log's table is given (D155). At the least height a dock
+/// may have, it has room for no record.
+const BOTTOM_LINES: u32 = 16;
 
 /// A built-in layout preset.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,8 +89,8 @@ impl Preset {
         LayoutDesc {
             centre,
             left: group_region(ViewKind::Navigator, NAVIGATOR_EM, Visibility::Shown),
-            right: empty_dock(DOCK_MIN_EM),
-            bottom: empty_dock(DOCK_MIN_LINES),
+            right: empty_dock(RIGHT_EM),
+            bottom: empty_dock(BOTTOM_LINES),
             links: Vec::new(),
             // Focus starts on the navigator, to choose a room from; the
             // focus history is the loader's default.

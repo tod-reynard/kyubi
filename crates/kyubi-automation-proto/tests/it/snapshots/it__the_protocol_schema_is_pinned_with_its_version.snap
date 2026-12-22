@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 34,
+  "protocol_version": 36,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -760,7 +760,7 @@ expression: schema
                 }
               },
               "tabs": {
-                "description": "The pinned tab, then the browsed account's space tabs.",
+                "description": "The pinned tabs, then the browsed account's space tabs.",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/TabSnapshot"
@@ -771,6 +771,34 @@ expression: schema
                 "type": [
                   "string",
                   "null"
+                ],
+                "default": null
+              },
+              "sort": {
+                "description": "The order of the rooms: `recent`, `name` or `space-order`, the\nbrowsed account's `navigator.sort` (protocol 36).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "rows": {
+                "description": "`compact` or `preview`, the browsed account's `navigator.rows`\n(protocol 36).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "create": {
+                "description": "The dialog that creates a room or a space or joins one, while it\nis open in place of the rows (protocol 36).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CreateJoinSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ],
                 "default": null
               },
@@ -1780,7 +1808,7 @@ expression: schema
             ]
           },
           {
-            "description": "The log viewer (D108): its query, the records it keeps by number,\nlevel and names, and the fields it reveals by name; never a value\n(protocol 29).",
+            "description": "The log viewer (D108, D155): its query, its sort and the records it\nkeeps by number, level and names; never a value (protocol 35).",
             "type": "object",
             "properties": {
               "kind": {
@@ -1811,7 +1839,7 @@ expression: schema
                 "minimum": 0
               },
               "rows": {
-                "description": "The newest kept records, at most 200, oldest first.",
+                "description": "The kept records in the table's order, at most 200: those around\nthe selected one.",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/LogRowSnapshot"
@@ -1827,7 +1855,7 @@ expression: schema
                 "minimum": 0
               },
               "range_start": {
-                "description": "The lowest number of the selected range, while there is one.",
+                "description": "The first record of the selected range in the table's order, while\nthere is one.",
                 "type": [
                   "integer",
                   "null"
@@ -1836,7 +1864,7 @@ expression: schema
                 "minimum": 0
               },
               "range_end": {
-                "description": "The highest number of the selected range, while there is one.",
+                "description": "The last record of the selected range, while there is one.",
                 "type": [
                   "integer",
                   "null"
@@ -1859,12 +1887,13 @@ expression: schema
                   "null"
                 ]
               },
-              "revealed": {
-                "description": "The revealed fields, by name, in the order revealed.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
+              "sort_column": {
+                "description": "The column the table is sorted by: `time`, `level`, `account`,\n`event`, `source` or `details`.",
+                "type": "string"
+              },
+              "descending": {
+                "description": "Whether that column's first order is reversed.",
+                "type": "boolean"
               },
               "session_filter": {
                 "description": "Whether `log.filter` is set for this session.",
@@ -1884,7 +1913,8 @@ expression: schema
               "rows",
               "follow",
               "detail",
-              "revealed",
+              "sort_column",
+              "descending",
               "session_filter",
               "editing_session_filter"
             ]
@@ -1926,7 +1956,7 @@ expression: schema
         "type": "object",
         "properties": {
           "ref": {
-            "description": "`tab:outside` for the pinned tab of rooms outside any space, or\n`space:<k>`.",
+            "description": "`tab:outside` for the pinned tab of rooms outside any space,\n`tab:direct` for the one of direct messages (protocol 36), or\n`space:<k>`.",
             "type": "string"
           },
           "name": {
@@ -1942,6 +1972,48 @@ expression: schema
           "ref",
           "name",
           "selected"
+        ]
+      },
+      "CreateJoinSnapshot": {
+        "description": "The navigator's dialog that creates or joins, without what was typed.",
+        "type": "object",
+        "properties": {
+          "page": {
+            "description": "`room`, `space` or `address`.",
+            "type": "string"
+          },
+          "chars": {
+            "description": "How many characters the page's field holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "encrypted": {
+            "description": "Whether a new room will be encrypted; `false` on the other pages.",
+            "type": "boolean"
+          },
+          "submit": {
+            "description": "The word on the button.",
+            "type": "string"
+          },
+          "sending": {
+            "description": "Whether the request is out.",
+            "type": "boolean"
+          },
+          "problem": {
+            "description": "Why the last try did nothing: `empty`, `address`, `stopped`,\n`request`, `not_allowed`, `too_many_tries`, `refused` or `link`; or\n`unclear`, when the homeserver may have created it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "page",
+          "chars",
+          "encrypted",
+          "submit",
+          "sending"
         ]
       },
       "EntrySnapshot": {
@@ -1999,6 +2071,13 @@ expression: schema
             "format": "uint64",
             "minimum": 0,
             "default": 0
+          },
+          "latest": {
+            "description": "The line under the name while the rows are `preview`, or a length\nmarker: the room's latest message, and `You: ` before the account's\nown (protocol 36).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

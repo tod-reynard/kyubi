@@ -15,24 +15,38 @@ use kyubi_core::identity::{Palette, identity_colour};
 use kyubi_core::palette::{Expansion, expand_palette};
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::theme::ThemeColours;
+use kyubi_settings::groups::Zoom;
 
 use crate::assets::{MONO, SANS};
 
 /// The corner radius of a control: a button, an input, a list row.
-pub const RADIUS_CONTROL: Pixels = px(5.);
+pub const RADIUS_CONTROL: Rems = scaled(5.);
 /// The corner radius of an account's avatar in the account strip.
-pub const RADIUS_ACCOUNT: Pixels = px(7.);
+pub const RADIUS_ACCOUNT: Rems = scaled(7.);
 /// The corner radius of a floating sheet: the palette, a popover.
-pub const RADIUS_OVERLAY: Pixels = px(8.);
+pub const RADIUS_OVERLAY: Rems = scaled(8.);
 
 /// The size of the workspace's text, a message's body among it, in design
 /// pixels.
 pub const TEXT: f32 = 13.5;
 
 /// A length the design gives in pixels at the default text size, as a
-/// multiple of the text size, so it scales with it.
+/// multiple of the text size, so it scales with it, and with the interface
+/// zoom (D170). Everything but a hairline is sized by this, never by `px`.
 pub const fn scaled(pixels: f32) -> Rems {
-    rems(pixels / 16.)
+    rems(pixels / TEXT_SIZE)
+}
+
+/// The text size at 100 %, in logical pixels: what [`scaled`] divides by.
+const TEXT_SIZE: f32 = 16.;
+/// The size of gpui-component's monospace text at 100 %, its own default.
+const MONO_SIZE: f32 = 13.;
+
+/// The window's text size at `zoom` (D170).
+pub fn text_size(zoom: Zoom) -> Pixels {
+    // At most 300, so the conversion is exact.
+    let percent = f32::from(u16::try_from(zoom.get()).unwrap_or(u16::MAX));
+    px(TEXT_SIZE * percent / 100.)
 }
 
 /// The colours the workspace draws with, named as theme files name them.
@@ -396,8 +410,12 @@ pub fn to_rgb(colour: Hsla) -> Rgb {
 }
 
 /// Draws gpui-component's own widgets (inputs, the palette's list, the
-/// title bar) in `mode`'s tokens and kyubi's typefaces.
-pub fn apply_to_components(mode: ThemeMode, window: &mut Window, cx: &mut App) {
+/// title bar) in `mode`'s tokens and kyubi's typefaces, at `zoom` percent.
+///
+/// The theme's text size is what gpui-component's `Root` gives each window
+/// as its `rem` at every frame, so setting it here is what zooms the whole
+/// interface (D170).
+pub fn apply_to_components(mode: ThemeMode, zoom: Zoom, window: &mut Window, cx: &mut App) {
     let component_mode = match mode {
         ThemeMode::Light => gpui_component::ThemeMode::Light,
         ThemeMode::Dark => gpui_component::ThemeMode::Dark,
@@ -407,8 +425,11 @@ pub fn apply_to_components(mode: ThemeMode, window: &mut Window, cx: &mut App) {
     gpui_component::Theme::update(cx, |theme| {
         theme.font_family = SANS.into();
         theme.mono_font_family = MONO.into();
-        theme.radius = RADIUS_CONTROL;
-        theme.radius_lg = RADIUS_OVERLAY;
+        let text = text_size(zoom);
+        theme.font_size = text;
+        theme.mono_font_size = scaled(MONO_SIZE).to_pixels(text);
+        theme.radius = RADIUS_CONTROL.to_pixels(text);
+        theme.radius_lg = RADIUS_OVERLAY.to_pixels(text);
         // The composer and the filter fields sit in clipped panels, which
         // would cut a ring drawn outside them.
         theme.focus_ring = false;

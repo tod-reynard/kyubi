@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    AccountSnapshot, ActionInfo, DISCOVERY_DIR, Discovery, EntrySnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot,
+    AccountSnapshot, ActionInfo, CreateJoinSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
+    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot,
     RegionSnapshot, RemovalSnapshot, Reply, Request, Response, RichSnapshot, RowSnapshot,
     RowThreadSnapshot, SendAsSnapshot, Snapshot, Stamp, TabSnapshot,
 };
@@ -68,6 +68,16 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                 selected: true,
             }],
             filter: None,
+            sort: Some("name".to_owned()),
+            rows: Some("preview".to_owned()),
+            create: dialog.then(|| CreateJoinSnapshot {
+                page: "room".to_owned(),
+                chars: 6,
+                encrypted: true,
+                submit: "Create room".to_owned(),
+                sending: false,
+                problem: Some("refused".to_owned()),
+            }),
             entries: vec![
                 EntrySnapshot {
                     reference: "room:1".to_owned(),
@@ -80,6 +90,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     unread: true,
                     count: 3,
                     mentions: 1,
+                    latest: Some(text("You: hello")),
                 },
                 EntrySnapshot {
                     reference: "room:2".to_owned(),
@@ -92,6 +103,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     unread: false,
                     count: 0,
                     mentions: 0,
+                    latest: None,
                 },
             ],
             report: None,
@@ -779,7 +791,7 @@ fn snapshot_narrows_to_a_subtree_a_depth_and_a_part() {
     let _gone = std::fs::remove_dir_all(&root);
 }
 
-/// A dialog a panel holds open is named in the focus part with its
+/// Each dialog a panel holds open is named in the focus part with its
 /// panel's ref, role and name, and `blocking` says that it waits for an
 /// answer (CT-10); the focused panel is still found by its number (CT-12).
 #[test]
@@ -792,10 +804,18 @@ fn the_focus_part_names_an_open_dialog_and_blocks() {
     assert_eq!(focus["blocking"], true, "{focus}");
     assert_eq!(focus["focused_panel"], "panel:timeline#3", "{focus}");
     let dialogs = focus["dialogs"].as_array().cloned().unwrap_or_default();
-    assert_eq!(dialogs.len(), 1, "{focus}");
-    assert_eq!(dialogs[0]["panel"], "panel:timeline#3", "{focus}");
-    assert_eq!(dialogs[0]["role"], "alertdialog", "{focus}");
-    assert_eq!(dialogs[0]["name"], "(redacted, 14 chars)", "{focus}");
+    let named: Vec<[&Value; 3]> = dialogs
+        .iter()
+        .map(|dialog| [&dialog["panel"], &dialog["role"], &dialog["name"]])
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ["panel:timeline#3", "alertdialog", "(redacted, 14 chars)"],
+            ["panel:navigator#1", "dialog", "create or join"],
+        ],
+        "{focus}"
+    );
     let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }

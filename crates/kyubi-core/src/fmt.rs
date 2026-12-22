@@ -472,6 +472,7 @@ debug_variants!(crate::appearance::AppearanceMode {
 });
 debug_variants!(crate::appearance::OsAppearance { Light, Dark });
 debug_variants!(crate::appearance::ThemeMode { Light, Dark });
+debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
 debug_variants!(crate::dirs::BuildKind {
     Development,
     Release
@@ -4107,12 +4108,13 @@ impl fmt::Debug for crate::notify::Posted {
     }
 }
 
-// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-20):
+// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-23):
 // interned accounts, rooms and spaces, power levels and flags.
 impl fmt::Debug for crate::room_list::Tab {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Outside => f.write_str("Outside"),
+            Self::Direct => f.write_str("Direct"),
             Self::Space(space) => f.debug_tuple("Space").field(space).finish(),
         }
     }
@@ -4144,6 +4146,7 @@ impl fmt::Debug for crate::room_list::RoomFacts {
             .field("room", &self.room)
             .field("left", &self.left)
             .field("is_space", &self.is_space)
+            .field("direct", &self.direct)
             .finish()
     }
 }
@@ -4954,6 +4957,26 @@ debug_variants!(crate::room_tree::Presence {
     Visible
 });
 
+// The navigator's orders (RO-1 to RO-8). A room's name is content: its length
+// is written, never its text.
+debug_variants!(crate::room_order::RoomOrder {
+    Recent,
+    Name,
+    Space
+});
+
+debug_variants!(crate::room_order::WriteScope { Account, Profile });
+
+impl fmt::Debug for crate::room_order::NamedRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NamedRoom")
+            .field("room", &self.room)
+            .field("space", &self.space)
+            .field("name", &self.name.len())
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::announce::Announcer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Announcer").finish_non_exhaustive()
@@ -5457,6 +5480,39 @@ impl fmt::Debug for crate::settings_search::SettingEntry {
         f.debug_struct("SettingEntry")
             .field("text_len", &self.text.len())
             .field("tags", &self.tags.len())
+            .finish()
+    }
+}
+
+debug_variants!(crate::log_order::Column {
+    Time,
+    Level,
+    Account,
+    Event,
+    Source,
+    Details
+});
+
+impl fmt::Debug for crate::log_order::Sort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sort")
+            .field("column", &self.column)
+            .field("descending", &self.descending)
+            .finish()
+    }
+}
+
+// A row of the log table (LO-1 to LO-8). Its texts are the user's values in
+// the clear (D155): their lengths are printed, never the texts.
+impl fmt::Debug for crate::log_order::LogRow<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogRow")
+            .field("seq", &self.seq)
+            .field("level", &self.level)
+            .field("account", &self.account.map(<[u8]>::len))
+            .field("event", &self.event.len())
+            .field("source", &self.source.len())
+            .field("details", &self.details.len())
             .finish()
     }
 }
