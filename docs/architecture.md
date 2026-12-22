@@ -5638,47 +5638,6 @@ the owner reported on 2026-12-21, such as no right-click menus, dividers
 that the mouse could not drag and buttons that did not name their keys,
 came from designing for one side at a time.
 
-### D205. What a click opens stays in one place, and back leads through it (accepted; the rules for back are proposed)
-
-The owner agreed on 2026-12-22 to close the gaps D200 found for someone
-who uses only the mouse. This record is the part about opening and going
-back.
-
-- **A click on a room is ready to type** (D200). It opens the preview
-  and puts the keyboard in the room's composer, also when the room is
-  open already. A second click keeps the room as a tab and ends there
-  too, and so does a click on a room in the navigator's *On screen* and
-  *Open* on a room's menu. The action is `navigator::Write`, on `i` in
-  the navigator, the key that goes to the composer in a timeline.
-- **Settings, the account manager and the Features view are previews.**
-  They open as the navigator's preview and take focus, whether by click,
-  key or palette, so the next room takes their place. With no navigator
-  open they land by the other rules, as before. What is typed in them
-  does not keep them.
-- **A view alone in its group has a header, not a tab bar.** In the
-  centre, a group whose only panel is such a view draws a header with
-  its name and a button that closes it, as a room alone draws its own.
-- **The mouse's back and forward buttons** run `workspace::JumpBack` and
-  `JumpForward`, wherever in the window the pointer is, and do not focus
-  the panel under it first.
-- **Back leads to the room last looked at** (**proposed**). When no tab
-  group has the jump list's current entry in front, back goes to that
-  entry, and otherwise to the one before it. So back from the settings
-  leads to the room they replaced and not to the one before that.
-- **A closed room comes back as the preview** (**proposed**). When back
-  or forward leads to a room, thread or space that no panel shows, it
-  takes the place of the preview and is the preview after it: the first
-  preview tab of the most recently focused centre group that holds one.
-  With no such preview it is made as before, a tab of the centre's most
-  recent group. Without this, back made a second tab each time, since
-  the room it leads to had been replaced by the one on screen.
-- **The start panel's next steps are buttons,** with their keys beside
-  them, in plain words. What only the keyboard does is not listed there;
-  which-key, the palette and hint mode teach it.
-
-Reason: a newcomer who only clicks should see one conversation, and find
-their way back through it, without a tab they did not ask for.
-
 ### D206. A message's buttons show under the pointer, and lists have scroll bars (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 that what any chat app does by mouse work
@@ -5834,6 +5793,57 @@ Reason: the owner's report. A list that holds everything, most of it
 inert where it is read, teaches the reader that the palette does not
 work. The table costs a line for each new action, and buys a title
 written for a reader rather than cut from a doc comment.
+
+### D205. What a click opens stays in one place, and back leads through it (accepted; the rules for back are proposed)
+
+The owner agreed on 2026-12-22 to close the gaps D200 found for someone
+who uses only the mouse. This record is the part about opening and going
+back.
+
+- **A click on a room is ready to type** (D200). It opens the preview
+  and puts the keyboard in the room's composer, also when the room is
+  open already. A second click keeps the room as a tab and ends there
+  too, and so does a click on a room in the navigator's *On screen* and
+  *Open* on a room's menu. The action is `navigator::Write`, on `i` in
+  the navigator, the key that goes to the composer in a timeline.
+- **Settings, the account manager and the Features view are previews.**
+  They open as the navigator's preview and take focus, whether by click,
+  key or palette, so the next room takes their place. With no navigator
+  open they land by the other rules, as before. What is typed in them
+  does not keep them. An account manager that opens again begins at the
+  account last selected in the window.
+- **A view alone in its group has a header, not a tab bar.** In the
+  centre, a group whose only panel is such a view draws a header with
+  its name and a button that closes it, as a room alone draws its own.
+- **The mouse's back and forward buttons** run `workspace::JumpBack` and
+  `JumpForward`, wherever in the window the pointer is, and do not focus
+  the panel under it first. A room they lead to is ready to type in, and
+  with nowhere to go they leave the keys where they are. They do nothing
+  while something over the panels has the keys (the palette, a menu, the
+  room picker, the image viewer, hint mode, a setting's list of values)
+  or a dialog is open in the focused panel (a poll, a report, an
+  invitation, a file before it is sent, a new room): what is typed next
+  would go to a room, and a preview's dialog would be lost.
+- **Back leads to the room last looked at** (**proposed**). When no tab
+  group has the jump list's current entry in front, back goes to that
+  entry, and otherwise to the one before it. The room that a restored
+  window shows with focus is the list's first entry. So back from the
+  settings leads to the room they replaced and not to the one before
+  that.
+- **A closed room comes back as the preview** (**proposed**). When back
+  or forward leads to something that no panel shows (a room, a thread, a
+  space, or a room's members, threads or source), it takes the place of
+  the preview and is the preview after it: the first preview tab of the
+  most recently focused centre group that holds one. With no such
+  preview it is made as before, a tab of the centre's most recent group.
+  Without this, back made a second tab each time, since the room it
+  leads to had been replaced by the one on screen.
+- **The start panel's next steps are buttons,** with their keys beside
+  them, in plain words. What only the keyboard does is not listed there;
+  which-key, the palette and hint mode teach it.
+
+Reason: a newcomer who only clicks should see one conversation, and find
+their way back through it, without a tab they did not ask for.
 
 ### D210. The interface's icons are Lucide's (accepted)
 

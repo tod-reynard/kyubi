@@ -88,7 +88,8 @@ an afterthought.
 window. They see a list of rooms, one conversation and its members. They
 click, scroll, right-click and type, and meet no mode and no key they
 must learn. What they click opens in the one place there is, the
-[preview](#preview-panels), and a group of one panel draws no tab bar. A
+[preview](#preview-panels), and a group of one panel in the centre draws
+no tab bar: a room has its header, and so has a view alone (D205). A
 room they write in is kept (D99), so the first tab bar appears when they
 then open another.
 
@@ -119,16 +120,16 @@ What a change to the interface is asked, before it is done:
 | What someone with a mouse expects | State on 2026-12-22 |
 |---|---|
 | A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99) |
-| Typing after a click on a room writes in its composer | decided (D200), not built: the click leaves the keyboard in the navigator, where letters are commands |
-| Settings and accounts open in that same place | not so: each opens as a kept tab, and a tab bar appears |
+| Typing after a click on a room writes in its composer | built (D205) |
+| Settings and accounts open in that same place | built (D205): each is a preview, and a view alone in the centre has a header, not a tab bar. After a room that was written in, it is a second tab, as another room is |
 | A right click opens a menu of what can be done | built (D161, [the table of gestures](#mouse-gestures-and-their-keyboard-equivalents)) |
 | Pointing at a message shows its buttons | built (D206, [Buttons on pointing](#buttons-on-pointing-and-scroll-bars)) |
 | A scroll bar on the timeline, the rooms and the members | built (D206), on every list that scrolls but the pinned messages, the menus and the pickers |
 | Dragging over a message's text selects it | built (D207, [Selecting text](#selecting-text)) |
-| The mouse's back and forward buttons | not built; `workspace::JumpBack` and `JumpForward` exist |
+| The mouse's back and forward buttons | built (D205) |
 | Dividers and docks' edges drag | built (D161) |
 | A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
-| The empty window says what to click | not so: the start panel lists keys, as text that takes no click |
+| The empty window says what to click | built for the start panel (D205); a filter that matches nothing still offers no button |
 
 [TODO.md](../TODO.md) has the items: "One place that a click opens into"
 and "What the mouse cannot do yet", under *Workspace*.
@@ -405,7 +406,7 @@ open (D15):
    panel is outside the zoomed group, and no preview is made or closed.
    After `p` focus stays in the navigation panel, so glancing at a room
    that is already open in a background tab sends no read receipt (D11).
-   After a click it goes on to the room's composer (D200; not built).
+   After a click it goes on to the room's composer (D200).
 2. **Explicit target.** If the opening panel has a target link to a live
    group, the open lands there, in a dock too.
 3. **Default target.** Otherwise it lands in the default target above,
@@ -452,11 +453,13 @@ window and that panel instead of opening a second one.
 a room in the navigator, `p` and `enter` open one, by the rules above
 (rule 4 puts it in place of the previous one). `p` leaves focus in the
 navigator, `enter` focuses the preview, and a click puts the keyboard in
-the room's composer ([D200](architecture.md#decision-records), decided
-2026-12-22; as built, a click still leaves it in the navigator). Its
-title is in italics in the tab, in the header of a room without a tab
-bar and in the navigator's *On screen*, and its accessible name ends in
-"preview", the convention of VS Code's preview editors
+the room's composer ([D200](architecture.md#decision-records), built on
+2026-12-22), as `i` in the navigator does (`navigator::Write`).
+Settings, the account manager and the Features view open as previews
+too, with focus (D205). Its title is in italics in the tab, in the
+header of a room without a tab bar and in the navigator's *On screen*,
+and its accessible name ends in "preview", the convention of VS Code's
+preview editors
 ([VS Code user interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface),
 read 2026-11-28). The next preview from the same navigation panel
 replaces it, and so does a closed room that back or forward leads to
@@ -582,12 +585,12 @@ space's tab show the key of their place.
 Empty states say what to do next, for either hand
 ([D200](architecture.md#decision-records)): the next step is a button,
 with its key beside it. The table gives the words and the keys; the
-start panel and the filters draw no button yet ([TODO.md](../TODO.md),
-"What the mouse cannot do yet"):
+filters draw no button yet ([TODO.md](../TODO.md), "What the mouse
+cannot do yet"):
 
 | Where | Shown | Hints |
 |---|---|---|
-| The centre with nothing open | the **start panel**: "No room open", the window's recent contexts and the main keys | `secondary-k` quick switcher, `space d h` left dock, `space w o` layouts |
+| The centre with nothing open | the **start panel**: "No room open", where to click, and buttons to find a room in the [quick switcher](#quick-switcher), create or join one, and open the settings, the accounts and all commands; with no account the first adds one, and none needs a room (D205) | the key of each button's action, beside it |
 | A shown dock with no panels (shown with `space d shift-h/l/j`; a dock that empties is hidden) | "Empty dock"; it cannot take focus, so `space d h` and `ctrl-w d` on it say "Left dock is empty" in the status line | `space m l` or `space m j` moves the focused panel there |
 | The navigator with no account | its empty account strip with the `+`, the space rail, the filter field, and "No accounts yet" with an "Add an account" button | the `+` and the button open the account manager's form (`account_manager::Add`) |
 | The account manager with no account | the form for a new account; once it is closed, "No accounts" and an "Add an account" button | `a` opens the form again |
@@ -595,12 +598,12 @@ start panel and the filters draw no button yet ([TODO.md](../TODO.md),
 | A navigation panel whose target was cleared | the chip reads "opens in: last centre group" | `space l t` |
 
 The start panel is a panel like any other, with its own view kind, so
-the centre is never an empty tree. It lists the window's recent
-contexts, taken from the session-only jump list, so nothing new is
-stored at rest (**proposed**), and the main keys. It is not a required
-view: it holds no context of its own, and the next open into its group
-replaces it (rule 5 above). It lives only in centre groups, so it never
-keeps a dock alive (invariant 9). The centre is never an empty tree
+the centre is never an empty tree. It is to list the window's recent
+contexts too, taken from the session-only jump list, so nothing new is
+stored at rest (**proposed**, not built). It is not a required view: it
+holds no context of its own, and the next open into its group replaces
+it (rule 5 above). It lives only in centre groups, so it never keeps a
+dock alive (invariant 9). The centre is never an empty tree
 ([D29](architecture.md#decision-records)).
 
 ### Layout presets and saved layouts
@@ -2042,12 +2045,11 @@ rooms are a tree.
   selects it. Focus does not move.
 - **On screen** lists the open panels below the tree, by tab group, once
   there are two.
-- A click previews a room, ready to type in (D200; that part is not
-  built), and a double click opens it as a tab that stays (D99); a click
-  on a subspace folds or unfolds it. A room's row and a row of
-  *On screen* can be dragged into the workspace
-  ([Drag and drop](#drag-and-drop)). A preview's name in *On screen* is
-  in italics.
+- A click previews a room, ready to type in (D200), and a double click
+  opens it as a tab that stays (D99); a click on a subspace folds or
+  unfolds it. A room's row and a row of *On screen* can be dragged into
+  the workspace ([Drag and drop](#drag-and-drop)). A preview's name in
+  *On screen* is in italics.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -2056,6 +2058,7 @@ rooms are a tree.
 | `1` … `9` | browse that account of the rail (`navigator::BrowseAccount {account}`) | yes |
 | `]` / `[` | the next / previous space tab (`navigator::NextTab`, `PrevTab`) | yes |
 | `enter`, `o` | open the selected room through the browsed account as the preview and focus it, or fold or unfold the selected space (`navigator::Open`) | yes |
+| `i` | the same, and go to the room's composer, as a click does (`navigator::Write`, D205) | yes |
 | `shift-enter` | open the selected room as a tab that stays, and focus it (`navigator::OpenTab`) | yes |
 | `p` | open it as a preview, which the next preview replaces; focus stays (`navigator::Preview`) | yes |
 | `l` / `right` | unfold the selected space, or open the selected room (`navigator::Expand`) | yes |
@@ -2119,9 +2122,11 @@ by the **invitation's page**: the room's avatar, name, address, topic
 and member count, who sent the invitation and the reason they gave, the
 invited account's marker in bold, and the buttons "Accept" and
 "Decline", or "Withdraw request". The key context is `Invitation` in
-place of `Timeline`. When the account has joined, the same panel shows
-the timeline. Declining asks nothing more. An invitation that is taken
-back, or answered from another device, leaves a page that says so.
+place of `Timeline`. A click on the room, which goes to a joined room's
+composer (D205), goes to the page. When the account has joined, the same
+panel shows the timeline. Declining asks nothing more. An invitation
+that is taken back, or answered from another device, leaves a page that
+says so.
 
 **Leaving asks first**, in the panel it was asked from. The question
 names the room and the account, and says how the account could come back
@@ -3333,7 +3338,8 @@ mouse must reach by itself, is in
 | Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode (`secondary-j`) |
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
 | Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode, `secondary-j`) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
-| Single-click a room (opens a preview and, once built, focuses its composer, D200) | `enter` in the navigator, then `i`; `p` to look without entering |
+| Single-click a room (opens a preview and focuses its composer, D200) | `i` in the navigator; `enter` for its messages, `p` to look without entering |
+| The mouse's back and forward buttons (D205) | `alt-left` and `alt-right`, `ctrl-o` and `ctrl-i` in the vim-like preset |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
@@ -3512,11 +3518,10 @@ built.
   `p` in the navigator leaves focus there, so peeking at a room sends no
   receipt ([Preview panels](#preview-panels)), and on a room that is
   already open it reveals it without focusing it. A click does focus the
-  room (D200, not built; until then it is as `p`). A preview asked for
-  from another panel, as the palette can, moves the focus to the
-  navigator, so that it never lands on the new one. A preview that has
-  focus, after `enter` or a click in it, is a focused panel like any
-  other and sends what one sends (D99).
+  room (D200). A preview asked for from another panel, as the palette
+  can, moves the focus to the navigator, so that it never lands on the
+  new one. A preview that has focus, after `enter` or a click in it, is
+  a focused panel like any other and sends what one sends (D99).
 - **The focused group is always drawn in full.** A panel in a hidden or
   auto-hide dock cannot hold focus while undrawn: focusing it shows the
   dock first. A focused collapsed group is drawn in full until focus
@@ -3532,9 +3537,9 @@ built.
   recent live group of its region in `mru`, or the most recent group
   when a dock empties).
 - **After a click** on a room in the navigator the keyboard is in that
-  room's composer ([D200](architecture.md#decision-records); not built:
-  it stays in the navigator). After a click on a message it is on the
-  timeline's rows, where bare keys act on that message.
+  room's composer ([D200](architecture.md#decision-records)). After a
+  click on a message it is on the timeline's rows, where bare keys act
+  on that message.
 - **Opening** from a navigation panel moves focus to the opened panel,
   except for a preview opened with `p`. Opening an already-open context
   focuses its panel (D17).

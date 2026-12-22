@@ -145,6 +145,10 @@ impl HintUi {
     }
 
     /// The labels on screen, for the snapshot.
+    pub(super) fn running(&self) -> bool {
+        self.active.is_some()
+    }
+
     pub(super) fn snap(&self) -> Vec<HintSnap> {
         let Some(active) = &self.active else {
             return Vec::new();

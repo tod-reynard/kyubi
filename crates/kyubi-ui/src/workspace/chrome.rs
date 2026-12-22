@@ -117,71 +117,6 @@ impl Workspace {
         key_cap(&self.tokens, keys)
     }
 
-    /// What the start panel shows: the mark, that no room is open, which is
-    /// the one line of `lines`, and the keys that lead on. It scrolls where
-    /// the panel is too low for it, as in a small window at a large zoom.
-    pub(super) fn render_start(&self, p: u64, lines: &[&'static str]) -> AnyElement {
-        let t = &self.tokens;
-        let leads = self.frame_keys.start_leads(p).iter().enumerate();
-        let keys = leads.map(|(i, (keys, what))| {
-            div()
-                .id(SharedString::from(format!("empty-{p}-{}", i + 1)))
-                .role(Role::Paragraph)
-                .aria_label(format!("{keys}  {what}"))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(scaled(12.))
-                .child(
-                    div()
-                        .w(scaled(120.))
-                        .flex()
-                        .flex_row()
-                        .justify_end()
-                        .child(self.key_cap(keys)),
-                )
-                .child(div().w(scaled(180.)).text_color(t.text_muted).child(*what))
-        });
-        let content = div()
-            .w_full()
-            .min_h_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(scaled(18.))
-            .child(
-                div()
-                    .flex_none()
-                    .debug_selector(|| "start-mark".to_owned())
-                    .child(icon(Icon::Kamon, 72.).text_color(t.divider)),
-            )
-            .children(lines.first().map(|line| {
-                div()
-                    .id(SharedString::from(format!("empty-{p}-0")))
-                    .role(Role::Heading)
-                    .aria_label(*line)
-                    .text_size(scaled(17.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(*line)
-            }))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(scaled(8.))
-                    .text_size(scaled(12.5))
-                    .children(keys),
-            )
-            .child(self.render_start_accounts(p));
-        div()
-            .id(SharedString::from(format!("start-{p}")))
-            .size_full()
-            .overflow_y_scroll()
-            .child(content)
-            .into_any_element()
-    }
-
     /// The window bar: the mark, the field that opens the command palette,
     /// and the buttons that show and hide the docks, and the window's own
     /// buttons ([`window_buttons`]) in gpui-component's `TitleBar`, which
@@ -450,12 +385,18 @@ impl Workspace {
         let t = &self.tokens;
         let count = panels.len();
         let dock = self.dock_of(id);
-        let drawn = match panels {
-            [only] => !matches!(
-                self.panel_kind(*only),
+        // A panel alone in a centre group has a header, a room and a list
+        // of rooms their own, and the start panel none (D205).
+        let own = |panel| {
+            matches!(
+                self.panel_kind(panel),
                 PanelKind::Timeline(..) | PanelKind::View(ViewKind::Navigator | ViewKind::Start)
-            ),
-            _ => count > 1,
+            )
+        };
+        let (drawn, headed) = match panels {
+            [only] if own(*only) => (false, None),
+            [only] => (dock.is_some(), dock.is_none().then_some(*only)),
+            _ => (count > 1, None),
         };
         // Whether the group's rooms are seen through more than one account,
         // so that each tab names its account too.
@@ -592,7 +533,11 @@ impl Workspace {
             .flex_row()
             .children(tabs);
         if !drawn {
-            return bar.flex_none().into_any_element();
+            return div()
+                .flex_none()
+                .child(bar.flex_none())
+                .children(headed.map(|panel| self.render_view_header(panel)))
+                .into_any_element();
         }
         div()
             .flex_none()
@@ -619,6 +564,83 @@ impl Workspace {
                 }
             })
             .items_center()
+            .into_any_element()
+    }
+
+    /// The header of a view that is alone in its centre group, in place of a
+    /// tab bar (D205): its name, slanted while it is a preview, and the
+    /// buttons that keep and close it. Dragging it moves the panel (D100)
+    /// and a double click keeps it (D99), as a room's header does.
+    fn render_view_header(&self, panel: PanelId) -> AnyElement {
+        let t = &self.tokens;
+        let p = panel.raw();
+        let preview = self.layout.is_preview(panel);
+        let keep = actions::panel::KeepOpen { panel: Some(p) };
+        let button = |name: &str, which, label, action| {
+            self.icon_button(
+                format!("kyubi.header.{p}.{name}"),
+                which,
+                label,
+                false,
+                Some(p),
+                action,
+            )
+        };
+        let grip = div().id(SharedString::from(format!("header-{p}")));
+        let grip = self
+            .draggable(grip, What::Panel(p), self.tab_title(panel))
+            .on_click({
+                let keep = keep.clone();
+                move |event, window, cx| {
+                    if event.click_count() > 1 {
+                        window.dispatch_action(Box::new(keep.clone()), cx);
+                    }
+                }
+            })
+            .menu_of(Subject::Panel { panel: p })
+            .tooltip(id_tip(
+                self.title_for(Reader::Eye, panel),
+                self.panel_account_id(panel).as_slice(),
+            ))
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(9.))
+            .children(self.tab_avatars(panel, false))
+            .child(
+                div()
+                    .id(SharedString::from(format!("header-{p}-title")))
+                    .role(Role::Heading)
+                    .aria_label(self.marked_title(panel))
+                    .min_w_0()
+                    .truncate()
+                    .text_size(scaled(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .when(preview, gpui::Styled::italic)
+                    .child(id_text(
+                        self.tab_title(panel),
+                        self.panel_account_id(panel).as_slice(),
+                    )),
+            );
+        let close = Box::new(actions::panel::Close { panel: p });
+        div()
+            .flex_none()
+            .h(scaled(super::timeline_view::HEADER))
+            .px(scaled(12.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(3.))
+            .bg(t.surface)
+            .border_b_1()
+            .border_color(t.divider)
+            .debug_selector(|| format!("header-{p}"))
+            .child(grip)
+            .children(preview.then(|| button("keep", Icon::Pin, "Keep open", Box::new(keep))))
+            .child(button("close", Icon::Close, "Close", close))
             .into_any_element()
     }
 
