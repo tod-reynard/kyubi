@@ -30,8 +30,11 @@
 //! which fetches nothing (inventory row 8,
 //! [Q76](../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 //!
-//! The user-proxy route is still refused with [`ClientError::RouteNotWired`]:
-//! a refusal, never a fallback to a direct client (D6).
+//! The user-proxy route is carried out through the URL the user entered for
+//! the account ([`ClientInputs::proxy`]): exactly one `Proxy::all` with it,
+//! never a proxy from the environment or the OS (D20). A permit for a route
+//! without what carries it out is refused, never served by a direct client
+//! (D6).
 
 #![forbid(unsafe_code)]
 #![warn(clippy::expect_used, clippy::indexing_slicing)]
@@ -74,6 +77,38 @@ pub const SDK_DEFAULT_USER_AGENT: &str = "matrix-rust-sdk";
 /// values may only prefill onboarding (D20).
 pub fn detect_environment() -> Environment {
     kyubi_core::network::classify_environment(environment_findings())
+}
+
+/// The SOCKS endpoint to fill into the visible address field of a new
+/// `tor-external` account, as a `socks5h` URL
+/// ([privacy-and-security.md](../../docs/privacy-and-security.md#tails-and-whonix)):
+/// `127.0.0.1:9050` on Tails and Whonix, and what `TOR_SOCKS_HOST` and
+/// `TOR_SOCKS_PORT` say on any other system. `env` is the system in force
+/// (`kyubi_core::network::env_in_force`). It is a suggestion the user sees
+/// and can change, and never the route of an account (D20).
+#[must_use]
+pub fn suggested_socks(env: Environment) -> Option<String> {
+    let variable = |name| std::env::var(name).ok();
+    match env {
+        Environment::Tails | Environment::Whonix => Some("socks5h://127.0.0.1:9050".to_owned()),
+        Environment::Plain => {
+            socks_from_variables(variable("TOR_SOCKS_HOST"), variable("TOR_SOCKS_PORT"))
+        }
+    }
+}
+
+/// The endpoint the two variables name, if both do: a host without a colon
+/// or an IPv6 literal, and a port.
+fn socks_from_variables(host: Option<String>, port: Option<String>) -> Option<String> {
+    let host = host?;
+    let host = host.trim();
+    let port: u16 = port?.trim().parse().ok().filter(|port| *port != 0)?;
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(address) = bare.parse::<std::net::Ipv6Addr>() {
+        return Some(format!("socks5h://[{address}]:{port}"));
+    }
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+    (!host.is_empty() && host.chars().all(plain)).then(|| format!("socks5h://{host}:{port}"))
 }
 
 /// The Tails and Whonix markers as found, before the core classifies them:
@@ -134,9 +169,9 @@ impl HttpClient {
     }
 }
 
-/// What [`make_http_client`] needs besides the permit. Neither field
-/// chooses a route.
-#[derive(Debug, Default)]
+/// What [`make_http_client`] needs besides the permit. No field chooses a
+/// route.
+#[derive(Default)]
 pub struct ClientInputs<'a> {
     /// For a Tor permit: the SOCKS server and the account's slot
     /// credentials. Ignored for any other route.
@@ -151,6 +186,21 @@ pub struct ClientInputs<'a> {
     /// `kyubi_matrix::account::build_client` refuses to build one without
     /// it. `tor-external` has no supervisor, so no gate.
     pub gate: Option<ConnectGate>,
+    /// For a user-proxy permit: the proxy URL the user entered for the
+    /// account, which the core accepted (NP-3). It may hold a user name and
+    /// a password, so it is in no `Debug` output. Ignored for any other
+    /// route.
+    pub proxy: Option<&'a str>,
+}
+
+impl fmt::Debug for ClientInputs<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClientInputs")
+            .field("tor", &self.tor)
+            .field("gate", &self.gate)
+            .field("proxy", &self.proxy.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Why no client was built.
@@ -164,6 +214,10 @@ pub enum ClientError {
     /// carry it out. Nothing is built (D6).
     #[error("a Tor route needs its SOCKS endpoint and slot credentials")]
     NoSocksEndpoint,
+    /// A user-proxy permit came without the proxy's URL, or with text that
+    /// is no proxy URL. Nothing is built (D6).
+    #[error("a proxy route needs its proxy URL")]
+    NoProxy,
     /// The revocation permit is not one for the operating system's
     /// revocation fetches under the client's policy.
     #[error("the revocation permit does not match the client's permit")]
@@ -181,7 +235,8 @@ pub enum ClientError {
 /// - `Tor(Account)` and `Tor(Throwaway)`: exactly one
 ///   `Proxy::all(socks5h://..)` to [`ClientInputs::tor`]'s endpoint, with
 ///   the credentials of that slot; `Tor(PerDestination)` is not wired;
-/// - `UserProxy`: [`ClientError::RouteNotWired`].
+/// - `UserProxy`: exactly one `Proxy::all` with [`ClientInputs::proxy`], so
+///   every request takes the user's proxy, whatever its host.
 ///
 /// The address family comes from `permit.facts().family` alone: an
 /// `Ipv4` permit, which the core issues only for `direct` with
@@ -198,7 +253,8 @@ pub enum ClientError {
 ///
 /// [`ClientError::RouteNotWired`] for a route not wired yet;
 /// [`ClientError::NoSocksEndpoint`] for a Tor permit without
-/// [`ClientInputs::tor`]; [`ClientError::MismatchedPermit`] for a
+/// [`ClientInputs::tor`]; [`ClientError::NoProxy`] for a user-proxy permit
+/// without a usable [`ClientInputs::proxy`]; [`ClientError::MismatchedPermit`] for a
 /// revocation permit of another kind or policy; [`ClientError::Build`] if
 /// reqwest refuses the configuration.
 #[expect(
@@ -233,7 +289,15 @@ pub fn make_http_client(
         .redirect(redirect);
     let builder = match route {
         Route::Direct => builder.no_proxy(),
-        Route::UserProxy => return Err(ClientError::RouteNotWired("user proxy")),
+        Route::UserProxy => {
+            let url = inputs.proxy.ok_or(ClientError::NoProxy)?;
+            // The error would name the URL, so it is not kept.
+            let proxy = reqwest::Proxy::all(url).map_err(|_named| ClientError::NoProxy)?;
+            let builder = builder.proxy(proxy);
+            #[cfg(feature = "leak-harness")]
+            let builder = builder.dns_resolver(std::sync::Arc::new(leak_harness::Tripwire));
+            builder
+        }
         Route::Tor(slot) => {
             let access = inputs.tor.ok_or(ClientError::NoSocksEndpoint)?;
             let credentials = match slot {
@@ -281,4 +345,45 @@ fn bundled_roots() -> Result<Vec<reqwest::Certificate>, ClientError> {
         .iter()
         .map(|der| reqwest::Certificate::from_der(der).map_err(ClientError::Build))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::socks_from_variables;
+
+    /// The two variables fill the field in only when both make an address:
+    /// anything else leaves it to the user (D20).
+    #[test]
+    fn only_a_whole_endpoint_is_suggested() {
+        let suggested = |host: &str, port: &str| {
+            socks_from_variables(Some(host.to_owned()), Some(port.to_owned()))
+        };
+        assert_eq!(
+            suggested("127.0.0.1", "9150").as_deref(),
+            Some("socks5h://127.0.0.1:9150")
+        );
+        assert_eq!(
+            suggested("::1", " 9050 ").as_deref(),
+            Some("socks5h://[::1]:9050")
+        );
+        assert_eq!(
+            suggested("tor.example", "9050").as_deref(),
+            Some("socks5h://tor.example:9050")
+        );
+        for (host, port) in [
+            ("", "9050"),
+            ("127.0.0.1", ""),
+            ("127.0.0.1", "0"),
+            ("127.0.0.1", "70000"),
+            ("user:pass@example.org", "9050"),
+            ("example.org/path", "9050"),
+        ] {
+            assert_eq!(suggested(host, port), None, "{host} {port}");
+        }
+        assert_eq!(
+            socks_from_variables(Some("127.0.0.1".to_owned()), None),
+            None
+        );
+        assert_eq!(socks_from_variables(None, Some("9050".to_owned())), None);
+    }
 }
