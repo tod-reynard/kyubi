@@ -65,6 +65,7 @@ mod announcer;
 mod attachment_review;
 mod avatars;
 mod chrome;
+mod composer_marks;
 mod context_menu;
 #[cfg(test)]
 mod context_menu_tests;
@@ -114,10 +115,12 @@ mod navigator_view;
 mod new_tab;
 mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
+mod people;
 mod pins;
 mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
+mod previews;
 pub use poll_dialog::PollDraftSnap;
 mod receipts;
 mod removal;
@@ -129,6 +132,7 @@ mod rich_rows;
 mod room_picker;
 pub(crate) mod row_actions;
 mod row_notes;
+mod row_readers;
 mod select;
 #[cfg(test)]
 mod select_tests;
@@ -151,6 +155,7 @@ mod threads;
 mod timeline_list;
 mod timeline_view;
 mod trust_mark;
+mod typing;
 mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
 #[cfg(test)]
@@ -181,6 +186,7 @@ pub use members::actions as members_actions;
 use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
+pub use previews::actions as preview_actions;
 pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
@@ -321,10 +327,15 @@ pub struct Workspace {
     navigator: navigator::NavUi,
     /// The avatars' images (`avatars.rs`).
     avatars: avatars::AvatarsUi,
+    /// The previews of images in messages (`previews.rs`).
+    previews: previews::PreviewsUi,
     /// The window's size in text units in this frame (`window_units`).
     window_units: (u32, u32),
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
+    /// What each composer's Markdown colours were made from
+    /// (`composer_marks.rs`).
+    composer_marks: composer_marks::ComposerMarks,
     /// Each timeline panel's selection, reply target and pending
     /// confirmation, by `PanelId`.
     timeline_ui: HashMap<u64, TimelineUi>,
@@ -491,8 +502,10 @@ impl Workspace {
             },
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
+            previews: previews::PreviewsUi::new(cx),
             window_units: window_units(window),
             composers: HashMap::new(),
+            composer_marks: composer_marks::ComposerMarks::default(),
             timeline_ui: HashMap::new(),
             lists: timeline_list::TimelineLists::default(),
             threads: threads::ThreadsUi::default(),
@@ -990,6 +1003,7 @@ impl Workspace {
             state: start.state,
             rooms: eyeball_im::Vector::new(),
             timelines: HashMap::new(),
+            typing: HashMap::new(),
             spaces: eyeball_im::Vector::new(),
             space_children: Vec::new(),
             own_profile: None,
@@ -1146,8 +1160,10 @@ impl Workspace {
             }
             pool.set_enabled_all(&reads);
         }
-        // A setting may have held an avatar back (`privacy.media`).
+        // A setting may have held an avatar or an image back
+        // (`privacy.media`).
         self.avatars.ask_again(None);
+        self.previews.ask_again(None);
         self.data_revision += 1;
         cx.notify();
     }
@@ -1537,7 +1553,7 @@ impl Workspace {
         for panel in panels {
             match self.panel_kind(panel) {
                 PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
-                    let state = cx.new(|cx| TextareaState::new(window, cx));
+                    let state = cx.new(|cx| composer_marks::new_composer(window, cx));
                     self.composers.insert(panel.raw(), state);
                 }
                 PanelKind::Settings(account) if !self.editors.contains_key(&panel.raw()) => {
@@ -2157,9 +2173,11 @@ impl Workspace {
                         .unsupported_events(account, room, &model.acct.to_string(), cx);
                 let resolutions = self.features.resolutions(account, Some(room));
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
+                    let (places, _) = self.drawn_positions(account, room, &modules, setting);
                     rows.iter()
-                        .filter(|r| !matches!(r.content, RowContent::Virtual(_)))
-                        .map(|r| RowSnap {
+                        .enumerate()
+                        .filter(|(_, r)| !matches!(r.content, RowContent::Virtual(_)))
+                        .map(|(at, r)| RowSnap {
                             key: r.key.0,
                             sender: r.sender.map(|s| s.0),
                             own: r.own,
@@ -2194,6 +2212,7 @@ impl Workspace {
                             pool: r.pool.map(|pool| self.pool_snap(pool)),
                             thread: r.thread.as_ref().map(thread_rows::snap),
                             rich: Some(self.rich_snap(panel.raw(), (account, room), r, cx)),
+                            readers: row_readers::at_row(rows, &places, at).len(),
                             time: r.time,
                         })
                         .collect()
@@ -2209,6 +2228,7 @@ impl Workspace {
                     room: room.0,
                     room_name: model.room_name(room),
                     rows,
+                    typing: self.typists(account, room).len(),
                     draft_chars: draft,
                     selected: ui.and_then(|u| u.selected).map(|k| k.0),
                     selection_shown: self.selection_shown(panel.raw()),
@@ -2975,6 +2995,7 @@ impl Render for Workspace {
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
+        self.colour_composers(cx);
         self.reconcile_focused();
         self.reconcile_members(window, cx);
         self.reconcile_verification();
@@ -3713,6 +3734,11 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
+                cx.listener(|this, a: &previews::actions::ShowImage, _, cx| {
+                    this.show_image(a, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &link_opener::actions::Confirm, w, cx| {
                     this.link_confirm(w, cx);
                 }),
@@ -4212,6 +4238,14 @@ impl Workspace {
                 this.avatar_loaded(index, avatar, &image);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::Preview {
+                preview,
+                room,
+                answer,
+            } => {
+                this.preview_answered(index, room, preview, answer);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
                 this.pins.apply(index, event);
                 None
@@ -4295,6 +4329,7 @@ impl Workspace {
             // What failed while the account was away may load now.
             if synced {
                 this.avatars.ask_again(Some(index));
+                this.previews.ask_again(Some(index));
                 // A restored panel that waits for this account is
                 // asked about again (D110).
                 this.account_synced(index, cx);

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 36;
+pub const PROTOCOL_VERSION: u32 = 38;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -450,6 +450,10 @@ pub enum PanelModel {
         room_name: String,
         /// The loaded message and event rows, oldest first.
         rows: Vec<RowSnapshot>,
+        /// How many other people are typing in the room, whom
+        /// `kyubi.panel.timeline.<p>.typing` names (D186, protocol 38).
+        #[serde(default)]
+        typing: usize,
         /// How many characters the composer's draft holds.
         draft_chars: usize,
         /// `msg:<k>`: the selected row.
@@ -1286,6 +1290,11 @@ pub struct RowSnapshot {
     /// panels.
     #[serde(default)]
     pub rich: Option<RichSnapshot>,
+    /// How many people have read up to it, as its panel draws them at
+    /// `kyubi.panel.<view>.<p>.row.<k>.readers` (D185, protocol 38); 0 in
+    /// an event panel, which draws none.
+    #[serde(default)]
+    pub readers: usize,
 }
 
 /// What a timeline row draws of its HTML body (ui-and-keyboard.md, Rich
@@ -1304,6 +1313,12 @@ pub struct RichSnapshot {
     /// is `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.
     #[serde(default)]
     pub details: Vec<String>,
+    /// What stands for an image message's image (D190): `loading`,
+    /// `shown`, `held` until `timeline::ShowImage` asks for it, `too_large`
+    /// or `failed`; none for any other row. It is
+    /// `kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).
+    #[serde(default)]
+    pub image: Option<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

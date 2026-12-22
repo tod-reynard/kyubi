@@ -2285,6 +2285,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
+| `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
@@ -3583,7 +3584,9 @@ through the `AccountHandle`
 sender, timestamp, a content enum, shield state, and access to the raw
 JSON for feature renderers (for an encrypted item it is the decrypted
 event: [Q48](open-questions.md#settled-by-a-test-or-prototype), answered
-2026-12-06). The renderer registry
+2026-12-06). Since 2026-12-21 also the people who have read up to the
+event, each with their name, avatar and the receipt's time
+([D185](architecture.md#decision-records)). The renderer registry
 ([features-and-mscs.md](features-and-mscs.md)) matches on `TimelineRow`
 content.
 
@@ -3675,8 +3678,71 @@ image is freed when its panel closes is
   not ready while its media is pending, so its measured height stays
   provisional. When the image decodes, the panel calls
   `remeasure_items(ix..ix + 1)` and requests a frame.
+  ([Image previews](#image-previews) remeasure the row, and do not use
+  the readiness.)
 - While the user has a selection above the tail,
   `pause_following_tail()` keeps their place when rows below grow.
+
+### Image previews
+
+*Built (2026-12-22, [D190](architecture.md#decision-records)).* An image
+message (`m.image`) shows its image in the timeline, a thread panel and
+an event panel. Only its preview is fetched; the media viewer is not
+built
+([plans/media.md](plans/media.md)).
+
+- **Which file.** The core's `preview_fetch`
+  ([verification.md §82](verification.md#82-image-previews)) names the
+  one file a preview is made from: the homeserver's thumbnail for an
+  image that is not encrypted, else the sender's encrypted thumbnail,
+  else the encrypted image. An encrypted file declared over 8 MiB waits
+  for a click, and one over 64 MiB is not fetched
+  ([Q355](open-questions.md#for-the-user)); an image known to have 8 MiB
+  or fewer is fetched in place of a thumbnail that has more. The core's
+  `media_loads` then says whether that file may load, as for an avatar.
+  The account's own image that is still being sent is read from the
+  store the SDK put it in.
+- **Where it comes from.** As [avatars](#avatars) do: drawing the row
+  asks the actor of the panel's account once, naming the image by an
+  interned key and the room it is shown in; a request nobody clicked for
+  waits up to a second; at most four run at a time for an account; and
+  the rules are read again just before one goes out. The actor decodes
+  the image (jpeg, png, gif or webp, the first frame alone) on a
+  blocking thread, shrinks it to at most 640 pixels a side and hands the
+  window its pixels. No bytes from a server or a sender reach GPUI. A
+  file is kept in the account's media cache once it proved to be an
+  image, a decrypted one under a hash of its keys, so no other message
+  is drawn from it.
+- **Its size.** It is drawn at the size the event declares, shrunk to
+  fit 320 by 320 design pixels and the panel's width, and never
+  enlarged. A row whose event declares no size is measured again when
+  the image comes. It is resized to the device pixels it covers off the
+  main thread ([D143](architecture.md#decision-records)); while a new
+  size is made, the one made last is drawn.
+- **While it is not shown** a tile stands in its place and says why:
+  "Loading image", "Show image" with its declared size where it waits
+  for the user, "Image could not be loaded. Try again", or "Image too
+  large to preview". The file's name stands under a tile and goes once
+  the image is there; a caption stays under both.
+- **Loading one by hand.** `timeline::ShowImage` (`g i`, or a click on
+  the tile) loads the image of the selected message, or of the row it
+  names, whatever the media settings say. In thread and event panels,
+  whose rows take no click yet, the tile only says why.
+- **What it keeps.** A window keeps up to 128 MiB of decoded previews
+  and drops those drawn longest ago first; a removed account's go with
+  it. What did not come is asked for again when a setting changes or the
+  account syncs again, as an avatar is.
+- **Without pixels.** The image has the role `Image` and the tile that
+  takes a click the role `Button`, with the accessibility ID
+  `kyubi.panel.<view>.<p>.row.<k>.image`; the snapshot's row says
+  `rich.image` (`loading`, `shown`, `held`, `failed` or `too_large`,
+  automation protocol 37). None names the file or its URI. The log has
+  `account.preview` with the outcome alone.
+
+Not drawn as previews: videos, stickers, images inside a formatted body,
+and the images of messages that only the key pool could decrypt. A
+spoiler mark on an image is not read
+([Q350](open-questions.md#for-the-user)).
 
 ### Keyboard selection and focusable rows
 
@@ -3702,6 +3768,55 @@ image is freed when its panel closes is
 - The selected row shows what hover shows elsewhere: full timestamp,
   read receipts, reaction senders, the shield explanation and the action
   hints.
+
+### Read receipts
+
+In a room's timeline and in a thread panel, the avatars of the people
+who have read up to a message stand at its right edge, under its time
+([D185](architecture.md#decision-records)).
+
+- The column they stand in is as wide on every row, so a receipt that
+  moves changes no row's height.
+- Each person stands once, at the last drawn message they have read. The
+  account itself is never among them, nor a message's sender at that
+  message.
+- The newest receipt is at the right edge. Three readers are three
+  overlapping avatars; of more than three, two are avatars and the rest
+  a count.
+- The tooltip lists the readers with their user IDs and the times.
+  `timeline::ShowRowNotes` (`g n`) says the selected row's readers in
+  the status line, after its notes.
+- The group's `accessibility_id` is
+  `kyubi.panel.<view>.<p>.row.<k>.readers`, and its label names the
+  readers by display name alone.
+
+Where each reader stands, the order and the number of avatars are
+`kyubi-core::readers`
+([verification.md](verification.md#78-row-readers), section 78).
+
+*Built (2026-12-21):* `workspace/row_readers.rs`, over the rows'
+`readers`, which `kyubi-matrix`'s `account/readers.rs` fills from the
+SDK's receipts and the account's stored member list. A name or avatar
+that changes is drawn at once. The snapshot's rows have the number as
+`readers` (automation protocol 38).
+
+### Who is typing
+
+Between a timeline panel's rows and its composer, a line names the other
+people typing in the room ([D186](architecture.md#decision-records)):
+"Mara is typing…", "Mara and Tove are typing…", and of more than three
+people the first two and a count.
+
+- The line keeps its height with nobody in it, so nothing moves.
+- It empties when the account stops syncing.
+- Its `accessibility_id` is `kyubi.panel.timeline.<p>.typing`, a
+  `Status` that is not announced, with display names alone in its label.
+  The snapshot has the number as `typing`.
+- Showing it sends nothing. The user's own notices follow
+  `privacy.typing.send` and the [focus rules](#focus-rules).
+
+*Built (2026-12-21):* `workspace/typing.rs`, from the account's
+`AccountEvent::Typing`.
 
 ### Rich text: formatted_body to kyubi's span model
 
@@ -3962,11 +4077,19 @@ handling, and stable accessibility IDs.
   ([D87](architecture.md#decision-records), proposed). The code-level
   form is in
   [implementation/gpui.md, The composer](implementation/gpui.md#the-composer).
-- **Markdown.** The draft is Markdown. On send, kyubi renders it to
-  `formatted_body` restricted to the same allowlist the sanitizer
-  accepts, and puts the plain text in `body`. If the Markdown produces
-  no formatting, only `body` is sent. The setting `composer.markdown`
-  turns this off.
+- **Markdown** ([D180](architecture.md#decision-records), built
+  2026-12-21). The draft is Markdown: CommonMark with strikethrough,
+  tables, bare links, `||spoiler||`, `-# small text` and
+  `__underline__`. On send, kyubi renders it to `formatted_body` through
+  the same sanitizer that reads received messages, and puts the draft as
+  typed in `body`, or, when it hides something, the text with
+  `[Spoiler]` in each hidden place. If the Markdown produces no
+  formatting, only `body` is sent. Both composers colour the draft as it
+  is typed, from the same parse. The setting `composer.markdown` turns
+  both off for a room.
+- **Height** (built 2026-12-21). Both composers are one line tall and
+  grow with the draft, wrapped lines counted, up to ten lines; a longer
+  draft scrolls.
 - **Mentions.** `@` opens a completion menu over the room's members as
   seen by the panel's account; `#` completes rooms. A chosen mention is
   an atomic range in the draft model (deleted as a unit, kept in place

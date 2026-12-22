@@ -336,9 +336,11 @@ impl Kyubi {
                 | AccountEvent::RoomFacts { .. }
                 | AccountEvent::Notification(_)
                 | AccountEvent::Members(_)
+                | AccountEvent::Typing { .. }
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
+                | AccountEvent::Preview { .. }
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
                 AccountEvent::RoomSettings { room, values } => {

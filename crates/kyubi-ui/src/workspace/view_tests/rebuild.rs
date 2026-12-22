@@ -48,6 +48,7 @@ fn message(key: u64) -> TimelineRow {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            image: None,
             utd: None,
         })),
         fallback: None,
@@ -59,6 +60,7 @@ fn message(key: u64) -> TimelineRow {
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 

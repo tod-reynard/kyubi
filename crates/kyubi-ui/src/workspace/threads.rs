@@ -53,11 +53,12 @@ use kyubi_matrix::account::threads::{
     ThreadKey, subscription_name,
 };
 
+use super::composer_marks::new_composer;
 use super::row_actions::Act;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::status::StatusLine;
 use super::timeline_view::RowFrame;
-use super::{PanelKind, Workspace, move_in};
+use super::{PanelKind, Workspace, move_in, row_readers};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
@@ -302,19 +303,22 @@ impl ThreadsUi {
         }
     }
 
-    /// Measures row `key` again in each thread panel of (`account`,
-    /// `room`) whose thread's mirror holds it: a fallback row's formatted
-    /// text, parsed off the UI thread, changes its height.
-    pub(super) fn remeasure_row(&self, account: usize, room: RoomKey, key: RowKey) {
+    /// Measures the rows `which` picks again in each thread panel of
+    /// (`account`, `room`): a fallback row's formatted text, parsed off the
+    /// UI thread, or an image's preview changes a row's height.
+    pub(super) fn remeasure_rows(
+        &self,
+        account: usize,
+        room: RoomKey,
+        which: &dyn Fn(&TimelineRow) -> bool,
+    ) {
         for shown in self.shown.values() {
             let (a, r, thread) = shown.thread;
             if (a, r) != (account, room) {
                 continue;
             }
-            if let Some(place) = self
-                .rows(account, room, thread)
-                .and_then(|rows| rows.iter().position(|row| row.key == key))
-            {
+            let rows = self.rows(account, room, thread).into_iter().flatten();
+            for (place, _) in rows.enumerate().filter(|(_, row)| which(row)) {
                 shown.list.remeasure_items(place..place + 1);
             }
         }
@@ -716,7 +720,7 @@ impl Workspace {
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         self.threads.composers.entry(panel.raw())
                     {
-                        slot.insert(cx.new(|cx| TextareaState::new(window, cx)));
+                        slot.insert(cx.new(|cx| new_composer(window, cx)));
                     }
                     if let (Some(state), Some(model)) = (
                         self.threads.composers.get(&panel.raw()),
@@ -2266,7 +2270,11 @@ impl Workspace {
                         true,
                         model.drawn_id().as_slice(),
                     ))
-                    .child(div().text_color(t.text_muted).child(header_text)),
+                    .child(
+                        div()
+                            .text_color(t.text_muted)
+                            .child(crate::emoji::text(header_text)),
+                    ),
             )
             .child(
                 div()
@@ -2342,11 +2350,10 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let empty = || div().into_any_element();
-        let Some(r) = self
-            .threads
-            .rows(account, room, thread)
-            .and_then(|rows| rows.get(ix))
-        else {
+        let Some(rows) = self.threads.rows(account, room, thread) else {
+            return empty();
+        };
+        let Some(r) = rows.get(ix) else {
             return empty();
         };
         let Some(at) = places.get(ix).copied().flatten() else {
@@ -2371,6 +2378,7 @@ impl Workspace {
                 selected: is_selected,
                 shown: self.selection_shown(p),
                 label: drawn.label,
+                readers: Some(row_readers::at_row(rows, places, ix)),
                 select: Box::new(actions::SelectRow { row: r.key.0 }),
             };
             return self.row_frame(frame, vec![drawn.body]).into_any_element();
@@ -2411,6 +2419,7 @@ impl Workspace {
             selected: is_selected,
             shown: self.selection_shown(p),
             label,
+            readers: Some(row_readers::at_row(rows, places, ix)),
             select: Box::new(actions::SelectRow { row: r.key.0 }),
         };
         // A message's formatted body is drawn as the timeline draws it, read
@@ -2418,7 +2427,7 @@ impl Workspace {
         let body = if matches!(r.content, RowContent::Message { .. }) {
             self.render_read_only_body(p, (account, room), r, text, cx)
         } else {
-            div().child(text).into_any_element()
+            div().child(crate::emoji::text(text)).into_any_element()
         };
         self.row_frame(frame, vec![body]).into_any_element()
     }
@@ -2491,9 +2500,9 @@ impl Workspace {
                     .child(
                         div()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(e.root_sender.clone()),
+                            .child(crate::emoji::text(e.root_sender.clone())),
                     )
-                    .child(e.root_body.clone())
+                    .child(crate::emoji::text(e.root_body.clone()))
                     .child(
                         div()
                             .text_color(t.text_muted)
@@ -2530,7 +2539,7 @@ impl Workspace {
                     .child(
                         div()
                             .text_color(t.text_muted)
-                            .child(format!("Threads of {room_name}")),
+                            .child(crate::emoji::text(format!("Threads of {room_name}"))),
                     ),
             )
             .child(
@@ -2573,13 +2582,15 @@ impl Workspace {
                 let badge = facts.map(|i| thread_rules::thread_badge(i.facts()));
                 let modules = super::row_actions::modules_or_none(cx);
                 let dispatched = self.thread_dispatched(&modules, account, room, cx);
+                let (places, _) = self.thread_positions(account, room, thread, &modules, cx);
                 let rows = self
                     .threads
                     .rows(account, room, thread)
                     .map_or_else(Vec::new, |rows| {
-                        super::row_actions::listed(rows, dispatched)
-                            .into_iter()
-                            .map(|r| RowSnap {
+                        rows.iter()
+                            .enumerate()
+                            .filter(|(at, _)| places.get(*at).is_some_and(Option::is_some))
+                            .map(|(at, r)| RowSnap {
                                 key: r.key.0,
                                 sender: r.sender.map(|s| s.0),
                                 own: r.own,
@@ -2621,6 +2632,7 @@ impl Workspace {
                                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                                 thread: None,
                                 rich: None,
+                                readers: row_readers::at_row(rows, &places, at).len(),
                                 time: r.time,
                             })
                             .collect()

@@ -31,7 +31,7 @@ use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
-use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId, UserId};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::store::ThreadSubscriptionStatus;
@@ -49,6 +49,7 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, SendError};
 use super::polls::PollWatch;
+use super::readers::{MemberChanges, ReadBy, next_members};
 use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
 use super::send_as::{SendAs, Target};
 use crate::key_pool::{self, Seat};
@@ -283,6 +284,14 @@ impl ThreadCommand {
                 room,
                 ..
             } => Some((*send_as, *room, Some(*target))),
+            _ => None,
+        }
+    }
+
+    /// The text of a command that sends one.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Send { body, .. } => Some(body),
             _ => None,
         }
     }
@@ -661,13 +670,14 @@ impl Threads {
 
     /// Carries out one command.
     /// `main` gives a room's open live timeline and its row-key generation.
-    /// `permit` is the send-as check's permit for a command that sends,
-    /// which the send takes by value (SA-7); a send without one is refused.
+    /// `send` is, for a command that sends, the send-as check's permit, which
+    /// the send takes by value (SA-7), and the message its text is sent as
+    /// (`SendChecks::outgoing`); a send without them is refused.
     pub async fn command(
         &mut self,
         command: ThreadCommand,
         main: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
-        permit: Option<SendPermit>,
+        send: Option<(SendPermit, RoomMessageEventContentWithoutRelation)>,
     ) {
         match command {
             ThreadCommand::HideThreaded { hide } => {
@@ -683,15 +693,15 @@ impl Threads {
             }
             ThreadCommand::Send {
                 thread,
-                body,
                 confirmed,
                 done,
                 ..
             } => {
-                let result = match permit {
-                    Some(permit) => {
+                let result = match send {
+                    Some((permit, message)) => {
                         let room = RoomKey(permit.room());
-                        self.send(permit, thread, body, confirmed, main(room)).await
+                        self.send(permit, thread, message, confirmed, main(room))
+                            .await
                     }
                     None => Err(ThreadError::NoPermit),
                 };
@@ -793,13 +803,14 @@ impl Threads {
         if let Some(open) = self.timelines.remove(&(room, thread)) {
             open.forward.abort();
         }
-        // Every option explicit (skill gotcha 10): no receipt tracking, so
-        // opening a thread sends nothing; `MarkRead` sends the receipt.
+        // Every option explicit (skill gotcha 10): other people's receipts
+        // at the message-like events (D185). Opening a thread sends nothing;
+        // `MarkRead` sends the receipt.
         let Ok(timeline) = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Thread {
                 thread_id: root.clone(),
             })
-            .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .build()
             .await
         else {
@@ -820,6 +831,7 @@ impl Threads {
             keys: self.keys.clone(),
             memory: self.memory.clone(),
             events: self.events.clone(),
+            read_by: ReadBy::new(self.keys.clone()),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
         // Up to 30 events of the thread's history, through the thread's
@@ -862,7 +874,7 @@ impl Threads {
         &self,
         permit: SendPermit,
         thread: ThreadKey,
-        body: String,
+        message: RoomMessageEventContentWithoutRelation,
         confirmed: bool,
         main: Option<(Arc<Timeline>, u64)>,
     ) -> ThreadOutcome {
@@ -883,7 +895,7 @@ impl Threads {
             return Err(ThreadError::NeedsConfirmation);
         }
         open.timeline
-            .send(RoomMessageEventContent::text_plain(body).into())
+            .send(message.with_relation(None).into())
             .await
             .map(|_handle| ())
             .map_err(|e| ThreadError::Queue(Box::new(e)))?;
@@ -1535,6 +1547,8 @@ struct ForwardThread {
     keys: Keys,
     memory: ThreadMemory,
     events: mpsc::UnboundedSender<AccountEvent>,
+    /// The rows' readers (D185).
+    read_by: ReadBy,
 }
 
 impl ForwardThread {
@@ -1556,7 +1570,23 @@ impl ForwardThread {
         if let Some(polls) = &self.polls {
             polls.attach(&self.room_id, item, &mut row);
         }
+        self.read_by.attach(item, &mut row);
         row
+    }
+
+    /// Converts every item again and sends the rows that changed.
+    fn resend(
+        &self,
+        mirror: &eyeball_im::Vector<Arc<TimelineItem>>,
+        shown: &mut eyeball_im::Vector<TimelineRow>,
+    ) -> bool {
+        let diffs = self.reconvert(mirror, shown);
+        diffs.is_empty()
+            || self.send(ThreadEvent::Timeline {
+                room: self.room,
+                thread: self.thread,
+                diffs,
+            })
     }
 
     /// Converts every item again and returns a `Set` for each row that
@@ -1658,6 +1688,9 @@ impl ForwardThread {
         // sent after a row is converted would leave it stale.
         let mut pool_changes = self.seat.as_ref().map(Seat::changes);
         let mut reports = self.seat.as_ref().map(Seat::reports);
+        // So is a change to the members, before any reader's profile is
+        // read.
+        let mut members = Some(MemberChanges::of(&self.sdk_room));
         // Where the account uses subscriptions, the thread's answer is
         // fetched once when it opens (MSC4306): the local store may not
         // hold it.
@@ -1681,6 +1714,9 @@ impl ForwardThread {
                 values: shown.clone(),
             }],
         }) {
+            return;
+        }
+        if self.read_by.learn(&self.sdk_room, &mirror).await && !self.resend(&mirror, &mut shown) {
             return;
         }
         let first = self.info(&mirror).await;
@@ -1707,6 +1743,23 @@ impl ForwardThread {
                     if !self.send(ThreadEvent::Timeline { room: self.room, thread: self.thread, diffs: out }) {
                         break;
                     }
+                    if self.read_by.learn(&self.sdk_room, &mirror).await
+                        && !self.resend(&mirror, &mut shown)
+                    {
+                        break;
+                    }
+                }
+                changed = next_members(&mut members) => {
+                    let Some(changed) = changed else {
+                        members = None;
+                        continue;
+                    };
+                    if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
+                        && !self.resend(&mirror, &mut shown)
+                    {
+                        break;
+                    }
+                    continue;
                 }
                 changed = info.next() => {
                     if changed.is_none() {
@@ -1722,10 +1775,7 @@ impl ForwardThread {
                             continue;
                         }
                     }
-                    let out = self.reconvert(&mirror, &mut shown);
-                    if !out.is_empty()
-                        && !self.send(ThreadEvent::Timeline { room: self.room, thread: self.thread, diffs: out })
-                    {
+                    if !self.resend(&mirror, &mut shown) {
                         break;
                     }
                     continue;
@@ -1750,10 +1800,7 @@ impl ForwardThread {
                             continue;
                         }
                     }
-                    let out = self.reconvert(&mirror, &mut shown);
-                    if !out.is_empty()
-                        && !self.send(ThreadEvent::Timeline { room: self.room, thread: self.thread, diffs: out })
-                    {
+                    if !self.resend(&mirror, &mut shown) {
                         break;
                     }
                     continue;
@@ -1785,6 +1832,7 @@ mod tests {
 
     use super::{ForwardThread, MEMORY_KEY, Remembered, ThreadKey, ThreadMemory};
     use crate::account::ReceiveFrom;
+    use crate::account::readers::ReadBy;
     use crate::account::rows::Keys;
     use crate::key_pool::KeyPool;
     use crate::key_pool::live_tests::{QUIET, first_sight, sights, undecryptable};
@@ -1823,6 +1871,7 @@ mod tests {
             polls: None,
             seat: Some(seat.clone()),
             sdk_room: fixture.room.clone(),
+            read_by: ReadBy::new(keys.clone()),
             keys,
             memory: ThreadMemory::new(fixture.client.clone(), key),
             events,

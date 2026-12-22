@@ -326,6 +326,7 @@ fn row(poll: Option<PollRelations>) -> TimelineRow {
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 

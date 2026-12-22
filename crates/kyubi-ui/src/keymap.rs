@@ -630,6 +630,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         crate::workspace::rich_text_actions::ToggleDetails::default(),
         TL,
     ));
+    // The selected message's image, where its preview was held back or did
+    // not load (ui-and-keyboard.md, Image previews, D190).
+    rows.push(bare(
+        "g i",
+        crate::workspace::preview_actions::ShowImage::default(),
+        TL,
+    ));
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
     rows.push(bare("y", accounts::CopyText, TL));

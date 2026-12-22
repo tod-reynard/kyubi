@@ -647,6 +647,7 @@ fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext
             shield,
             html: None,
             caption_html: None,
+            image: None,
             utd: None,
         }))
     };
@@ -1081,5 +1082,59 @@ fn a_sender_s_avatar_spans_the_head_and_the_first_body_line(cx: &mut TestAppCont
             "at rem {rem} the avatar ends at {:?}, the message's one line at {content_bottom}",
             avatar.bottom()
         );
+    }
+}
+
+/// D133: every text a person wrote that a room's panel, its tab, the
+/// status line and the navigator draw goes through the emoji module, so
+/// its emoji take the face the setting names and not the one the system
+/// falls back to (B94, B165). The name over a reply's quote was one that
+/// did not. The test platform draws every face alike, so this reads which
+/// texts the module was given.
+#[gpui::test]
+fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppContext) {
+    use crate::emoji::drawn;
+    use kyubi_matrix::account::rows::{Reaction, ReplyPreview, RowContent};
+    const FLAG: &str = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+    let mut row = sent_by(1, Some("Sender \u{1f607}"), "@carol:example.org");
+    row.content = RowContent::Message {
+        body: "body \u{1f389}".to_owned(),
+    };
+    row.reply = Some(Arc::new(ReplyPreview {
+        sender: Some(kyubi_matrix::account::rows::UserKey(77)),
+        sender_name: "Replied \u{2728}".to_owned(),
+        face: kyubi_matrix::account::avatars::Face::default(),
+        body: Some("quoted \u{1f919}".to_owned()),
+    }));
+    row.reactions = vec![Reaction {
+        key: FLAG.to_owned(),
+        count: 1,
+        own: false,
+    }];
+    let (workspace, cx, _panel) = shown(cx, vec![row]);
+    workspace.update(cx, |ws, cx| {
+        let model = ws.accounts.get_mut(0).expect("the account");
+        let mut entry = model.rooms.get(0).cloned().expect("the room");
+        entry.name = "Room \u{1f3e0}".to_owned();
+        entry.topic = Some("Topic \u{1f4cc}".to_owned());
+        model.rooms.set(0, entry);
+        ws.status = Some("Said \u{1f44d}".into());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let _before = drawn::take();
+    draw(cx);
+    let drawn = drawn::take();
+    for text in [
+        "Sender \u{1f607}",
+        "body \u{1f389}",
+        "Replied \u{2728}",
+        "quoted \u{1f919}",
+        FLAG,
+        "Room \u{1f3e0}",
+        "Topic \u{1f4cc}",
+        "Said \u{1f44d}",
+    ] {
+        assert!(drawn.contains(text), "{text:?} is not among {drawn:?}");
     }
 }
