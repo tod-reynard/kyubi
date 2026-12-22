@@ -129,6 +129,9 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("source::ScrollToBottom", &[]),
     ("message_text::Copy", &[]),
     ("message_text::Close", &[]),
+    ("reactions::Close", &["timeline::ShowReactions"]),
+    ("reactions::ScrollDown", &[]),
+    ("reactions::ScrollUp", &[]),
     ("pooled_row::Continue", &[]),
     ("pooled_row::Cancel", &[]),
     ("send_as::Confirm", &[]),
@@ -408,6 +411,7 @@ fn window_at(
                     key: "\u{1f44d}".to_owned(),
                     count: 1,
                     own: false,
+                    others: Vec::new(),
                 });
             }
         }

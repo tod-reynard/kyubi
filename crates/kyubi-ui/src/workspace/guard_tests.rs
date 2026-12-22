@@ -295,6 +295,7 @@ fn a_reaction_to_a_pooled_message_asks_first(cx: &mut TestAppContext) {
             key: "x".to_owned(),
             count: 1,
             own: false,
+            others: Vec::new(),
         });
     });
     at_row(&workspace, &actors, 1, cx);

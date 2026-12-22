@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Who has read up to a timeline's rows (D185,
-//! [ui-and-keyboard.md, Read receipts](../../../../docs/ui-and-keyboard.md#read-receipts)).
+//! [ui-and-keyboard.md, Read receipts](../../../../docs/ui-and-keyboard.md#read-receipts)),
+//! and who reacted to them (D267).
 //!
 //! matrix-sdk-ui keeps, for each event of a timeline it tracks receipts in,
 //! the users whose latest receipt stands there: one place for each user,
 //! never the account's own. A room's timeline gets the unthreaded and the
 //! `main` receipts and a thread's its own (`tests/readers.rs` pins both). It
-//! names the users by ID alone, so [`ReadBy`] reads their names and avatars
-//! from the account's store and puts them on the converted rows. Nothing
-//! here asks the homeserver anything, and nothing is sent.
+//! names the users by ID alone, those who reacted too, so [`ReadBy`] reads
+//! their names and avatars from the account's store and puts them on the
+//! converted rows. Nothing here asks the homeserver anything, and nothing is
+//! sent.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -27,10 +29,11 @@ use tracing::Instrument as _;
 
 use super::rows::{Keys, Person, RowReader, TimelineRow};
 
-/// The readers of one open timeline's rows.
+/// The readers of one open timeline's rows, and the people who reacted to
+/// them.
 pub(super) struct ReadBy {
     keys: Keys,
-    /// The readers met so far, as the store last had them.
+    /// The people met so far, as the store last had them.
     people: Mutex<HashMap<OwnedUserId, Person>>,
 }
 
@@ -46,9 +49,9 @@ impl ReadBy {
         self.people.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Fills a converted row's readers from its item. A reader whose
-    /// profile was not read yet is left out until [`Self::learn`] has read
-    /// it and the row is converted again.
+    /// Fills a converted row's readers, and who reacted to it, from its
+    /// item. Somebody whose profile was not read yet is left out until
+    /// [`Self::learn`] has read it and the row is converted again.
     pub(super) fn attach(&self, item: &TimelineItem, row: &mut TimelineRow) {
         let people = self.people();
         row.readers = receipts(item)
@@ -59,9 +62,15 @@ impl ReadBy {
                 })
             })
             .collect();
+        for (reaction, senders) in row.reactions.iter_mut().zip(reacted(item)) {
+            reaction.others = senders
+                .filter(|user| !self.keys.is_own(user))
+                .filter_map(|user| people.get(user).cloned())
+                .collect();
+        }
     }
 
-    /// Reads from the store the profiles of the readers at `items` that are
+    /// Reads from the store the profiles of the people at `items` that are
     /// not known yet. Answers whether it read any, so that the forwarder
     /// converts its rows again.
     pub(super) async fn learn<'a>(
@@ -73,9 +82,9 @@ impl ReadBy {
             let people = self.people();
             items
                 .into_iter()
-                .flat_map(|item| receipts(item))
-                .filter(|(user, _)| !people.contains_key(*user))
-                .map(|(user, _)| user.clone())
+                .flat_map(|item| people_at(item))
+                .filter(|user| !people.contains_key(*user))
+                .cloned()
                 .collect()
         };
         for user in &unknown {
@@ -85,8 +94,8 @@ impl ReadBy {
         !unknown.is_empty()
     }
 
-    /// Reads again the profiles of the readers at `items` that `changes` is
-    /// about, and forgets everybody who reads up to none of them any more,
+    /// Reads again the profiles of the people at `items` that `changes` is
+    /// about, and forgets everybody who stands at none of them any more,
     /// so that the work is bounded by what the timeline holds. Answers
     /// whether any profile differs.
     pub(super) async fn relearn<'a>(
@@ -96,11 +105,8 @@ impl ReadBy {
         changes: &Members,
     ) -> bool {
         let stale: Vec<OwnedUserId> = {
-            let here: HashSet<&OwnedUserId> = items
-                .into_iter()
-                .flat_map(|item| receipts(item))
-                .map(|(user, _)| user)
-                .collect();
+            let here: HashSet<&OwnedUserId> =
+                items.into_iter().flat_map(|item| people_at(item)).collect();
             let mut people = self.people();
             people.retain(|user, _| here.contains(user));
             people
@@ -128,6 +134,22 @@ fn receipts(item: &TimelineItem) -> impl Iterator<Item = (&OwnedUserId, &Receipt
     item.as_event()
         .into_iter()
         .flat_map(EventTimelineItem::read_receipts)
+}
+
+/// Who sent each reaction to `item`, in the SDK's order, which is that of a
+/// converted row's reactions.
+fn reacted(item: &TimelineItem) -> impl Iterator<Item = impl Iterator<Item = &OwnedUserId>> {
+    item.as_event()
+        .into_iter()
+        .flat_map(|event| event.reactions().values().map(|senders| senders.keys()))
+}
+
+/// Everybody a row made from `item` names beside its sender: its readers
+/// and those who reacted.
+fn people_at(item: &TimelineItem) -> impl Iterator<Item = &OwnedUserId> {
+    receipts(item)
+        .map(|(user, _)| user)
+        .chain(reacted(item).flatten())
 }
 
 /// `user` as `room`'s member list in the account's store has them: by their

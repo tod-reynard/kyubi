@@ -6064,6 +6064,37 @@ An entry that both sides took out, or that one changed, stays a
 conflict: two features that finish the same item have done the same
 work, which someone has to look at.
 
+### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
+
+Decided on 2026-12-22 at the owner's request: pointing at a reaction
+under a message shows its emoji larger, and who reacted.
+
+- **The tooltip** has the emoji at 44 design pixels, four times its size
+  in the reaction. A reaction that is words is drawn as text that wraps,
+  in full, where the reaction under the message cuts it off. Beside it
+  stands a line for each person: "You" first where the account reacted,
+  then the others in the order their reactions came, each by display
+  name and user ID (D123). Past twenty people, and for anybody whose
+  name is not read yet, it ends with a count, so that names and count
+  always add up to the number on the reaction (**proposed**).
+- **By key.** `timeline::ShowReactions` (`g +`, "Who reacted" in the
+  message's menu, and the palette) shows the same for the selected
+  message in a card under the rows: every reaction at once, each of the
+  first nine with the digit that adds it or takes it back. The card
+  takes no keys from the rows: it follows the selection, `pagedown` and
+  `pageup` scroll it, and `escape` or the same command closes it
+  (**proposed**). On the selected message the tooltip names that digit
+  too.
+- **For screen readers** each reaction's label names the people by
+  display name alone, never by user ID (D92).
+- **Nothing is asked and nothing is sent.** The SDK already holds who
+  sent each reaction; their names come from the account's own store, as
+  the readers' do (D185), and change with it.
+
+Reason: the owner's request. The card is there because the keyboard must
+reach what hovering shows (D200), and one card for all reactions needs
+one command where a tooltip for each would need a way to walk them.
+
 ### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
 
 Until 2026-12-22 the window listed an invitation as a room like any
