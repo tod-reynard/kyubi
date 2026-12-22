@@ -2610,7 +2610,7 @@ what one specification task on Fable had cost. A clean audit does not
 show a spec right: both models missed one flaw, and a rule the design
 never states can only be asked of the owner.
 
-### D90. Risky changes to unverified code are reviewed once before they land (accepted)
+### D90. Risky changes to unverified code are reviewed once before they land (accepted; its model superseded by D195 on 2026-12-22)
 
 The owner chose it on 2026-12-16. A change to code outside `verus!` that
 touches one of these is reviewed once by the `shell-reviewer` subagent
@@ -4988,3 +4988,25 @@ Reason: the owner's request. The tags hid from the user what the rooms
 beside the log already show, and made the log useless for telling which
 room or server a failure was about. Keeping the redacted form as the
 default one means a new reader of the ring cannot leak by omission.
+
+### D195. Opus reviews risky changes to unverified code (accepted)
+
+The owner chose it on 2026-12-22. It supersedes the model D90 names; the
+rest of D90 stands: which changes are reviewed, once, before they land,
+and how each finding is answered.
+
+- **Model.** The `shell-reviewer` runs on Opus 5.6 at `high`. The effort
+  is set in the agent's definition, not left to the model's default.
+- **Without Opus.** When Opus cannot be used, the owner is asked before
+  another model reviews.
+- **Not the auditor.** The `verus-auditor` keeps the model D89 names.
+
+Reason: Opus 5.6 leads Fable 5.2 on the coding benchmarks of Anthropic's
+own comparison (FrontierCode 2.0, 57.6% to 50.2%; Terminal-Bench 4.1,
+73% to 68%;
+[reported](https://officechai.com/ai/claude-opus-5-6-benchmarks-sonnet-5-6-benchmarks/),
+read 2026-12-22) and costs half as much for each token
+([models](https://platform.claude.com/docs/en/models/overview), read
+2026-12-22). The two were not compared on kyubi's own shell reviews. The
+author of a change is now often Opus too, so the reviewer is always a
+separate agent that did not write it, as D90 has it.
