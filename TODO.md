@@ -2829,6 +2829,13 @@ What M6 built is under Done. What is left of the rules in
       region's tree; otherwise it asks `dock_extents` for the docks.
       Done when view tests show each.
 
+- [ ] A poll's back-fill that held events it could not decrypt counts as
+      complete (audit batch [P](docs/audits/2026-12-16-core-specs/P.md),
+      P-7). Whether it should is
+      [Q620](docs/open-questions.md#for-the-user). Read in the source,
+      not reproduced. Done when Q620 is answered and a test holds the
+      answer.
+
 - [ ] Rooms the navigator and the space browser show wrongly (audit
       batch [RL](docs/audits/2026-12-16-core-specs/RL.md)). RL-6: while
       the SDK replaces the space lists, the browsed tab shows every room
@@ -10783,6 +10790,40 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Saving received files, and the media viewer
+      ([D300, D301](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#files-in-messages)).
+      Done 2026-12-22: `media::Save` fetches a message's file, offers
+      the name `kyubi_core::attachment::saved_name` answers in the
+      system's save dialog, and writes it whole and marked as coming
+      from the internet; `media::Open` shows an image in an overlay that
+      steps, zooms, moves and saves, by keys and by the mouse. This
+      closes the items "The saved-file name in a 'Save as' dialog" and
+      "The media viewer and saving media", but for a save's progress in
+      the background tasks view, which has an item of its own ("What the
+      media viewer and saving leave out"). Proved: AT-33 to AT-39 and
+      RF-1 to RF-11. Tested: `kyubi-ui`'s `view_tests/media.rs` (a view
+      test opens an image, steps to the next, and saves one),
+      `view_place.rs` and `tests/core/received.rs`; `kyubi-matrix`'s
+      `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
+      `tests/saved.rs`.
+
+- [x] Invitations are answered, and rooms left, by mouse and by keyboard
+      ([D280 and D281](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
+      Done 2026-12-22: an invited room's panel is its invitation, with
+      buttons, keys, menu entries and palette rows to accept, decline or
+      withdraw; leaving asks first and says what is lost; invitations to
+      spaces are listed (RL-24). The rule is `kyubi_core::membership`
+      (JL-1 to JL-7, verified), and no leave follows a room's
+      `predecessor` (B220). Tested: `kyubi-matrix`'s `membership` tests
+      against the mock homeserver, `kyubi-ui`'s
+      `workspace/membership_tests.rs`, and `kyubi-e2e`'s `membership`
+      tests against tuwunel. Left: the independent tests of component 95
+      and the report upstream, each an item of its own, and
+      [Q580](docs/open-questions.md#for-the-user), whether an invitation
+      notifies.
+
 - [x] A message that could not be sent goes out by itself (bug B39,
       [D320](docs/architecture.md#decision-records), proposed). Done
       2026-12-22: matrix-sdk switches a room's send queue off after a
@@ -10823,9 +10864,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       have not started count as own; and a thread's rule covers replies
       of every type. K-7 and K-8 had been fixed with the pool's
       own-answer rules (KS-44): the ask reads what the row's own account
-      decrypted. Open: whether a back-fill that held undecryptable
-      events counts as complete (P-7,
-      [Q620](docs/open-questions.md#for-the-user)).
+      decrypted. Open above: P-7.
 
 - [x] Turning `network.require_tor` on ends connections that do not use
       Tor (bug B266). Done 2026-12-22: once the setting resolves to
@@ -10837,40 +10876,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the settings editor says. Tested: `kyubi-ui`'s
       `view_tests/require_tor.rs`, `kyubi-matrix`'s `restore` and
       `kyubi-e2e`'s `outage`, with a stop during a request.
-
-- [x] Saving received files, and the media viewer
-      ([D300, D301](docs/architecture.md#decision-records),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#files-in-messages)).
-      Done 2026-12-22: `media::Save` fetches a message's file, offers
-      the name `kyubi_core::attachment::saved_name` answers in the
-      system's save dialog, and writes it whole and marked as coming
-      from the internet; `media::Open` shows an image in an overlay that
-      steps, zooms, moves and saves, by keys and by the mouse. This
-      closes the items "The saved-file name in a 'Save as' dialog" and
-      "The media viewer and saving media", but for a save's progress in
-      the background tasks view, which has an item of its own ("What the
-      media viewer and saving leave out"). Proved: AT-33 to AT-39 and
-      RF-1 to RF-11. Tested: `kyubi-ui`'s `view_tests/media.rs` (a view
-      test opens an image, steps to the next, and saves one),
-      `view_place.rs` and `tests/core/received.rs`; `kyubi-matrix`'s
-      `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
-      `tests/saved.rs`.
-
-- [x] Invitations are answered, and rooms left, by mouse and by keyboard
-      ([D280 and D281](docs/architecture.md#decision-records),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
-      Done 2026-12-22: an invited room's panel is its invitation, with
-      buttons, keys, menu entries and palette rows to accept, decline or
-      withdraw; leaving asks first and says what is lost; invitations to
-      spaces are listed (RL-24). The rule is `kyubi_core::membership`
-      (JL-1 to JL-7, verified), and no leave follows a room's
-      `predecessor` (B220). Tested: `kyubi-matrix`'s `membership` tests
-      against the mock homeserver, `kyubi-ui`'s
-      `workspace/membership_tests.rs`, and `kyubi-e2e`'s `membership`
-      tests against tuwunel. Left: the independent tests of component 95
-      and the report upstream, each an item of its own, and
-      [Q580](docs/open-questions.md#for-the-user), whether an invitation
-      notifies.
 
 - [x] The end-to-end tests
       `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`

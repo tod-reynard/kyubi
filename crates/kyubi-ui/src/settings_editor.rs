@@ -914,9 +914,9 @@ fn row(
             .and_then(|g| g.feature)
             .is_some_and(|id| notes.inactive.contains(&id)),
         experimental,
+        off_at_launch: OFF_AT_LAUNCH.contains(&meta.key),
         next_start: notes.next_start.contains(&meta.key),
         next_launch: AT_LAUNCH.contains(&meta.key),
-        off_at_launch: OFF_AT_LAUNCH.contains(&meta.key),
     })
 }
 
