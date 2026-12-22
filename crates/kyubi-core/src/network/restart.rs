@@ -941,11 +941,11 @@ fn bootstrap(s: &SupervisorState, ready: bool, at_secs: u64) -> (r: (SupervisorS
         return (s.copy(), commands);
     }
     let first_ready = Some(s.first_ready.unwrap_or(at_secs));
-    let phase = if matches!(s.phase, Phase::Listening) {
+    let (phase, round) = if matches!(s.phase, Phase::Listening) {
         commands.push(Command::OpenGates);
-        Phase::Ready
+        (Phase::Ready, s.round.saturating_add(1))
     } else {
-        s.phase
+        (s.phase, s.round)
     };
     let next = SupervisorState {
         phase,
@@ -953,8 +953,7 @@ fn bootstrap(s: &SupervisorState, ready: bool, at_secs: u64) -> (r: (SupervisorS
         restarts: 0,
         port: s.port,
         first_ready,
-        // A stub (D77): the new round is the verus-prover's to count.
-        round: s.round,
+        round,
     };
     (next, commands)
 }
@@ -1181,8 +1180,11 @@ pub fn schedule_opening(s: &SupervisorState) -> (opening: Option<GateOpening>)
         opening is Some <==> spec_lease_admission(s@).schedule_open,
         opening matches Some(o) ==> o@ == s@.round,
 {
-    // A stub (D77): the code and its proof are the verus-prover's.
-    None
+    if matches!(s.phase, Phase::Ready) {
+        Some(GateOpening { round: s.round })
+    } else {
+        None
+    }
 }
 
 /// Decides what becomes of an opening whose delay has run out: the port to
@@ -1208,8 +1210,15 @@ pub fn opening_port(s: &SupervisorState, opening: GateOpening) -> (port: Option<
         // RS-10. The port the helper listens on now, and no other.
         port is Some ==> port == s@.port,
 {
-    // A stub (D77): the code and its proof are the verus-prover's.
-    None
+    proof {
+        use_type_invariant(s);
+    }
+    if matches!(s.phase, Phase::Ready) && opening.round == s.round && opening.round
+        < GATE_ROUND_LIMIT {
+        s.port
+    } else {
+        None
+    }
 }
 
 /// Decides whether the `kyubi-tor` helper is needed, from the network policy
@@ -1780,6 +1789,7 @@ pub proof fn lemma_rs5_open_gates_follows_listening(
             },
 {
     let before = events.take(i);
+    lemma_rs5_gates_open_only_when_ready(spec_run(s, before), events[i]);
     lemma_rs5_listening_phase_follows_a_listening_event(s, before);
     let j = choose|j: int| #[trigger] listening_since(s, before, j);
     assert(before.take(j) =~= events.take(j));
@@ -1787,6 +1797,7 @@ pub proof fn lemma_rs5_open_gates_follows_listening(
     events[k] is Exited) && !(events[k] is SpawnFailed) by {
         assert(before[k] == events[k]);
     }
+    assert(events[j] == before[j]);
     lemma_rs4_rebuild_exactly_for_a_new_port(spec_run(s, events.take(j)), events[j]);
 }
 
@@ -2106,6 +2117,91 @@ pub proof fn lemma_rs9_helper_starts_with_the_first_tor_account_and_stops_with_t
     }
 }
 
+/// A run of events is a run of its first part and then of the rest.
+proof fn lemma_rs6_run_in_two_parts(
+    s: SupervisorModel,
+    first: Seq<HelperEvent>,
+    rest: Seq<HelperEvent>,
+)
+    ensures
+        spec_run(s, first + rest) == spec_run(spec_run(s, first), rest),
+    decreases rest.len(),
+{
+    if rest.len() == 0 {
+        assert(first + rest =~= first);
+    } else {
+        lemma_rs6_run_in_two_parts(s, first, rest.drop_last());
+        assert((first + rest).drop_last() =~= first + rest.drop_last());
+    }
+}
+
+/// RS-10. Whether an event closes gates that are open.
+spec fn closes_gates(ev: HelperEvent) -> bool {
+    ev is Exited || ev is SpawnFailed || ev is Listening
+}
+
+/// RS-10. The rounds of a run only grow. Gates that are closed at its start
+/// are open at its end only in a later round, unless the count has reached
+/// its limit.
+proof fn lemma_rs10_closed_gates_open_in_a_later_round(s: SupervisorModel, events: Seq<HelperEvent>)
+    requires
+        supervisor_ok(s),
+    ensures
+        spec_run(s, events).round >= s.round,
+        !(s.phase is Ready) && spec_run(s, events).phase is Ready ==> spec_run(s, events).round
+            > s.round || s.round == GATE_ROUND_LIMIT,
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        lemma_rs10_closed_gates_open_in_a_later_round(s, events.drop_last());
+        lemma_rs6_history_stays_bounded(s, events.drop_last());
+    }
+}
+
+/// RS-10. A run in which no event closes the gates leaves open gates open,
+/// in their round and on their port.
+proof fn lemma_rs10_open_gates_stay_until_closed(s: SupervisorModel, events: Seq<HelperEvent>)
+    requires
+        s.phase is Ready,
+        forall|k: int| 0 <= k < events.len() ==> !closes_gates(#[trigger] events[k]),
+    ensures
+        spec_run(s, events).phase is Ready,
+        spec_run(s, events).round == s.round,
+        spec_run(s, events).port == s.port,
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        lemma_rs10_open_gates_stay_until_closed(s, events.drop_last());
+        assert(!closes_gates(events[events.len() - 1]));
+    }
+}
+
+/// RS-10. Once event `i` of a run has left the gates closed, no opening of
+/// the round before that event, or of an earlier one, is due at the end.
+proof fn lemma_rs10_a_closing_voids_earlier_rounds(
+    s: SupervisorModel,
+    events: Seq<HelperEvent>,
+    i: int,
+    round: nat,
+)
+    requires
+        supervisor_ok(s),
+        0 <= i < events.len(),
+        !(spec_run(s, events.take(i + 1)).phase is Ready),
+        round <= spec_run(s, events.take(i)).round,
+    ensures
+        spec_opening_port(spec_run(s, events), round) is None,
+{
+    lemma_rs6_history_stays_bounded(s, events.take(i));
+    lemma_rs6_run_is_its_steps(s, events, i);
+    lemma_rs10_closed_gates_open_in_a_later_round(
+        spec_run(s, events.take(i + 1)),
+        events.skip(i + 1),
+    );
+    lemma_rs6_run_in_two_parts(s, events.take(i + 1), events.skip(i + 1));
+    assert(events.take(i + 1) + events.skip(i + 1) =~= events);
+}
+
 /// RS-10. Which openings are still due, by the events alone. An opening
 /// scheduled in state `s`, whose gates are open, still opens its gate after
 /// a run of events exactly when none of them is an `Exited`, a `SpawnFailed`
@@ -2129,6 +2225,14 @@ pub proof fn lemma_rs10_an_opening_is_due_until_the_gates_close(
             s.round,
         ) == s.port && s.port is Some && spec_run(s, events).phase is Ready,
 {
+    if forall|k: int| 0 <= k < events.len() ==> !closes_gates(#[trigger] events[k]) {
+        lemma_rs10_open_gates_stay_until_closed(s, events);
+    } else {
+        let i = choose|i: int| 0 <= i < events.len() && closes_gates(#[trigger] events[i]);
+        lemma_rs6_run_is_its_steps(s, events, i);
+        lemma_rs10_closed_gates_open_in_a_later_round(s, events.take(i));
+        lemma_rs10_a_closing_voids_earlier_rounds(s, events, i, s.round);
+    }
 }
 
 /// RS-10. What `CloseGates` does to the openings that wait, by the commands
@@ -2150,6 +2254,8 @@ pub proof fn lemma_rs10_close_gates_voids_every_opening_before_it(
         spec_opening_port(spec_run(s, events.take(i + 1)), round) is None,
         spec_opening_port(spec_run(s, events), round) is None,
 {
+    lemma_rs6_run_is_its_steps(s, events, i);
+    lemma_rs10_a_closing_voids_earlier_rounds(s, events, i, round);
 }
 
 /// RS-10, in values. The first helper listens on `port` and is ready: the
@@ -2195,6 +2301,53 @@ pub proof fn lemma_rs10_a_delay_that_outlasts_the_helper(port: u16, other: u16)
             &&& after(seq![listens(other), ready(8)], 2) == Some(other)
         }),
 {
+    let ready = |at_secs: u64| HelperEvent::Bootstrap { ready: true, at_secs };
+    let exit = HelperEvent::Exited { code: Some(1i32), at_secs: 5 };
+    let failed = HelperEvent::SpawnFailed { at_secs: 5 };
+    let same = HelperEvent::Listening { port };
+    let moved = HelperEvent::Listening { port: other };
+    let calm = seq![
+        HelperEvent::Bootstrap { ready: false, at_secs: 1 },
+        ready(2),
+        HelperEvent::UserRestart,
+    ];
+    let first = seq![same, ready(0)];
+    let open = spec_run(spec_started(), first);
+    lemma_run_of_up_to_three(spec_started(), same, ready(0), exit);
+    assert(open.phase is Ready && open.round == 1 && open.port == Some(port));
+    // Each run goes on from the state in which the gates first opened.
+    lemma_rs6_run_in_two_parts(spec_started(), first, calm);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![exit]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![failed]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![exit, same]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![exit, same, ready(20)]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![exit, moved, ready(20)]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![moved]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![moved, ready(8)]);
+    lemma_run_of_up_to_three(open, calm[0], calm[1], calm[2]);
+    lemma_run_of_up_to_three(open, exit, same, ready(20));
+    lemma_run_of_up_to_three(open, exit, moved, ready(20));
+    lemma_run_of_up_to_three(open, failed, same, ready(20));
+    lemma_run_of_up_to_three(open, moved, ready(8), exit);
+}
+
+/// A run of no, one, two or three events, step by step.
+proof fn lemma_run_of_up_to_three(
+    s: SupervisorModel,
+    a: HelperEvent,
+    b: HelperEvent,
+    c: HelperEvent,
+)
+    ensures
+        spec_run(s, Seq::empty()) == s,
+        spec_run(s, seq![a]) == spec_step(s, a).0,
+        spec_run(s, seq![a, b]) == spec_step(spec_step(s, a).0, b).0,
+        spec_run(s, seq![a, b, c]) == spec_step(spec_step(spec_step(s, a).0, b).0, c).0,
+{
+    reveal_with_fuel(spec_run, 2);
+    assert(seq![a].drop_last() =~= Seq::empty());
+    assert(seq![a, b].drop_last() =~= seq![a]);
+    assert(seq![a, b, c].drop_last() =~= seq![a, b]);
 }
 
 } // verus!

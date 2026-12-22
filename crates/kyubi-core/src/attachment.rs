@@ -1166,6 +1166,33 @@ pub proof fn lemma_at1_the_extension_of_each_type()
         spec_neutral(Sniffed { stem: Stem::Audio, mime: Some(MimeKey::Ogg) }) == "audio.ogg"@,
         spec_neutral(Sniffed { stem: Stem::File, mime: Some(MimeKey::Pdf) }) == "file.pdf"@,
 {
+    reveal_strlit("jpg");
+    reveal_strlit("png");
+    reveal_strlit("gif");
+    reveal_strlit("webp");
+    reveal_strlit("heic");
+    reveal_strlit("avif");
+    reveal_strlit("mp4");
+    reveal_strlit("webm");
+    reveal_strlit("mov");
+    reveal_strlit("ogg");
+    reveal_strlit("mp3");
+    reveal_strlit("m4a");
+    reveal_strlit("flac");
+    reveal_strlit("wav");
+    reveal_strlit("pdf");
+    reveal_strlit("zip");
+    reveal_strlit("txt");
+    reveal_strlit("image");
+    reveal_strlit("video");
+    reveal_strlit("audio");
+    reveal_strlit("voice-message");
+    reveal_strlit("file");
+    reveal_strlit("image.jpg");
+    reveal_strlit("video.mp4");
+    reveal_strlit("voice-message.ogg");
+    reveal_strlit("audio.ogg");
+    reveal_strlit("file.pdf");
 }
 
 /// AT-4. The name, `body` and `filename` of an upload.

@@ -10,6 +10,8 @@
 //! `repair`.
 use super::arena::Arena;
 #[cfg(verus_only)]
+use super::background::lemma_edge_leaf_is_a_group;
+#[cfg(verus_only)]
 use super::edit::*;
 #[cfg(verus_only)]
 use super::local::*;
@@ -1501,9 +1503,13 @@ impl Arena {
                     &&& final(self).repr_ok()
                     &&& final(self)@.core()
                     &&& placed_tree(old(self)@, final(self)@, plan, p, facts, h)
+                    &&& room_for(old(self)@, plan)
                     &&& entry == open_closes(old(self)@, plan)
                 },
-                Err(e) => plan is Beside && (e is TooSmall || e is DepthLimit || e is Full),
+                Err(e) => match plan {
+                    OpenPlan::Beside(g, axis, _) => beside_err(old(self)@, g, axis, e),
+                    _ => false,
+                },
             },
     {
         let ghost m = self@;
@@ -1640,6 +1646,7 @@ impl Arena {
                 Ok((p, entry)) => {
                     &&& final(self).repr_ok()
                     &&& final(self)@.wf()
+                    &&& room_for(old(self)@, plan)
                     &&& open_create_post(
                         old(self)@,
                         final(self)@,
@@ -1653,7 +1660,10 @@ impl Arena {
                     &&& entry == open_closes(old(self)@, plan)
                     &&& final(self)@.panels_below(next_panel as nat + 1)
                 },
-                Err(e) => plan is Beside && (e is TooSmall || e is DepthLimit || e is Full),
+                Err(e) => match plan {
+                    OpenPlan::Beside(g, axis, _) => beside_err(old(self)@, g, axis, e),
+                    _ => false,
+                },
             },
     {
         let ghost m = self@;
@@ -1767,7 +1777,10 @@ impl Arena {
                     &&& entry == open_closes(old(self)@, plan)
                     &&& final(self)@.panels_below(next_panel as nat + 1)
                 },
-                Err(e) => plan is Beside && (e is TooSmall || e is DepthLimit || e is Full),
+                Err(e) => match plan {
+                    OpenPlan::Beside(g, axis, _) => beside_err(old(self)@, g, axis, e),
+                    _ => false,
+                },
             },
     {
         let ghost m = self@;
@@ -2157,7 +2170,16 @@ impl Arena {
                         },
                     )
                 },
-                Err(e) => open_err(old(self)@, from, facts, kind, next_panel as nat, e),
+                Err(e) => open_err(old(self)@, from, facts, kind, next_panel as nat, e) && (
+                e is TooSmall || e is DepthLimit || e is Full ==> match open_plan(
+                    old(self)@,
+                    from,
+                    facts,
+                    kind,
+                ) {
+                    OpenPlan::Beside(g, _, _) => old(self)@.is_group(g),
+                    _ => false,
+                }),
             },
     {
         let ghost m = self@;
@@ -2231,7 +2253,8 @@ impl Arena {
                         },
                     )
                 },
-                Err(e) => thread_tab_err(old(self)@, from, facts, next_panel as nat, e),
+                Err(e) => thread_tab_err(old(self)@, from, facts, next_panel as nat, e) && !(
+                e is TooSmall) && !(e is DepthLimit) && !(e is Full),
             },
     {
         let ghost m = self@;
@@ -2276,6 +2299,8 @@ impl Arena {
                 assert(plan == thread_tab_plan(m, from));
                 if m.nodes[g].region is Centre {
                     lemma_thread_tab_plan_lands(m, from);
+                } else {
+                    lemma_docked_thread_joins(m, from);
                 }
             }
             match self.open_create(from, facts, OpenKind::Thread, plan, next_panel) {
@@ -2370,6 +2395,22 @@ proof fn lemma_thread_tab_plan_lands(m: LayoutModel, from: PanelId)
         assert(tabs[0] == from);
         assert(false);
     }
+}
+
+/// LT-43: a thread from a timeline in a dock never asks for a new group:
+/// with no thread place it lands in the default target, which is a group of
+/// the centre, since the timeline's own group is not in the centre.
+proof fn lemma_docked_thread_joins(m: LayoutModel, from: PanelId)
+    requires
+        m.wf(),
+        m.info.contains_key(from),
+        m.info[from].facts.role is Timeline,
+        m.nodes[m.info[from].group].region !is Centre,
+    ensures
+        !(create_plan(m, from, OpenKind::Thread) is Beside),
+{
+    m.lemma_roots();
+    lemma_edge_leaf_is_a_group(m, m.roots[Region::Centre], false);
 }
 
 /// LT-43: a thread tab from a timeline in the centre lands in the
@@ -3016,7 +3057,17 @@ impl Layout {
         let mut a = self.arena.dup();
         let np = self.next_panel;
         match a.open_op(from, facts, kind, np) {
-            Err(e) => Err(e),
+            Err(e) => {
+                proof {
+                    let m = self@.now;
+                    if let OpenPlan::Beside(g, _, _) = open_plan(m, from, facts, kind) {
+                        if m.is_group(g) {
+                            m.lemma_node(g);
+                        }
+                    }
+                }
+                Err(e)
+            },
             Ok(out) => {
                 let mut closed: Vec<ClosedPanel> = Vec::new();
                 if let Some(e) = out.entry {

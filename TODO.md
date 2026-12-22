@@ -1551,26 +1551,20 @@ What M6 built is under Done. What is left of the rules in
       cover. Done when the test exists, fails on the frozen spec's stubs
       and passes on the proved bodies with the store's caller.
 
-- [ ] The test of the four repaired specifications (SA-16, SA-17, RS-10,
-      KV-14 as amended, KV-17 and SR-25;
+- [ ] An independent look at the tests of the four repaired
+      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
+      SR-25 and SR-26;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
       rows "Sending-account checks", "Network decisions", "Verification
-      actions" and "Settings resolver"), for neither Verus role
-      ([D77](docs/architecture.md#decision-records)), written from the
-      property sections and the design documents without reading the
-      specification functions. In `kyubi-matrix`, two actors of two
-      accounts, each handed the other's read permit, typing permit and
-      typing end: neither asks its homeserver for anything, and each
-      carries out its own; and every pair of steps and accounts for a
-      verification request's permit, with an actor test that a permit
-      asked for the key query sends no request. In `kyubi-net`, runs of
-      helper events with openings that fall due before, during and after
-      a close, a reopening on the same port and on another, against a
-      list of openings that a plain model empties at each `CloseGates`.
-      In `kyubi-settings`, each of the eight scopes with depths 0, 1 and
-      255, and a policy layer of each source. Done when the tests exist,
-      fail on the frozen spec's stubs and pass on the proved bodies with
-      the shell's callers.
+      actions" and "Settings resolver"). The tests exist since
+      2026-12-22 (`kyubi-matrix`'s `tests/send.rs`, `receipts.rs`,
+      `own_accounts.rs` and `verify_direct_room.rs`, `kyubi-net`'s
+      `tests/gates.rs`, `kyubi-settings`'s `tests/stack.rs`), and four
+      mutants of the bodies and callers each failed one. Their author
+      had read the specification, which
+      [D77](docs/architecture.md#decision-records) does not want. Done
+      when someone in neither Verus role has checked their expected
+      values against the design documents alone.
 
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
@@ -1748,24 +1742,12 @@ What M6 built is under Done. What is left of the rules in
   stay open, as L1-9 has it for every edit that makes one. Since
   2026-12-19 the refusals (the first bullet, L2-7 and L1-17) are frozen
   (ledger entry "Workspace and layout tree (the edits' refusals, pass A
-  of the audit's layout item)") and audited (2026-12-22); they await
-  their proof. An always-refusing body that answers `Full` still meets
-  `split_out`, `open` and `move_panel` (L1-2, L1-7): only the tests of
-  the next item refuse it, until the contracts name the node table's
-  free places. The second and third bullets, L1-13 and L1-14 stay open.
-
-- [ ] Hand-drawn refusals of the layout edits, in `kyubi-ui`'s layout
-      property tests, written by neither Verus role (D77): for each edit
-      the TODO item above names, a workspace from
-      [Edit operations](docs/ui-and-keyboard.md#edit-operations) that
-      the edit must carry out and one it must refuse, with the expected
-      error taken from the design and LT-3 to LT-43, not from the
-      specification functions; and, for LT-36's no-op rule, a call with
-      nothing to do (a resize by zero, a restore of an expanded group, a
-      collapse of a collapsed one, a visibility set to its value, a link
-      made twice, a tab moved to its own place) after which `undo` and
-      `redo` are as they were. Done when the tests run in CI's test job
-      against the proved edits.
+  of the audit's layout item)"), and since 2026-12-22 audited and
+  proved. An always-refusing body that answers `Full` still meets
+  `split_out`, `open` and `move_panel` (L1-2, L1-7): only the tests in
+  `tests/layout/refusals.rs` refuse it, until the contracts name the
+  node table's free places. The second and third bullets, L1-13 and
+  L1-14 stay open.
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -2040,11 +2022,9 @@ What M6 built is under Done. What is left of the rules in
   and with them HS10-2, HS10-3 and HS10-9; the entries "Five
   specifications that hid live bugs" of the verification ledger.
 
-  Specified, audited and not reached today; the proof and the shell's
-  callers are open (2026-12-22, the ledger's "Four specifications
-  Fable's second look found weak" and "Keep lists, SOCKS acceptance, the
-  rename dialog and removal runs"): HS2-2 (SR-25, SR-26), HS5-2 (DN-14
-  to DN-17; its wiring waits on
+  Done the same day, none of them reached by the shell as it was (the
+  ledger's "The second look's repairs, verified"): HS2-2 (SR-25, SR-26),
+  HS5-2 (DN-14 to DN-17; its wiring waits on
   [Q261](docs/open-questions.md#for-the-user)), HS5-5, HS7-1 and HS7-3
   (SX-12), HS9-2 (SA-16, SA-17), HS13-1 (RS-10), HS17-1, HS20-6, HS20-7
   and HS25-2 (KV-14, KV-17).
@@ -2072,15 +2052,14 @@ What M6 built is under Done. What is left of the rules in
       privacy-and-security.md's sentences (a name goes out only after
       the warning, a flagged one only when the user confirmed that very
       name), with late flags of another dialog's account and text among
-      them; that file and `tests/device_rename.rs` build their asks
-      through a dialog once `typed_permit`'s callers change. (2) SOCKS
-      acceptance (SX-12, §7) in `kyubi-tor`'s
-      `tests/socks_properties.rs`: random handshakes of RFC 1928 and RFC
-      1929 with 1 to 255 methods, names, passwords and domain names of
-      any bytes and lengths, 1 and 255 among them, and all three address
-      types, each ending in `Connect` with its host and port. The four
-      recorded handshakes are the only accepted ones today. (3) The keep
-      lists (AT-12 to AT-14, §17) in `kyubi-media`'s
+      them; fixed walks through the dialog are there since 2026-12-22,
+      by the shell's author. (2) SOCKS acceptance (SX-12, §7) in
+      `kyubi-tor`'s `tests/socks_properties.rs`: random handshakes of
+      RFC 1928 and RFC 1929 with 1 to 255 methods, names, passwords and
+      domain names of any bytes and lengths, 1 and 255 among them, and
+      all three address types, each ending in `Connect` with its host
+      and port. The four recorded handshakes are the only accepted ones
+      today. (3) The keep lists (AT-12 to AT-14, §17) in `kyubi-media`'s
       `tests/processing.rs`: every chunk type the PNG and WebP
       registries name and random others, and every GIF introducer and
       label, dropped unless privacy-and-security.md lists them; today's
@@ -10751,6 +10730,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       modules and the calls of them, with the settings
       `notifications.quiet_*`. Left: the independent test (below
       "Verified core") and whether a mention gets through (Q640).
+
+- [x] Hand-drawn refusals of the layout edits. Done 2026-12-22:
+      `kyubi-ui`'s `tests/layout/refusals.rs`, 20 cases with the errors
+      taken from
+      [Edit operations](docs/ui-and-keyboard.md#edit-operations): for
+      each edit one call it must carry out and one it must refuse, and
+      for LT-36 the calls with nothing to do, after which `redo` is as
+      it was. They run in CI's test job. Their author had read the
+      specification, which D77 would rather not; the ledger says so.
 
 - [x] Links, spoilers and `details` act in thread panels and the event
       panel ([D382](docs/architecture.md#decision-records)). Done

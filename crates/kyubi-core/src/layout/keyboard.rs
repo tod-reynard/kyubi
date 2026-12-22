@@ -970,12 +970,18 @@ impl Layout {
         match arena.resize_toward_op(g, dir, step) {
             Err(e) => Err(e),
             Ok(Some(split)) => {
-                let closed: Vec<ClosedPanel> = Vec::new();
-                let again = match self.resize_run {
-                    Some(s) => s.same(split),
-                    None => false,
-                };
-                self.commit(arena, self.next_panel, !again, true, Some(split), &closed);
+                proof {
+                    let m = self@.now;
+                    lemma_axis_child(m, g, dir_axis(dir).0);
+                    m.lemma_node(split);
+                    if step == 0 {
+                        let ws = m.weights(split);
+                        let i = toward_child(m, axis_child(m, g, dir_axis(dir).0).unwrap());
+                        assert(ws[i] >= MIN_WEIGHT && ws[i + 1] >= MIN_WEIGHT);
+                        assert(arena@.weights(split) =~= ws);
+                    }
+                }
+                self.commit_resized(arena, split);
                 Ok(())
             },
             Ok(None) => {

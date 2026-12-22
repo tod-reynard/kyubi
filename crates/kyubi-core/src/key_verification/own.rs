@@ -151,8 +151,7 @@ impl Party {
         ensures
             kind == self@,
     {
-        // A stub (D77): the code is the verus-prover's.
-        PartyKind::Unread
+        self.kind
     }
 }
 
@@ -166,6 +165,20 @@ pub enum RequestStep {
     DirectRoom,
     /// The verification request itself.
     Request,
+}
+
+impl RequestStep {
+    /// Whether two steps are the same.
+    fn same(self, other: RequestStep) -> (same: bool)
+        ensures
+            same == (self == other),
+    {
+        match self {
+            RequestStep::KeyQuery => matches!(other, RequestStep::KeyQuery),
+            RequestStep::DirectRoom => matches!(other, RequestStep::DirectRoom),
+            RequestStep::Request => matches!(other, RequestStep::Request),
+        }
+    }
 }
 
 /// The permission for one account to take one step of a request to a user
@@ -219,8 +232,11 @@ impl<'a> RequestPermit<'a> {
             // KV-14. The user it was asked about.
             user matches Some(u) ==> u@ == self.spec_other(),
     {
-        // A stub (D77): the code and its proof are the verus-prover's.
-        None
+        if self.account.same(actor) && self.step.same(step) {
+            Some(self.other)
+        } else {
+            None
+        }
     }
 }
 
@@ -317,8 +333,12 @@ pub fn request_permit<'a>(
         permit matches Some(issued) ==> issued.spec_account() == account && issued.spec_step()
             == step,
 {
-    // A stub (D77): the code and its proof are the verus-prover's.
-    None
+    match party(account_user, other_user, own_users).kind {
+        PartyKind::SameUser | PartyKind::Other => Some(
+            RequestPermit { account, other: other_user, step },
+        ),
+        PartyKind::OwnAccount | PartyKind::Unread => None,
+    }
 }
 
 /// Decides which of the panel's actions a step takes in a flow with `who`:

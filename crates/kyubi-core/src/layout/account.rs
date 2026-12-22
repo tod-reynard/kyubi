@@ -22,6 +22,10 @@ use super::ops::*;
 #[cfg(verus_only)]
 use super::repair::*;
 #[cfg(verus_only)]
+use super::shape::{
+    lemma_centre_root_holds, lemma_made_start, lemma_no_second_start, lemma_start_stays,
+};
+#[cfg(verus_only)]
 use super::util::*;
 use super::util::{get, vec_copy};
 #[cfg(verus_only)]
@@ -155,7 +159,10 @@ impl Arena {
                     )
                     &&& final(self)@.panels_below(next2 as nat)
                 },
-                Err(e) => e is Exhausted,
+                Err(e) => e is Exhausted && next_panel == u64::MAX && centre_bound_to(
+                    old(self)@,
+                    a,
+                ),
             },
     {
         let ghost m = self@;
@@ -212,6 +219,7 @@ impl Arena {
         }
         let mut np = next_panel;
         let mut k: usize = 0;
+        let ghost mut first: Option<PanelId> = None;
         proof {
             assert(marks_stay(m, self@)) by {
                 reveal(LayoutModel::marks_wf);
@@ -243,6 +251,10 @@ impl Arena {
                 survivors_stay(m, self@),
                 marks_stay(m, self@),
                 self@.dock_size == m.dock_size,
+                m == old(self)@,
+                first is None ==> np == next_panel,
+                first matches Some(s) ==> self@.info.contains_key(s) && !m.info.contains_key(s)
+                    && self@.panel_region(s) is Centre,
             decreases victims@.len() - k,
         {
             let p = get(&victims, k);
@@ -263,9 +275,48 @@ impl Arena {
             let out = match self.close_op(p, np, start_key) {
                 Ok(out) => out,
                 Err(e) => {
+                    proof {
+                        assert(c.info[p].facts == m.info[p].facts);
+                        assert(last_centre_panel(c, p));
+                        if let Some(s) = first {
+                            lemma_no_second_start(c, m, p, s);
+                        }
+                        // The centre has no panel left but `p`.
+
+                        assert forall|q: PanelId| #[trigger]
+                            m.info.contains_key(q) && m.panel_region(q) is Centre implies bound_to(
+                            m.info[q].facts,
+                            a,
+                        ) by {
+                            if c.info.contains_key(q) {
+                                lemma_centre_root_holds(c, c.info[p].group, q);
+                                assert(q == p);
+                            } else {
+                                let x = choose|x: int|
+                                    0 <= x < victims@.take(k as int).len() && victims@.take(
+                                        k as int,
+                                    )[x] == q;
+                                assert(victims@[x] == q);
+                            }
+                            assert(victims@.contains(q));
+                        }
+                    }
                     return Err(e);
                 },
             };
+            proof {
+                match first {
+                    Some(s) => {
+                        lemma_start_stays(m, c, self@, p, s, np as nat, start_key, out.start);
+                    },
+                    None => {
+                        if out.start is Some {
+                            lemma_made_start(c, self@, p, np as nat, start_key, out.start);
+                            first = out.start;
+                        }
+                    },
+                }
+            }
             proof {
                 let c2 = self@;
                 let g = c.info[p].group;

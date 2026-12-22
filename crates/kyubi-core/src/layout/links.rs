@@ -1508,6 +1508,27 @@ proof fn lemma_preview_same(m: LayoutModel, m1: LayoutModel, opener: PanelId)
     }
 }
 
+/// Making a link that is there already leaves the links as they are: its
+/// source has no other target link (WF-11).
+proof fn lemma_link_again(m: LayoutModel, l: Link)
+    requires
+        m.core(),
+        m.links.contains(l),
+    ensures
+        m.links.insert(l) == m.links,
+        l matches Link::Target { from, to } ==> retargeted(m.links, from, to) == m.links,
+{
+    assert(m.links.insert(l) =~= m.links);
+    if let Link::Target { from, to } = l {
+        reveal(target_unique);
+        assert(retargeted(m.links, from, to) =~= m.links) by {
+            assert forall|x: Link| m.links.contains(x) && targets_from(x, from) implies x == l by {
+                assert(m.links.contains(Link::Target { from, to: x->Target_to }));
+            }
+        }
+    }
+}
+
 impl Layout {
     /// Makes a link (LT-17, LT-24). A target link replaces its source's
     /// previous one and ends the source's preview. `pair` is what the shell
@@ -1553,8 +1574,27 @@ impl Layout {
         if let Err(e) = a.link_op(link, pair) {
             Err(e)
         } else {
-            let closed: Vec<ClosedPanel> = Vec::new();
-            self.commit(a, self.next_panel, true, true, None, &closed);
+            // A target link ends its source's preview; a filter link ends
+            // none.
+            let ends_preview = match link {
+                Link::Target { from, .. } => self.arena.marked_by_op(
+                    from,
+                    OpenedAs::Preview,
+                ).is_some(),
+                Link::Filter { .. } => false,
+            };
+            let there = has_link(&self.arena.links(), link);
+            if there && !ends_preview {
+                proof {
+                    lemma_link_again(self@.now, link);
+                }
+            } else {
+                proof {
+                    assert(a@.links.contains(link));
+                }
+                let closed: Vec<ClosedPanel> = Vec::new();
+                self.commit(a, self.next_panel, true, true, None, &closed);
+            }
             Ok(())
         }
     }

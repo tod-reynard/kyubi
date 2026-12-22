@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
-use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit};
+use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use matrix_sdk::config::RequestConfig;
@@ -1781,11 +1781,20 @@ struct Actor {
     list_loaded: mpsc::UnboundedReceiver<()>,
 }
 
-/// The user a request permit names, as the SDK's calls take it: the bytes
-/// the permit was asked about, which are a user ID's. Never fails for a
-/// permit asked about a `UserId`.
-fn permitted_user<'u>(permit: &RequestPermit<'u>) -> Result<&'u UserId, CryptoError> {
-    std::str::from_utf8(permit.other())
+/// Spends a request permit for `step`, taken by the account `acct`, and
+/// gives the user it names, as the SDK's calls take it: the bytes the permit
+/// was asked about, which are a user ID's. Fails for a permit another
+/// account asked for, or one for another step (KV-17), and never for a user
+/// the permit was asked about as a `UserId`.
+fn permitted_user(
+    permit: RequestPermit<'_>,
+    acct: AcctId,
+    step: RequestStep,
+) -> Result<&UserId, CryptoError> {
+    let user = permit
+        .spend(kyubi_core::key_pool::AcctId::new(acct.as_u128()), step)
+        .ok_or(CryptoError::NotAllowed)?;
+    std::str::from_utf8(user)
         .ok()
         .and_then(|text| <&UserId>::try_from(text).ok())
         .ok_or(CryptoError::UnknownUser)
@@ -2858,7 +2867,12 @@ impl Actor {
     async fn request_verification(&mut self, user: &UserId) -> FlowOutcome {
         self.none_going_with(user)?;
         let own = self.own_users();
-        let to = permitted_user(&self.request_permit(user, &own)?)?;
+        let step = RequestStep::KeyQuery;
+        let to = permitted_user(
+            self.request_permit(user, &own, step)?,
+            self.own_acct(),
+            step,
+        )?;
         let identity = self
             .client
             .encryption()
@@ -2879,7 +2893,9 @@ impl Actor {
         }
         // Asked again with the list read now, for the identity's user.
         let own = self.own_users();
-        let _permit = self.request_permit(identity.user_id(), &own)?;
+        let step = RequestStep::Request;
+        let permit = self.request_permit(identity.user_id(), &own, step)?;
+        permitted_user(permit, self.own_acct(), step)?;
         let request = identity.request_verification().await.map_err(|e| match e {
             RequestVerificationError::Sdk(e) => CryptoError::at("verification request")(e),
             // Its message names the user.
@@ -2899,7 +2915,12 @@ impl Actor {
             .to_owned();
         self.none_going_with(&user)?;
         let own = self.own_users();
-        let to = permitted_user(&self.request_permit(&user, &own)?)?;
+        let step = RequestStep::KeyQuery;
+        let to = permitted_user(
+            self.request_permit(&user, &own, step)?,
+            self.own_acct(),
+            step,
+        )?;
         let encryption = self.client.encryption();
         let identity = encryption
             .request_user_identity(to)
@@ -2920,6 +2941,11 @@ impl Actor {
         {
             return Err(CryptoError::NoOtherDevice);
         }
+        // Asked again with the list read now, for the request itself.
+        let own = self.own_users();
+        let step = RequestStep::Request;
+        let permit = self.request_permit(identity.user_id(), &own, step)?;
+        permitted_user(permit, self.own_acct(), step)?;
         let request = identity.request_verification().await.map_err(|e| match e {
             RequestVerificationError::Sdk(e) => CryptoError::at("verification request")(e),
             // Not reached: the account's own devices are asked directly.
@@ -3011,15 +3037,28 @@ impl Actor {
 
     /// The core's permit for this account to take a step of a request to
     /// `user` (KV-14), with `own`, the profile's accounts read just before.
+    /// It is spent for that step alone (KV-17).
     fn request_permit<'u>(
         &self,
         user: &'u UserId,
         own: &[OwnedUserId],
+        step: RequestStep,
     ) -> Result<RequestPermit<'u>, CryptoError> {
         let account = self.client.user_id().ok_or(CryptoError::NoSession)?;
         let list: Vec<&[u8]> = own.iter().map(|u| u.as_bytes()).collect();
-        key_verification::request_permit(account.as_bytes(), user.as_bytes(), Some(&list))
-            .ok_or(CryptoError::OwnAccount)
+        key_verification::request_permit(
+            kyubi_core::key_pool::AcctId::new(self.own_acct().as_u128()),
+            account.as_bytes(),
+            user.as_bytes(),
+            Some(&list),
+            step,
+        )
+        .ok_or(CryptoError::OwnAccount)
+    }
+
+    /// The account this actor runs.
+    const fn own_acct(&self) -> AcctId {
+        self.send_checks.acct()
     }
 
     /// Feeds one input to the core's pending invites and keeps the state it

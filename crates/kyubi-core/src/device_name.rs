@@ -3524,6 +3524,34 @@ pub proof fn lemma_dn6_an_entry_is_a_piece_of_the_name(name: Seq<u8>, word: Seq<
                 )).map_values(small) == word.map_values(small)
         }),
 {
+    let small = |byte: u8|
+        if b'A' <= byte && byte <= b'Z' {
+            (byte + 32) as u8
+        } else {
+            byte
+        };
+    assert forall|from: int| 0 <= from <= name.len() - word.len() implies (spec_occurs_at(
+        name,
+        word,
+        from,
+    ) <==> (#[trigger] name.subrange(from, from + word.len())).map_values(small) == word.map_values(
+        small,
+    )) by {
+        let piece = name.subrange(from, from + word.len());
+        if spec_occurs_at(name, word, from) {
+            assert(piece.map_values(small) =~= word.map_values(small));
+        }
+        if piece.map_values(small) == word.map_values(small) {
+            assert forall|k: int| 0 <= k < word.len() implies spec_fold(name[from + k])
+                == spec_fold(#[trigger] word[k]) by {
+                assert(piece.map_values(small)[k] == word.map_values(small)[k]);
+            }
+        }
+    }
+    if spec_contains_folded(name, word) {
+        let from = choose|from: int| #[trigger] spec_occurs_at(name, word, from);
+        assert(name.subrange(from, from + word.len()).map_values(small) == word.map_values(small));
+    }
 }
 
 /// DN-6 in values, for the list `sam`, an empty entry and `Hs.ex`. `SAMs-PC`
@@ -3559,6 +3587,63 @@ pub proof fn lemma_dn6_names_in_values(name: Seq<char>)
         !spec_contains_folded(seq![0x5bu8], seq![0x7bu8]),
         !spec_contains_folded(seq![0xc3u8, 0x89u8], seq![0xc3u8, 0xa9u8]),
 {
+    let sam = seq!['s', 'a', 'm'];
+    let host = seq!['H', 's', '.', 'e', 'x'];
+    let start = seq!['S', 'A', 'M', 's', '-', 'P', 'C'];
+    let end = seq!['m', 'y', '-', 's', 'a', 'M'];
+    let split = seq!['s', '-', 'a', 'm'];
+    let short = seq!['s', 'a'];
+    let at_host = seq!['a', 't', ' ', 'h', 'S', '.', 'E', 'X'];
+    let no_host = seq!['h', 's', '-', 'e', 'x'];
+    vstd::utf8::is_ascii_chars_encode_utf8(sam);
+    let sam_bytes = vstd::utf8::encode_utf8(sam);
+    vstd::utf8::is_ascii_chars_encode_utf8(host);
+    let host_bytes = vstd::utf8::encode_utf8(host);
+    vstd::utf8::is_ascii_chars_encode_utf8(start);
+    let start_bytes = vstd::utf8::encode_utf8(start);
+    vstd::utf8::is_ascii_chars_encode_utf8(end);
+    let end_bytes = vstd::utf8::encode_utf8(end);
+    vstd::utf8::is_ascii_chars_encode_utf8(split);
+    let split_bytes = vstd::utf8::encode_utf8(split);
+    vstd::utf8::is_ascii_chars_encode_utf8(short);
+    vstd::utf8::is_ascii_chars_encode_utf8(at_host);
+    let at_host_bytes = vstd::utf8::encode_utf8(at_host);
+    vstd::utf8::is_ascii_chars_encode_utf8(no_host);
+    let no_host_bytes = vstd::utf8::encode_utf8(no_host);
+    assert(spec_occurs_at(start_bytes, sam_bytes, 0));
+    assert(spec_occurs_at(end_bytes, sam_bytes, 3));
+    assert(spec_occurs_at(at_host_bytes, host_bytes, 3));
+    assert forall|at: int| !#[trigger] spec_occurs_at(split_bytes, sam_bytes, at) by {
+        // The hyphen stands at place 1: against `a` from 0, against `s` from 1.
+        if at == 0 {
+            assert(spec_fold(split_bytes[at + 1]) != spec_fold(sam_bytes[1]));
+        } else if at == 1 {
+            assert(spec_fold(split_bytes[at]) != spec_fold(sam_bytes[0]));
+        }
+    }
+    lemma_one_byte_apart(no_host_bytes, host_bytes, 2);
+    lemma_one_byte_apart(seq![0x40u8], seq![0x60u8], 0);
+    lemma_one_byte_apart(seq![0x5bu8], seq![0x7bu8], 0);
+    lemma_one_byte_apart(seq![0xc3u8, 0x89u8], seq![0xc3u8, 0xa9u8], 1);
+    assert(spec_occurs_at(seq![0x41u8], seq![0x61u8], 0));
+    assert(spec_occurs_at(seq![0x61u8], seq![0x41u8], 0));
+    assert(spec_occurs_at(seq![0x5au8], seq![0x7au8], 0));
+}
+
+/// A word as long as the name does not occur in it when the two differ at
+/// one place, their capital letters made small.
+proof fn lemma_one_byte_apart(name: Seq<u8>, word: Seq<u8>, place: int)
+    requires
+        name.len() == word.len(),
+        0 <= place < word.len(),
+        spec_fold(name[place]) != spec_fold(word[place]),
+    ensures
+        !spec_contains_folded(name, word),
+{
+    if spec_contains_folded(name, word) {
+        let at = choose|at: int| #[trigger] spec_occurs_at(name, word, at);
+        assert(spec_fold(name[at + place]) == spec_fold(word[place]));
+    }
 }
 
 } // verus!

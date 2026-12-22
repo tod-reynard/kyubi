@@ -282,6 +282,9 @@ pub fn typed_permit(ask: NameAsk, actor: AcctId, avoid: &[String]) -> (answer: R
             lemma_dn10_white_space(ask@.name[i]);
         }
     }
+    if !ask.acct.same(actor) {
+        return Err(NameRefusal::OtherAccount);
+    }
     let name = ask.name.as_str();
     if name.is_empty() {
         return Err(NameRefusal::Empty);

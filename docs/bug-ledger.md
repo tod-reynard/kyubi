@@ -72,7 +72,7 @@ found is answered under I or V, which would have come before it.
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 7: B17, B21, B22, B23, B59, B74, B140 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 3: B16, B93, B126 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
-| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 7: B40, B41, B44, B45, B48, B142, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
+| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 2: B49, B110 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
@@ -3621,6 +3621,28 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none yet.
 - **Fixed by**: open; `TODO.md` "A malformed media preview setting never
   reaches kyubi".
+
+### B271. 2026-12-22, a layout edit with nothing to do loses what could be redone
+
+- **Found by**: the one-time audit of the core's specifications
+  ([L1-17](audits/2026-12-16-core-specs/L1.md)) and, for two of the
+  edits, the audit of the repair (D89).
+- **Where**: `kyubi-core::layout` (verified): `resize`, `resize_toward`,
+  `restore`, `equalize`, `set_dock_visibility`, `collapse`,
+  `close_other_tabs`, `close_others`, `link` and `move_panel`.
+- **What goes wrong**: a call that leaves the arrangement as it is, such
+  as equalizing equal groups, pointing a link at the group it names or
+  narrowing a group at its least width, added an undo step that does
+  nothing and emptied the redo stack.
+- **Since**: the first version of each edit. The specification asked for
+  the push, so the proof held the code to it.
+- **Would have caught it first**: the audit of a frozen specification
+  ([A](#checks-the-entries-call-for)), which came after these were
+  proved. A walk of random edits that judges "undo changes something"
+  would have found it too.
+- **Regression test**: `kyubi-ui`'s `tests/layout/refusals.rs`, the
+  cases of calls with nothing to do.
+- **Fixed by**: the commit of this entry.
 
 ### B280. 2026-12-22, after the mute dialog is opened over a menu, no panel has the keys
 

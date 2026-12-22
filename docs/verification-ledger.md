@@ -45876,6 +45876,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Author**: `claude-opus-5-6`, in Claude Code; audited by
   `claude-fable-5-2`.
 
+### 2026-12-22, The second look's repairs, verified
+
+- **Component and properties**: as in the three entries above, against
+  the frozen spec with the audit's additions. Proved: SR-0, SR-4, SR-25
+  and SR-26; DN-6, DN-12 and DN-14 to DN-17; SX-12; SA-10, SA-14, SA-16
+  and SA-17; RS-10; the second statements of AT-1, AT-9 and AT-12 to
+  AT-14; the whole runs of ST-13 to ST-15; KV-13, KV-14 and KV-17. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core` and `kyubi-socks`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, two verus-provers side by
+  side, subagents of one Claude Code session in a cloud container: one
+  for components 2, 9, 13 and 25, one for 5, 7, 17 and 20. No switch of
+  model and no escalation to the specifier.
+
+- **Size**: components 5, 7, 17 and 20 took 1,178 added lines in seven
+  files. The other half was not counted.
+
+- **Effort**:
+  - Components 2, 9, 13 and 25: 26 errors before the proof, 269 verified
+    and 0 errors after it, and again under three more solver seeds. One
+    trimming run failed (three errors): the hints in
+    `lemma_checks_of_a_rearrangement` and `lemma_checks_of_two` are
+    needed. Two lemmas of SR-8 were split, one private lemma an example,
+    and `lemma_rs5_open_gates_follows_listening` was steadied. The
+    costliest function takes about 3.1 million units.
+  - Components 5, 7, 17 and 20: 19 errors before, 222 verified and 0
+    errors after, and `kyubi-socks` 142 verified, 0 errors. Three core
+    runs failed (no trigger inferred, array literals in triggers, a
+    wrong hint for the name `s-am`), and two of `kyubi-socks`: five
+    functions met the resource limit, which opaque helper spec functions
+    and `lemma_a_field_is_taken` cured, and a `hide` stood after a
+    `reveal`. The costliest new lemma,
+    `lemma_sx12_handshakes_in_values`, takes 2.0 to 5.3 million units.
+  - Joined, `lemma_runs_new` of `log_filter.rs`, which no line of this
+    change touches, met the resource limit; the steadier proof that
+    landed on master meanwhile verifies. No limit was raised.
+  - The gate over the join with master (97100acb),
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`:
+    5,847 verified, 0 errors. `scripts/verus-api-check.py`: 512 files, 0
+    findings.
+
+- **Exec bugs a failed proof exposed**: `receipt_permit`, `same_context`
+  and `ReceiptWatch::step` did not compare the `acct-id`, as the frozen
+  spec's entry says. The shell gives both names of one account, so none
+  was live.
+
+- **Second statements**: as in the entries above; all proved.
+
+- **Mutants**: the planned ones were not run (D84). For the shell's
+  tests four were: `opening_port` without its comparison of rounds,
+  `LayerStack::new` without its two last refusals, the actor without its
+  second ask, and a typing stop sent to the first account. Each failed
+  the test written for it.
+
+- **Second check**: `kyubi-matrix`'s `tests/send.rs`, `receipts.rs`,
+  `own_accounts.rs`, `typed_name.rs` and `verify_direct_room.rs`,
+  `kyubi-net`'s `tests/gates.rs` and `kyubi-settings`'s
+  `tests/stack.rs`. Partial: their author had read the specification,
+  and random handshakes, random dialog runs and the types no list names
+  are owed (`TODO.md`).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by `claude-fable-5-2` (the entry above). The
+  provers changed no specification function, `requires`, `ensures` or
+  public signature. Not read by the owner; all eight components are on
+  the high-stakes list.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's obligations, in the *Not proved*
+  paragraphs. The shell-reviewer (D90, `claude-opus-5-6`) read the
+  callers and found no bug and three missing tests, which were added.
+
+- **Notes**: `well_formed` in `settings/stack.rs` does not state SR-26;
+  `LayerStack::new` and the type invariant do.
+
 ### 2026-12-22, Attachment decisions (no space at the beginning of a saved name), verified
 
 - **Component and properties**:
@@ -46094,7 +46180,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   induction over the name; so is the clause on one more bidirectional
   control, over the second name.
 
-### 2026-12-19, Workspace and layout tree (the edits' refusals, pass A of the audit's layout item), not verified
+### 2026-12-19, Workspace and layout tree (the edits' refusals, pass A of the audit's layout item), verified 2026-12-22
 
 - **Component and properties**:
   [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
@@ -46279,3 +46365,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   3. DOUBT, recorded: what `ctrl-w shift-c` does on a collapsed group is
      Q333 (a); the reading is now listed.
   4. NOTE, taken: `BadIndex` is told by `refs_ok`, not by indices alone.
+
+- **Proved**: 2026-12-22, by the `verus-prover` (Claude Opus 5.6) in one
+  run of 22 minutes, with no change to a specification, no assumption
+  and no raised limit. All of `kyubi-core` under `--no-cheating`: 5,909
+  verified, 0 errors; `verus-api-check.py`: 0 findings. About 920 lines
+  added, among them `lemma_link_again`, `lemma_shape_spent`,
+  `lemma_close_group_err` and `lemma_docked_thread_joins`.
+
+- **Exec bugs exposed**: B271, which the audit had found: ten edits
+  pushed an undo entry and emptied `redo` for a call with nothing to do.
+  They now test what they are about to change first. The proof found no
+  other wrong answer.
+
+- **Second check, written**: 2026-12-22, `tests/layout/refusals.rs` in
+  `kyubi-ui`, 20 cases drawn from ui-and-keyboard.md's Edit operations.
+  They were written by the agent that answered the audit, who had read
+  the specification, so they are weaker than D77 asks. Two mutants run
+  against them: the edits as they were before the proof fail the six
+  cases of calls with nothing to do and no other; `add_group_beside`
+  answering `Full` always, which the contracts allow, put on top of
+  those, fails 19 of the 20. The mutants listed above are still to be
+  run.

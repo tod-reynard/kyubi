@@ -363,6 +363,16 @@ impl LayerStack {
         if !pins_confirmed(&layers, chain) {
             return Err(StackError::PinMismatch);
         }
+        if any_stray_depth(&layers) {
+            return Err(StackError::StrayDepth);
+        }
+        if any_stray_policy(&layers) {
+            proof {
+                let i = choose|i: int| 0 <= i < input.len() && stray_policy(#[trigger] input[i]);
+                assert(input[i].key == layers@[i].key);
+            }
+            return Err(StackError::StrayPolicy);
+        }
         let mut trust: Vec<bool> = Vec::new();
         let mut i: usize = 0;
         while i < layers.len()
@@ -383,6 +393,11 @@ impl LayerStack {
         }
         proof {
             lemma_placed_is_well_formed(input, trust@, order@, chain@);
+            assert forall|i: int| 0 <= i < layers@.len() implies !stray_depth(
+                (#[trigger] layers@[i])@,
+            ) && !stray_policy(layers@[i]@) by {
+                assert(input[i] == layers@[i]@);
+            }
         }
         Ok(LayerStack { layers, order, trust, ghost_chain: Ghost(chain@) })
     }
@@ -602,6 +617,10 @@ proof fn lemma_inv_survives_new_entries(
     }
     assert forall|i: int| 0 <= i < after.len() implies !policy_block(#[trigger] after[i]) by {
         assert(!policy_block(input[i]));
+    }
+    assert forall|i: int| 0 <= i < after.len() implies !stray_depth(#[trigger] after[i])
+        && !stray_policy(after[i]) by {
+        assert(!stray_depth(input[i]) && !stray_policy(input[i]));
     }
     assert forall|i: int| 0 <= i < after.len() implies bound(#[trigger] after[i], chain) by {
         assert(bound(input[i], chain));
@@ -859,6 +878,62 @@ fn any_policy_block(layers: &Vec<Layer>) -> (found: bool)
         }
         proof {
             assert(!policy_block(input[i as int]));
+        }
+        i += 1;
+    }
+    false
+}
+
+/// SR-25. Whether some layer has a depth its scope does not use.
+fn any_stray_depth(layers: &Vec<Layer>) -> (found: bool)
+    ensures
+        found == some_stray_depth(layers_model(layers@)),
+{
+    let ghost input = layers_model(layers@);
+    let mut i: usize = 0;
+    while i < layers.len()
+        invariant
+            i <= layers@.len(),
+            input == layers_model(layers@),
+            forall|k: int| 0 <= k < i ==> !stray_depth(#[trigger] input[k]),
+        decreases layers@.len() - i,
+    {
+        let key = &layers.as_slice()[i].key;
+        if key.depth != 0 && !matches!(key.scope, Scope::Profile | Scope::Space) {
+            proof {
+                assert(stray_depth(input[i as int]));
+            }
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// SR-26. Whether some policy layer has a source that is no policy.
+fn any_stray_policy(layers: &Vec<Layer>) -> (found: bool)
+    ensures
+        found == some_stray_policy(layers_model(layers@)),
+{
+    let ghost input = layers_model(layers@);
+    let mut i: usize = 0;
+    while i < layers.len()
+        invariant
+            i <= layers@.len(),
+            input == layers_model(layers@),
+            forall|k: int| 0 <= k < i ==> !stray_policy(#[trigger] input[k]),
+        decreases layers@.len() - i,
+    {
+        let key = &layers.as_slice()[i].key;
+        if matches!(key.scope, Scope::Policy)
+            && !matches!(
+            key.source,
+            Source::File | Source::MachinePolicy | Source::Derived
+        ) {
+            proof {
+                assert(stray_policy(input[i as int]));
+            }
+            return true;
         }
         i += 1;
     }

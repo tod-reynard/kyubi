@@ -498,6 +498,9 @@ pub proof fn lemma_at12_png_keeps_only_the_listed_types(kind: Seq<u8>)
         spec_png_verdict(kind) is End <==> kind.len() == 4 && kind[0] == b'I' && kind[1] == b'E'
             && kind[2] == b'N' && kind[3] == b'D',
 {
+    if kind.len() == 4 {
+        assert(kind =~= seq![kind[0], kind[1], kind[2], kind[3]]);
+    }
 }
 
 /// AT-13. The WebP keep list as a bound over every chunk code, byte by byte.
@@ -516,6 +519,9 @@ pub proof fn lemma_at13_webp_keeps_only_the_listed_codes(code: Seq<u8>)
         },
         !(spec_webp_verdict(code) is End),
 {
+    if code.len() == 4 {
+        assert(code =~= seq![code[0], code[1], code[2], code[3]]);
+    }
 }
 
 /// AT-14. The GIF keep list as a bound over every block. A block is kept
@@ -537,6 +543,22 @@ pub proof fn lemma_at14_gif_keeps_only_the_listed_blocks(block: GifBlock<'_>)
         },
         spec_gif_verdict(block) is End <==> block.introducer == 0x3b,
 {
+    let id = block.application@;
+    if id.len() == 11 {
+        assert(id =~= seq![
+            id[0],
+            id[1],
+            id[2],
+            id[3],
+            id[4],
+            id[5],
+            id[6],
+            id[7],
+            id[8],
+            id[9],
+            id[10],
+        ]);
+    }
 }
 
 /// AT-15. The parts written are exactly the ones that are not dropped and

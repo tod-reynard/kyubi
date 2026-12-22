@@ -207,7 +207,8 @@ pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
 /// whether it was public, and `sent` whether a request went out.
 pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
 /// An automatic read receipt or typing notice failed; `kind` as for
-/// `account.receipt_sent`, `reason` a written-out word.
+/// `account.receipt_sent`, or `not_own` for a permit that names another
+/// account; `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
 /// An avatar the UI asked for was loaded, held back or not loaded;
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
