@@ -5524,3 +5524,78 @@ bundled faces"; the rest of D133 stands.
 Reason: a private code point costs nothing in the data and is the one
 spelling of these flags DirectWrite passes on whole. Changing how gpui
 shapes text would mean carrying a patch of it.
+
+### D350. A room, an account or a profile can be read-only (proposed)
+
+Built on 2026-12-22 as one of the ideas of that day's list; the owner
+has not chosen it one by one, so it stands apart and is easy to take
+out: one setting, one core module (`kyubi-core::wrong_account`) and one
+gate in the account's actor.
+
+- **The setting.** `composer.read_only`, off by default, settable on a
+  profile, a space, an account and a room, the narrower one deciding. So
+  an account can be read-only but for one room, and one room can be
+  read-only for one account while another account writes there. On is
+  the safe value.
+- **What it means.** The account can read there, and nobody else in the
+  room sees anything it does. Refused are messages, replies, reactions,
+  attachments, polls and votes, pins, invitations, changes to a space's
+  list of rooms, and making a room or a direct chat. A typing notice is
+  not sent, and a read receipt goes out private whatever
+  `privacy.receipts.public` says: only the account's own homeserver sees
+  it, and without it unread counts would never clear.
+- **What stays possible.** Joining and leaving, since they say which
+  rooms one reads; reporting, which other members do not see; verifying
+  a device or a person, and everything the encryption needs, since a
+  reader who cannot verify is less safe. Each of these has its own
+  question or its own button and does not happen by a slip of the hand.
+- **One gate.** The account's actor puts every command from the window
+  to one function before it carries the command out. The function's
+  match names every command, so a new one does not compile until
+  somebody says what it is. The core answers (WA-1 to WA-4). The gate
+  stands before the send-as check and changes nothing in it.
+- **Unread fails closed.** When the setting cannot be read, what others
+  would see is refused, as `composer.confirm_send` does.
+- **What was sent before is sent.** A message queued while the account
+  was offline still goes out when it is back, though the room has become
+  read-only since: the user sent it when it was allowed.
+- **The composer says so.** In a read-only room the composer's place
+  holds a line that says that the room is read-only for this account.
+
+Reason: with several accounts in one window, the costly mistake is to
+act as the wrong one, and an account kept only to watch has no use for a
+composer. Rejected: refusing private receipts and joining too, which
+would leave a room unread for ever, and make the user turn the setting
+off to do what a reading account does.
+
+### D351. Text copied as one account asks before it is pasted as another (proposed)
+
+Built on 2026-12-22 from the same list as
+[D350](#d350-a-room-an-account-or-a-profile-can-be-read-only-proposed),
+and as easy to take out.
+
+- **What it does.** Kyubi remembers which account a copy was made as.
+  When that text is pasted into a composer of an account the setting
+  covers, kyubi asks first and names both accounts. Yes pastes it, and
+  the same copy is then not asked about for that account again.
+- **The setting.** `composer.paste_check`: `other-account`,
+  `other-profile` or `never`, from the safest to the least safe, down to
+  a room. The default is `other-profile`: a profile is the boundary
+  between accounts that must not be linked, and copying between the
+  accounts of one profile is ordinary use. A value that cannot be read
+  counts as `other-account`.
+- **What is remembered** is the account, its profile and a keyed hash of
+  the text, in memory only, until the next copy. The text itself is not
+  kept, nothing goes on the system's clipboard beside the text, and the
+  key is made at random for each run.
+- **What it does not see.** A copy made in another program, text typed
+  by hand, a part of the copied text, and a copy that another program
+  changed. It is a guard against a slip, not a wall.
+- **The core decides** when to ask (WA-5 to WA-8).
+
+Reason: a pasted message is the easiest way to link two accounts by
+hand, and nothing else in kyubi watches the clipboard. Qubes OS makes
+copying between its compartments a step of its own for the same reason
+([documentation](https://doc.qubes-os.org/en/r4.3/user/how-to-guides/how-to-copy-and-paste-text.html),
+as the list of ideas cites it). Rejected: writing the account beside the
+text on the clipboard, where every other program could read it.
