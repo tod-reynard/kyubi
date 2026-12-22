@@ -6222,12 +6222,24 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] Take out the shared CI runs once their days are over (D220,
+      [architecture.md](docs/architecture.md#decision-records)). The
+      owner allowed them until 2026-12-25, when `scripts/land.py` goes
+      back to one feature a run by itself. Intended outcome: nothing of
+      them is left. Done when `scripts/land_together.py`, its tests, the
+      `--withdraw` option, the `land/**` exceptions in `check.yml` and
+      `check-verus.yml`, and what AGENTS.md and
+      [testing-and-automation.md](docs/testing-and-automation.md) say of
+      them are gone, and no `land/*` branch is left on origin. If the
+      owner would rather keep them, a D-record says so instead.
+
 - [ ] The end-to-end test
       `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
       timed out once on Linux "waiting for the incoming request"
       (landing job 156837694474, 2026-12-21,
       [check-ledger.md](docs/check-ledger.md)) and passed when landed
-      again unchanged.
+      again unchanged. It failed the same way on 2026-12-22 (landing job
+      157849612959), as the only one of 38.
       `e2ee::a_second_device_verified_by_the_first_reads_old_messages`
       timed out the same way (landing job 157146473802, 2026-12-21),
       "waiting for the request at the first device". The cause is not
