@@ -34,7 +34,6 @@ use kyubi_core::layout::{
     SidebarAnswer, SidebarEdit,
 };
 use kyubi_core::navigator::Step;
-use kyubi_core::send::{PrivacyRead, receipt_public};
 use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadMark, UnreadCounts, UnreadMove,
 };
@@ -1707,7 +1706,7 @@ impl Workspace {
     }
 
     /// Sends a threaded read receipt for the thread, public or private as
-    /// `privacy.receipts.public` resolves for the account (MSC3771). The
+    /// the account's actor reads `privacy.receipts.public` for the room (MSC3771). The
     /// handler that asks runs on the focused thread panel, whose account is
     /// the one that sends (D11).
     fn mark_read(
@@ -1720,29 +1719,12 @@ impl Workspace {
         let Some(model) = self.accounts.get(account) else {
             return;
         };
-        let acct = model.acct.to_string();
-        // What reading `privacy.receipts.public` gave, as it is: whether
-        // the receipt is public is the core's answer (SA-9).
-        let read = cx
-            .try_global::<SettingsGlobal>()
-            .map_or(PrivacyRead::Absent, |settings| {
-                settings
-                    .0
-                    .stack(&kyubi_settings::store::Context::Account {
-                        account: &acct,
-                        place: kyubi_settings::store::Place::Account,
-                    })
-                    .and_then(|stack| stack.group::<kyubi_settings::groups::Receipts>())
-                    .map_or(PrivacyRead::Failed, |r| PrivacyRead::Value(r.public))
-            });
-        let public = receipt_public(read);
         let (done, answer) = kyubi_matrix::account::threads::reply();
         let _sent = model
             .handle
             .command(Command::Threads(ThreadCommand::MarkRead {
                 room,
                 thread,
-                public,
                 done,
             }));
         cx.spawn(async move |this, cx| {

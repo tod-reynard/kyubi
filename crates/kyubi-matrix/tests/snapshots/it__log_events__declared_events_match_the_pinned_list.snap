@@ -12,6 +12,8 @@ account.timeline_rebuilt info generation:number
 account.timeline_refilled info rows:number
 account.timeline_closed info generation:number
 account.room_settings info keys:number
+account.rooms_read info outcome:string
+account.rooms_written info ok:boolean
 account.send_failed warn reason:string
 account.verification_changed info step:string
 account.verification_rooms info rooms:number

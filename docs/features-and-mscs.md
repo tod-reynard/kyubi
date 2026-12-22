@@ -1308,9 +1308,11 @@ condition facts, and the child and parent edges, memberships,
 and sends them to the lookup route the `kyubi` binary serves on the
 window's thread, where `Settings::room_values` resolves them through the
 settings store and the core (the space chain is `kyubi-core`'s). The
-actor reports the values by `RoomKey` (`AccountEvent::RoomSettings`):
-when the watch starts, when the room's inputs change (its own info, or a
-sync that touches any room, which may change the space graph), and after
+same route carries the account's sealed room settings
+([configuration.md](configuration.md#sealed-room-settings)). The actor
+reports the values by `RoomKey` (`AccountEvent::RoomSettings`): when the
+watch starts, when the room's inputs change (its own info, or a sync
+that touches any room, which may change the space graph), and after
 `RefreshRoomSettings`. `kyubi-ui` keeps them by `RoomKey` and evaluates
 a room only once both its facts and its settings arrived: no module is
 active in a room on the strength of another scope's value. It keeps a

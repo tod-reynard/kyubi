@@ -3539,3 +3539,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test gives the parent event and checks first that a
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, compiling the sealed room settings, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --locked`, in the
+  cloud container.
+- **Change under test**: the sealed room settings (D146).
+- **What failed**: `unused_qualifications`, `redundant_closure`,
+  `map_unwrap_or` and an unused variable in the change's tests; and the
+  `kyubi` binary's new test, which did not compile.
+- **Cause**: style slips; the test took `NetworkPolicy` from a module
+  that does not export it and used a `Default` that `Facts` does not
+  have.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

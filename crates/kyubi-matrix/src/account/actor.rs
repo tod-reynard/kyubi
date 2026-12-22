@@ -78,7 +78,9 @@ use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
-use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
+use super::room_settings::{
+    Discarded, RoomChange, RoomSettingValues, RoomSettingsError, RoomSettingsLookups, SealedRooms,
+};
 use super::rows::{self, Keys, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
@@ -445,6 +447,22 @@ pub enum Command {
         /// settings inputs change or [`Command::RefreshRoomSettings`] asks.
         /// Empty, or an account started without a lookup route, sends none.
         settings: Vec<String>,
+    },
+    /// Change a room's or a space's own settings (D146), and resolve every
+    /// watched room's settings again.
+    ChangeRoomSettings {
+        /// The room or space.
+        room: RoomKey,
+        /// The changes, applied together.
+        changes: Vec<RoomChange>,
+        /// Told once the change is on disk and in force.
+        done: oneshot::Sender<Result<(), RoomSettingsError>>,
+    },
+    /// Set the account's room settings aside and start again without any:
+    /// what the user does about ones that cannot be read.
+    DiscardRoomSettings {
+        /// Told once none is in force, or the file could be read after all.
+        done: oneshot::Sender<Result<Discarded, RoomSettingsError>>,
     },
     /// Resolve every watched room's settings again: the settings changed.
     RefreshRoomSettings,
@@ -1216,6 +1234,14 @@ pub async fn start_prepared(
         log_events::ACCOUNT_SPAN,
         acct = %acct
     );
+    // Before any task below asks for a room's settings.
+    let rooms = SealedRooms::new(
+        options.room_settings.clone(),
+        sessions.data.clone(),
+        acct,
+        Arc::clone(&sessions.key),
+    );
+    rooms.load().instrument(span.clone()).await;
     let presence_offline = client
         .set_presence(PresenceState::Offline, None, false)
         .await
@@ -1515,7 +1541,8 @@ pub async fn start_prepared(
     )
     .with_active(threads_active)
     .with_polls(polls.watch())
-    .with_seat(seat.clone());
+    .with_seat(seat.clone())
+    .with_settings(acct, options.room_settings.clone());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let focused =
@@ -1560,6 +1587,7 @@ pub async fn start_prepared(
             invites: PendingInvites::empty(),
             next_key: 0,
             seat,
+            rooms,
             gate: GateInputs::new(
                 recovered_rx,
                 acct,
@@ -1637,6 +1665,8 @@ struct Actor {
     seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
     commands: mpsc::UnboundedReceiver<Command>,
+    /// The rooms' and spaces' own settings, sealed in the account's file.
+    rooms: SealedRooms,
     /// What the feature-module gate reads, and the modules' services.
     gate: GateInputs,
     /// The open space browsers' hierarchies.
@@ -2109,6 +2139,21 @@ async fn serve(mut actor: Actor) {
                 send,
                 settings,
             } => actor.watch_room_facts(room, send, settings),
+            Command::ChangeRoomSettings {
+                room,
+                changes,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result = actor.change_room_settings(room, changes).await;
+                let _answered = done.send(result);
+            }
+            Command::DiscardRoomSettings { done } => {
+                let _busy = actor.busy.raise();
+                let result = actor.rooms.discard().await;
+                actor.gate.refresh_room_settings();
+                let _answered = done.send(result);
+            }
             Command::RefreshRoomSettings => actor.gate.refresh_room_settings(),
             Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
             Command::StartServices { module, services } => {
@@ -2595,6 +2640,24 @@ fn hierarchy_logged<T>(command: &'static str, result: &Result<T, HierarchyError>
 }
 
 impl Actor {
+    /// [`Command::ChangeRoomSettings`].
+    async fn change_room_settings(
+        &self,
+        room: RoomKey,
+        changes: Vec<RoomChange>,
+    ) -> Result<(), RoomSettingsError> {
+        let room = self
+            .keys
+            .room_id(room)
+            .and_then(|id| self.client.get_room(&id))
+            .ok_or(RoomSettingsError::UnknownRoom)?;
+        self.rooms
+            .change(room.room_id().to_owned(), room.is_space(), changes)
+            .await?;
+        self.gate.refresh_room_settings();
+        Ok(())
+    }
+
     fn fresh(&mut self) -> u64 {
         self.next_key += 1;
         self.next_key

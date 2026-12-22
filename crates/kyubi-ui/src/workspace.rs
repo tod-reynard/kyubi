@@ -133,6 +133,7 @@ mod removal_tests;
 mod reporting;
 mod rich_rows;
 mod room_picker;
+mod room_settings;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
@@ -433,6 +434,9 @@ pub struct Workspace {
     window: gpui::WindowId,
     /// Saving and restoring the layout (`session.rs`, D110).
     session: session::SessionUi,
+    /// The accounts whose room settings the window said could not be read
+    /// (`room_settings.rs`, D146).
+    lost_rooms: std::collections::BTreeSet<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -482,6 +486,7 @@ impl Workspace {
         let moved = cx.observe_window_bounds(window, |this: &mut Self, _, cx| {
             this.window_bounds_changed(cx);
         });
+        let settings = cx.observe_global::<SettingsGlobal>(Self::say_lost_rooms);
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -552,12 +557,14 @@ impl Workspace {
             title: None,
             window: window.window_handle().window_id(),
             session: session::SessionUi::default(),
-            _subscriptions: vec![appearance, dnd_end, keystrokes, quit, moved],
+            lost_rooms: std::collections::BTreeSet::new(),
+            _subscriptions: vec![appearance, dnd_end, keystrokes, quit, moved, settings],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
         this.apply_capture(window, cx);
         this.say_unread_settings(cx);
+        this.say_lost_rooms(cx);
         this.sync_focus(window, cx);
         this
     }
@@ -576,9 +583,12 @@ impl Workspace {
     /// keep accounts from connecting. No file is named, since an account's
     /// is only known by its `acct-id`; the settings editor's rows say more.
     fn say_unread_settings(&mut self, cx: &Context<'_, Self>) {
-        let lost = cx
-            .try_global::<SettingsGlobal>()
-            .is_some_and(|settings| settings.0.unread_files().next().is_some());
+        let lost = cx.try_global::<SettingsGlobal>().is_some_and(|settings| {
+            settings
+                .0
+                .unread_files()
+                .any(|id| !matches!(id, kyubi_settings::store::FileId::Rooms(_)))
+        });
         if lost {
             // Beside what the screen-capture setting had to say, never over
             // it. The line is cut at the window's width, so a failure comes
@@ -3448,6 +3458,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &nav_actions::LeaveFilter, w, cx| {
                 this.leave_nav_filter(false, w, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &actions::DiscardUnreadRoomSettings, _, cx| {
+                    this.discard_lost_rooms(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
                 this.open_log(w, cx);
             }))
