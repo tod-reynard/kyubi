@@ -2241,17 +2241,21 @@ subscription is a request of the one account whose panel opened the
 room, to its own homeserver: D11 and D16 are unchanged. A pin or unpin
 does not trust the room's info, which may hold a list the store kept
 from an earlier session: it reads the list from the homeserver
-(`Room::load_pinned_events`) before every change, adds or removes the
-event as `Room::pin_event` would, and sends the result, so a pin set
-elsewhere survives; a failed read sends nothing (built and tested
-2026-12-13). Pinning or unpinning a row the key pool decrypted asks
-first, as a reply does ([D56](architecture.md#decision-records)): the
-core's `needs_confirmation` (KS-24) has the pin and unpin actions, the
-timeline panel's pooled-row confirmation carries them, and the actor
-refuses one that needs the confirmation and comes without it (built
-2026-12-04). Pinning publishes, to every member of the room, which
-events the account pinned; it is a state event of row 1 of the egress
-inventory and reaches no third party
+(`Room::load_pinned_events`) before every change, adds the event as
+`Room::pin_event` would or removes it, and sends the result, so a pin
+set elsewhere survives; a failed read sends nothing (built and tested
+2026-12-13). An unpin removes every entry of the event, where
+`Room::unpin_event` removes the first alone and an event listed twice
+stays pinned ([D380](architecture.md#decision-records), 2026-12-22;
+until the shell asks the core for an unpin, it too removes only the
+first). Pinning or unpinning a row the key pool decrypted asks first, as
+a reply does ([D56](architecture.md#decision-records)): the core's
+`needs_confirmation` (KS-24) has the pin and unpin actions, the timeline
+panel's pooled-row confirmation carries them, and the actor refuses one
+that needs the confirmation and comes without it (built 2026-12-04).
+Pinning publishes, to every member of the room, which events the account
+pinned; it is a state event of row 1 of the egress inventory and reaches
+no third party
 ([privacy-and-security.md](privacy-and-security.md#the-inventory)).
 
 Tests: the module's gate table across server versions, flags, network

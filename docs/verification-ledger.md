@@ -44882,3 +44882,141 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   relation of AT-41 follows from the one on the cleaning, which is an
   induction over the name; so is the clause on one more bidirectional
   control, over the second name.
+
+### 2026-12-22, Pinned events (an unpin removes every entry), not verified
+
+- **Component and properties**:
+  [40. Pinned events](verification.md#40-pinned-events), in
+  `kyubi-core::pins`. PN-3 changed for
+  [D380](architecture.md#decision-records), which answers
+  [Q316](open-questions.md#for-the-user): an unpin removes every entry
+  of the event, not the first alone. PN-1, PN-2 and PN-4 are as they
+  were. Specified and frozen for the second time; not proved. The
+  entries before are
+  ["Pinned events, not verified"](#2026-12-14-pinned-events-not-verified)
+  and ["Pinned events, verified"](#2026-12-14-pinned-events-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of another session (Claude Code harness).
+  The agent definition names Opus 5.5 at `high`; the session ran as Opus
+  5.6 and is not shown its effort setting. No switch of model; no
+  subagent was started.
+
+- **Size**: `pins.rs` from 486 lines to 198, 117 without blank and
+  comment lines: one specification function (`spec_pin_edit`;
+  `spec_first_at` is gone), `pin_edit` with a stub body, and five lemmas
+  with empty bodies (`lemma_pn_every_entry_goes` is new, and
+  `lemma_pn_one_entry_more_or_fewer` is now
+  `lemma_pn_one_entry_more_or_none_left`). The old body, its helpers
+  `first_at`, `copy_of` and `without`, and the old proofs were removed;
+  they are in the history, and their part for a pin still applies.
+
+- **Effort**: one session. Runs of Verus in the session's cloud
+  container: a focused run of the module, 70 s, 1 verified and 6 errors;
+  then the gate on `kyubi-core` with `--no-cheating`, 5 min 14 s: well
+  formed, 5,497 verified and 6 errors, all in `pins.rs`: the stub, which
+  fails the clause that names `spec_pin_edit` and PN-1's literal clause
+  for a pin, and the five lemmas. No run failed on a type, a mode, a
+  trigger or a parse. Clippy and rustdoc of `kyubi-core` with warnings
+  denied, and `verus-api-check`, passed there too.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: `spec_pin_edit` states PN-3 with vstd's
+  `Seq::filter`. Stated again: PN-1, by the two literal clauses for
+  `None` (unchanged), `lemma_pn_cases` and
+  `lemma_pn_an_edit_made_twice_sends_once`. PN-2, by the literal clause
+  for a pin (unchanged), `lemma_pn_cases` and
+  `lemma_pn_one_entry_more_or_none_left`. PN-3, by the literal clause
+  for an unpin, in terms of places and of how many entries of the event
+  stand before one, with no filter: no entry of the event is left, the
+  length is that of the list read less the event's entries, and every
+  other entry stands as many places further up as entries of the event
+  stood before it; by `lemma_pn_cases`, in values (an event listed twice
+  apart, twice side by side, three times, and alone in the list twice);
+  by `lemma_pn_one_entry_more_or_none_left`, over the lists as multisets
+  (none of the event, every other event as often as before); by
+  `lemma_pn_an_edit_made_twice_sends_once`, now for every list and not
+  only for one that holds the event once; and by
+  `lemma_pn_every_entry_goes`, for a list of any number of entries of
+  the event. `lemma_pn_the_others_keep_their_order` has the statement it
+  had; since the specification function is now a filter too, it is the
+  weakest of them for an unpin. PN-4 is the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  in Verus but the stub. Of the first entry's plan, (11) is withdrawn,
+  being now the rule; the others stand, each still wrong under the new
+  rule, and (12) is (19) below. Misreadings, each applied to
+  `spec_pin_edit` and the body together: (18) an unpin removes the first
+  entry alone (the rule until D380): the literal clause's "no entry
+  left" and length, the cases of an event listed more than once, the
+  multiset lemma, the lemma on an edit made twice and
+  `lemma_pn_every_entry_goes`; (19) it removes the last entry alone: the
+  same; (20) it removes every entry but one, so that an event listed
+  twice stays listed once: the same; (21) it removes the first run of
+  the event's entries: the "no entry left" clause, the case of
+  `[2, 1, 2]` and the multiset lemma; (22) it also drops the repeats of
+  other events: the length and the place clauses, the case of
+  `[2, 1, 2, 1, 2]`, the filter lemma and the multiset lemma; (23) it
+  sends the entries it leaves in another order (reversed, or sorted):
+  the place clause, the case of `[3, 2, 2, 1]` and the filter lemma, and
+  not the multiset lemma; (24) an unpin of an unlisted event sends the
+  list read: the literal clause for `None` and its two cases; (25) a pin
+  of an event listed twice sends the list with one entry of it: the
+  literal clause for `None` and the case of a pin of `2` in `[2, 1, 2]`.
+  Slips, the body alone: (26) the loop stops one entry short; (27) it
+  starts at the second entry; (28) after an entry of the event the next
+  one is skipped unread, as when a list is changed while it is walked;
+  (29) `==` for `!=` in the test that keeps an entry; (30) an unpin that
+  finds the event sends the list read. Each should fail inside
+  `pin_edit`. A throwaway Python model evaluated the literal clauses,
+  the lemmas' statements and the cases over every list of up to six
+  entries over three events, four events to edit and both edits (8,744
+  inputs): no counterexample to the rule; the stub and the misreadings
+  (18) to (25) each refused by the statements named here; and, for lists
+  of up to four entries, the literal clauses alone leave exactly one
+  answer.
+
+- **Second check**: partial. The row "Pinned events" of
+  verification.md's *Property tests in the shell* has a test for a pin,
+  which this change leaves right; none for an unpin. Its expected values
+  must come from D380, and matrix-sdk's `Room::unpin_event` is no oracle
+  for a list that holds the event more than once.
+  [TODO.md](../TODO.md)'s item "Pinned events: the rest of the module"
+  holds the unpin's half open; its text still names the first entry and
+  Q316 and is for the session that wires the call.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: a change of the rule and not of a statement found
+  wrong or hard to prove: the frozen spec said what the design then
+  said. Checked by the specifier against D380 and Q316, against
+  matrix-sdk 0.20.1's `Room::pin_event` and `Room::unpin_event` in the
+  cargo registry (`contains` and `push`; the first `position` and
+  `remove`), and against the caller, `kyubi-matrix`'s `pinned_list`,
+  which asks for a pin alone and relies on PN-1, PN-2 and on the answer
+  holding only numbers it gave; for an unpin the place and length
+  clauses give the same. No reading was chosen: that other events'
+  repeats stay is D380's. Not audited (D89) when this was written, and
+  not reviewed by a person; the component is not on the high-stakes
+  list.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the body of `pin_edit` and the five lemmas, the
+  verus-prover's; the actor's call for an unpin.
+
+- **Notes**: no signature changed, so the shell compiles as it is. Until
+  the proof lands the stub sends nothing for a pin either, so a pin
+  changes nothing and `kyubi-matrix`'s pin test must fail (not run).
+  verusfmt was not at hand: the module is laid out by hand after its
+  earlier form.

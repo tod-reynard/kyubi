@@ -6315,3 +6315,33 @@ made so that they can be changed after the owner has used it.
 Reason: finding a room by name is the fastest way to it for both of
 D200's readers, whichever account it is on. The navigator's filter only
 finds rooms of one tab of one account.
+
+### D380. An unpin removes every entry of the event (accepted)
+
+Chosen on 2026-12-22 under the owner's go-ahead of that day, by which a
+choice that can be reversed is made without asking and undone later if
+the owner dislikes it. It answers
+[Q316](open-questions.md#for-the-user).
+
+- **The rule.** An unpin sends the room's `m.room.pinned_events` list
+  without any entry of the event, however often the list holds it. The
+  entries of other events keep their order and their repeats. An unpin
+  of an event the list does not hold still sends nothing, and a pin is
+  unchanged: it adds the event at the end, once.
+- **Unlike the SDK.** matrix-sdk 0.20.0's `Room::unpin_event` removes
+  the first entry alone (the locked 0.20.1 does the same). For a list
+  that holds the event once, as a client that checks before it pins
+  leaves it, the two send the same list.
+- **Where it lives.** `kyubi-core::pins`, PN-3
+  ([verification.md §40](verification.md#40-pinned-events)).
+
+Reason: a list can hold an event twice through another client's doing,
+and the specification's schema says nothing against it. Removing one
+entry then leaves the event pinned after kyubi has said "Unpinned", and
+the user has to unpin it again to get what they asked for. Nothing is
+lost by removing the repeats, since a second entry of one event says
+nothing the first does not.
+
+It can be reversed: PN-3 goes back to the first entry, whose
+specification and proof are in the history, and no stored data or
+setting depends on the choice.
