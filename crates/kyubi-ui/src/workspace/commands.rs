@@ -79,6 +79,7 @@ impl Workspace {
             _ => Vec::new(),
         };
         let row = self.selected_row();
+        let browsing = self.browses_an_account();
         Offer {
             mode: self.mode,
             query: query.map(str::to_owned),
@@ -88,6 +89,8 @@ impl Workspace {
             account_known: known.is_some(),
             spaces,
             outside: self.nav.tab != Tab::Outside,
+            direct: browsing && self.nav.tab != Tab::Direct,
+            listed: browsing.then(|| self.nav_style()),
             docks,
             groups: self.layout.reading_order(Region::Centre).len(),
             tabs,
@@ -105,6 +108,12 @@ impl Workspace {
                 !self.failed_invites_snap(account, room).is_empty()
             }),
         }
+    }
+
+    /// Whether the navigator browses an account, not one just removed.
+    fn browses_an_account(&self) -> bool {
+        let account = self.accounts.get(self.nav.account);
+        account.is_some_and(|m| !m.removed)
     }
 
     /// The regions other than its own that the focused panel or its group
@@ -166,6 +175,7 @@ impl Workspace {
             }
         };
 
+        needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
         needs(
             self.notifier.opens(None).is_some(),
             &["notifications::Open"],

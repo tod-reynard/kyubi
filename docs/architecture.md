@@ -2610,7 +2610,7 @@ what one specification task on Fable had cost. A clean audit does not
 show a spec right: both models missed one flaw, and a rule the design
 never states can only be asked of the owner.
 
-### D90. Risky changes to unverified code are reviewed once before they land (accepted)
+### D90. Risky changes to unverified code are reviewed once before they land (accepted; its model superseded by D195 on 2026-12-22)
 
 The owner chose it on 2026-12-16. A change to code outside `verus!` that
 touches one of these is reviewed once by the `shell-reviewer` subagent
@@ -4988,6 +4988,145 @@ Reason: the owner's request. The tags hid from the user what the rooms
 beside the log already show, and made the log useless for telling which
 room or server a failure was about. Keeping the redacted form as the
 default one means a new reader of the ring cannot leak by omission.
+
+### D195. Opus reviews risky changes to unverified code (accepted)
+
+The owner chose it on 2026-12-22. It supersedes the model D90 names; the
+rest of D90 stands: which changes are reviewed, once, before they land,
+and how each finding is answered.
+
+- **Model.** The `shell-reviewer` runs on Opus 5.6 at `high`. The effort
+  is set in the agent's definition, not left to the model's default.
+- **Without Opus.** When Opus cannot be used, the owner is asked before
+  another model reviews.
+- **Not the auditor.** The `verus-auditor` keeps the model D89 names.
+
+Reason: Opus 5.6 leads Fable 5.2 on the coding benchmarks of Anthropic's
+own comparison (FrontierCode 2.0, 57.6% to 50.2%; Terminal-Bench 4.1,
+73% to 68%;
+[reported](https://officechai.com/ai/claude-opus-5-6-benchmarks-sonnet-5-6-benchmarks/),
+read 2026-12-22) and costs half as much for each token
+([models](https://platform.claude.com/docs/en/models/overview), read
+2026-12-22). The two were not compared on kyubi's own shell reviews. The
+author of a change is now often Opus too, so the reviewer is always a
+separate agent that did not write it, as D90 has it.
+
+### D175. The navigator's rooms are sorted, and its rows drawn, as the user chooses (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for a toggle between ways to sort the
+navigator's rooms, naming alphabetic, recent and space order, and
+between ways to list them, naming one with a larger picture and the
+room's latest message, cut to fit, under its name.
+
+- **Two settings.** `navigator.sort` is `recent` (the default, and what
+  was built: the order the SDK's room list gives, by latest activity),
+  `name` or `space-order`. `navigator.rows` is `compact` (the default)
+  or `preview`. Both can be set for the application, a profile and an
+  account, and the navigator reads them for the account it browses.
+- **Two buttons and their actions.** The tree's head has a button that
+  goes on to the next order (`navigator::NextSort`, `space n s`) and one
+  that changes the rows (`navigator::ToggleRows`, `space n v`).
+  `navigator::SetSort {sort}` and `SetRows {rows}` name one. The
+  selected room stays selected. Each writes the setting where it is set
+  now, in the account's file or the profile's, and in the profile's file
+  when neither sets it (**proposed**, with
+  [Q461](open-questions.md#for-the-user)). Where something else still
+  decides the setting after the write (a policy, the command line, a
+  condition), the status line says so.
+- **What each order means.** Under every order plain rooms stand before
+  subspaces, as RT-3 has it, and rooms the order does not tell apart
+  keep the recent order. `name` compares names folded as the filter
+  folds them (EX-3). `space-order` puts a space's rooms in the order the
+  Matrix spec gives a space's children (`order`, then the child event's
+  time, then the room ID; ruma's `SpaceChildOrd`), for each space on its
+  own, so a room in two spaces stands at its place in each. A tab that
+  is no space has no such order and keeps the recent one. A child the
+  space has no `m.space.child` event for, known only by its own
+  `m.space.parent`, stands after the others, by room ID. A subspace has
+  one place in the tree (RT-2) and is ordered by the list of the space
+  it stands under there; a space with no row in the tree never orders
+  another's rooms.
+- **The filter** ranks by match under every order, as before.
+- **The latest message** is the SDK's `latest_event`, read from the
+  account's own store. The SDK works it out for every room a sync names,
+  whether or not a row shows it, and keeps it with the room; showing it
+  asks no server anything (matrix-sdk 0.20.1's
+  `subscribe_to_room_latest_events`; its automatic back-pagination,
+  which would, is off). A message the account cannot decrypt is no
+  candidate, so the line then shows the one before it. The line shows a
+  message's text on one line, "Message with a spoiler" in place of one
+  that holds one, and names what has no text; the account's own messages
+  begin with "You:". Another sender's name is not shown yet (TODO.md).
+  The text is message content: it is in no log, and the snapshot redacts
+  it as it does a row's.
+- **Where the rules live.** The orders, the order after each one, and
+  the file a change is written to are `kyubi-core`'s
+  (`kyubi_core::room_order`, RO-1 to RO-8,
+  [verification.md §70](verification.md#70-room-order)).
+
+Reason: the owner's request. The settings keep the choice between runs
+and let one account differ; the buttons make it a click.
+
+### D176. Direct messages have a tab of their own on the space rail (accepted; what the Rooms tab lists is proposed)
+
+The owner asked on 2026-12-21 for a button on the space rail for direct
+messages, like the one for rooms outside spaces. D38 had proposed it.
+
+- **The tab** stands second on the rail, after the rooms outside spaces
+  and before the spaces, whatever spaces the account has. It lists every
+  room the account has not left that its `m.direct` account data names,
+  spaces excepted, also one that a space holds.
+- **The Rooms tab no longer lists them** (**proposed**,
+  [Q460](open-questions.md#for-the-user)): with both tabs side by side
+  each direct room outside a space would otherwise be in both. Every
+  room is still on at least one tab.
+- An invitation to a direct chat is not in `m.direct` until it is
+  accepted, so it is on the Rooms tab until then.
+- **Actions.** `navigator::ShowDirect` (`space n m`, and
+  `secondary-shift-d` in the `kyubi` preset) shows it, beside
+  `navigator::ShowOutside`. The tab counts as the strip's second for
+  `navigator::ShowNthTab`; the chords that count spaces (D119) do not
+  count it. Revealing a direct room no space holds goes to it.
+- A dot on either pinned tab says one of its rooms is unread, as a
+  space's does.
+
+Reason: the owner's request. The tab is one more answer of the core's
+`tab_lists` (RL-23), so the rail, the reveal and the saved browsing
+follow one rule.
+
+### D177. Rooms and spaces are created and joined from the navigator (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for buttons and UI to create or join rooms
+and spaces from the navigator. D98 had placed the button.
+
+- **The button** is a `+` after the rail's last space
+  (`navigator::OpenCreateJoin`, `space n c`, and `secondary-n` in the
+  `kyubi` preset). It opens a dialog in the navigator for the browsed
+  account, which the dialog names, with three pages: a new room, a new
+  space, and an address.
+- **A new room** takes a name and whether it is encrypted, which it is
+  unless the user turns that off. **A new space** takes a name. Both are
+  created on the account's homeserver, invite-only, in the server's
+  default room version (**proposed**: no choice of a public room or an
+  address here). The dialog says that the name is not encrypted. A space
+  asks for power level 100 to send messages in it, as the Matrix spec
+  recommends, so that nobody writes into a room no client shows.
+- **An address** is `#room:server`, `@user:server`, a room ID, or a
+  `matrix.to` or `matrix:` link. It is read by the core's parser alone
+  and goes the way a link in a message goes (LA-8 to LA-10): a room the
+  account is in opens, and otherwise the account joins it, or starts a
+  chat with the user. The dialog is the question LA-9 asks: its button
+  names what it will do, "Join" or "Start a chat", for the address as
+  typed, and nothing is sent before it is pressed.
+- What was created or joined opens, and the navigator shows it. A room
+  created while a space is browsed is not put in that space yet, and the
+  dialog says where it goes ([TODO.md](../TODO.md)). The homeserver's
+  public directory is not offered yet either.
+- **Egress** (D16): inventory row 49 is the room creation; joins and
+  chats stay rows 29 and 47.
+
+Reason: the owner's request. Reusing the link's way for addresses keeps
+one join, one chat and one parser.
 
 ### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed)
 

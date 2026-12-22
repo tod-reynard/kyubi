@@ -147,6 +147,7 @@ impl Workspace {
             unread: badge.unread,
             count: badge.count,
             mentions: badge.mentions,
+            latest: self.nav_latest(row.room),
         }
     }
 }
@@ -223,6 +224,7 @@ mod tests {
             face: kyubi_matrix::account::avatars::Face::default(),
             address: "#room:example.org".to_owned(),
             direct_with: Vec::new(),
+            latest: None,
         }
     }
 

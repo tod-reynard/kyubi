@@ -175,6 +175,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         RESIZES,
     ),
     (
+        "create_join::ShowPage",
+        "a click on one of the dialog's pages",
+        &["create_join::NextPage", "create_join::PrevPage"],
+    ),
+    (
         "account_manager::AddPassword",
         "takes its password as arguments, for the automation endpoint; the \
          account manager's form reaches the same login",

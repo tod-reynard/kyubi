@@ -298,19 +298,46 @@ pub mod navigator {
             /// Show the tab of rooms outside any space, the first of the
             /// strip (D119).
             ShowOutside,
+            /// List the navigator's rooms in the next order: by latest
+            /// activity, by name, then as each space orders them. The
+            /// choice is a setting, `navigator.sort` (D175).
+            NextSort,
+            /// Show each room's latest message under its name in the
+            /// navigator, with a larger picture, or go back to one line for
+            /// each room. The choice is a setting, `navigator.rows` (D175).
+            ToggleRows,
+            /// Show the tab of direct messages, the second of the strip,
+            /// whatever space holds them (D176).
+            ShowDirect,
             /// Show the last space tab of the strip (D119).
             ShowLastSpace,
         ]
     );
 
     /// Show the browsed account's space at place `space`, from 1, among
-    /// the strip's space tabs, the tab of rooms outside any space not
-    /// counted (D119). The focused panel's account does not change which.
+    /// the strip's space tabs, the pinned tabs of rooms outside any
+    /// space and of direct messages not counted (D119). The focused panel's account does not change which.
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = navigator)]
     pub struct ShowNthSpace {
         /// The space's place among the strip's spaces, from 1.
         pub space: usize,
+    }
+
+    /// List the navigator's rooms in the order named (D175).
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct SetSort {
+        /// `recent`, `name` or `space-order`.
+        pub sort: kyubi_settings::groups::RoomSort,
+    }
+
+    /// Draw the navigator's rows as named (D175).
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct SetRows {
+        /// `compact` or `preview`.
+        pub rows: kyubi_settings::groups::RoomRows,
     }
 
     /// Browse one account of the rail, by its position from 1.
@@ -326,13 +353,13 @@ pub mod navigator {
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = navigator)]
     pub struct ShowTab {
-        /// `outside`, or the space's interned key.
+        /// `outside`, `direct`, or the space's interned key.
         pub tab: String,
     }
 
     /// Show the browsed account's space tab at place `tab`, from 1, as the
-    /// strip draws them, the tab of rooms outside any space first (D104,
-    /// Q344). The focused panel's account does not change which.
+    /// strip draws them, the tab of rooms outside any space first and the
+    /// tab of direct messages second (D104, D176, Q344). The focused panel's account does not change which.
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = navigator)]
     pub struct ShowNthTab {
@@ -447,6 +474,9 @@ pub struct AccountModel {
     /// Whether `notifications.muted` resolves `true` for it (D66), read
     /// with its marker: a muted account adds nothing to the badge total.
     pub muted: bool,
+    /// The order and the rows its navigator lists its rooms in, as the
+    /// settings gave them last (D175).
+    pub navigator: kyubi_settings::groups::Navigator,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,

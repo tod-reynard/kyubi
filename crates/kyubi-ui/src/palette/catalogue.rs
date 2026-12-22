@@ -17,6 +17,7 @@
 //! layout's.
 
 use gpui::Action;
+use kyubi_settings::groups::{RoomRows, RoomSort};
 
 use super::Offer;
 use crate::accounts::{self, Text, navigator};
@@ -138,6 +139,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(GO, ANYWHERE, "workspace::NewTab", "Open a new tab"),
     found_by(
+        GO,
+        ANYWHERE,
+        "navigator::OpenCreateJoin",
+        "Create or join a room or space",
+        "new address alias start chat",
+    ),
+    found_by(
         APP,
         ANYWHERE,
         "workspace::OpenAccountManager",
@@ -162,6 +170,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(GO, ANYWHERE, "navigator::BrowseAccount", browse_accounts),
     each(GO, ANYWHERE, "navigator::ShowNthSpace", show_spaces),
+    each(GO, ANYWHERE, "navigator::ShowDirect", show_direct),
     each(GO, ANYWHERE, "navigator::ShowOutside", show_outside),
     one(
         GO,
@@ -346,6 +355,8 @@ pub(crate) const ROWS: &[Row] = &[
         "Reload the members",
     ),
     // The navigator.
+    each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
+    each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
@@ -830,6 +841,51 @@ fn show_outside(offer: &Offer) -> Vec<Filled> {
         .then(|| filled(navigator::ShowOutside, "Show the rooms outside any space"))
         .into_iter()
         .collect()
+}
+
+fn show_direct(offer: &Offer) -> Vec<Filled> {
+    offer
+        .direct
+        .then(|| filled(navigator::ShowDirect, "Show the direct messages"))
+        .into_iter()
+        .collect()
+}
+
+/// The orders the navigator's rooms are not in.
+fn room_orders(offer: &Offer) -> Vec<Filled> {
+    let Some(now) = offer.listed.as_ref().map(|listed| listed.sort) else {
+        return Vec::new();
+    };
+    [
+        (RoomSort::Recent, "Sort the rooms by latest activity"),
+        (RoomSort::Name, "Sort the rooms by name"),
+        (RoomSort::SpaceOrder, "Sort the rooms as their space does"),
+    ]
+    .into_iter()
+    .filter(|(sort, _)| *sort != now)
+    .map(|(sort, title)| filled(navigator::SetSort { sort }, title))
+    .collect()
+}
+
+/// The rows the navigator does not draw.
+fn room_rows(offer: &Offer) -> Vec<Filled> {
+    let Some(now) = offer.listed.as_ref().map(|listed| listed.rows) else {
+        return Vec::new();
+    };
+    [
+        (
+            RoomRows::Preview,
+            "Show each room's latest message in the navigator",
+        ),
+        (
+            RoomRows::Compact,
+            "Show rooms by name alone in the navigator",
+        ),
+    ]
+    .into_iter()
+    .filter(|(rows, _)| *rows != now)
+    .map(|(rows, title)| filled(navigator::SetRows { rows }, title))
+    .collect()
 }
 
 fn reveal_room(offer: &Offer) -> Vec<Filled> {

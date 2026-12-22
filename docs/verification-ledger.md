@@ -41241,3 +41241,537 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   of its own (`lemma_a_match_ends_in_its_span`) that both use, and
   LR-10's statement is unchanged. The five values that hold no secret
   are read off `lemma_no_secret`, which asks where `ac` and `au` stand.
+
+### 2026-12-21, Room list and room tree (the tab of direct messages), not verified
+
+- **Component and properties**:
+  [14. Room list](verification.md#14-room-list), RL-10, RL-11, RL-12,
+  RL-14, RL-16, RL-17 and RL-20 restated for two pinned tabs and RL-23
+  new; and [41. Room tree](verification.md#41-room-tree), RT-8 with a
+  direct room and the tab of direct messages, whose argument RT-10's
+  lemma takes on ([D176](architecture.md#decision-records)). Specified
+  and frozen in the commit "Freeze the spec of the direct messages' tab
+  and the room order (D175, D176; RL-23, RT-8, RO-1 to RO-8)"; not
+  audited yet and not proved. The other properties of both components
+  are unchanged.
+
+- **Kind**: core (`kyubi-core::room_list`, `kyubi-core::room_tree`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (Claude Code harness, a subagent of the session that
+  wrote D176, at a reasoning-effort setting of 8). No switch of model;
+  no subagent was started.
+
+- **Size**: `room_list.rs` 172 lines added and 59 removed,
+  `room_tree.rs` 117 and 53 (`git diff --numstat`, comments included).
+  Three lemmas new, all with empty bodies.
+
+- **Effort**: one session, with the entry below. No draft was committed:
+  each run applied the working diff to the branch's head through
+  `on-ci.yml`. The first Verus run (50914460551) was well formed, with
+  5,225 verified and 18 errors, of which seven functions are this
+  entry's: `room_facts`, `nav_tabs`, `kept_tab`, `kept_tab_after`,
+  `tab_lists` and `lemma_rl14_kept_tab` in `room_list.rs`, and
+  `reveal_tab` (two errors, its loop's exits and its end) in
+  `room_tree.rs`. The three lemmas of RL-23, `lemma_rl10_tab_order`,
+  `lemma_rl11_pinned_tab`, `lemma_rl12_space_tab`,
+  `lemma_rl20_a_cleared_list_would_show_the_pinned_tabs_alone`,
+  `lemma_rt_cases_reveal` with its nine new cases and
+  `lemma_rt10_a_revealed_room_has_a_row` verified as they stand, so
+  their statements are proved once. The run of the frozen text is
+  50915521118 (5,225 verified, the same 18 errors).
+
+- **Exec bugs a failed proof exposed**: none. The bodies are the old
+  ones with stubs where the new tab needs code: `room_facts` answers
+  `direct: false`, `kept_tab` leaves the tab of direct messages,
+  `tab_lists` lists nothing on it, and `nav_tabs`, the Rooms tab's
+  branch of `tab_lists` and `reveal_tab` do not know it.
+
+- **Second statements**: RL-10, the clauses of `nav_tabs` on places 0, 1
+  and from 2 on, and two tab lists in values in `lemma_rl10_tab_order`.
+  RL-11, the clause of `tab_lists` that a direct room is not on the
+  Rooms tab, `lemma_rl11_pinned_tab` over the lists' places, and the two
+  relations of RL-23. RL-12, `lemma_rl12_space_tab`, and
+  `lemma_rl23_direct_moves_a_room_between_the_pinned_tabs`, by which a
+  space's tab does not read `direct`. RL-14, the clause of `kept_tab`
+  that neither pinned tab is left, and `lemma_rl14_kept_tab`'s last two.
+  RL-23, the literal clause of `tab_lists`, `lemma_rl23_direct_tab` in
+  values, the relation and the coverage
+  (`lemma_rl23_a_room_no_space_holds_is_on_one_pinned_tab`). RT-8, seven
+  literal clauses of `reveal_tab` and `lemma_rt_cases_reveal`.
+
+- **Mutants**: planned for the independent pass (D84); none run but the
+  stubs. Misreadings, in the specification function and the body
+  together: (1) RL-11, the Rooms tab lists direct rooms too (`!direct`
+  dropped): the clause of `tab_lists` and the coverage lemma; (2) RL-23,
+  the tab of direct messages lists only those no space holds: the
+  literal clause, and the first case of `lemma_rl23_direct_tab`; (3)
+  RL-23, it lists a direct space: the clause and the last case; (4)
+  RL-23, it lists a direct room the account left: the clause
+  `room.left ==> !listed` and the third case; (5) RL-12, a space's tab
+  leaves direct rooms out: the relation over every space, and
+  `lemma_rl12_space_tab`; (6) RL-10, the tab of direct messages after
+  the spaces, or first, or only for an account that has a space: the
+  clauses on places 0 and 1 and the values; (7) RL-14, the tab of direct
+  messages given up when the spaces change: the clause on pinned tabs;
+  (8) RL-14, `Direct` in place of `Outside` for a tab whose space is
+  gone: `tab == current || tab == Outside`, and `Browse`'s clause in
+  `kept_tab_after`; (9) RT-8, a direct room always answered with
+  `Direct`: the clause for a browsed space that holds it, the clause on
+  `tab is Direct`, and the cases that answer 1 and 20 with `direct`;
+  (10) RT-8, the tab of direct messages left for a space that holds the
+  room: the clause for it and the first new case; (11) RT-8, `Direct`
+  kept for a room that is not direct: the clause
+  `tab is Direct ==> direct` and the cases with `false`; (12) RT-8,
+  `Direct` kept for a direct room that is a tab's own space: the first
+  literal clause and the last case; (13) RT-8, `Outside` for a direct
+  room no space holds: the clause `tab is Outside ==> !direct` and three
+  cases. Slips: (14) `room_facts` passes `is_space` for `direct`: its
+  clause; (15) `kept_tab_after` compares `Direct` with `Direct` as
+  changed: the clause on `Keep`; (16) `nav_tabs` pushes `Direct` twice:
+  the length.
+
+- **Second check**: partial. The rows of both components in
+  verification.md's *Property tests in the shell* cover what was there;
+  the tab of direct messages is with the `TODO.md` item "The room
+  order's property test, and the tab of direct messages'", for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by its author against D176 and Q460, against
+  the callers (`kyubi-matrix`'s `tab_filter`, `kyubi-ui`'s `nav_tabs`,
+  `kept_tab_after` and `reveal_focused`), and against the source of
+  matrix-sdk-base 0.20.1, where `Room::is_direct` answers an
+  invitation's own flag and not `m.direct`, which the doc comment of
+  `room_facts` and section 14 now say. A stub that always answers one
+  tab, or lists nothing, fails. The verus-auditor (D89) has not read it
+  yet. Not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven functions named above; and, in the
+  shell, that `direct` is read from `m.direct` and the tab's filter
+  asked again when it changes.
+
+- **Notes**: what is left for the prover is small: the arms for
+  `Tab::Direct`, the test of `direct`, the shift of the spaces by two in
+  `nav_tabs`' invariant, and two assertions in `lemma_rl14_kept_tab`
+  (`tabs[1]`, and `tabs[i + 2]` for `tabs[i + 1]`, with `k > 1` and
+  `spaces[k - 2]` for a space's place). The private `lemma_first_tab`
+  and `lemma_first_tab_holds` took the argument `direct` on and verify.
+  `kyubi-matrix` and `kyubi-ui` do not compile against the changed
+  `Tab`, `room_facts` and `reveal_tab` until their part of D176 is in.
+
+### 2026-12-21, Room order, not verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), a new component, RO-1
+  to RO-8, in a new module, `kyubi-core::room_order` (`ordered_rows`,
+  `next_order`, `write_scope`, and the types `RoomOrder`, `NamedRoom`
+  and `WriteScope`; [D175](architecture.md#decision-records)). Specified
+  and frozen in the commit the entry above names; not audited yet and
+  not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, in the same session as the entry above, at a
+  reasoning-effort setting of 8. The shape of the three functions and
+  the eight properties came in the task's text from the session that
+  wrote D175; the specification functions, the lemmas and the cases are
+  the specifier's.
+
+- **Size**: `room_order.rs` 769 lines, 541 without blank and comment
+  lines: 21 specification functions, eight lemmas (seven with empty
+  bodies, one that answers its arguments), three exec functions, stubs
+  of one or two lines. And three `Debug` impls in `fmt.rs`;
+  `NamedRoom`'s prints the length of the name and never its text.
+
+- **Effort**: one session, with the entry above. Before any run the
+  specification functions were written a second time in a script outside
+  the repository, and the statements of
+  `lemma_ro1_the_tree_of_the_lists_in_another_order`,
+  `lemma_ro1_every_order_shows_the_same_rooms`,
+  `lemma_ro3_side_by_side_by_name`,
+  `lemma_ro4_side_by_side_in_the_spaces_order`,
+  `lemma_ro5_subspaces_by_the_first_list_that_holds_them` and the
+  literal clauses of `ordered_rows` held on 60,000 random space graphs,
+  with loops, keys listed twice and spaces named twice among them. The
+  rows of `lemma_ro_cases` were read against D175 by hand and match the
+  script's. In the run named above (50914460551) the module was well
+  formed and ten of the 18 errors were its own: the three stubs and the
+  seven lemmas of RO-1 to RO-5. `lemma_ro7_every_order_has_its_turn`
+  verified with its empty body. Run 50914519986 (clippy, rustdoc and
+  verusfmt 0.7.4): clippy, with warnings denied, refused `TreeRoom`
+  imported outside `cfg(verus_only)`, moved since; verusfmt's layout is
+  the frozen text's. The runs of the frozen text: Verus 50915521118
+  (5,225 verified, the same 18 errors); clippy, the plain build, rustdoc
+  and `verusfmt --check` 50915496367, passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RO-1: the clauses of `ordered_rows` on parents,
+  on the open space a row stands under, on plain rooms before spaces, on
+  one row for a parent and a room, and on the browsed space and the open
+  rows; `lemma_ro1_the_tree_of_the_lists_in_another_order` (the entries
+  and the rows as multisets, and what stands at each place);
+  `lemma_ro1_every_order_shows_the_same_rooms`, a relation between two
+  orders. RO-2: the clause for `Recent`. RO-3:
+  `lemma_ro3_side_by_side_by_name`, through `spec_reads_first`, a common
+  beginning and what follows it, where the model recurs over both names;
+  `lemma_ro3_names_in_values`, eleven pairs. RO-4 and RO-5:
+  `lemma_ro4_side_by_side_in_the_spaces_order` and
+  `lemma_ro5_subspaces_by_the_first_list_that_holds_them`, over the
+  entries of `spaces` and the places in their lists, where the model
+  counts places in joined lists. RO-1 to RO-5: `lemma_ro_cases`, five
+  trees in values. RO-6: the signatures. RO-7: three literal clauses and
+  `lemma_ro7_every_order_has_its_turn`. RO-8: three literal clauses for
+  the four cases.
+
+- **Mutants**: planned for the independent pass (D84). None was run with
+  Verus but the stubs; those marked (s) were applied to the script's
+  copy of the model, where the named statement failed. Misreadings, in
+  the specification function and the body together: (1) RO-3, names
+  descending (s): `lemma_ro3_side_by_side_by_name` and the cases; (2)
+  RO-3, the shorter name first (s): the same, and "aaz" with "ab" in
+  `lemma_ro3_names_in_values`; (3) RO-3, only the tab's entries sorted
+  and not `rooms` (s): the lemma for depth above 0 and the cases; (4)
+  RO-3, a name after the longer ones it begins, or the empty name last:
+  the values; (5) equal entries in reversed order (s):
+  `lemma_ro1_the_tree_of_the_lists_in_another_order` and the cases; (6)
+  RO-4, the last place of a room and not its first (s): RO-4's lemma;
+  (7) RO-4, entries the browsed space does not hold first (s): RO-4's
+  lemma and the cases, room 9; (8) RO-4, the plain rooms under every
+  space in one order, the per-space step left out (s): RO-4's lemma and
+  the cases, rooms 4 and 5; (9) RO-4, the tab's own entries by all the
+  lists joined and not by the browsed space's (s): RO-4's lemma alone,
+  since the cases give the browsed space's list first; (10) RO-4, depth
+  0 sorted on a pinned tab too (s): RO-4's lemma and the last case; (11)
+  RO-4, only the first entry of `spaces` for a space read (s): RO-4's
+  lemma alone; (12) RO-5, subspaces left in the recent order (s): RO-5's
+  lemma and the cases; (13) RO-5, a shared subspace by its parent's
+  list: RO-5's lemma and the cases, 30 and 40 under 20; (14) RO-7, from
+  space on to name, or from recent to space: the clauses; (15) RO-8, the
+  account's file whenever the profile does not set the setting: the
+  clause for neither; (16) RO-8, the profile's file first where both set
+  it: the clause for the account. Slips, the body alone: (17) subspaces'
+  rows moved without the rows under them (s, in 150,000 graphs; the
+  cases miss it): the first clause, and the clause on the space a row
+  stands under; (18) the plain rows under a space sorted across a
+  subspace's row: the clause on plain rooms before spaces; (19) the
+  first and second list exchanged in a merge, so that equal names change
+  places: the first clause; (20) `<=` for `<` in the comparison of two
+  places or names: the same.
+
+- **Second check**: none yet. A `TODO.md` item, "The room order's
+  property test, and the tab of direct messages'", for neither Verus
+  role (D77); the component's row in verification.md's
+  *Property tests in the shell* says so. The script above is the
+  specifier's own and is not that check.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. None is foreseen: the body needs
+  what `room_tree` uses, `BTreeMap` and `BTreeSet` over `u64`, and a
+  merge sort of its own for the names, since vstd specifies no exec sort
+  over a comparison.
+
+- **Spec review**: checked by its author against D175 and Q461, and
+  against the navigator's caller of `tree_rows` (`kyubi-ui`'s
+  `workspace/navigator.rs`) and the actor's `space_children` in
+  `kyubi-matrix`. A stub that answers no rows, keeps the order, or
+  always names the profile fails. The verus-auditor (D89) has not read
+  it yet. For the owner or the auditor: reading 1 of section 70, by
+  which a subspace two spaces hold can put its siblings out of their
+  parent's order, is less than D175's "for each space on its own" says.
+  Not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies and the seven lemmas named
+  above.
+
+- **Notes**: for the prover. The body meant: sort `top` and `rooms`,
+  call `tree_rows`, and under `Space` give each run of plain rows its
+  parent's order. By place no comparison sort is needed: walking the
+  children lists once gives the order, and what no list holds follows.
+  `tree_rows` and its specification stay as they are; what the proofs
+  here need of `room_tree`'s private lemmas (`lemma_tree_contract`, and
+  `lemma_tree_by_hand` with the `spec_hand_*` functions for the cases,
+  since `spec_tree_rows` is closed there) can be made `pub(crate)`
+  without changing a statement.
+  `lemma_rt2_under_an_open_space_that_holds_it` and
+  `lemma_rt3_plain_rooms_first_then_the_lists_order` are public already
+  and carry most of RO-1, RO-3 and RO-5. A row is moved by
+  `spec_by_parent` only past a neighbour with the same parent, so
+  `spec_in_order` over the rows sorts each run on its own.
+
+### 2026-12-21, Room order, revised after the audit, not verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-5 restated, and
+  with it the `Space` arm of the model that RO-1, RO-4 and RO-6 speak
+  of; RO-2, RO-3, RO-7 and RO-8 and every statement of theirs are as
+  frozen in `e4d9162df`. In
+  [41. Room tree](verification.md#41-room-tree) the last argument of
+  `reveal_tab` has a new name, `on_direct_tab`, and a fuller
+  description; RT-8 is unchanged. Frozen again in the commit "Freeze the
+  revised spec of the room order (D175; RO-5)"; not proved.
+
+- **Kind**: core (`kyubi-core::room_order`; a name and visibility in
+  `kyubi-core::room_tree`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (Claude Code harness, a subagent of the session that
+  wrote D175, at a reasoning-effort setting of 8). No switch of model;
+  no subagent was started.
+
+- **Size**: `room_order.rs` 277 lines added and 83 removed (963 lines,
+  700 without blank and comment lines): still 21 specification
+  functions, 14 lemmas (ten with empty bodies, one that answers its
+  arguments, three proved), and the three stubs. `room_tree.rs` 21 and
+  19.
+
+- **Effort**: one session. The model and every changed statement were
+  first written in a script outside the repository, on top of the
+  auditor's, and held on 180,000 random space graphs, a third with keys
+  and spaces listed twice and a third whose lists also disagree on what
+  is a space; the hand-written cases were read against D175 and match
+  the script's. Verus, run 50920206206 on the draft: well formed, 5,227
+  verified and 21 errors. Clippy, the plain build and rustdoc passed in
+  run 50920227745, where verusfmt changed the layout of one line (check
+  ledger). The runs of the frozen text: Verus 50921261045 (5,227
+  verified, the same 21 errors: thirteen functions and lemmas of
+  `room_order.rs`, and the seven functions of the entry "Room list and
+  room tree (the tab of direct messages)"); clippy, the plain build,
+  rustdoc and `verusfmt --check` 50921284381, passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RO-5:
+  `lemma_ro5_subspaces_in_their_parents_order`, over the entries of
+  `spaces` and the places in their lists, where the model sorts by
+  places in one joined list;
+  `lemma_ro5_a_space_with_no_open_row_orders_nothing`, a relation
+  between two groups of children lists;
+  `lemma_ro5_cases_another_space_lists_them`, in which a joined space
+  without a row lists the same two subspaces in the other order, first
+  or last in `spaces`, and changes nothing; and
+  `lemma_ro5_cases_shared_below_the_first_level`, two shared subspaces
+  whose two holders the recent order has the other way round.
+  `lemma_ro_cases` has 40 before 30 under 20 now, in two of its trees.
+  RO-1, RO-4 and RO-6 keep the statements the entry "Room order" names;
+  of RO-6, that the new walk ends is `lemma_ro6_the_walk_ends`, proved.
+
+- **Mutants**: planned for the independent pass (D84). None was run with
+  Verus but the stub of `ordered_rows`; the misreadings were applied to
+  the script's model, where what is named failed. They replace (8),
+  (12), (13), (17) and (18) of the entry "Room order", whose other
+  mutants stand. Misreadings, in the specification function and the body
+  together: (1) every space's children by all the lists joined, the rule
+  before the audit: RO-4's and RO-5's lemmas, the relation, and the
+  cases; (2) the subspaces left in the recent order: RO-5's lemma and
+  both new lemmas of cases; (3) the plain rooms left in the recent
+  order: RO-4's lemma and `lemma_ro_cases`; (4) only the first entry of
+  `spaces` for a space read: RO-4's and RO-5's lemmas alone, since the
+  cases give each space one entry; (5) the subspaces of a space placed
+  after its siblings and not under it: the clause on the space a row
+  stands under, and the cases; (6) the subspaces in the reverse of their
+  order: RO-5's lemma and the cases; (7) a folded space keeps the
+  subspaces it holds from a later one: the relation,
+  `lemma_ro1_every_order_shows_the_same_rooms` and the case with 60
+  folded; (8) two passes of `tree_rows`, the second sorted by where the
+  first, in the recent order, had each subspace:
+  `lemma_ro5_cases_shared_below_the_first_level` (30,000 random graphs
+  did not meet it, so the case is the check to keep). Slips, the body
+  alone: (9) the subspaces pushed on a stack in the order they are
+  listed, so that they are drawn from the last: the first clause; (10) a
+  subspace not taken from those waiting when it gets its place: the
+  first clause, and the clause that a space has one row; (11) a child
+  listed twice drawn twice: the first clause, and the clause on one row
+  for a parent and a room.
+
+- **Second check**: none yet; the `TODO.md` item "The room order's
+  property test, and the tab of direct messages'" stands as it is, since
+  it asks for D175's sentences and names no model. Its random graphs
+  need spaces that are joined and have no row, and subspaces two spaces
+  share below the first level.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is foreseen.
+
+- **Spec review**: the audit (D89), by the verus-auditor before any
+  proof, run by the session that wrote D175; the model it ran as is not
+  known to this entry's author (its definition names Fable 5.2 at
+  `high`). It found: (1) WRONG, RO-5: the subspaces below depth 0 stood
+  by the first entry of `spaces` that listed them, so a joined space
+  without a row could reorder another's, and since keys are interned per
+  process the order could differ between runs. Answered: D175 was
+  amended (`83d5c16f7`) and the specification changed. (2) WEAK,
+  `reveal_tab`'s `direct`: a caller could take it for what `m.direct`
+  says. Answered: the argument is `on_direct_tab`, and its description
+  says `false` for a space and for a room that was left. Checked again
+  by its author against D175 as amended: a subspace is ordered by the
+  list of the space it stands under, and no other list is read. A stub
+  that answers no rows fails. Not on the high-stakes list. The revision
+  was audited on 2026-12-21 by the verus-auditor against a model of its
+  own, 180,000 random graphs and nine wrong rules, each caught: nothing
+  WRONG, and the specification functions stand as frozen. WEAK: the
+  caller was not told where a child known only by its `m.space.parent`
+  goes, and RT-7 was claimed of the ordered rows where no statement
+  gives it; DOUBT: D175's status line had no place in section 70.
+  Answered in the text of section 70 and of `ordered_rows`, the commit
+  after; no `ensures` changed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `ordered_rows`, `next_order` and `write_scope`,
+  and ten lemmas of `room_order.rs`: those of RO-1, RO-3, RO-4 and RO-5
+  and the three lemmas of cases. And what the entry "Room list and room
+  tree (the tab of direct messages)" names.
+
+- **Notes**: why a walk of its own. A cheaper-looking construction calls
+  `tree_rows` twice, the second time with the subspaces sorted by where
+  the first tree had them. It is not D175's rule where two spaces that
+  share a subspace change places between the two trees (mutant 8), and
+  no fixed number of passes is. The walk is exact, reads each open
+  space's list once, and needs neither a second tree nor the sort of the
+  finished rows that the first specification had. For the prover: (a)
+  the body under `Space` does not call `tree_rows`; it needs a walk like
+  `room_tree`'s `push_walk`, in which an open space's children are met
+  by going through its own list, each key once, with a map of `rooms`
+  for the kind and a set of the spaces still waiting. (b) RO-1's two
+  lemmas, and the literal clauses under `Space`, follow from one lemma:
+  the walk's rows are, but for plain rooms side by side, those of
+  `spec_walk` when `waiting` is listed in the order in which the walk
+  places it; `lists.1` is `rooms` with the entries of the spaces placed
+  first, in that order, and the others after them as given. (c) RO-4
+  below depth 0 and RO-5 are one induction over the walk. (d)
+  `spec_fresh`, `spec_split`, `spec_of_kind`, `spec_rows` and
+  `spec_root_taken` of `room_tree` are `pub(crate) open` now, and
+  `lemma_split_len` is `pub(crate)`, for the model and its termination;
+  no statement, body or proof of `tree_rows` changed. `spec_walk` and
+  `spec_tree_rows` stay closed there, so the lemma of (b) belongs in
+  `room_tree`, or needs a lemma there that unfolds a step.
+
+### 2026-12-22, Room order and the tab of direct messages, verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-1 to RO-8, as
+  frozen in `2d4f289fb`; [14. Room list](verification.md#14-room-list),
+  RL-10, RL-11, RL-12, RL-14, RL-16, RL-17, RL-20 and RL-23, and
+  [41. Room tree](verification.md#41-room-tree), RT-8 with a direct room
+  ([D175, D176](architecture.md#decision-records)). This entry closes
+  what the three entries of 2026-12-21 left open: the three bodies and
+  ten lemmas of `room_order.rs`, six functions of `room_list.rs` and
+  `reveal_tab`. All are proved; no specification function, `requires` or
+  `ensures` was changed.
+
+- **Kind**: core (`kyubi-core::room_order` with its private submodules
+  `sorting`, `walk`, `listed`, `tree` and `cases`,
+  `kyubi-core::room_list`, `kyubi-core::room_tree`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier at a reasoning-effort setting of 8 (the entries of
+  2026-12-21). The bodies and proofs, `claude-opus-5-6`, as the
+  verus-prover (Claude Code harness, a subagent, at a reasoning-effort
+  setting of 8), in one session continued once from a summary of itself.
+  No escalation to the specifier, no switch of model, no subagent.
+
+- **Size**: `room_list.rs` 16 lines added and 12 removed, `room_tree.rs`
+  171 and 76, `room_order.rs` 267 and 9 (`git diff --numstat`). The
+  submodules hold 4,438 lines: `sorting` 1,186 (five exec functions),
+  `walk` 776 (seven exec functions), `listed` 424, `tree` 1,206 and
+  `cases` 846, with 36 specification functions and 83 lemmas between
+  them. In `room_tree.rs` most of the change is visibility:
+  specification functions, lemmas and four exec helpers are `pub(crate)`
+  now, `spec_walk` is so and stays closed, and four small lemmas say
+  what the closed ones are made of.
+
+- **Effort**: one session. Each run applied the working diff to the
+  branch's head through `on-ci.yml`, one module at a time. The bodies
+  passed the shell's property test of the three orders before their
+  proofs were finished. The runs that failed, with their causes:
+  50933644682 (lemmas named and not yet written), 50934206867 and
+  50934207187 (a private specification function in the `ensures` of a
+  `pub(crate)` lemma), 50935097059 (`lemma_first_kept_was`, a missing
+  trigger for the shorter list), 50935097525 and 50935522158 (the
+  multiset of an empty list, which extensionality alone does not give;
+  `lemma_multiset_empty_len` does), 50936236483, 50936236511,
+  50936236519 and 50936236571 (one type error in `cases.rs`, `nat` for
+  `int`, in four runs started together), and 50936519945 (the relation
+  of RO-5: the hypothesis is about the rows of `spec_ordered_rows`, and
+  the proof named the same rows only by the model behind it). The runs
+  that verified: `room_list` and `room_tree` 50935096899 (231), `walk`
+  50935096993 (20), `sorting` 50935522326 (38), `listed` 50936518842
+  (14), `tree` 50936520013 (21), `cases` 50936519289 (24), `room_order`
+  50936519945 (24, and the one error above) and that lemma alone
+  50937120559. The gate, on the committed text, is run 50938388964:
+  `just verus kyubi-core` (`--no-cheating`, unfocused; 5,369 verified, 0
+  errors), `just api-check` (449 files, 0 findings) and
+  `just erase kyubi-core`; `verusfmt --check` passed in 50938388541. No
+  function has an rlimit of its own. The proofs were not trimmed
+  afterwards.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run was a
+  matter of the proof.
+
+- **Second statements**: as the entries of 2026-12-21 list them; all are
+  proved. The trees of `lemma_ro_cases` and of RO-5's two lemmas of
+  cases are computed (`by (compute_only)`) by functions without
+  quantifiers in `cases.rs`, each proved equal to the model.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: the shell's tests, by neither Verus role (D77):
+  `cargo test -p kyubi-ui --test layout_props -- room_tree`, six passed,
+  `every_order_is_the_references` among them, which waited for these
+  bodies. Of `cargo test -p kyubi-matrix --test it -- room_list`, 28
+  passed and one failed for an expectation older than D176 (check
+  ledger, 2026-12-22); it says nothing of the body.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the audit of 2026-12-21. The prover found
+  no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the three components' frozen text. The
+  shell's part stays the shell's: that names come folded, that
+  `children` stands in the space's order, and that `direct` is read from
+  `m.direct`.
+
+- **Notes**: under `Name` both lists are merge sorted, by indices; under
+  `Space` nothing is compared by name, and each open space's children
+  list is walked once with a set of what is still to be placed. On a
+  release build in a cloud container a made-up account with 4,000 rooms
+  and 100 spaces, giving 9,007 rows, took 2.4 ms under `Recent`, 5.3 ms
+  under `Name` and 3.1 ms under `Space`, and one four times as large
+  took 14, 29 and 13 ms.

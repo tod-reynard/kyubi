@@ -6,20 +6,22 @@
 //! children.
 //!
 //! Component 14 of [verification.md](../../../docs/verification.md),
-//! properties RL-7, RL-8 and RL-10 to RL-22. The merged cross-account room
+//! properties RL-7, RL-8 and RL-10 to RL-23. The merged cross-account room
 //! list the component was first written for is superseded (D38, D59): its
 //! properties RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
 //! RL-6 wait for the navigator's all-accounts view. What is here is over
 //! one account's lists, so that another navigation view can be built on
 //! the same functions (D59):
 //!
-//! - [`nav_tabs`]: the pinned tab of rooms outside any space, then the
-//!   account's top-level spaces in the order given;
-//! - [`tab_lists`] and [`tab_entries`]: the pinned tab lists the rooms the
-//!   account has not left that are no space and in no space's list, and a
-//!   space's tab the rooms it has not left that the space's own list holds;
+//! - [`nav_tabs`]: the two pinned tabs, the Rooms tab ([`Tab::Outside`]) and
+//!   the tab of direct messages ([`Tab::Direct`], D176), then the account's
+//!   top-level spaces in the order given;
+//! - [`tab_lists`] and [`tab_entries`]: of the rooms the account has not
+//!   left, the Rooms tab lists those that are no space, in no space's list
+//!   and not direct, the tab of direct messages every direct room that is no
+//!   space, and a space's tab those the space's own list holds;
 //! - [`kept_tab`]: the browsed tab stays while it is one of the account's
-//!   tabs, and the pinned tab takes its place when it is not;
+//!   tabs, and the Rooms tab takes its place when it is not;
 //! - [`kept_tab_after`]: the same over the batches the account's spaces
 //!   change in, where the navigator waits while a batch has cleared the
 //!   list and the spaces that replace it have not arrived;
@@ -56,33 +58,36 @@ use vstd::prelude::*;
 verus! {
 
 /// RL-10. The navigator's tabs for an account whose top-level joined spaces
-/// are `spaces`, in that order: the pinned tab of rooms outside any space,
-/// then one tab for each space.
+/// are `spaces`, in that order: the two pinned tabs, the Rooms tab and then
+/// the tab of direct messages, whatever spaces the account has, and then one
+/// tab for each space.
 pub closed spec fn spec_tabs(spaces: Seq<u64>) -> Seq<Tab> {
     Seq::new(
-        spaces.len() + 1,
+        spaces.len() + 2,
         |i: int|
             if i == 0 {
                 Tab::Outside
+            } else if i == 1 {
+                Tab::Direct
             } else {
-                Tab::Space(spaces[i - 1])
+                Tab::Space(spaces[i - 2])
             },
     )
 }
 
-/// RL-14. Whether a tab is one of the account's tabs: the pinned tab
+/// RL-14. Whether a tab is one of the account's tabs: the two pinned tabs
 /// always, and a space's tab while the space is one of the account's
 /// top-level joined spaces.
 pub closed spec fn spec_has_tab(spaces: Seq<u64>, tab: Tab) -> bool {
     match tab {
-        Tab::Outside => true,
+        Tab::Outside | Tab::Direct => true,
         Tab::Space(space) => exists|i: int| 0 <= i < spaces.len() && #[trigger] spaces[i] == space,
     }
 }
 
 /// RL-14. The tab the navigator browses after the account's spaces changed:
 /// the tab it browsed while that is still one of the account's tabs, and
-/// the pinned tab otherwise.
+/// the Rooms tab otherwise.
 pub closed spec fn spec_kept_tab(current: Tab, spaces: Seq<u64>) -> Tab {
     if spec_has_tab(spaces, current) {
         current
@@ -168,13 +173,15 @@ pub closed spec fn spec_child_of(lists: Seq<SpaceList>, space: u64, room: u64) -
             && spec_list_holds(lists[i], room)
 }
 
-/// RL-11, RL-12. Whether a tab lists a room of the browsed account. No tab
-/// lists a room the account has left. The pinned tab lists a room that is
-/// no space and is in no space; a space's tab lists the space's direct
-/// children, rooms and subspaces alike.
+/// RL-11, RL-12, RL-23. Whether a tab lists a room of the browsed account.
+/// No tab lists a room the account has left. The Rooms tab lists a room that
+/// is no space, is in no space and is not direct; the tab of direct messages
+/// a direct room that is no space, also one in a space; a space's tab lists
+/// the space's direct children, rooms and subspaces alike, direct or not.
 pub closed spec fn spec_tab_lists(tab: Tab, room: RoomFacts, lists: Seq<SpaceList>) -> bool {
     !room.left && match tab {
-        Tab::Outside => !room.is_space && !spec_in_a_space(lists, room.room),
+        Tab::Outside => !room.is_space && !room.direct && !spec_in_a_space(lists, room.room),
+        Tab::Direct => !room.is_space && room.direct,
         Tab::Space(space) => spec_child_of(lists, space, room.room),
     }
 }
@@ -273,8 +280,12 @@ pub closed spec fn spec_next_editor(count: usize, shown: usize) -> Option<usize>
 /// One of the navigator's tabs for the browsed account.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
-    /// The pinned tab: the rooms outside any space.
+    /// The first pinned tab, the Rooms tab: the rooms outside any space that
+    /// are not direct.
     Outside,
+    /// The second pinned tab: the account's direct messages, in a space or
+    /// not (D176).
+    Direct,
     /// The tab of a top-level joined space, by its interned key.
     Space(u64),
 }
@@ -316,6 +327,9 @@ pub struct RoomFacts {
     pub left: bool,
     /// Whether the room is a space.
     pub is_space: bool,
+    /// Whether the account's `m.direct` account data names the room. An
+    /// invitation is not in it until it is accepted.
+    pub direct: bool,
 }
 
 /// An account's membership of a room, by the names of matrix-sdk's
@@ -587,15 +601,27 @@ impl SpaceAddPermit {
 /// banned from it, which is how matrix-sdk-ui's own filter of rooms not
 /// left reads the membership (0.20.0). So a room the account is banned from
 /// is on no tab, and a room it has joined, been invited to or knocked on is
-/// not left. RL-8: the function has no precondition and never panics.
-pub fn room_facts(room: u64, membership: Membership, is_space: bool) -> (facts: RoomFacts)
+/// not left. RL-23: `direct` is whether the account's `m.direct` account data
+/// names the room, and is passed on unchanged. The caller must not answer it
+/// from an invitation's own `is_direct` flag, which matrix-sdk's
+/// `Room::is_direct` reads for a room the account is invited to (0.20.1);
+/// the room's `direct_targets` are `m.direct`'s in every state. RL-8: the
+/// function has no precondition and never panics.
+pub fn room_facts(room: u64, membership: Membership, is_space: bool, direct: bool) -> (facts:
+    RoomFacts)
     ensures
         facts.room == room,
         facts.is_space == is_space,
+        facts.direct == direct,
         facts.left == spec_has_left(membership),
         facts.left <==> membership is Left || membership is Banned,
 {
-    RoomFacts { room, left: matches!(membership, Membership::Left | Membership::Banned), is_space }
+    RoomFacts {
+        room,
+        left: matches!(membership, Membership::Left | Membership::Banned),
+        is_space,
+        direct,
+    }
 }
 
 /// Decides the level `m.space.child` requires of an editor of a space, from
@@ -620,26 +646,29 @@ pub fn required_level(level: Option<i64>) -> (required: i64)
 /// Decides the navigator's tabs for the browsed account, whose top-level
 /// joined spaces are `spaces` in the order the account's actor gives them.
 ///
-/// RL-10: the pinned tab of rooms outside any space comes first, then one
-/// tab for each space, in that order and each once for each time it is
-/// given. RL-8: the function has no precondition and never panics.
+/// RL-10: the Rooms tab comes first and the tab of direct messages second,
+/// also for an account without a space or a direct message, then one tab for
+/// each space, in that order and each once for each time it is given. RL-8: the function has no precondition and never panics.
 pub fn nav_tabs(spaces: &[u64]) -> (tabs: Vec<Tab>)
     ensures
         tabs@ == spec_tabs(spaces@),
-        tabs@.len() == spaces@.len() + 1,
+        tabs@.len() == spaces@.len() + 2,
         tabs@[0] == Tab::Outside,
+        tabs@[1] == Tab::Direct,
         forall|k: int|
-            1 <= k <= spaces@.len() ==> #[trigger] tabs@[k] == Tab::Space(spaces@[k - 1]),
+            2 <= k < spaces@.len() + 2 ==> #[trigger] tabs@[k] == Tab::Space(spaces@[k - 2]),
 {
     let mut tabs: Vec<Tab> = Vec::new();
     tabs.push(Tab::Outside);
+    tabs.push(Tab::Direct);
     let mut at: usize = 0;
     while at < spaces.len()
         invariant
             at <= spaces@.len(),
-            tabs@.len() == at + 1,
+            tabs@.len() == at + 2,
             tabs@[0] == Tab::Outside,
-            forall|k: int| 1 <= k <= at ==> #[trigger] tabs@[k] == Tab::Space(spaces@[k - 1]),
+            tabs@[1] == Tab::Direct,
+            forall|k: int| 2 <= k < at + 2 ==> #[trigger] tabs@[k] == Tab::Space(spaces@[k - 2]),
         decreases spaces@.len() - at,
     {
         tabs.push(Tab::Space(spaces[at]));
@@ -653,9 +682,10 @@ pub fn nav_tabs(spaces: &[u64]) -> (tabs: Vec<Tab>)
 /// spaces changed: `current` is the tab it browsed, and `spaces` the
 /// account's top-level joined spaces now.
 ///
-/// RL-14: the tab stays while it is still one of the account's tabs, and
-/// the pinned tab takes its place when its space is gone, so the navigator
-/// never stays on the tab of a space the account left. RL-8: the function
+/// RL-14: the tab stays while it is still one of the account's tabs, which
+/// the two pinned tabs always are, and the Rooms tab takes its place when
+/// its space is gone, so the navigator never stays on the tab of a space the
+/// account left. RL-8: the function
 /// has no precondition and never panics.
 pub fn kept_tab(current: Tab, spaces: &[u64]) -> (tab: Tab)
     ensures
@@ -663,9 +693,11 @@ pub fn kept_tab(current: Tab, spaces: &[u64]) -> (tab: Tab)
         spec_has_tab(spaces@, tab),
         tab == current || tab == Tab::Outside,
         tab == current <==> spec_has_tab(spaces@, current),
+        // RL-14. Neither pinned tab is ever left.
+        current is Outside || current is Direct ==> tab == current,
 {
     match current {
-        Tab::Outside => Tab::Outside,
+        Tab::Outside | Tab::Direct => current,
         Tab::Space(space) => {
             let mut at: usize = 0;
             while at < spaces.len()
@@ -701,7 +733,7 @@ pub fn kept_tab(current: Tab, spaces: &[u64]) -> (tab: Tab)
 ///   in two.
 /// - RL-14: in every other case the answer follows the tab RL-14 keeps for
 ///   `spaces`. It is `Keep` exactly when the tab browsed is still one of
-///   the account's tabs, and otherwise `Browse` of the pinned tab. Every
+///   the account's tabs, and otherwise `Browse` of the Rooms tab. Every
 ///   tab the answer names is one of the account's tabs and is not the tab
 ///   browsed, so the navigator moves only when the answer names a tab.
 /// - RL-8: the function has no precondition and never panics.
@@ -713,7 +745,7 @@ pub fn kept_tab_after(current: Tab, batch: &[DiffKind], spaces: &[u64]) -> (step
         // RL-14. It keeps the tab exactly while that is one of the
         // account's tabs.
         step is Keep <==> !(step is Wait) && spec_has_tab(spaces@, current),
-        // RL-14. A tab it names is the pinned tab, one of the account's
+        // RL-14. A tab it names is the Rooms tab, one of the account's
         // tabs, and not the tab browsed.
         step matches TabStep::Browse(tab) ==> tab == spec_kept_tab(current, spaces@) && tab
             == Tab::Outside && spec_has_tab(spaces@, tab) && tab != current,
@@ -727,7 +759,7 @@ pub fn kept_tab_after(current: Tab, batch: &[DiffKind], spaces: &[u64]) -> (step
     }
     let tab = kept_tab(current, spaces);
     let kept = match (tab, current) {
-        (Tab::Outside, Tab::Outside) => true,
+        (Tab::Outside, Tab::Outside) | (Tab::Direct, Tab::Direct) => true,
         (Tab::Space(now), Tab::Space(before)) => now == before,
         _ => false,
     };
@@ -746,7 +778,7 @@ pub fn kept_tab_after(current: Tab, batch: &[DiffKind], spaces: &[u64]) -> (step
 /// are once the batch is applied.
 ///
 /// Drawn from the account's list while matrix-sdk-ui replaces it, the strip
-/// would show the pinned tab alone between the clear and the append, while
+/// would show the pinned tabs alone between the clear and the append, while
 /// the navigator stays on its space's tab (RL-16).
 ///
 /// - RL-20: the answer is `Hold` exactly when the batch holds nothing or
@@ -804,23 +836,30 @@ fn list_holds(list: &SpaceList, room: u64) -> (holds: bool)
 /// rooms of its list: the direct children of a top-level space, and every
 /// room under a space below one.
 ///
-/// - RL-11: the pinned tab lists exactly the rooms the account has not
-///   left that are no space and that no list holds.
+/// - RL-11: the Rooms tab lists exactly the rooms the account has not left
+///   that are no space, that no list holds and that are not direct.
 /// - RL-12: a space's tab lists exactly the rooms and subspaces the account
-///   has not left that the space's own top-level list holds.
+///   has not left that the space's own top-level list holds, direct rooms
+///   among them.
+/// - RL-23: the tab of direct messages lists exactly the direct rooms the
+///   account has not left that are no space, whatever `lists` holds.
 /// - RL-8: the function has no precondition and never panics.
 pub fn tab_lists(tab: Tab, room: RoomFacts, lists: &[SpaceList]) -> (listed: bool)
     ensures
         listed == spec_tab_lists(tab, room, lists@),
         room.left ==> !listed,
         tab is Outside && room.is_space ==> !listed,
+        // RL-11. A direct room is not on the Rooms tab.
+        tab is Outside && room.direct ==> !listed,
+        // RL-23. The tab of direct messages reads the room alone.
+        tab is Direct ==> (listed <==> room.direct && !room.is_space && !room.left),
 {
     if room.left {
         return false;
     }
     match tab {
         Tab::Outside => {
-            if room.is_space {
+            if room.is_space || room.direct {
                 return false;
             }
             let mut at: usize = 0;
@@ -829,6 +868,7 @@ pub fn tab_lists(tab: Tab, room: RoomFacts, lists: &[SpaceList]) -> (listed: boo
                     tab == Tab::Outside,
                     !room.left,
                     !room.is_space,
+                    !room.direct,
                     at <= lists@.len(),
                     forall|i: int|
                         0 <= i < at ==> !spec_list_holds(#[trigger] lists@[i], room.room),
@@ -841,6 +881,7 @@ pub fn tab_lists(tab: Tab, room: RoomFacts, lists: &[SpaceList]) -> (listed: boo
             }
             true
         },
+        Tab::Direct => room.direct && !room.is_space,
         Tab::Space(space) => {
             let mut at: usize = 0;
             while at < lists.len()
@@ -1186,29 +1227,33 @@ pub fn next_editor(count: usize, shown: usize) -> (place: Option<usize>)
     }
 }
 
-/// RL-10. Tab order: the pinned tab first, then the account's top-level
-/// spaces in the order given, one tab for each.
+/// RL-10. Tab order: the Rooms tab, the tab of direct messages, then the
+/// account's top-level spaces in the order given, one tab for each. In
+/// values: an account without a space has the two pinned tabs, and one with
+/// the spaces 7 and 5 has four tabs.
 pub proof fn lemma_rl10_tab_order(spaces: Seq<u64>)
     ensures
-        spec_tabs(spaces).len() == spaces.len() + 1,
+        spec_tabs(spaces).len() == spaces.len() + 2,
         spec_tabs(spaces)[0] == Tab::Outside,
+        spec_tabs(spaces)[1] == Tab::Direct,
         forall|i: int|
-            1 <= i <= spaces.len() ==> #[trigger] spec_tabs(spaces)[i] == Tab::Space(spaces[i - 1]),
+            0 <= i < spaces.len() ==> spec_tabs(spaces)[i + 2] == Tab::Space(#[trigger] spaces[i]),
+        spec_tabs(Seq::<u64>::empty()) =~= seq![Tab::Outside, Tab::Direct],
+        spec_tabs(seq![7u64, 5]) =~= seq![Tab::Outside, Tab::Direct, Tab::Space(7), Tab::Space(5)],
 {
 }
 
-/// RL-11. The pinned tab: it lists exactly the rooms the account has not
-/// left that are no space and that no space's list holds, at any level.
+/// RL-11. The Rooms tab: it lists exactly the rooms the account has not left
+/// that are no space, that no space's list holds, at any level, and that are
+/// not direct.
 pub proof fn lemma_rl11_pinned_tab(room: RoomFacts, lists: Seq<SpaceList>)
     ensures
-        spec_tab_lists(Tab::Outside, room, lists) <==> !room.left && !room.is_space && forall|
-            i: int,
-            j: int,
-        |
+        spec_tab_lists(Tab::Outside, room, lists) <==> !room.left && !room.is_space && !room.direct
+            && forall|i: int, j: int|
             0 <= i < lists.len() && 0 <= j < lists[i].rooms@.len() ==> #[trigger] lists[i].rooms@[j]
                 != room.room,
 {
-    if !room.left && !room.is_space {
+    if !room.left && !room.is_space && !room.direct {
         if spec_in_a_space(lists, room.room) {
             let i = choose|i: int|
                 0 <= i < lists.len() && spec_list_holds(#[trigger] lists[i], room.room);
@@ -1229,7 +1274,7 @@ pub proof fn lemma_rl11_pinned_tab(room: RoomFacts, lists: Seq<SpaceList>)
 
 /// RL-12. A space's tab: it lists exactly the rooms and subspaces the
 /// account has not left that a top-level list of that space holds. A room
-/// a space's tab lists is never on the pinned tab, and a tab lists nothing
+/// a space's tab lists is never on the Rooms tab, and a tab lists nothing
 /// from a space whose list the account's actor does not report.
 pub proof fn lemma_rl12_space_tab(space: u64, room: RoomFacts, lists: Seq<SpaceList>)
     ensures
@@ -1264,16 +1309,83 @@ pub proof fn lemma_rl12_space_tab(space: u64, room: RoomFacts, lists: Seq<SpaceL
     }
 }
 
+/// RL-23. The tab of direct messages, in values: it lists a direct room the
+/// account has not left that is no space, and no other: not a room that is
+/// not direct, not a direct room the account has left, and not a space
+/// `m.direct` names. What the spaces hold does not matter: the room of these
+/// cases is in a space or not as `lists` says.
+pub proof fn lemma_rl23_direct_tab(room: u64, lists: Seq<SpaceList>)
+    ensures
+        ({
+            let facts = |left: bool, is_space: bool, direct: bool|
+                RoomFacts { room, left, is_space, direct };
+            &&& spec_tab_lists(Tab::Direct, facts(false, false, true), lists)
+            &&& !spec_tab_lists(Tab::Direct, facts(false, false, false), lists)
+            &&& !spec_tab_lists(Tab::Direct, facts(true, false, true), lists)
+            &&& !spec_tab_lists(Tab::Direct, facts(false, true, true), lists)
+        }),
+{
+}
+
+/// RL-11, RL-12 and RL-23. What being direct changes: it moves a room that no
+/// list holds from the Rooms tab to the tab of direct messages, adds a room a
+/// list holds to that tab, and changes no space's tab.
+pub proof fn lemma_rl23_direct_moves_a_room_between_the_pinned_tabs(
+    room: RoomFacts,
+    lists: Seq<SpaceList>,
+)
+    ensures
+        ({
+            let told = RoomFacts { direct: true, ..room };
+            let untold = RoomFacts { direct: false, ..room };
+            &&& !spec_tab_lists(Tab::Outside, told, lists)
+            &&& !spec_tab_lists(Tab::Direct, untold, lists)
+            &&& spec_tab_lists(Tab::Outside, untold, lists) ==> spec_tab_lists(
+                Tab::Direct,
+                told,
+                lists,
+            )
+            &&& forall|space: u64| #[trigger]
+                spec_tab_lists(Tab::Space(space), told, lists) == spec_tab_lists(
+                    Tab::Space(space),
+                    untold,
+                    lists,
+                )
+        }),
+{
+}
+
+/// RL-11 and RL-23. No room falls between the two pinned tabs, and none is on
+/// both: a room the account has not left that is no space and that no list
+/// holds is on exactly one of them.
+pub proof fn lemma_rl23_a_room_no_space_holds_is_on_one_pinned_tab(
+    room: RoomFacts,
+    lists: Seq<SpaceList>,
+)
+    ensures
+        !(spec_tab_lists(Tab::Outside, room, lists) && spec_tab_lists(Tab::Direct, room, lists)),
+        !room.left && !room.is_space && (forall|i: int, j: int|
+            0 <= i < lists.len() && 0 <= j < lists[i].rooms@.len() ==> #[trigger] lists[i].rooms@[j]
+                != room.room) ==> spec_tab_lists(Tab::Outside, room, lists) != spec_tab_lists(
+            Tab::Direct,
+            room,
+            lists,
+        ),
+{
+}
+
 /// RL-14. The kept tab: the navigator's tab after a change is always one
 /// of the account's tabs; it is the tab browsed before exactly when that is
-/// still one of them, and the pinned tab otherwise. The account's tabs are
-/// those of RL-10.
+/// still one of them, and the Rooms tab otherwise. The account's tabs are
+/// those of RL-10. The two pinned tabs stay whatever the spaces are.
 pub proof fn lemma_rl14_kept_tab(current: Tab, spaces: Seq<u64>)
     ensures
         spec_has_tab(spaces, spec_kept_tab(current, spaces)),
         spec_kept_tab(current, spaces) == current <==> spec_has_tab(spaces, current),
         !spec_has_tab(spaces, current) ==> spec_kept_tab(current, spaces) == Tab::Outside,
         spec_has_tab(spaces, current) <==> spec_tabs(spaces).contains(current),
+        spec_kept_tab(Tab::Outside, spaces) == Tab::Outside,
+        spec_kept_tab(Tab::Direct, spaces) == Tab::Direct,
 {
     let tabs = spec_tabs(spaces);
     if spec_has_tab(spaces, current) {
@@ -1281,16 +1393,19 @@ pub proof fn lemma_rl14_kept_tab(current: Tab, spaces: Seq<u64>)
             Tab::Outside => {
                 assert(tabs[0] == current);
             },
+            Tab::Direct => {
+                assert(tabs[1] == current);
+            },
             Tab::Space(space) => {
                 let i = choose|i: int| 0 <= i < spaces.len() && #[trigger] spaces[i] == space;
-                assert(tabs[i + 1] == current);
+                assert(tabs[i + 2] == current);
             },
         }
     }
     if tabs.contains(current) {
         let k = choose|k: int| 0 <= k < tabs.len() && tabs[k] == current;
-        if k > 0 {
-            assert(spaces[k - 1] == current->Space_0);
+        if k > 1 {
+            assert(spaces[k - 2] == current->Space_0);
         }
     }
 }
@@ -1299,7 +1414,7 @@ pub proof fn lemma_rl14_kept_tab(current: Tab, spaces: Seq<u64>)
 /// nothing or ends in a clear. Otherwise the tab it browses after the step
 /// is the tab RL-14 keeps, which is one of the account's tabs: it keeps its
 /// tab exactly while that is one of them, and the tab it is told to browse
-/// is the pinned tab. A step it waits on leaves its tab as it was.
+/// is the Rooms tab. A step it waits on leaves its tab as it was.
 pub proof fn lemma_rl16_waits_or_follows_rl14(current: Tab, batch: Seq<DiffKind>, spaces: Seq<u64>)
     ensures
         spec_waits(batch) <==> batch.len() == 0 || batch.last() is Clear,
@@ -1360,7 +1475,7 @@ pub proof fn lemma_rl16_a_split_replacement_is_one_change(
 }
 
 /// RL-16. Why the navigator waits: asked while the list is cleared, RL-14
-/// would leave the tab of every space for the pinned tab, and a batch that
+/// would leave the tab of every space for the Rooms tab, and a batch that
 /// is only a clear asks the navigator to wait instead.
 pub proof fn lemma_rl16_a_cleared_list_would_leave_the_tab(space: u64)
     ensures
@@ -1435,11 +1550,12 @@ pub proof fn lemma_rl20_the_strip_holds_through_a_split_replacement(
 }
 
 /// RL-20. Why the strip holds: drawn from the list while it is cleared, the
-/// strip would show the pinned tab alone, which is not the tab of the space
-/// the navigator still browses (RL-16); held, it still draws that tab.
-pub proof fn lemma_rl20_a_cleared_list_would_show_the_pinned_tab_alone(space: u64)
+/// strip would show the pinned tabs alone, neither of which is the tab of
+/// the space the navigator still browses (RL-16); held, it still draws that
+/// tab.
+pub proof fn lemma_rl20_a_cleared_list_would_show_the_pinned_tabs_alone(space: u64)
     ensures
-        spec_tabs(Seq::<u64>::empty()) == seq![Tab::Outside],
+        spec_tabs(Seq::<u64>::empty()) == seq![Tab::Outside, Tab::Direct],
         !spec_has_tab(Seq::<u64>::empty(), Tab::Space(space)),
         spec_strip_after(seq![DiffKind::Clear]) == StripStep::Hold,
         spec_has_tab(
@@ -1457,6 +1573,7 @@ pub proof fn lemma_rl17_a_left_or_banned_room_is_on_no_tab(
     tab: Tab,
     room: u64,
     is_space: bool,
+    direct: bool,
     lists: Seq<SpaceList>,
 )
     ensures
@@ -1466,7 +1583,7 @@ pub proof fn lemma_rl17_a_left_or_banned_room_is_on_no_tab(
         ),
         spec_has_left(membership) ==> !spec_tab_lists(
             tab,
-            RoomFacts { room, left: spec_has_left(membership), is_space },
+            RoomFacts { room, left: spec_has_left(membership), is_space, direct },
             lists,
         ),
 {

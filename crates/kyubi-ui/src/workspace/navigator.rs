@@ -11,8 +11,8 @@
 //! Every entry is a room seen through the browsed account and is opened
 //! through it (D11). Entries are named by interned keys, never by room ID.
 //!
-//! Which rows the tree has is the core's `tree_rows` (RT-1 to RT-7), over
-//! the tab's entries, the account's rooms, the spaces' direct children and
+//! Which rows the tree has, and in which order (D175), is the core's
+//! `ordered_rows` (RT-1 to RT-7, RO-1 to RO-6), over the tab's entries, the account's rooms, the spaces' direct children and
 //! the folds kept here for each account. The text in the filter field
 //! lists, in place of the tree, the rooms it matches in the order of
 //! `kyubi_core::keys::rank` (KT-9 to KT-11). What shows the focused panel's
@@ -28,12 +28,13 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{Drawn, NodeView, OpenKind, OpenTarget, PanelId};
 use kyubi_core::navigator::Step;
-use kyubi_core::room_list;
-use kyubi_core::room_tree::{self, TreeRoom};
+use kyubi_core::room_list::{self, Membership, RoomFacts, SpaceList};
+use kyubi_core::room_order::{NamedRoom, RoomOrder, ordered_rows};
+use kyubi_core::room_tree;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
-use super::{PanelKind, Workspace, labels, move_in};
+use super::{PanelKind, Workspace, labels, move_in, nav_style};
 use crate::palette::fold;
 use crate::views::ViewKind;
 
@@ -80,6 +81,15 @@ pub(super) struct NavUi {
     /// The room `navigator::RevealFocused` selects once the browsed tab's
     /// rooms are here.
     reveal: Option<RoomKey>,
+    /// The dialog that creates or joins, while it is open.
+    pub(super) create: Option<super::create_join::CreateJoin>,
+    /// How many such dialogs the window has opened.
+    pub(super) dialogs: u64,
+    /// What a dialog created or joined, until the navigator shows it.
+    pub(super) arriving: Option<super::create_join::Arriving>,
+    /// Whether the dialog closed under the keys, which go back to the
+    /// navigator with the next frame.
+    pub(super) refocus: bool,
 }
 
 impl NavUi {
@@ -111,33 +121,49 @@ pub(super) struct Filter {
     _changes: Subscription,
 }
 
-/// The core's name for a tab.
-fn core_tab(tab: Tab) -> room_list::Tab {
+/// What a tab is called in an action, an ID and a snapshot: `outside`,
+/// `direct`, or a space's interned key.
+pub(super) fn tab_key(tab: Tab) -> String {
     match tab {
-        Tab::Outside => room_list::Tab::Outside,
-        Tab::Space(space) => room_list::Tab::Space(space.0),
+        Tab::Outside => "outside".to_owned(),
+        Tab::Direct => "direct".to_owned(),
+        Tab::Space(space) => space.0.to_string(),
     }
 }
 
-/// The tab the core names.
-fn shell_tab(tab: room_list::Tab) -> Tab {
+/// The title of a pinned tab, which no space's name is.
+pub(super) fn pinned_title(tab: Tab) -> Option<&'static str> {
     match tab {
-        room_list::Tab::Outside => Tab::Outside,
-        room_list::Tab::Space(space) => Tab::Space(RoomKey(space)),
+        Tab::Outside => Some("Rooms outside spaces"),
+        Tab::Direct => Some("Direct messages"),
+        Tab::Space(_) => None,
     }
 }
 
-fn tree_room(entry: &RoomEntry) -> TreeRoom {
-    TreeRoom {
+/// A room of the account's list as the core's `tab_lists` reads it. The
+/// list holds no room the account has left.
+fn listed_facts(entry: &RoomEntry) -> RoomFacts {
+    room_list::room_facts(entry.room.0, Membership::Joined, entry.space, entry.direct)
+}
+
+/// A room of the account's list with the name the order compares, which it
+/// reads only when it sorts by name.
+fn named_room(entry: &RoomEntry, by_name: bool) -> NamedRoom {
+    NamedRoom {
         room: entry.room.0,
         space: entry.space,
+        name: if by_name {
+            fold(&entry.name)
+        } else {
+            Vec::new()
+        },
     }
 }
 
 impl Workspace {
     /// The navigator's space tabs for the browsed account, as the core's
-    /// `nav_tabs` lists them (RL-10): the pinned tab of rooms outside any
-    /// space, then each top-level joined space the strip shows, in the
+    /// `nav_tabs` lists them (RL-10): the pinned tabs of rooms outside any
+    /// space and of direct chats (D176), then each top-level joined space the strip shows, in the
     /// SDK's order (D38). The strip holds while the spaces are being
     /// replaced (RL-20).
     pub(super) fn nav_tabs(&self) -> Vec<Tab> {
@@ -147,7 +173,7 @@ impl Workspace {
             .map_or_else(Vec::new, |m| m.strip.iter().map(|s| s.space.0).collect());
         room_list::nav_tabs(&spaces)
             .into_iter()
-            .map(shell_tab)
+            .map(Tab::from)
             .collect()
     }
 
@@ -175,11 +201,21 @@ impl Workspace {
             _ => &[],
         };
         let root = match self.nav.tab {
-            Tab::Outside => None,
+            Tab::Outside | Tab::Direct => None,
             Tab::Space(space) => Some(space.0),
         };
-        let top: Vec<TreeRoom> = model.tab_rooms.iter().map(tree_room).collect();
-        let rooms: Vec<TreeRoom> = model.rooms.iter().map(tree_room).collect();
+        // The filter ranks the rows itself, over the recent order (D175).
+        let order = if query.is_empty() {
+            nav_style::room_order(model.navigator.sort)
+        } else {
+            RoomOrder::Recent
+        };
+        let by_name = order == RoomOrder::Name;
+        let named = |entries: &eyeball_im::Vector<RoomEntry>| -> Vec<NamedRoom> {
+            entries.iter().map(|e| named_room(e, by_name)).collect()
+        };
+        let top = named(&model.tab_rooms);
+        let rooms = named(&model.rooms);
         // The tab's own entries last, so their names are the ones kept.
         let names: HashMap<u64, &str> = model
             .rooms
@@ -188,7 +224,7 @@ impl Workspace {
             .map(|e| (e.room.0, e.name.as_str()))
             .collect();
         let rows: Vec<NavRow> =
-            room_tree::tree_rows(root, &top, &rooms, &model.space_children, folded)
+            ordered_rows(order, root, &top, &rooms, &model.space_children, folded)
                 .into_iter()
                 .map(|row| NavRow {
                     room: RoomKey(row.room),
@@ -247,6 +283,11 @@ impl Workspace {
 
     /// Makes the filter field when a navigator is first drawn.
     pub(super) fn reconcile_navigator(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if std::mem::take(&mut self.navigator.refocus)
+            && self.panel_kind(self.layout.focused_panel()) == PanelKind::View(ViewKind::Navigator)
+        {
+            self.sync_focus(window, cx);
+        }
         if self.navigator.filter.is_some() {
             return;
         }
@@ -324,7 +365,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn clear_nav_filter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn clear_nav_filter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(filter) = self.navigator.filter.as_mut() else {
             return;
         };
@@ -355,6 +396,7 @@ impl Workspace {
         }
         self.nav.tab = tab;
         self.navigator.reveal = None;
+        self.drop_create_join();
         self.select_nav_row(0, cx);
         self.open_state_changed(cx);
     }
@@ -463,6 +505,18 @@ impl Workspace {
             return;
         };
         self.clear_nav_filter(window, cx);
+        self.drop_create_join();
+        self.show_in_navigator(account, room, cx);
+    }
+
+    /// Browses the tab that lists `account`'s `room`, unfolds what it
+    /// stands under, and selects it once the tab's rooms are here.
+    pub(super) fn show_in_navigator(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.nav.account != account {
             self.browse_account(account, cx);
         }
@@ -470,11 +524,17 @@ impl Workspace {
             return;
         };
         let tabs: Vec<u64> = model.strip.iter().map(|s| s.space.0).collect();
-        let tab = shell_tab(room_tree::reveal_tab(
-            core_tab(self.nav.tab),
+        let on_direct_tab = model
+            .rooms
+            .iter()
+            .find(|e| e.room == room)
+            .is_some_and(|e| room_list::tab_lists(room_list::Tab::Direct, listed_facts(e), &[]));
+        let tab = Tab::from(room_tree::reveal_tab(
+            self.nav.tab.into(),
             &tabs,
             room.0,
             &model.space_children,
+            on_direct_tab,
         ));
         let folded = self.navigator.folded.entry(account).or_default();
         *folded = room_tree::opened_for(folded, room.0, &model.space_children);
@@ -617,6 +677,33 @@ impl Workspace {
             .filter(|p| !matches!(self.panel_kind(*p), PanelKind::View(_)))
             .filter_map(|p| Some((self.panel_account(p)? as u64, self.on_screen(p))))
             .collect()
+    }
+
+    /// Whether a room a pinned tab lists is unread, and whether one of them
+    /// mentions the account, by each room's badge (D176).
+    pub(super) fn pinned_mark(&self, account: usize, tab: Tab) -> (bool, bool) {
+        let Some(model) = self.accounts.get(account) else {
+            return (false, false);
+        };
+        let lists: Vec<SpaceList> = model
+            .space_children
+            .iter()
+            .map(|held| SpaceList {
+                space: held.space,
+                top_level: true,
+                rooms: held.children.clone(),
+            })
+            .collect();
+        let tab = tab.into();
+        model
+            .rooms
+            .iter()
+            .map(|e| (e, labels::entry_badge(e)))
+            .filter(|(_, badge)| badge.unread || badge.mentions > 0)
+            .filter(|(e, _)| room_list::tab_lists(tab, listed_facts(e), &lists))
+            .fold((false, false), |(unread, mentions), (_, badge)| {
+                (unread || badge.unread, mentions || badge.mentions > 0)
+            })
     }
 
     /// Whether a room directly in `space` is unread, and whether one of

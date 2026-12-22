@@ -816,14 +816,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   [D91, D98](docs/architecture.md#decision-records)), left out of the
   pass of 2026-12-16, which put looks and navigation first. Each part is
   done with its action, binding, palette entry and view test:
-  - the space rail's `+` button directly after the spaces and its Create
-    / Join popover (`navigator::OpenCreateJoin`, `space n c`) (the
-    window titlebar's sentence-cased `Kyubi` and nine-tails mark were
-    done on 2026-12-20, under the item below);
   - a timeline's member sidebar gives way, or lies over the messages,
     when the panel is too narrow for both;
-  - the space rail's buttons for direct messages, threads and invites,
-    and its wide form with names;
+  - the space rail's buttons for threads and invites, and its wide form
+    with names (direct messages have theirs in the item
+    *The navigator's orders, rows, direct messages and create or join*);
   - successive messages of one sender under one name;
   - how the account trusts a member's identity, in the member list's
     rows;
@@ -834,6 +831,37 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     ([Hashed colours](docs/ui-and-keyboard.md#hashed-colours));
   - an account's own avatar and name read again when they change, not
     only when it starts.
+
+- [ ] The navigator's orders, rows, direct messages and create or join
+      ([D175, D176, D177](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#navigator)), asked
+      for by the owner on 2026-12-21. *Problem:* the navigator sorts by
+      latest activity only, draws one kind of row, mixes direct messages
+      with the rooms outside spaces, and offers no way to create or join
+      a room or a space. *Done when:* the three records are built, with
+      their settings, actions, keys, palette entries, buttons, snapshot
+      fields and view tests, RO-1 to RO-8 and RL-23 are proved, and a
+      live fixture session shows each. *Built 2026-12-22* but for the
+      proofs, which the lists wait for, and the live session.
+      *Left for later:*
+
+      - the sender's name before another person's latest message, which
+        also ends that a message beginning with "You:" reads as one's own;
+      - a room created while a space is browsed put in that space, under
+        the core's `space_add_permit`;
+      - the homeserver's public directory in the create or join dialog;
+      - a public room, with an address, from the same dialog.
+
+- [ ] A link's late answer leaves the focus alone, and no dialog takes a
+      character macOS types. *Problem:* the review of the navigator's
+      dialog ([B125, B126](docs/bug-ledger.md)) found two older
+      siblings: a link that joins a room opens it and takes the focus
+      whenever the answer comes (`workspace/rich_rows.rs`), and `alt-n`
+      in the attachment review and `alt-h` in the account form are bound
+      where option types a character on macOS. *Done when:* a late
+      answer opens the room only while the panel the link was in still
+      has the keys, those two chords are ones option does not type, and
+      the keymap's `AltGr` test walks macOS too.
 
 - [ ] The account's own avatar as an input of the core's `media_loads`.
       Since 2026-12-16 the shell passes it as an item of a private room
@@ -1411,6 +1439,30 @@ What M6 built is under Done. What is left of the rules in
       against D150's sentence on the nearest scope that may hold a
       setting. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
+
+- [ ] The room order's property test, and the tab of direct messages'
+      (RO-1 to RO-8, RL-10, RL-11, RL-14, RL-23 and RT-8;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), written from
+      [D175 and D176](docs/architecture.md#decision-records) without
+      reading the specification functions of `room_order`, `room_list`
+      or `room_tree`. In `kyubi-ui`: random space graphs, loops, shared
+      subspaces and rooms no list holds included, with random names
+      (empty, equal and one the beginning of another among them), drawn
+      in each of the three orders by a reference written with the
+      standard library from D175's sentences, row for row; the action's
+      round of the orders; the four cases of the file an order is
+      written to; and `tests/core/room_tree.rs` with direct rooms and
+      the tab of direct messages. In `kyubi-matrix`: the rooms each tab
+      lists, over every membership, space or not, direct or not, held by
+      no, one or two spaces, against D176's sentences, with `m.direct`
+      served by the mock server and an invitation that says it is
+      direct. Done when the tests exist, fail on the frozen spec's stubs
+      and pass on the proved bodies. *Written 2026-12-22* by the shell's
+      author, who had read the audits' reports on the spec, in
+      `crates/kyubi-ui/tests/core/room_tree.rs` and
+      `crates/kyubi-matrix/tests/room_list.rs`; they fail on the stubs.
+      What remains is to pass on the proved bodies.
 
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to

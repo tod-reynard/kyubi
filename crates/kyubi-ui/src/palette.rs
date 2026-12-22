@@ -204,9 +204,13 @@ pub struct Offer {
     pub account_known: bool,
     /// The spaces of the navigator's strip that it does not show, by name.
     pub spaces: Vec<(usize, String)>,
-    /// Whether the navigator shows a space, so that the rooms outside any
-    /// can be gone to.
+    /// Whether the navigator shows something else than the rooms outside
+    /// any space, so that they can be gone to.
     pub outside: bool,
+    /// The same of the direct messages.
+    pub direct: bool,
+    /// How the navigator lists its rooms, while it browses an account.
+    pub listed: Option<kyubi_settings::groups::Navigator>,
     /// The docks that hold something.
     pub docks: Vec<Side>,
     /// How many groups the centre has.

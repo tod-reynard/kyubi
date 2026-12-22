@@ -146,6 +146,13 @@ icons! {
     Crosshair => "crosshair",
     /// A plus sign.
     Plus => "plus",
+    /// Lines that get shorter beside an arrow down: the order of a list.
+    Sort => "sort",
+    /// Lines close together: one line for each room.
+    RowsCompact => "rows-compact",
+    /// Two pictures, each beside two lines: a room's latest message under
+    /// its name.
+    RowsPreview => "rows-preview",
     /// Unfolded.
     ChevronDown => "chevron-down",
     /// Folded.

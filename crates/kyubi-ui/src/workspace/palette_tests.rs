@@ -57,6 +57,13 @@ const UNLISTED: &[(&str, &[&str])] = &[
         &["navigator::ShowNthSpace", "navigator::ShowOutside"],
     ),
     ("navigator::ShowLastSpace", &["navigator::ShowNthSpace"]),
+    ("navigator::NextSort", &["navigator::SetSort"]),
+    ("navigator::ToggleRows", &["navigator::SetRows"]),
+    ("create_join::NextPage", &[]),
+    ("create_join::PrevPage", &[]),
+    ("create_join::ToggleEncryption", &[]),
+    ("create_join::Submit", &[]),
+    ("create_join::Cancel", &[]),
     ("navigator::OpenNthRoom", &["navigator::FindRoom"]),
     ("navigator::FocusFilter", &["navigator::FindRoom"]),
     ("timeline::React", &["timeline::PickReaction"]),
@@ -527,13 +534,14 @@ fn titles(workspace: &Entity<Workspace>, query: &str, cx: &mut VisualTestContext
 fn the_first_entries_are_the_ones_everyone_needs(cx: &mut TestAppContext) {
     let (workspace, _, cx) = window_at(From::Message, cx);
     let all = titles(&workspace, "", cx);
-    let first: Vec<&str> = all.iter().take(10).map(String::as_str).collect();
+    let first: Vec<&str> = all.iter().take(11).map(String::as_str).collect();
     assert_eq!(
         first,
         [
             "Find a room",
             "Open settings",
             "Open a new tab",
+            "Create or join a room or space",
             "Open accounts",
             "Add an account",
             "Show or hide the navigator",
@@ -569,7 +577,10 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
         starting.map(String::as_str).collect()
     };
     assert_eq!(named("Browse"), ["Browse the rooms of Account 2"]);
-    assert_eq!(named("Show the"), ["Show the space Garden"]);
+    assert_eq!(
+        named("Show the"),
+        ["Show the space Garden", "Show the direct messages"]
+    );
     assert_eq!(named("Go to group"), ["Go to group 1", "Go to group 2"]);
 }
 

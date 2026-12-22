@@ -27,8 +27,8 @@ use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot, ChatAskSnapshot,
-    ConfirmSnapshot, DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode,
-    FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, HintSnapshot,
+    ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot,
+    ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, HintSnapshot,
     InviteDialogSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, MemberSnapshot,
     NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
     PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
@@ -1060,9 +1060,22 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rail,
             tabs,
             filter,
+            sort,
+            rows,
+            create,
             entries,
             report,
         } => PanelModel::Navigator {
+            create: create.as_ref().map(|c| CreateJoinSnapshot {
+                page: c.page.to_owned(),
+                chars: c.chars,
+                encrypted: c.encrypted,
+                submit: c.submit.to_owned(),
+                sending: c.sending,
+                problem: c.problem.map(str::to_owned),
+            }),
+            sort: Some((*sort).to_owned()),
+            rows: Some((*rows).to_owned()),
             account: account.map(|a| format!("acct:{a}")),
             rail: rail
                 .iter()
@@ -1076,10 +1089,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             tabs: tabs
                 .iter()
                 .map(|t| TabSnapshot {
-                    reference: t
-                        .space
-                        .map_or_else(|| "tab:outside".to_owned(), |k| format!("space:{k}")),
-                    name: if t.space.is_some() {
+                    reference: if t.space {
+                        format!("space:{}", t.key)
+                    } else {
+                        format!("tab:{}", t.key)
+                    },
+                    name: if t.space {
                         shown(&t.name, clear)
                     } else {
                         t.name.clone()
@@ -1101,6 +1116,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     unread: e.unread,
                     count: e.count,
                     mentions: e.mentions,
+                    latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
                 .collect(),
             report: report.as_ref().map(|r| ReportSnapshot {
@@ -2177,7 +2193,10 @@ mod reveal {
     use kyubi_core::dirs::{Reveal, RootSource};
     use kyubi_ui::logs::{FieldValue, LogText};
 
-    use super::{RevealInputs, outline_fields, permit, shown, text_in_clear};
+    use super::{
+        ModelSnap, PanelModel, RevealInputs, convert_model, outline_fields, permit, shown,
+        text_in_clear,
+    };
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| (*name).to_owned()).collect()
@@ -2220,6 +2239,43 @@ mod reveal {
         assert_eq!(shown("hello", pixels.as_ref()), "(redacted, 5 chars)");
         assert!(text_in_clear(text.as_ref()));
         assert!(!text_in_clear(pixels.as_ref()));
+    }
+
+    /// D175: the latest message in a navigator's row is message content.
+    #[test]
+    fn a_rooms_latest_message_is_shown_only_under_a_permit_for_text() {
+        let model = ModelSnap::Navigator {
+            account: Some(1),
+            rail: Vec::new(),
+            tabs: Vec::new(),
+            filter: String::new(),
+            sort: "recent",
+            rows: "preview",
+            create: None,
+            entries: vec![kyubi_ui::snapshot::EntrySnap {
+                account: 1,
+                room: 1,
+                name: "general".to_owned(),
+                depth: 0,
+                space: false,
+                open: false,
+                selected: false,
+                unread: false,
+                count: 0,
+                mentions: 0,
+                latest: Some("hello".to_owned()),
+            }],
+            report: None,
+        };
+        let line = |clear| match convert_model(&model, clear) {
+            PanelModel::Navigator { entries, .. } => {
+                entries.first().and_then(|entry| entry.latest.clone())
+            }
+            _ => None,
+        };
+        let text = permit(&fixture(), &[], Reveal::SnapshotText);
+        assert_eq!(line(text.as_ref()).as_deref(), Some("hello"));
+        assert_eq!(line(None).as_deref(), Some("(redacted, 5 chars)"));
     }
 
     #[test]
