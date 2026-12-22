@@ -187,6 +187,22 @@ pub trait Pressable: StatefulInteractiveElement + ParentElement + Sized {
         .pressable(id, click_handler(panel, action))
     }
 
+    /// Whether the keys are on this element of a list whose container keeps
+    /// the focus: its selected state, and, when `chosen`, the claim to be
+    /// the focused element (`aria_active_descendant`), without which a
+    /// screen reader says nothing as the selection moves (B341). One
+    /// element of a window may claim it in a frame; GPUI panics on a second
+    /// in debug builds.
+    #[must_use]
+    fn keys_on(self, chosen: bool) -> Self {
+        let this = self.aria_selected(chosen);
+        if chosen {
+            this.aria_active_descendant()
+        } else {
+            this
+        }
+    }
+
     /// The parts [`Pressable::pressable`] and its siblings share.
     #[must_use]
     fn pressed_as(self, id: SharedString, press: Press, split: Option<Alternative>) -> Self {
@@ -335,7 +351,7 @@ mod tests {
     /// outside the tests is in the list below, with why, once.
     #[test]
     fn every_click_handler_is_a_hint_target() {
-        const LISTED: [(&str, &str); 3] = [
+        const LISTED: [(&str, &str); 4] = [
             ("a11y.rs", "Pressable itself"),
             (
                 "workspace/rich_rows.rs",
@@ -345,6 +361,7 @@ mod tests {
                 "workspace/timeline_view.rs",
                 "the lone room's grip, whose double click keeps a preview and which has no role",
             ),
+            ("workspace/chrome.rs", "the lone view's grip, likewise"),
         ];
         // Split, so that this file does not hold it.
         let needle = [".on_", "click("].concat();

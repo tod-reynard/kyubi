@@ -88,7 +88,8 @@ an afterthought.
 window. They see a list of rooms, one conversation and its members. They
 click, scroll, right-click and type, and meet no mode and no key they
 must learn. What they click opens in the one place there is, the
-[preview](#preview-panels), and a group of one panel draws no tab bar. A
+[preview](#preview-panels), and a group of one panel in the centre draws
+no tab bar: a room has its header, and so has a view alone (D205). A
 room they write in is kept (D99), so the first tab bar appears when they
 then open another.
 
@@ -119,16 +120,16 @@ What a change to the interface is asked, before it is done:
 | What someone with a mouse expects | State on 2026-12-22 |
 |---|---|
 | A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99) |
-| Typing after a click on a room writes in its composer | decided (D200), not built: the click leaves the keyboard in the navigator, where letters are commands |
-| Settings and accounts open in that same place | not so: each opens as a kept tab, and a tab bar appears |
+| Typing after a click on a room writes in its composer | built (D205) |
+| Settings and accounts open in that same place | built (D205): each is a preview, and a view alone in the centre has a header, not a tab bar. After a room that was written in, it is a second tab, as another room is |
 | A right click opens a menu of what can be done | built (D161, [the table of gestures](#mouse-gestures-and-their-keyboard-equivalents)) |
 | Pointing at a message shows its buttons | built (D206, [Buttons on pointing](#buttons-on-pointing-and-scroll-bars)) |
 | A scroll bar on the timeline, the rooms and the members | built (D206), on every list that scrolls but the pinned messages, the menus and the pickers |
 | Dragging over a message's text selects it | built (D207, [Selecting text](#selecting-text)) |
-| The mouse's back and forward buttons | not built; `workspace::JumpBack` and `JumpForward` exist |
+| The mouse's back and forward buttons | built (D205) |
 | Dividers and docks' edges drag | built (D161) |
 | A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
-| The empty window says what to click | not so: the start panel lists keys, as text that takes no click |
+| The empty window says what to click | built for the start panel (D205); a filter that matches nothing still offers no button |
 
 [TODO.md](../TODO.md) has the items: "One place that a click opens into"
 and "What the mouse cannot do yet", under *Workspace*.
@@ -405,7 +406,7 @@ open (D15):
    panel is outside the zoomed group, and no preview is made or closed.
    After `p` focus stays in the navigation panel, so glancing at a room
    that is already open in a background tab sends no read receipt (D11).
-   After a click it goes on to the room's composer (D200; not built).
+   After a click it goes on to the room's composer (D200).
 2. **Explicit target.** If the opening panel has a target link to a live
    group, the open lands there, in a dock too.
 3. **Default target.** Otherwise it lands in the default target above,
@@ -452,14 +453,17 @@ window and that panel instead of opening a second one.
 a room in the navigator, `p` and `enter` open one, by the rules above
 (rule 4 puts it in place of the previous one). `p` leaves focus in the
 navigator, `enter` focuses the preview, and a click puts the keyboard in
-the room's composer ([D200](architecture.md#decision-records), decided
-2026-12-22; as built, a click still leaves it in the navigator). Its
-title is in italics in the tab, in the header of a room without a tab
-bar and in the navigator's *On screen*, and its accessible name ends in
-"preview", the convention of VS Code's preview editors
+the room's composer ([D200](architecture.md#decision-records), built on
+2026-12-22), as `i` in the navigator does (`navigator::Write`).
+Settings, the account manager and the Features view open as previews
+too, with focus (D205). Its title is in italics in the tab, in the
+header of a room without a tab bar and in the navigator's *On screen*,
+and its accessible name ends in "preview", the convention of VS Code's
+preview editors
 ([VS Code user interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface),
 read 2026-11-28). The next preview from the same navigation panel
-replaces it. It becomes an ordinary tab when:
+replaces it, and so does a closed room that back or forward leads to
+(D205, proposed). It becomes an ordinary tab when:
 
 - the user double-clicks the room in the navigator, or the tab;
 - `navigator::OpenTab` (`shift-enter`) opens the room, or
@@ -581,12 +585,12 @@ space's tab show the key of their place.
 Empty states say what to do next, for either hand
 ([D200](architecture.md#decision-records)): the next step is a button,
 with its key beside it. The table gives the words and the keys; the
-start panel and the filters draw no button yet ([TODO.md](../TODO.md),
-"What the mouse cannot do yet"):
+filters draw no button yet ([TODO.md](../TODO.md), "What the mouse
+cannot do yet"):
 
 | Where | Shown | Hints |
 |---|---|---|
-| The centre with nothing open | the **start panel**: "No room open", the window's recent contexts and the main keys | `secondary-k` quick switcher, `space d h` left dock, `space w o` layouts |
+| The centre with nothing open | the **start panel**: "No room open", where to click, and buttons to find a room in the [quick switcher](#quick-switcher), create or join one, and open the settings, the accounts and all commands; with no account the first adds one, and none needs a room (D205) | the key of each button's action, beside it |
 | A shown dock with no panels (shown with `space d shift-h/l/j`; a dock that empties is hidden) | "Empty dock"; it cannot take focus, so `space d h` and `ctrl-w d` on it say "Left dock is empty" in the status line | `space m l` or `space m j` moves the focused panel there |
 | The navigator with no account | its empty account strip with the `+`, the space rail, the filter field, and "No accounts yet" with an "Add an account" button | the `+` and the button open the account manager's form (`account_manager::Add`) |
 | The account manager with no account | the form for a new account; once it is closed, "No accounts" and an "Add an account" button | `a` opens the form again |
@@ -594,12 +598,12 @@ start panel and the filters draw no button yet ([TODO.md](../TODO.md),
 | A navigation panel whose target was cleared | the chip reads "opens in: last centre group" | `space l t` |
 
 The start panel is a panel like any other, with its own view kind, so
-the centre is never an empty tree. It lists the window's recent
-contexts, taken from the session-only jump list, so nothing new is
-stored at rest (**proposed**), and the main keys. It is not a required
-view: it holds no context of its own, and the next open into its group
-replaces it (rule 5 above). It lives only in centre groups, so it never
-keeps a dock alive (invariant 9). The centre is never an empty tree
+the centre is never an empty tree. It is to list the window's recent
+contexts too, taken from the session-only jump list, so nothing new is
+stored at rest (**proposed**, not built). It is not a required view: it
+holds no context of its own, and the next open into its group replaces
+it (rule 5 above). It lives only in centre groups, so it never keeps a
+dock alive (invariant 9). The centre is never an empty tree
 ([D29](architecture.md#decision-records)).
 
 ### Layout presets and saved layouts
@@ -940,7 +944,7 @@ each row:
 | `link(link)`, `unlink(link)`, `clear_links(panel)`, `clear_incoming(group)` | Edit the link graph. A `Target` link replaces its source's previous one and fails with `NotNavigation` unless the source is a navigation panel or a timeline (whose target is its thread place), and with `SelfTarget` when `to` is the group that holds the source. Changing a navigation panel's target ends its preview. A `Filter` link fails with `Cycle` when it would close a cycle and with `Incompatible` for a pair the views do not support, an account-list link to a one-account panel included. `space l f` on an existing filter link calls `unlink`. `clear_incoming` removes the target links that name `group` (`space l shift-c`). |
 | `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message or a changed target link ends a preview (D99). |
 | `reopen_closed()` | Takes the front of `closed` and opens it again: open-existing first, else as a tab at its old index in its old group if that group is still live, else in the default target. Fails with `NothingClosed` when the list is empty. |
-| `jump(back)`, `jump(forward)` | Walks `jumps`, which records each room, thread or space panel that receives focus, dropping the entries after `jump_at` as vim's jump list does. A step focuses the entry's panel when it is open, and otherwise opens it in the default target. |
+| `jump(back)`, `jump(forward)` | Walks `jumps`, which records each room, thread or space panel that receives focus, dropping the entries after `jump_at` as vim's jump list does. Back goes to the current entry when no tab group has it in front, and otherwise to the one before it; forward goes to the one after it. The entry's panel is focused when it is open. Otherwise a new panel takes the place of a preview, the first preview tab of the most recently focused centre group that holds one, and is the same navigation panel's preview; with no such preview it opens in the centre's most recent group (D205, both rules for back proposed). |
 | `undo()`, `redo()` | Restore the arrangement on top of `undo` (or `redo`) and push the current one onto the other stack. Every restored node gets a generation higher than any its slot has had, so a `NodeId` the shell held before the restore never resolves to a restored node, and `next_panel` keeps its current value, so no `PanelId` is reused. Panels the restored arrangement lacks are closed; panels it brings back are re-created by `kyubi-ui` from the specs it keeps for every key an undo entry names. |
 
 Queries, also in the core: `reading_order(region)` for `ctrl-w w` and
@@ -1863,7 +1867,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space l shift-c` | `link::ClearIncoming`: clear the target links that name the focused group | yes |
 | `space w s` / `w o` / `w r` | save the workspace as a named layout / open a preset or named layout (`workspace::OpenLayout`, built 2026-12-12: the layouts listed in the palette) / reset to `classic` (`workspace::ResetLayout`, built 2026-12-12); saving has no action yet (TODO.md) | yes |
 | `space w n` / `w shift-n` | `workspace::FocusWindow`: focus the next / previous kyubi window | yes |
-| `ctrl-o` / `ctrl-i` | `workspace::JumpBack` / `workspace::JumpForward`: the previous / next room, thread or space panel in the jump list, reopened if it was closed | yes |
+| `ctrl-o` / `ctrl-i` | `workspace::JumpBack` / `workspace::JumpForward`: the previous / next room, thread or space panel in the jump list, reopened if it was closed; back leads to the one last looked at while no tab group has it in front (D205) | yes |
 | `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
 | `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
 | `secondary-shift-n` | `workspace::NewWindow` | |
@@ -2041,12 +2045,11 @@ rooms are a tree.
   selects it. Focus does not move.
 - **On screen** lists the open panels below the tree, by tab group, once
   there are two.
-- A click previews a room, ready to type in (D200; that part is not
-  built), and a double click opens it as a tab that stays (D99); a click
-  on a subspace folds or unfolds it. A room's row and a row of
-  *On screen* can be dragged into the workspace
-  ([Drag and drop](#drag-and-drop)). A preview's name in *On screen* is
-  in italics.
+- A click previews a room, ready to type in (D200), and a double click
+  opens it as a tab that stays (D99); a click on a subspace folds or
+  unfolds it. A room's row and a row of *On screen* can be dragged into
+  the workspace ([Drag and drop](#drag-and-drop)). A preview's name in
+  *On screen* is in italics.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -2055,6 +2058,7 @@ rooms are a tree.
 | `1` … `9` | browse that account of the rail (`navigator::BrowseAccount {account}`) | yes |
 | `]` / `[` | the next / previous space tab (`navigator::NextTab`, `PrevTab`) | yes |
 | `enter`, `o` | open the selected room through the browsed account as the preview and focus it, or fold or unfold the selected space (`navigator::Open`) | yes |
+| `i` | the same, and go to the room's composer, as a click does (`navigator::Write`, D205) | yes |
 | `shift-enter` | open the selected room as a tab that stays, and focus it (`navigator::OpenTab`) | yes |
 | `p` | open it as a preview, which the next preview replaces; focus stays (`navigator::Preview`) | yes |
 | `l` / `right` | unfold the selected space, or open the selected room (`navigator::Expand`) | yes |
@@ -2118,9 +2122,11 @@ by the **invitation's page**: the room's avatar, name, address, topic
 and member count, who sent the invitation and the reason they gave, the
 invited account's marker in bold, and the buttons "Accept" and
 "Decline", or "Withdraw request". The key context is `Invitation` in
-place of `Timeline`. When the account has joined, the same panel shows
-the timeline. Declining asks nothing more. An invitation that is taken
-back, or answered from another device, leaves a page that says so.
+place of `Timeline`. A click on the room, which goes to a joined room's
+composer (D205), goes to the page. When the account has joined, the same
+panel shows the timeline. Declining asks nothing more. An invitation
+that is taken back, or answered from another device, leaves a page that
+says so.
 
 **Leaving asks first**, in the panel it was asked from. The question
 names the room and the account, and says how the account could come back
@@ -2186,6 +2192,7 @@ the browser's key context (2026-12-13); none does yet. The earlier names
 | `j` / `k`, `x`, `y` / `enter`, `n` / `escape` | while the leave question waits: move through its rooms, choose the selected room to leave with the space or not (`spaces::ToggleLeaveRoom`; the space itself stays chosen), leave (`spaces::ConfirmLeave`), or not (`spaces::CancelLeave`); other browser actions refuse until it is answered | yes |
 | `c` | add a room to the space (`spaces::AddChild`, built 2026-12-05, D63): the browser offers the first local account the core lets change the space's rooms (RL-7) in an `AlertDialog` (`kyubi.panel.space_browser.<p>.edit`), and `enter` opens a room picker over that account's joined rooms, filtered like the palette and answered with the palette's keys (`kyubi.room_picker`, `kyubi.room_picker.item.<k>`) | yes |
 | `shift-d` | remove the selected child from the space (`spaces::RemoveChild`), through an account offered the same way | yes |
+| `x` | while the room to add is chosen and the account may set its home space: tick or clear "Also make this space the room's home space" (`spaces::ToggleHomeSpace`, built 2026-12-22, D81; also a click on the box), which starts clear | yes |
 | `tab`, `y` / `enter`, `n` / `escape` | while a change waits: offer the next account (`spaces::NextEditor`), go on (`spaces::ConfirmEdit`: open the picker, or remove), or not (`spaces::CancelEdit`) | yes |
 
 #### SettingsEditor
@@ -2663,6 +2670,7 @@ hosted by `kyubi-ui`.
 | `q` | close the thread panel and focus the parent timeline | yes |
 | `shift-p` | keep this thread panel: the next thread opened from the timeline is added beside it instead of replacing it (`panel::KeepOpen`) | yes |
 | `shift-s` | toggle the thread subscription (MSC4306; gated per account) | yes |
+| `o`, `g h`, `g d` | on the selected message, as in a timeline panel: open what it holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details` (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
 
 *Built (2026-12-03):* the thread panel (view `thread`, key context
 `ThreadPanel`) and the thread list (view `thread_list`, key context
@@ -2690,13 +2698,16 @@ already. The move goes through the room's thread list. Where none is
 loaded, the first move asks for it through the panel's own account, says
 so, and waits; since 2026-12-13 it is made by itself once the list's
 first page has ended, while the panel still has focus and shows the
-thread it was asked from, and dropped otherwise: when the list fails to
-load, when the page ends with no other unread thread, when a later move
-is answered at once, or when the panel's composer holds a draft, which
-the move would drop (the notice says the panel stayed). Opening a thread
-asks for no list. The thread panel draws its rows through a list as a
-timeline panel does (since 2026-12-13): it follows its tail, and its
-read receipt goes out only while it shows its newest row. Only the
+thread it was asked from, and dropped otherwise: when the user leaves
+the panel, when the list fails to load, when the page ends with no other
+unread thread, when a later press takes its place, or when the panel's
+composer holds a draft, which the move would drop (the notice says the
+panel stayed). Since 2026-12-22 the core decides both the press and what
+becomes of the wait (`UnreadWait`, TH-14 to TH-17, D381), and the press
+after a list that could not be loaded asks for it again. Opening a
+thread asks for no list. The thread panel draws its rows through a list
+as a timeline panel does (since 2026-12-13): it follows its tail, and
+its read receipt goes out only while it shows its newest row. Only the
 threads the list has loaded count, and a draft in the old thread's
 composer goes with its panel, as on `q`.
 
@@ -2856,9 +2867,10 @@ pinned entry, and `timeline::SelectThreadRoot` on a reply whose root is
 not loaded, open the event with its context in a panel of its own,
 through the timeline panel's account, where the layout core's
 `open(from, facts, OpenKind::Target)` places it; the timeline keeps its
-live tail, its context and its selection. The panel is read-only: its
-rows, oldest first, with the event selected, and no composer, row
-actions or read receipt. Key context `EventPanel`; accessibility IDs
+live tail, its context and its selection. The panel reads and does not
+write: its rows, oldest first, with the event selected, and no composer,
+read receipt or action that sends. Links, spoilers and `details` act in
+it (D382). Key context `EventPanel`; accessibility IDs
 `kyubi.panel.event.<p>`, its `.state` (a `Status` while it loads or when
 it failed), `.rows` (a `List`) and `.row.<k>` (each a `ListItem`, the
 event's `aria-selected`). Its snapshot model is `event`: the account,
@@ -2884,6 +2896,7 @@ as a timeline panel's does (D25), in context `EventPanel && !Input`:
 | `j` / `down`, `k` / `up` | select the next / previous row (`event::SelectNextRow` / `SelectPrevRow`) | yes |
 | `g g`, `home` | select the oldest loaded row (`event::SelectOldestRow`) | yes |
 | `shift-g`, `end` | select the newest loaded row (`event::SelectNewestRow`) | yes |
+| `o`, `g h`, `g d` | open what the selected message holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, as in a timeline panel (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click) | yes |
 
 Each goes where the core's `move_selection` says (TL-4 to TL-7) over the
 rows as the panel draws them: the selection rests where it would on a
@@ -3348,7 +3361,8 @@ mouse must reach by itself, is in
 | Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode (`secondary-j`) |
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
 | Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode, `secondary-j`) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
-| Single-click a room (opens a preview and, once built, focuses its composer, D200) | `enter` in the navigator, then `i`; `p` to look without entering |
+| Single-click a room (opens a preview and focuses its composer, D200) | `i` in the navigator; `enter` for its messages, `p` to look without entering |
+| The mouse's back and forward buttons (D205) | `alt-left` and `alt-right`, `ctrl-o` and `ctrl-i` in the vim-like preset |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
@@ -3528,11 +3542,10 @@ built.
   `p` in the navigator leaves focus there, so peeking at a room sends no
   receipt ([Preview panels](#preview-panels)), and on a room that is
   already open it reveals it without focusing it. A click does focus the
-  room (D200, not built; until then it is as `p`). A preview asked for
-  from another panel, as the palette can, moves the focus to the
-  navigator, so that it never lands on the new one. A preview that has
-  focus, after `enter` or a click in it, is a focused panel like any
-  other and sends what one sends (D99).
+  room (D200). A preview asked for from another panel, as the palette
+  can, moves the focus to the navigator, so that it never lands on the
+  new one. A preview that has focus, after `enter` or a click in it, is
+  a focused panel like any other and sends what one sends (D99).
 - **The focused group is always drawn in full.** A panel in a hidden or
   auto-hide dock cannot hold focus while undrawn: focusing it shows the
   dock first. A focused collapsed group is drawn in full until focus
@@ -3548,9 +3561,9 @@ built.
   recent live group of its region in `mru`, or the most recent group
   when a dock empties).
 - **After a click** on a room in the navigator the keyboard is in that
-  room's composer ([D200](architecture.md#decision-records); not built:
-  it stays in the navigator). After a click on a message it is on the
-  timeline's rows, where bare keys act on that message.
+  room's composer ([D200](architecture.md#decision-records)). After a
+  click on a message it is on the timeline's rows, where bare keys act
+  on that message.
 - **Opening** from a navigation panel moves focus to the opened panel,
   except for a preview opened with `p`. Opening an already-open context
   focuses its panel (D17).
@@ -4200,24 +4213,27 @@ handling, and stable accessibility IDs.
   read the policy is not known (LA-11). A Matrix link opens in the app.
   A link the core confirms waits in the panel as a question, which adds
   `link_asking` to the panel's context: the `AlertDialog`
-  (`kyubi.panel.timeline.<p>.link`) says what the site learns, and for a
-  `proxy` account that the browser does not use the proxy, then shows
-  the full link as text with no role or label. `enter` (`link::Confirm`)
-  opens it in the browser, `ctrl-c` or `c` (`link::Copy`) copies it
-  instead, and `escape` (`link::Cancel`) drops the question, in
-  `Timeline && link_asking && !Input`. Where the core answers "copy
-  only" (a `tor` or `tor-external` account, `network.require_tor`, a
-  `magnet` link, or a policy not known), the dialog offers "Copy link"
-  alone and `enter` copies; a refused link opens nothing and the status
-  line says so. The browser is reached only through
-  `kyubi_ui::workspace::link_opener::open_in_browser`, which asks the
-  core again with the policy as it stands when the user confirms. One
-  question waits a panel: while it, a pooled row's confirmation or a
-  send's confirmation waits, another link is refused with "Refused: a
-  question waits for an answer in this panel". Snapshots show the
-  question as the timeline's `link` (`open` or `copy`, whether it warns
-  of the proxy, and its text), never the link itself (automation
-  protocol 18). A Matrix link to a room the account has not joined, or
+  (`kyubi.panel.timeline.<p>.link`, and since 2026-12-22
+  `kyubi.panel.thread.<p>.link` and `kyubi.panel.event.<p>.link`, D382)
+  says what the site learns, and for a `proxy` account that the browser
+  does not use the proxy, then shows the full link as text with no role
+  or label. `enter` (`link::Confirm`) opens it in the browser, `ctrl-c`
+  or `c` (`link::Copy`) copies it instead, and `escape` (`link::Cancel`)
+  drops the question, in
+  `(Timeline || ThreadPanel || EventPanel) && link_asking && !Input`.
+  Where the core answers "copy only" (a `tor` or `tor-external` account,
+  `network.require_tor`, a `magnet` link, or a policy not known), the
+  dialog offers "Copy link" alone and `enter` copies; a refused link
+  opens nothing and the status line says so. The browser is reached only
+  through `kyubi_ui::workspace::link_opener::open_in_browser`, which
+  asks the core again with the policy as it stands when the user
+  confirms. One question waits a panel: while it, a pooled row's
+  confirmation or a send's confirmation waits, another link is refused
+  with "Refused: a question waits for an answer in this panel".
+  Snapshots show the question as the timeline's `link` (`open` or
+  `copy`, whether it warns of the proxy, and its text), never the link
+  itself (automation protocol 18; on thread and event models since
+  protocol 41). A Matrix link to a room the account has not joined, or
   to a user it has no direct room with, asks the same way (`join` or
   `chat` in the snapshot, the core's `AskJoin` and `AskChat`):
   `link::Confirm` joins over the link's routing servers or starts the
@@ -4268,9 +4284,10 @@ handling, and stable accessibility IDs.
   holds shows only once it is opened. A click on the summary, or `g d`
   (`timeline::ToggleDetails`) on the selected message, opens or closes
   it; the panel keeps which blocks are open, and the snapshot's row says
-  `rich.details`. Thread panels and the event panel draw every block
-  open. Matrix does not list the `open` attribute, so every block starts
-  closed ([D139](architecture.md#decision-records)).
+  `rich.details`. Since 2026-12-22 a thread panel and an event panel do
+  the same, each with its own open blocks (D382); before, they drew
+  every block open. Matrix does not list the `open` attribute, so every
+  block starts closed ([D139](architecture.md#decision-records)).
 
 - **Spoilers.** A spoiler's text is drawn masked, in the colour of its
   own background. *Built (2026-12-13):* `g h`
@@ -4279,9 +4296,11 @@ handling, and stable accessibility IDs.
   masked text reveals that message's; a link inside a masked spoiler
   takes no click until it is revealed. The panel keeps which rows are
   revealed, and the snapshot's row says `rich.spoilers` (`masked` or
-  `revealed`). The spoiler's reason is not shown yet. Since 2026-12-14
-  (M6 task 19D) `g h` also reveals the spoilers of a row the generic
-  fallback draws from a formatted `m.text`
+  `revealed`). Since 2026-12-22 a thread panel and an event panel do the
+  same, each with its own revealed rows, and forget them when the thread
+  or the event is loaded again (D382). The spoiler's reason is not shown
+  yet. Since 2026-12-14 (M6 task 19D) `g h` also reveals the spoilers of
+  a row the generic fallback draws from a formatted `m.text`
   ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 
   A message's plain `body` holds a spoiler's text in the clear, so a
@@ -4292,8 +4311,7 @@ handling, and stable accessibility IDs.
   sanitizer kept nothing of it, the row shows "Message with a spoiler";
   once read, its label and snapshot text are the parsed text with each
   spoiler read as "(spoiler)". The pinned list draws no rich text, so it
-  shows "Message with a spoiler" for such a message, and so do the
-  labels and snapshot text of the event panel and a thread panel, and a
+  shows "Message with a spoiler" for such a message, and so does a
   desktop notification at a content level that would show the text. The
   quote `>` puts in the composer takes the parsed text with each spoiler
   as "(spoiler)", even one the panel revealed, since a quote is sent, or
@@ -4318,9 +4336,9 @@ handling, and stable accessibility IDs.
   syntax collection, coloured from the theme's tokens (keywords accent,
   strings success, constants warning, comments muted italic, names link
   colour); an unknown language, or a block over 32 KiB, stays plain.
-  Thread panels and the event panel draw a message's rich text too, read
-  only: links are drawn but take no click there and spoilers stay
-  masked.
+  Thread panels and the event panel draw a message's rich text too, and
+  since 2026-12-22 its links, spoilers and `details` act there as in a
+  timeline panel (D382).
 
 - **Fallback.** Without `formatted_body`, or when sanitizing leaves
   nothing, `body` is shown as plain text with URLs detected. Received
@@ -5187,7 +5205,25 @@ above, with the gaps listed below. The roles in use:
 
 The selected entry, row or setting is the focused panel's active
 descendant (`aria_active_descendant`), because `j` and `k` move the
-selection while focus stays on the panel. The checks are in
+selection while focus stays on the panel. Every list whose selection
+keys move takes it from `a11y::Pressable::keys_on` (2026-12-22, B341):
+the navigator, a timeline, a thread and the event panel, the thread
+list, the members, the log's records and fields, the accounts, the
+verification flows, the space browser and its leave question, the
+settings, and an open context menu. At most one element of a frame may
+claim it, and GPUI heeds the claim only inside the element that has the
+focus, so three kinds of list are spoken by a live region instead
+(`live_region::selection`: "name, 3 of 40", assertive, not drawn): those
+steered from a text field, which stand beside it (the command palette
+`kyubi.palette.selection`, the room picker
+`kyubi.room_picker.selection`, a new tab
+`kyubi.panel.new_tab.selection`, and the navigator while its filter has
+the keys, `kyubi.panel.navigator.selection`); a setting's open list of
+values, which is drawn over everything and is no part of the panel in
+the tree (`kyubi.panel.settings.choice`); and the pinned events, which
+`]` and `[` go through while the focus stays on the messages
+(`kyubi.panel.timeline.pinned.selection`). A new list with a selection
+takes one of the two. The checks are in
 [testing-and-automation.md](testing-and-automation.md#the-os-accessibility-channel).
 
 *Built (2026-12-13, M6 task 11B):* a timeline row's label reads "sender,
@@ -5196,12 +5232,13 @@ machine's zone as `YYYY-MM-DD HH:MM`, left out when it is outside what a
 calendar holds (the sender's server sets it). Reading the OS zone is
 display only, at the one site `clippy.toml` sanctions
 (`kyubi_ui::workspace::labels::row_head`). A room entry's label reads
-"name, 3 unread, 1 mentions, as account", or "name, nothing unread, as
-account", the core's `room_badge` (TH-6, TH-7) over the room list's own
-counts without threads, as the owner ruled on 2026-12-06. The snapshot
-(protocol 21) gives each row its `time` in milliseconds and each room
-entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows the
-entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
+"name, 3 unread, 1 mention, as account" (a count of none is left out:
+"name, unread, as account", since 2026-12-22), or "name, nothing unread,
+as account", the core's `room_badge` (TH-6, TH-7) over the room list's
+own counts without threads, as the owner ruled on 2026-12-06. The
+snapshot (protocol 21) gives each row its `time` in milliseconds and
+each room entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows
+the entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
 entry's `depth`, `space` and `open`, the navigator's `filter`, and a
 timeline's `members`, the model of its member sidebar while it is shown.
 The wording is pinned by unit tests and the data by view tests; no tier
@@ -5211,38 +5248,38 @@ Not built yet (TODO.md, Accessibility):
 
 - the `Splitter` dividers, whose Increment and Decrement need a named
   resize action for one divider;
-- the time in a module row's label, such as a poll's, whose label the
-  module builds;
-- reading the row and room-entry labels from the OS tree (the GUI tier);
 - masked inputs other than the recovery-key field: the verification
   panel's (2026-12-07) is masked and sets `with_value_exposed(false)`,
   and the contract test checks that a field labelled "Recovery key"
   publishes no value and writes no text runs; since 2026-12-13 the GUI
   tier opens it in a live window with text typed into it (not yet run).
   Login still takes its password as action arguments;
-- the live-region announcer's send-failure and Tor-loss events: the
-  element and its message announcements are built (2026-12-05), those
-  two events are not fed to it yet;
+- a source for the announcer's Tor-loss event: the window tells the
+  announcer of a loss (2026-12-22), and nothing reports a bridge down at
+  run time yet, because the app does not start the `kyubi-tor` helper;
 - a run of the GUI tier's contract checks with each view open that has
   selectable elements (built 2026-12-13): the thread panel, the thread
   list, the space browser and its leave question, the members view and
   the pinned-events list and the event panel `g p` opens from it.
 
-**Live regions.** Core GPUI has no live-region API, and `LiveRegion` is
-not in the pinned gpui-component: it exists only on gpui-kit's `main`
-branch, not in `gpui-component` 0.11.0 or `gpui-base` 0.11.0
-([Q66](open-questions.md#waiting-on-upstream)). There it writes
-AccessKit's `live` property from `write_a11y_info`. **Proposed:** until
-a pinned gpui-component release ships it, `kyubi-ui` carries its own
-element on the same two hooks, which `gpui-pre` 0.3.14 has: role
-`Status`, `live` polite or assertive, text written to both label and
-value. Vendoring gpui-kit's Apache-2.0 file with its notice and a
-recorded origin is equally acceptable under D21. Announcement policy:
+**Live regions.** GPUI has no live-region API (0.3.0;
+[Q66](open-questions.md#waiting-on-upstream)), so `kyubi-ui` carries its
+own element, `live_region::LiveRegion`, on GPUI's two hooks `a11y_role`
+and `write_a11y_info`: role `Status`, `live` polite or assertive, the
+text as both label and value. The platforms' adapters speak a live
+region only when its text changes, so an announcement in the same words
+as the one before it ends in a no-break space, turn about: "Message not
+sent" twice in a row was spoken once (B340, 2026-12-22). Announcement
+policy:
 
 - New messages are announced politely only for the focused panel's room,
   coalesced ("3 new messages from Alice"), at most once every 2 seconds.
 - Send failures and Tor connection loss for the focused panel's account
-  are assertive.
+  are assertive. A message is heard when it fails to send and not again
+  while it stays failed ([Q317](open-questions.md#for-the-user), AN-10),
+  a lost Tor connection once an outage
+  ([Q315](open-questions.md#for-the-user), AN-11); both are built on a
+  reading of an open question (2026-12-22).
 - Typing notices are not announced by default.
 
 Which events are announced, how they are coalesced and rate-limited, and
@@ -5323,22 +5360,16 @@ the test boundary in
   ([Q8](open-questions.md#settled-by-a-test-or-prototype)); a test that
   the snapshot of component bindings survives a reload
   ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
-- **Accessibility.** The in-process accessibility contract test renders
-  each view and asserts, through `gpui-base` 0.11.0's
-  `test_support::snapshots(window)`, that every element reported with a
-  role has a label and an element path unique in the frame
-  ([testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests)).
-  It has two limits (`src/test_support.rs`, read 2026-11-29).
-  `ElementSnapshot` records role, path, states, value, bounds, label,
-  description and placeholder but no `accessibility_id`, so the
+- **Accessibility.** The accessibility contract is held in process
+  (2026-12-22, `kyubi-ui`'s `workspace/contract_tests.rs`;
+  [testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests)):
+  every view test's window has a screen reader connected, and every
+  frame it draws is judged by the tree GPUI made for the reader. The
+  dump of that tree holds no `accessibility_id`, so the
   `accessibility_id` scheme ([Accessibility](#accessibility)) is checked
-  only out of process. And `snapshots` lists only elements that called
-  `.test_support()`, so `kyubi-ui`'s helpers for role-bearing elements
-  always call it. Whether `test_support` fits kyubi's assertions under
-  `gpui-pre` is [Q75](open-questions.md#settled-by-a-test-or-prototype).
-  The out-of-process smoke test over the live OS tree is the second half
-  of the CI gate and catches what the helpers miss. Screen-reader
-  behaviour is tested outside the gate
+  only out of process. The out-of-process smoke test over the live OS
+  tree is the second half of the CI gate and catches what the helpers
+  miss. Screen-reader behaviour is tested outside the gate
   ([Q11](open-questions.md#settled-by-a-test-or-prototype)): NVDA in a
   local session, Orca in the `orca-linux` workflow (2026-12-14).
   *Built differently, 2026-12-03 (M6):* the contract test runs on the
@@ -5396,8 +5427,6 @@ Questions this document depends on, all held in
   detection.
 - [Q66](open-questions.md#waiting-on-upstream): `LiveRegion` in a pinned
   gpui-component.
-- [Q75](open-questions.md#settled-by-a-test-or-prototype): whether
-  gpui-base's `test_support` suits the accessibility contract test.
 - [Q108](open-questions.md#settled-by-a-test-or-prototype): one draft
   shared between two composers without losing IME state.
 - [Q109](open-questions.md#settled-by-a-test-or-prototype): whether an

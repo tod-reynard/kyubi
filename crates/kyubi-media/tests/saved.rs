@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Tests of `kyubi_core::attachment::saved_name` (component 17 of
-//! verification.md, AT-18, AT-19 and AT-33 to AT-39), kept here because the
+//! verification.md, AT-18, AT-19 and AT-33 to AT-41), kept here because the
 //! verified core holds no tests
 //! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell)).
 //! The rule the answers are compared with is written apart from the core's,
@@ -258,7 +258,7 @@ fn at38_a_long_name_keeps_its_extension() {
     }
 }
 
-/// D300's cases, one each.
+/// The cases of D300 and D302, one each.
 #[test]
 fn at36_the_designs_cases() {
     let of = |stem, mime| move |offered: &str| saved_name(Sniffed { stem, mime }, offered);
@@ -287,6 +287,17 @@ fn at36_the_designs_cases() {
         (unknown(""), "file.bin"),
         // AT-39: what Windows refuses in a name.
         (text("a<b>c\"d|e?f*g.txt"), "a_b_c_d_e_f_g.txt"),
+        // AT-40: Windows' save dialog drops spaces from a name's start, so
+        // that these would be saved as `.yarnrc.yml` and `NUL.txt`.
+        (text(" .yarnrc.yml"), ".yarnrc.yml.txt"),
+        (text("   notes.md"), "notes.md"),
+        (text("\u{202e} .yarnrc.yml"), ".yarnrc.yml.txt"),
+        (text(" NUL.txt"), "_NUL.txt"),
+        (text("a .txt"), "a .txt"),
+        (unknown("   "), "file.bin"),
+        // AT-41: and puts in the values of environment variables.
+        (text("%APPDATA%.txt"), "_APPDATA_.txt"),
+        (text("100%.md"), "100_.md"),
     ] {
         assert_eq!(saved, expected);
     }

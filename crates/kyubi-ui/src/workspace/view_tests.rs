@@ -217,6 +217,7 @@ pub(super) fn workspace_in(
         }
     });
     cx.run_until_parked();
+    super::contract_tests::hold(&workspace, cx);
     (workspace, cx)
 }
 
@@ -1862,6 +1863,10 @@ mod identity;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// Links, spoilers and `details` in thread and event panels
+/// (`view_tests/panel_links.rs`).
+mod panel_links;
+
 /// What the status line says of a copy that was made, refused or never
 /// answered for (`view_tests/copies.rs`).
 mod action_answers;
@@ -1939,6 +1944,10 @@ mod row_notes;
 /// The people who have read up to a row, under its time (D185), and those
 /// who type, above the composer (D186) (`view_tests/readers.rs`).
 mod readers;
+
+/// What the announcer says of a failed send and of a lost Tor connection
+/// (`view_tests/announcements.rs`).
+mod announcements;
 
 /// The rows on screen as the timeline's list drew them, and when the
 /// panels step the paging watch (`view_tests/paging.rs`).

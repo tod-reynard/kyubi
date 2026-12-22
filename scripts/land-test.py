@@ -76,6 +76,8 @@ class Sandbox:
         self.clock = 1_700_000_000
         self.on_wait = lambda: None
         self.other_runs: list[dict] = []
+        # The runs a script ended by force.
+        self.ended: list[str] = []
         subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(self.origin)], check=True)
         subprocess.run(["git", "init", "-q", "-b", "master", str(self.clone)], check=True)
         for key, value in (("user.name", "test"), ("user.email", "test@example.invalid"),
@@ -121,6 +123,9 @@ class Sandbox:
         return "failure" if self.bad(self.git("ls-tree", "--name-only", sha).split()) else self.conclusion
 
     def gh(self, _env: object, *args: str) -> object:
+        if args[0] == "api":
+            self.ended.append(args[1])
+            return {}
         if args[:2] == ("run", "view"):
             conclusion = self.judged(self.checked[-1])
             return {"jobs": [{"databaseId": 2, "name": "gate", "conclusion": conclusion, "status": "completed"},
@@ -247,6 +252,7 @@ def test_lock() -> None:
         box.holder_gone = True
         status, report = box.land()
         expect("a dead thread's lock is taken over", (status, "is gone" in report), (0, True))
+        expect("whose run is over, so nothing is ended", box.ended, [])
     with sandbox() as box:
         holder = box.locked()
         head = box.commit("mine", b="b\n")
@@ -260,6 +266,8 @@ def test_lock() -> None:
         status, report = box.land()
         expect("a lock is taken at the first failure, while the run goes on", (
             status, f"CI failed on {holder[:9]}" in report, box.git("rev-parse", "HEAD")), (0, True, head))
+        expect("and that run is ended, which the next one waits for", box.ended,
+               ["repos/{owner}/{repo}/actions/runs/1/force-cancel"])
 
 
 def test_free() -> None:
@@ -628,7 +636,7 @@ def test_records() -> None:
 
 def test_additions() -> None:
     """Additions both sides made to a list, a table, a sentence or code, and
-    what stays a conflict (D223)."""
+    what stays a conflict (D223, D225)."""
     real, merge_records.tidy = merge_records.tidy, lambda data, _kind: data
 
     def merged(path: str, base: str, ours: str, theirs: str) -> str:
@@ -658,6 +666,15 @@ def test_additions() -> None:
         expect("a row whose words one side took out is a conflict",
                merged(record, table + end, table.replace("One", "Uno") + end, table.replace("One", "One, a") + end),
                "unsettled")
+        two = table + "| 2 | Two |\n" + end
+        expect("neighbouring rows of which each side changed one are as each has them",
+               merged(record, two, two.replace("One", "Uno"), two.replace("Two", "Zwei")),
+               two.replace("One", "Uno").replace("Two", "Zwei"))
+        expect("a row both sides changed is a conflict, also beside such a row",
+               merged(record, two, two.replace("One", "Uno").replace("Two", "Dos"), two.replace("Two", "Zwei")),
+               "unsettled")
+        expect("so is one whose first cell a side changed",
+               merged(record, two, two.replace("| 1 | One", "| 3 | Uno"), two.replace("Two", "Zwei")), "unsettled")
 
         def sentence(items: str) -> str:
             return f"{top}The list: {items}. More follows.\n{end}"
@@ -694,6 +711,34 @@ def test_additions() -> None:
                note.replace("a.", "a. For b: c. For d: e."))
     finally:
         merge_records.tidy = real
+
+
+def test_removals() -> None:
+    """Neighbouring entries of which each side took out others (D224)."""
+
+    def merged(base: str, ours: str, theirs: str) -> str:
+        """The same from both sides."""
+        found = set()
+        for sides in ((ours, base, theirs), (theirs, base, ours)):
+            try:
+                found.add(merge_records.merge("TODO.md", *(f"# Title\n\n{side}## Done\n".encode() for side in sides))
+                          .decode().removeprefix("# Title\n\n").removesuffix("## Done\n"))
+            except merge_records.Unsettled:
+                found.add("unsettled")
+        return " or ".join(sorted(found))
+
+    one, two, three = (f"- [ ] Item {n}. Its text,\n      over two lines.\n\n" for n in ("one", "two", "three"))
+    expect("two open items that two features finished both go", merged(one + two, two, one), "")
+    expect("and the one that neither finished stays", merged(one + two + three, two + three, one + three), three)
+    expect("also between the two", merged(one + three + two, three + two, one + three), three)
+    expect("an item one side changed and the other took out is a conflict",
+           merged(one + two, one.replace("two lines", "some lines") + two, two), "unsettled")
+    expect("so is one whose first line changed below one taken out",
+           merged(one + two, one + two.replace("Item two", "Item 2"), two), "unsettled")
+    expect("and one that both took out, each with a neighbour",
+           merged(one + two + three, three, one), "unsettled")
+    expect("and one put in where the other side took one out",
+           merged(one + two, one + three + two, two), "unsettled")
 
 
 def test_install() -> None:
@@ -914,7 +959,7 @@ def test_local_master() -> None:
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
 TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_batch_of_others, test_leases, test_last_day,
-                                   test_additions, test_install, test_urls)] + [(test, False) for test in BOTH]
+                                   test_additions, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:

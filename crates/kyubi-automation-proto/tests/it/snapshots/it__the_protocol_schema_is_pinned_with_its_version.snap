@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 41,
+  "protocol_version": 42,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1342,6 +1342,18 @@ expression: schema
                   }
                 ],
                 "default": null
+              },
+              "link": {
+                "description": "The question a link asks before it opens, while it waits.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LinkAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -1506,6 +1518,18 @@ expression: schema
                 "type": [
                   "string",
                   "null"
+                ],
+                "default": null
+              },
+              "link": {
+                "description": "The question a link asks before it opens, while it waits.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LinkAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ],
                 "default": null
               }
@@ -2284,7 +2308,7 @@ expression: schema
             "default": null
           },
           "rich": {
-            "description": "What a timeline panel draws of its HTML body; none in the other\npanels.",
+            "description": "What its panel draws of its HTML body, in a timeline, thread or\nevent panel.",
             "anyOf": [
               {
                 "$ref": "#/$defs/RichSnapshot"
@@ -3140,6 +3164,13 @@ expression: schema
           "picking": {
             "description": "Whether the room picker is open for it.",
             "type": "boolean"
+          },
+          "home": {
+            "description": "Whether the box that makes the space the home space of the room to\nadd is ticked; none while it is not shown.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [

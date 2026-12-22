@@ -417,7 +417,7 @@ impl Workspace {
             Subject::Room { entry, under } => {
                 self.focus_navigator(window, cx);
                 if self.status.is_none() {
-                    self.select_entry(*entry, *under, cx);
+                    let _listed = self.select_entry(*entry, *under, cx);
                 }
             }
             Subject::Space { account, tab } => {
@@ -605,7 +605,7 @@ impl Workspace {
             items.on_chosen("leave", "Leave space", membership::Leave);
             return true;
         }
-        items.on_chosen("open", "Open", navigator::Open);
+        items.on_chosen("open", "Open", navigator::Write);
         items.on_chosen("open_tab", "Open in new tab", navigator::OpenTab);
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
@@ -928,7 +928,7 @@ impl ContextMenu {
             .id(SharedString::from(format!("menu-item-{}", item.id)))
             .role(Role::MenuItem)
             .aria_label(item.label)
-            .aria_selected(selected)
+            .keys_on(selected)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(self.items.len())
             .when_some(

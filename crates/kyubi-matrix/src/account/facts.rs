@@ -23,6 +23,7 @@
 
 use matrix_sdk::Client;
 use matrix_sdk::ruma::api::client::discovery::get_capabilities;
+use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::events::{MessageLikeEventType, StateEventType};
 
 use kyubi_core::egress::NetworkPolicy;
@@ -218,10 +219,18 @@ pub async fn server_facts(
 /// holds locally: the room's info and its power levels in the state store.
 /// Nothing is fetched, so watching a room sends nothing.
 pub async fn room_facts(room: &matrix_sdk::Room, send: &[SendType]) -> RoomFactsData {
+    room_facts_under(room, send, &room.power_levels_or_default().await)
+}
+
+/// As [`room_facts`], with the room's power levels as the caller read them.
+pub fn room_facts_under(
+    room: &matrix_sdk::Room,
+    send: &[SendType],
+    power_levels: &RoomPowerLevels,
+) -> RoomFactsData {
     let info = room.clone_info();
     let rules = info.room_version_rules_or_default();
     let own = room.own_user_id();
-    let power_levels = room.power_levels_or_default().await;
     let levels = send
         .iter()
         .map(|s| {
