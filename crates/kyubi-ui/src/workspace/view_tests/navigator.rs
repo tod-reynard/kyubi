@@ -78,6 +78,15 @@ pub(super) fn hearing() -> (Arc<dyn AccountHandle>, Heard) {
 }
 
 /// Takes what was heard so far.
+/// An avatar as an actor sends it: a PNG kyubi wrote, here of one pixel.
+fn avatar_png() -> AvatarImage {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(image::RgbaImage::new(1, 1))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("a PNG of one pixel encodes");
+    AvatarImage(Arc::from(png.into_inner()))
+}
+
 fn take(heard: &Heard) -> Vec<Said> {
     heard
         .lock()
@@ -761,6 +770,11 @@ fn an_avatar_is_asked_for_once_through_its_own_account(cx: &mut TestAppContext) 
     assert_eq!(asked(&heard), [want], "it had not come");
     workspace.update(cx, |ws, _| {
         ws.avatar_loaded(0, avatar, &AvatarImage(Arc::from([0_u8; 4])));
+        assert!(
+            !ws.avatars.holds(0, avatar),
+            "bytes that are no PNG are dropped"
+        );
+        ws.avatar_loaded(0, avatar, &avatar_png());
         ws.avatars.ask_again(None);
         assert!(ws.avatars.holds(0, avatar));
         assert!(!ws.avatars.holds(1, avatar), "the other account has none");
@@ -775,7 +789,7 @@ fn an_avatar_is_asked_for_once_through_its_own_account(cx: &mut TestAppContext) 
             model.removed = true;
         }
         // One its actor had sent before it stopped.
-        ws.avatar_loaded(0, avatar, &AvatarImage(Arc::from([0_u8; 4])));
+        ws.avatar_loaded(0, avatar, &avatar_png());
         assert!(!ws.avatars.holds(0, avatar), "the account is removed");
     });
     redraw(cx);

@@ -6,14 +6,19 @@
 //! one [`crate::decode`] names for the sniffed type, under kyubi's limits,
 //! and the interface's own decoder reads only kyubi's PNG.
 
+use image::DynamicImage;
+use image::imageops::FilterType;
+
 use crate::MediaError;
 use crate::decode::{Bounds, EncodeTarget, ImageFormat, OutputFormat, encode, prepare_within};
+use crate::sized::{Fit, resample};
 use crate::sniff::sniff;
 
 /// What decoding an avatar may take: far less than an attachment, since the
 /// homeserver was asked for a thumbnail. One that sends the original
-/// instead still has its usual sizes decoded.
-const BOUNDS: Bounds = Bounds {
+/// instead still has its usual sizes decoded. A module's thumbnail is
+/// decoded under the same ([`crate::sized::picture`]).
+pub(crate) const BOUNDS: Bounds = Bounds {
     side: 4096,
     alloc: 64 * 1024 * 1024,
 };
@@ -29,10 +34,13 @@ const BOUNDS: Bounds = Bounds {
 /// [`encode`] report.
 pub fn avatar_png(bytes: &[u8], side: u32) -> Result<Vec<u8>, MediaError> {
     let format = ImageFormat::of(sniff(bytes).mime).ok_or(MediaError::Decode)?;
-    let image = prepare_within(format, bytes, BOUNDS)?;
+    let image = prepare_within(format, bytes, BOUNDS)?.into_rgba8();
     let (width, height) = fit(image.width(), image.height(), side);
+    // Shrunk here in premultiplied alpha, so a transparent edge keeps its
+    // colour (B92); `encode` then writes it at its size.
+    let sized = resample(&image, width, height, FilterType::Lanczos3, Fit::Exact);
     encode(
-        &image,
+        &DynamicImage::ImageRgba8(sized),
         EncodeTarget {
             width,
             height,
@@ -43,7 +51,7 @@ pub fn avatar_png(bytes: &[u8], side: u32) -> Result<Vec<u8>, MediaError> {
 
 /// `width` and `height` scaled down so the shorter is at most `side`; the
 /// longer at most eight times that, so a sliver of an image stays small.
-fn fit(width: u32, height: u32, side: u32) -> (u32, u32) {
+pub(crate) fn fit(width: u32, height: u32, side: u32) -> (u32, u32) {
     let short = width.min(height).max(1);
     let side = side.max(1);
     if short <= side && width.max(height) <= side.saturating_mul(8) {

@@ -12,20 +12,21 @@
 //! (`kyubi.panel.<view>.<p>.row.<k>.<id>`; D25). A button dispatches its
 //! action by name, as the palette does, so every click is also a named
 //! action. A thumbnail is drawn from bytes the module holds and never
-//! fetched (architecture, One network constructor).
+//! fetched (architecture, One network constructor), decoded by
+//! `kyubi-media` and resized to the device pixels it covers (D143).
 
 use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ElementId, Image, ImageFormat, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    img, px,
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 
 use crate::a11y::Pressable as _;
 use crate::assets::MONO;
+use crate::picture::{self, Shown};
 use crate::theme::{RADIUS_CONTROL, Tokens, scaled};
 
 /// The kit for one row: what its elements are named under.
@@ -79,22 +80,6 @@ impl std::fmt::Debug for RowKit {
             .field("panel", &self.panel)
             .field("row", &self.row)
             .finish_non_exhaustive()
-    }
-}
-
-/// The format of encoded image bytes, by their signature. Only raster
-/// formats are drawn: an SVG can name other resources.
-pub fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
-    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        Some(ImageFormat::Png)
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some(ImageFormat::Jpeg)
-    } else if bytes.starts_with(b"GIF8") {
-        Some(ImageFormat::Gif)
-    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        Some(ImageFormat::Webp)
-    } else {
-        None
     }
 }
 
@@ -160,13 +145,13 @@ impl WidgetKit for RowKit {
     }
 
     fn media_thumbnail(&self, bytes: Arc<[u8]>, label: SharedString) -> AnyElement {
-        let body = match image_format(&bytes) {
-            Some(format) => img(Arc::new(Image::from_bytes(format, bytes.to_vec())))
-                .max_w(px(240.))
-                .max_h(px(240.))
-                .into_any_element(),
-            // Bytes of another format are not decoded: the label stands in.
-            None => div()
+        // Decoded by kyubi's own decoders off the main thread, and drawn at
+        // one pixel per device pixel (D143).
+        let body = match picture::thumbnail(&bytes) {
+            Shown::Ready(picture, (width, height)) => picture.w(width).h(height).into_any_element(),
+            Shown::Waiting(asking) => asking.into_any_element(),
+            // Bytes kyubi does not decode: the label stands in.
+            Shown::Refused => div()
                 .text_color(self.tokens.text_muted)
                 .child(label.clone())
                 .into_any_element(),
