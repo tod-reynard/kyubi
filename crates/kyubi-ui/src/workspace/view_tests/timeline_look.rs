@@ -647,6 +647,7 @@ fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext
             shield,
             html: None,
             caption_html: None,
+            image: None,
             utd: None,
         }))
     };

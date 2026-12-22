@@ -286,7 +286,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 if let Some(rich) = &row.rich {
                     article = article
                         .flag("shortened", rich.shortened)
-                        .attr_opt("spoilers", rich.spoilers.clone());
+                        .attr_opt("spoilers", rich.spoilers.clone())
+                        .attr_opt("image", rich.image.clone());
                 }
                 if let Some(pool) = &row.pool {
                     article = article
