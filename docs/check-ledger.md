@@ -3509,3 +3509,20 @@ Backfilled on 2026-12-19 (issue 2).
   [TODO.md](../TODO.md) item on this test's timeout names this failure
   too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `land-test` on a fast machine, wrong check
+
+- **Check**: `just land-test` in the `verify` job 157862223571, on
+  Linux, of the first landing that several features shared.
+- **Change under test**: the shared landings themselves (D220).
+- **What failed**: "landing it again has nothing to land" and "a lock
+  whose commit is on master is taken at once": the second of two
+  landings did nothing.
+- **Cause**: the test's. A landing is known by its author, message and
+  the second it was asked for, and the machine asked for two with one
+  message within a second, so the second counted as landed.
+- **Bug**: none; nobody lands two features under one message in the same
+  second.
+- **Follow-up**: the test gives each landing a second of its own. With
+  one second for all, it fails as it did on CI.
+- **Model**: `claude-opus-5-6`, in Claude Code.

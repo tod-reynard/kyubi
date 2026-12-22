@@ -134,6 +134,18 @@ class Sandbox:
         return [{"databaseId": 1, "workflowName": "ci", "status": "completed", "updatedAt": stamp,
                  "conclusion": self.judged(sha), "event": "push"}, *self.other_runs]
 
+    @contextlib.contextmanager
+    def second(self):
+        """A second of its own for what is asked for in it. Requests land in
+        the order of their seconds, and the second tells two landings with one
+        message apart, which a fast machine would make in the same one."""
+        self.clock += 1
+        os.environ["GIT_COMMITTER_DATE"] = os.environ["GIT_AUTHOR_DATE"] = f"@{self.clock} +0000"
+        try:
+            yield
+        finally:
+            del os.environ["GIT_COMMITTER_DATE"], os.environ["GIT_AUTHOR_DATE"]
+
     def ask(self, name: str, message: str = "", **files: str) -> str:
         """A feature of another thread that waits: its request on origin."""
         self.git("checkout", "-q", "-b", f"t3/{name}", "master")
@@ -141,13 +153,9 @@ class Sandbox:
         file = self.tmp / f"message-{name}"
         file.write_text(message or f"Land {name}\n", encoding="utf-8")
         land.ROOT = self.clone
-        # Requests land in the order of their seconds, so each has its own.
-        self.clock += 1
-        os.environ["GIT_COMMITTER_DATE"] = f"@{self.clock} +0000"
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), self.second():
             asked = land_together.request(argparse.Namespace(message=str(file), first=None), f"t3/{name}",
                                  self.git("rev-parse", "HEAD"))
-        del os.environ["GIT_COMMITTER_DATE"]
         self.git("checkout", "-q", "t3/work")
         return asked.sha
 
@@ -165,7 +173,7 @@ class Sandbox:
         args = argparse.Namespace(message=str(self.tmp / "message"),
                                   first=[first, str(self.tmp / "spec")] if first else None)
         text = io.StringIO()
-        with contextlib.redirect_stdout(text):
+        with contextlib.redirect_stdout(text), self.second():
             try:
                 return (land_together if together else land).land_feature(args), text.getvalue()
             except land.Stop as stop:
