@@ -6,15 +6,15 @@
 //! D310, D311). [`super::adding`] and [`super::login_password`] put them in
 //! order; nothing here decides what follows a step.
 //!
-//! - [`onboard`] builds the onboarding client.
-//! - [`password`] and [`token`] send one login request, once: matrix-sdk's
-//!   own `LoginBuilder` sends up to three and reports only the last answer,
-//!   so a refusal would not say that no device was made (AA-3).
-//! - [`browser_page`] prepares a login through the browser, by the server's
+//! - `onboard` builds the onboarding client.
+//! - `password` and `BrowserLogin::finish` send one login request, once:
+//!   matrix-sdk's own `LoginBuilder` sends up to three and reports only the
+//!   last answer, so a refusal would not say that no device was made (AA-3).
+//! - `browser_page` prepares a login through the browser, by the server's
 //!   single sign-on (`m.login.sso`) or its OAuth 2.0 authorization server,
-//!   and [`BrowserLogin::finish`] sends the one request that follows the
+//!   and `BrowserLogin::finish` sends the one request that follows the
 //!   browser's answer.
-//! - [`publish`] gives the account its cross-signing identity.
+//! - `publish` gives the account its cross-signing identity.
 //!
 //! What a login page's address, a login token, an authorization code or a
 //! typed user ID holds never reaches a log line or an error's text.

@@ -3625,3 +3625,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: hex in `dcc30b09`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, an inventory row that named a module, slip
+
+- **Check**: `inventory::inventory_rows_name_code_that_exists`, in
+  `kyubi-e2e`, run in a cloud container before the landing.
+- **Change under test**: the egress inventory's code paths for logins
+  through the browser (D311).
+- **What failed**: row 2 named the module `account::login`, and row 5 a
+  module path without its parent.
+- **Cause**: the rows must name functions, by their whole path.
+- **Bug**: none.
+- **Follow-up**: the rows name the functions.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, view tests after the login form's rebuild, slip
+
+- **Check**: `kyubi-ui`'s tests of the login form, of the palette's list
+  of actions left out, and of the keymap's drift, in a cloud container.
+- **Change under test**: the form that asks how an account connects
+  (D310).
+- **What failed**: one test expected an empty form to be sent, and two
+  lists had no place for `add_account::UseConnection`.
+- **Cause**: the form now refuses an empty one, and the new action takes
+  a name as its argument and is a button's.
+- **Bug**: none.
+- **Follow-up**: the test fills the form in, and the action has its row
+  in both lists.
+- **Model**: `claude-opus-5-6`, in Claude Code.

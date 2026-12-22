@@ -375,19 +375,32 @@ after a long outage the next one starts again from the shortest delay.
 
 ### Adding an account
 
-*Built, 2026-12-17:* the account manager's form
-([ui-and-keyboard.md](ui-and-keyboard.md#views)) adds an account by
-password, over the `direct` policy alone, and says so before anything is
-sent. It asks for the whole user ID, `@name:example.org`, and the SDK
-discovers the homeserver from the server name; an address is typed only
-for a server that its name does not lead to. After the login the
-session's user ID is compared with the one typed, without regard to
-ASCII case. If they differ, kyubi logs the new session out and adds no
-account (`AddFailure::OtherUser`, or `OtherUserSignedIn` when the server
-did not take the logout within 20 seconds,
-[D96](architecture.md#decision-records)). The choice of a policy, OAuth,
-QR login and the warning about a user who is already signed in are not
-built (TODO.md, "The form for a new account").
+*Built, 2026-12-17, and with every policy and the browser since
+2026-12-22 ([D310, D311](architecture.md#decision-records)):* the
+account manager's form ([ui-and-keyboard.md](ui-and-keyboard.md#views))
+adds an account under the policy chosen in it, by password or through
+the browser. For a password it asks for the whole user ID,
+`@name:example.org`, and the SDK discovers the homeserver from the
+server name; an address is typed only for a server that its name does
+not lead to. After the login the session's user ID is compared with the
+one typed, without regard to ASCII case. If they differ, kyubi logs the
+new session out and adds no account (`AddFailure::OtherUser`, or
+`OtherUserSignedIn` when the server did not take the logout within 20
+seconds, [D96](architecture.md#decision-records)). A login through the
+browser needs only the server; a whole user ID typed beside it is
+compared the same way. QR login and a chosen device name are not built
+([TODO.md](../TODO.md), "What the login form still lacks").
+
+**Stopping and undoing** (component 98,
+[verification.md](verification.md#98-adding-an-account)). The user can
+stop an add. Until the login is sent it ends at once; after that the
+server's answer is waited for, since it may be a new device (AA-1). An
+add that stopped or failed signs its device out and removes its registry
+entry, stores, store key and session, unless the account may have
+published its cross-signing identity: then it stays as an account
+(AA-2). The form says whether a device is left on the server, or may be
+(AA-3). The login request is sent once, without matrix-sdk's retries, so
+that a refusal means that no device was made.
 
 **Status: proposed**, constrained by [D6][dr], [D13][dr], [D16][dr] and
 [D23][dr]. The device-name and client-metadata rules below are decided
@@ -449,9 +462,11 @@ before the account exists are the egress decision's onboarding stage
      accepts ([D23][dr]): no `client_name`, never a `logo_uri`, and a
      `policy_uri` or `tos_uri` only if a server requires one. The spec
      and MAS require a `client_uri`, so it stays; it is the residual
-     fingerprint, and its host depends on
-     [Q18](open-questions.md#for-the-user)
-     ([privacy-and-security.md](privacy-and-security.md#oauth-client-metadata)).
+     fingerprint: a page on GitHub Pages that names kyubi. OAuth is
+     therefore taken only where the server offers no single sign-on, and
+     after the user agreed to be marked as a user of kyubi ([D311][dr],
+     AA-11;
+     [privacy-and-security.md](privacy-and-security.md#oauth-client-metadata)).
      The authorization server may derive a device name from the browser
      (MAS does), so the first request of the rebuilt `Client` in step 5
      clears that name where the server allows it ([D23][dr]). Setting an
@@ -481,18 +496,20 @@ before the account exists are the egress decision's onboarding stage
      on 2026-11-18. Support is probed per server with
      `oauth().msc_4388_rendezvous_server_supported()`, and the method is
      a gated feature ([features-and-mscs.md](features-and-mscs.md)).
-   - **Legacy SSO**: `login_sso`, behind matrix-sdk's `sso-login`
-     feature, which starts a local redirect server. It has the same
-     browser caveat as OAuth. Like password login it sends no
+   - **Legacy SSO** (`m.login.sso`), the first choice for a login
+     through the browser, because it registers nothing. The steps are
+     kyubi's own (`account/login.rs`), not the SDK's `login_sso`, which
+     opens the browser itself and hears one request only. It has the
+     same browser caveat as OAuth. Like password login it sends no
      `initial_device_display_name` unless the user chose a name after
      the spec's warning ([D23][dr]).
 4. **Persist.** The serialized session goes to the keyring (or to
    `session.enc`), then the registry entry is written, with the next
    free "Account N" as its label. If the process dies in between, the
    next start finds an orphan store directory with no registry entry and
-   deletes it. *Not built:* the orphan check; and an add that failed
-   leaves its store key and store directories (TODO.md, "Removing an
-   account").
+   deletes it. *Not built:* the orphan check (TODO.md, "Removing an
+   account"). An add that failed removes its store key and store
+   directories itself since 2026-12-22 (AA-2).
 5. **Rebuild on the account's own route.** kyubi drops the onboarding
    `Client` and builds the account's `Client` from the same store
    directories, with the `kyubi-net` client for the account stage: under
@@ -522,7 +539,8 @@ before the account exists are the egress decision's onboarding stage
 
 Two registry entries may hold the same user ID only if the user logs in
 twice on purpose. The add-account view warns when the user ID is already
-present
+present, or may be where an account's user ID cannot be read (AA-6,
+built 2026-12-22)
 ([The same user ID logged in twice](#the-same-user-id-logged-in-twice)).
 
 ### Restoring at startup

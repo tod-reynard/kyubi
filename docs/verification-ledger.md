@@ -43870,3 +43870,44 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: section 98 also says since this entry how an OAuth login's
   refusal is given to `left_behind`. No contract changed for it.
+
+### 2026-12-22, Adding an account, the browser's login, verified
+
+- **Component and properties**:
+  [98. Adding an account](verification.md#98-adding-an-account), AA-11,
+  frozen in
+  [the entry before this](#2026-12-22-adding-an-account-the-browsers-login-not-verified).
+  Nothing in the core changed between the two.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit, `claude-opus-5-6`, as the
+  verus-auditor, a subagent of the session that builds the form in the
+  shell. No proof was written, so there was no verus-prover.
+
+- **Effort**: one Verus run, of `check-verus.yml` on CI (run
+  51142938834): `kyubi-core` 5,584 verified and no error. The body and
+  the lemma went through as they were committed.
+
+- **Audit** (D89): no WRONG, two WEAK and one DOUBT, all on what the
+  design says around the property and none on a clause. D311 was then
+  written to settle them: OAuth is a fallback among the logins through
+  the browser, and the question names the password login; the agreement
+  holds for the server and user as typed; and any later login that
+  registers a client falls under the same rule.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry before this.
+
+- **Human help**: none. **Unsupported features met**: none.
+  **Trusted assumptions added**: none. **Upgrade breakage**: none yet.
+
+- **Spec review**: the owner has not read AA-11's statement, nor the
+  rest of the component's.
+
+- **Left unverified**: what the server offers and what the user was
+  told, which the shell supplies.
