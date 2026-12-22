@@ -5829,3 +5829,87 @@ adds to D133's setting and faces; the rest of D133 and D211 stands.
 Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
+
+### D320. What the send queue kept goes again when the account's sync steps into `Syncing`, or after its own growing delay (proposed)
+
+Chosen on 2026-12-22 for bug B39 ([bug-ledger.md](bug-ledger.md)), where
+a message sent during an outage stayed unsent for the rest of the run.
+On an error it calls recoverable, matrix-sdk 0.20.1 switches the room's
+send queue off, keeps the request and leaves switching it on again to
+the caller (`send_queue/mod.rs`, the sending task's `Err` branch and the
+module docs, read 2026-12-22 in the locked registry source). Requests
+that an earlier run left in the store also wait until someone opens
+their room's queue or calls `SendQueue::set_enabled(true)`. The
+account's actor now makes that one call, which covers both, at times
+`kyubi-core` decides:
+
+- **At each step into `Syncing`**, from any other state: the first of a
+  run, and each return from `Offline` or `Error`. A return from those
+  two only a sync response makes (AS-16, D107), so what an outage held
+  goes as soon as the server has answered. The first step of a run, and
+  a Tor account's after its bridge restarts, follows the sync service's
+  start, before any response (AS-5); there the call costs at most one
+  more failed attempt for each room.
+- **After a delay, for a send that failed while the server can still
+  take one.** A sending request can fail alone, and one in flight when
+  the network went can fail after sync is back; no step into `Syncing`
+  follows either. So a recoverable send error arms a timer, with D107's
+  window for the number of timers armed since a request was last sent:
+  1–2 s, doubling up to 30–60 s. When it ends the queue is switched on
+  if the account is `Syncing` or `Error` then. `Error` counts because
+  the server still accepts the account's token and may take sends while
+  its sync fails. In any other state nothing is sent, and the next step
+  into `Syncing` covers it.
+- **One timer at a time.** One outage makes every room with a waiting
+  message report its own error. An error heard while a timer runs
+  changes neither the timer nor the count, since that timer's end tries
+  every room again. Otherwise six rooms failing together would read as
+  six failures in a row, and a report from a slow room would put the
+  retry off again.
+- **The state is read when the call is made**, for a step as for a
+  timer, so an account paused or signed out in between sends nothing.
+- **An error that is not recoverable arms nothing.** The SDK marks that
+  request as wedged; sending it again is the user's choice.
+- A request that was sent sets the count of failures back to none. Error
+  or update reports the actor missed (a lagged channel) count as one
+  recoverable error, so that nothing kept is forgotten.
+
+Each delay comes from a seed drawn for that account and that delay
+alone, and each account's step into `Syncing` follows its own server's
+response, so accounts that lose one network together do not send again
+together (D11). The call goes through the account's own `Client`: it
+builds nothing and changes no route (D6). A signed-out, paused, stopped,
+locked or unsupported account, and a Tor account that waits for its
+bridge, is neither `Syncing` nor `Error`, so nothing of it is sent
+again. What a server's own `retry_after` should change is open
+([Q621](open-questions.md#for-the-user)).
+
+Reason: the SDK asks its caller to do this, and the sync's state is the
+best sign the account already has that its server answers. Retrying on
+the state alone would leave a message unsent for good when only the send
+failed. Never giving up is D107's choice, for the same reason.
+
+### D321. A notification's body is escaped where the desktop reads it as markup (proposed)
+
+Chosen on 2026-12-22 for audit finding M-1. The Desktop Notifications
+specification lets a notification server read the *body* as markup, with
+links and image references among its tags, and says nothing of markup in
+the *summary*, which kyubi's title goes to
+([specification, Basic Design and Markup](https://specifications.freedesktop.org/notification/latest-single/),
+read 2026-12-22). gpui passes the body on as given. So on Linux another
+person's message or display name could put a link with a label of their
+choice into a system notification. The core now writes the body so that
+it reads as the text it was: `&`, `<` and `>` become `&amp;`, `&lt;` and
+`&gt;`, and nothing else changes. Windows and macOS take plain text and
+get the body as it is, as does the automation snapshot.
+
+The specification has a server that reads markup say so with the
+`body-markup` capability, and a client escape only for such a server
+([KDE bug 389323](https://bugs.kde.org/show_bug.cgi?id=389323), read
+2026-12-22). gpui 0.3 does not tell kyubi the server's capabilities, so
+kyubi always escapes on Linux, and a server without the capability shows
+the entities as they are written.
+
+Reason: "The OS is never handed a URL to fetch"
+([privacy-and-security.md](privacy-and-security.md)). An entity shown as
+written is ugly; a forged link is harmful.

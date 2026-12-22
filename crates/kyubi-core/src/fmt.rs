@@ -3377,6 +3377,39 @@ impl fmt::Debug for crate::sync_restart::RestartPlan {
     }
 }
 
+// Kept sends (SQ-1 to SQ-9): a count, a delay and the kind of a report, which
+// name no room, message or error.
+impl fmt::Debug for crate::send_queue::SendReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sent => f.write_str("Sent"),
+            Self::Failed { recoverable } => f
+                .debug_struct("Failed")
+                .field("recoverable", recoverable)
+                .finish(),
+            Self::Missed => f.write_str("Missed"),
+            Self::Other => f.write_str("Other"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::send_queue::Resends {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Resends")
+            .field("failures", &self.failures())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send_queue::ResendPlan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Keep => f.write_str("Keep"),
+            Self::After { ms } => f.debug_struct("After").field("ms", ms).finish(),
+        }
+    }
+}
+
 // The wider machine's inputs and answers (AS-9 to AS-15).
 debug_variants!(crate::account_state::BridgeReport { Down, Ready });
 debug_variants!(crate::account_state::SignInAgain {

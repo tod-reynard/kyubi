@@ -51,6 +51,8 @@
 //! masked spoiler ([`copied`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]).
+//! For what an account's send queue kept: when it is tried again
+//! ([`send_queue`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -161,6 +163,8 @@ pub mod room_order;
 pub mod room_tree;
 
 pub mod send;
+
+pub mod send_queue;
 
 pub mod settings_search;
 
