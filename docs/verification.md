@@ -168,7 +168,7 @@ attempt, successful or not, is recorded in
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border and the accent beside each surface below 3:1 (no account colour since [D140](architecture.md#decision-records)), by WCAG's ratio over the sanitizer's luminance table; each once, in one order, the 29 pairs of the design's table less those that pass ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
-| 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin or an unpin sends the room's whole list of pinned events with one entry more or one fewer and every other entry where it was, and sends nothing when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events)); specified and proved 2026-12-14; `kyubi-matrix` asks it for a pin since 2026-12-14, and an unpin keeps the shell's own rule until [Q316](open-questions.md#for-the-user) is answered |
+| 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin sends the room's whole list of pinned events with the event added at its end, an unpin sends it without any entry of the event, the other entries keep their order and their repeats, and nothing is sent when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events), [D380](architecture.md#decision-records)); specified and proved 2026-12-14; specified again 2026-12-22 for an unpin that removes every entry (D380), and not proved since; `kyubi-matrix` asks it for a pin since 2026-12-14, and not yet for an unpin |
 | 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16; RT-8 with the tab of direct messages ([D176](architecture.md#decision-records)) verified 2026-12-22 |
 | 42 | User colours | `kyubi-core::theme`, `kyubi-core::identity` | UC-1 to UC-13 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16. Widened by D116 (UC-7 to UC-11): a seed is a hue with levels of relative lightness and chroma, and in a palette grown from its anchors the colour whose point is nearest wins, the hue counting most, while the anchors alone, or a grown palette of one lightness and chroma, give the nearest hue as before; the focused group's frame (UC-12, D117) and an element's colour by its switch (UC-13); specified and verified 2026-12-20 |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
@@ -20943,16 +20943,22 @@ client pins or unpins by sending the whole list again. The design
 every change, adds or removes the event as `Room::pin_event` would, and
 sends the result, so a pin set elsewhere survives", and the SDK's two
 functions "add or remove the event and send the new state event only
-when the list changed". Which list goes out is a decision over the list
-read, the event and what was asked, so it is `kyubi-core`'s (D15):
-`kyubi-core::pins`, specified and frozen on 2026-12-14 for milestone M6
-(ledger entry "Pinned events"), and proved the same day. Since
-2026-12-14 `kyubi-matrix`'s `Pins::change` asks it for a pin
-(`PinEdit::Pin`); an unpin keeps the shell's own rule (`unpinned_list`)
-until [Q316](open-questions.md#for-the-user) is answered
+when the list changed" (both as the design read on 2026-12-14). Since
+2026-12-22 an unpin removes every entry of the event, where the SDK's
+removes the first ([D380](architecture.md#decision-records), answering
+[Q316](open-questions.md#for-the-user)). Which list goes out is a
+decision over the list read, the event and what was asked, so it is
+`kyubi-core`'s (D15): `kyubi-core::pins`, specified and frozen on
+2026-12-14 for milestone M6 (ledger entry "Pinned events"), and proved
+the same day. PN-3 was changed for D380, and the component specified and
+frozen again, on 2026-12-22 (ledger entry "Pinned events (an unpin
+removes every entry)"); the new body and lemmas are not proved yet.
+Since 2026-12-14 `kyubi-matrix`'s `Pins::change` asks it for a pin
+(`PinEdit::Pin`); its call for an unpin is not wired yet, and until it
+is the shell's own rule (`unpinned_list`) removes the first entry alone
 ([TODO.md](../TODO.md), "Pinned events: the rest of the module").
 
-*Sketch (as specified, and proved the same day):*
+*Sketch (as specified; the signature is unchanged since 2026-12-14):*
 
 ```rust
 pub enum PinEdit { Pin, Unpin }
@@ -20981,45 +20987,52 @@ new `pinned`, or `None` when nothing is sent.
   event is added once. Second statements: the contract's literal clause
   for a pin (the length, the last entry, every earlier entry),
   `lemma_pn_cases`, `lemma_pn_the_others_keep_their_order` and
-  `lemma_pn_one_entry_more_or_fewer`.
-- PN-3. An unpin removes the event's first entry. An unpin of an event
-  the list holds answers the list read without the first entry that is
-  the event: the entries before it stay where they were, the entries
-  after it move up by one, and no other entry is dropped, merged or
-  moved past another. Where the list read holds the event twice, the
-  list sent still holds it once, so the event stays pinned and a second
-  unpin removes it; that is what `Room::unpin_event` does (matrix-sdk
-  0.20.0, `room/mod.rs`: the first `position`, removed), which the
-  design names as the rule. Second statements: the contract's literal
-  clause for an unpin (the place of the first entry, the entries before
-  and after it), `lemma_pn_cases` (an event listed twice among its
-  cases), `lemma_pn_the_others_keep_their_order` and
-  `lemma_pn_one_entry_more_or_fewer`.
+  `lemma_pn_one_entry_more_or_none_left`.
+- PN-3. An unpin removes every entry of the event
+  ([D380](architecture.md#decision-records)). An unpin of an event the
+  list holds answers the list read without any entry that is the event,
+  however many there are and wherever they stand: after one unpin the
+  event is not pinned. No other entry is dropped, merged or moved past
+  another, so entries of another event listed twice stay twice, and each
+  entry moves up by the number of the event's entries that stood before
+  it. `Room::unpin_event` (matrix-sdk 0.20.0, and the locked 0.20.1,
+  `room/mod.rs`) removes the first entry alone; for a list that holds
+  the event once the two send the same. Second statements: the
+  contract's literal clause for an unpin (no entry of the event left,
+  the length, the place of every other entry), `lemma_pn_cases` (an
+  event listed twice, three times, side by side and alone among its
+  cases), `lemma_pn_the_others_keep_their_order`,
+  `lemma_pn_one_entry_more_or_none_left`,
+  `lemma_pn_an_edit_made_twice_sends_once` (after an unpin the event is
+  not listed, for every list) and `lemma_pn_every_entry_goes` (a list of
+  `n` entries of the event and nothing else becomes empty).
 - PN-4. Determinism and totality. `pin_edit` has no precondition, never
   panics, and its answer depends only on its three arguments.
 
-The design decides PN-1 to PN-3 by naming `Room::pin_event` and
-`Room::unpin_event`, whose source was read at the pinned version on
-2026-12-14; [TODO.md](../TODO.md)'s item asks the same of a list without
-repeats ("a pin appends the event once and keeps the others' order, an
-unpin removes it and keeps the others' order"). No reading was chosen.
-One consequence is the owner's to look at, and has no Q-number: for a
-list that holds the event twice, which only another client or a hand-
-written state event makes, "removes it" and "as `Room::unpin_event`
-would" part ways, and PN-3 follows the second, which is what kyubi does
-today. `kyubi-matrix`'s `changed_list`, read after the properties were
-written, does what PN-1 to PN-3 say; no difference was found.
+The design decides PN-1 and PN-2 by naming `Room::pin_event`, whose
+source was read at the pinned version on 2026-12-14, and PN-3 by D380.
+Until 2026-12-22 PN-3 followed `Room::unpin_event` and removed the first
+entry alone, which left an event pinned after "Unpinned" where the list
+held it twice; only another client or a hand-written state event makes
+such a list. D380 also decides that repeats of other events stay as they
+are: an unpin of one event is no request to tidy the rest of a list
+another client wrote. No reading was chosen. The shell's `unpinned_list`
+differs from PN-3 for a list that holds the event more than once, until
+its call is wired.
 
-**Not proved.** That the actor reads the list from the homeserver before
-every change and sends nothing after a failed read; that its numbering
-gives two event IDs the same number exactly when they are equal, for the
-entries and the event alike, and that the list it sends holds the event
-IDs the answer's numbers stand for, in the answer's order; that it sends
-the state event exactly when `pin_edit` answers a list, and tells the UI
-"unchanged" when it answers none; that the homeserver's list did not
-change between the read and the send, which nothing can show (the last
-write wins, as for every client); and whether the user may send the
-state event, which is GT-6's and the homeserver's.
+**Not proved.** Since 2026-12-22, the body of `pin_edit` and the five
+lemmas, which are the prover's to write again. Outside the core: that
+the actor asks `pin_edit` for an unpin, which it does not yet; that it
+reads the list from the homeserver before every change and sends nothing
+after a failed read; that its numbering gives two event IDs the same
+number exactly when they are equal, for the entries and the event alike,
+and that the list it sends holds the event IDs the answer's numbers
+stand for, in the answer's order; that it sends the state event exactly
+when `pin_edit` answers a list, and tells the UI "unchanged" when it
+answers none; that the homeserver's list did not change between the read
+and the send, which nothing can show (the last write wins, as for every
+client); and whether the user may send the state event, which is GT-6's
+and the homeserver's.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -25072,7 +25085,7 @@ island lands.
 | Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it. Since [D140](architecture.md#decision-records) the table has no account colours and its 29 pairs are run once, where they were run for 0, 1, 8 and 11 account colours; `kyubi-ui` reshapes the test in the same feature (D140) |
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. For MB-8 (`mb8_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four keys out of three against no selection, each key and a key never listed, by the standard library's search, and the design's cases with the answer to Q250 |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
-| Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. Not built for an unpin, whose call waits on [Q316](open-questions.md#for-the-user) |
+| Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. Not built for an unpin, whose call is not wired yet: its expected values are PN-3's as [D380](architecture.md#decision-records) has it, every entry of the event removed, so the SDK's `Room::unpin_event` can be compared only for lists that hold the event at most once |
 | Room order | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: the random space graphs of the room tree's test, with random names, drawn in each of the three orders by a reference written from D175's sentences (RO-1 to RO-6), the round of the orders (RO-7) and the four cases of the file an order is written to (RO-8). Passes on the proved bodies (2026-12-22) |
 | Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel. RT-8 and RT-13 with a direct room and the tab of direct messages since 2026-12-22 |
 | User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red. For UC-10 to UC-13, built 2026-12-20 in `tests/core/identity_colours.rs`: `focus_frame` and `element_paint` over every input, and an unexpanded palette as `user_colour`; the rest is an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77) |
