@@ -783,8 +783,69 @@ pub fn posted_text(
         posted.body@ == spec_body(notification@.sender, notification@.text),
         notification@.sender is None ==> posted.body@ == notification@.text,
 {
-    // A stub (D77): the code and its proof are the verus-prover's.
-    Posted { title: String::new(), body: String::new() }
+    let mut title = String::new();
+    let mut any = false;
+    let ghost mut shown: Seq<Seq<char>> = Seq::empty();
+    let accounts = notification.accounts.as_slice();
+    // NT-25. A user ID stands only in the title of one account alone, and
+    // only on the desktop.
+    let alone = accounts.len() == 1 && matches!(reader, TitleReader::Desktop);
+    let ghost picked = spec_names_for(reader, accounts@.len(), names_model(names@));
+    let mut at: usize = 0;
+    while at < accounts.len()
+        invariant
+            at <= accounts@.len(),
+            accounts@ == notification@.accounts,
+            alone <==> accounts@.len() == 1 && reader is Desktop,
+            picked == spec_names_for(reader, accounts@.len(), names_model(names@)),
+            shown == spec_title_labels(accounts@, picked, at as nat),
+            title@ == spec_joined(shown),
+            any <==> shown.len() > 0,
+        decreases accounts@.len() - at,
+    {
+        // The name shown for this account, where one is.
+        let name = if !accounts[at].label || at >= names.len() {
+            None
+        } else if alone && names[at].drawn.is_some() {
+            names[at].drawn.as_ref()
+        } else {
+            names[at].label.as_ref()
+        };
+        if let Some(name) = name {
+            proof {
+                let next = shown.push(name@);
+                assert(next.drop_last() == shown);
+                shown = next;
+            }
+            if any {
+                title.push_str(", ");
+            }
+            title.push_str(name.as_str());
+            any = true;
+        }
+        at += 1;
+    }
+    // NT-24. The room's name, behind the accounts where there are any.
+    if let Some(name) = notification.room {
+        if any {
+            title.push_str(": ");
+        }
+        title.push_str(name);
+    }
+    let mut body = String::new();
+    if let Some(name) = notification.sender {
+        body.push_str(name);
+        body.push_str(": ");
+    }
+    body.push_str(notification.text);
+    proof {
+        // The names of a shared title, and of kyubi's own, are the labels.
+        if !alone {
+            assert(picked =~= names_model(names@).map_values(|one: NamesModel| one.label));
+        }
+        lemma_title_shows_labelled_accounts(accounts@, picked, accounts@.len());
+    }
+    Posted { title, body }
 }
 
 /// A sync has completed after the first `n` things heard exactly when one
@@ -1155,6 +1216,64 @@ pub proof fn lemma_nt15_each_accounts_own_flag_decides(
             accounts.len(),
         ).contains(labels[i]->0),
 {
+    lemma_only_shown_names_are_read(accounts, labels, other, accounts.len());
+    if accounts[i].label && labels[i] is Some {
+        lemma_a_labelled_name_is_shown(accounts, labels, i, accounts.len());
+    }
+}
+
+/// Two lists of names give one title over the first `n` accounts where they
+/// have the same name for each account named with `label` (NT-15).
+proof fn lemma_only_shown_names_are_read(
+    accounts: Seq<Named>,
+    labels: Seq<Option<Seq<char>>>,
+    other: Seq<Option<Seq<char>>>,
+    n: nat,
+)
+    requires
+        n <= accounts.len(),
+        labels.len() == other.len(),
+    ensures
+        (forall|j: int|
+            0 <= j < n && j < labels.len() && (#[trigger] accounts[j]).label ==> labels[j]
+                == other[j]) ==> spec_title_labels(accounts, labels, n) == spec_title_labels(
+            accounts,
+            other,
+            n,
+        ),
+    decreases n,
+{
+    if n > 0 {
+        lemma_only_shown_names_are_read(accounts, labels, other, (n - 1) as nat);
+    }
+}
+
+/// The name of an account named with `label` is among those shown over any
+/// first `n` accounts that hold it (NT-15).
+proof fn lemma_a_labelled_name_is_shown(
+    accounts: Seq<Named>,
+    labels: Seq<Option<Seq<char>>>,
+    i: int,
+    n: nat,
+)
+    requires
+        0 <= i < n <= accounts.len(),
+        i < labels.len(),
+        accounts[i].label,
+        labels[i] is Some,
+    ensures
+        spec_title_labels(accounts, labels, n).contains(labels[i]->0),
+    decreases n,
+{
+    let shown = spec_title_labels(accounts, labels, n);
+    let before = spec_title_labels(accounts, labels, (n - 1) as nat);
+    if i == n - 1 {
+        assert(shown[before.len() as int] == labels[i]->0);
+    } else {
+        lemma_a_labelled_name_is_shown(accounts, labels, i, (n - 1) as nat);
+        let at = choose|at: int| 0 <= at < before.len() && before[at] == labels[i]->0;
+        assert(shown[at] == labels[i]->0);
+    }
 }
 
 /// NT-25. A title holds no user ID but that of an account that stands alone
@@ -1179,6 +1298,11 @@ pub proof fn lemma_nt25_a_shared_title_reads_no_user_id(
             accounts.len(),
         ),
 {
+    assert(spec_names_for(reader, accounts.len(), names) =~= spec_names_for(
+        reader,
+        accounts.len(),
+        other,
+    ));
 }
 
 /// NT-15, NT-24, NT-25 in values, for the accounts `@a:x` and `@b:y`,
@@ -1222,6 +1346,16 @@ pub proof fn lemma_nt25_titles_in_values(a: Named, b: Named)
             &&& title(TitleReader::Desktop, seq![a], seq![unknown], None) == "Account 1"@
         }),
 {
+    reveal_with_fuel(spec_title_labels, 3);
+    reveal_with_fuel(spec_joined, 3);
+    reveal_strlit("Account 1");
+    reveal_strlit("Account 2");
+    reveal_strlit(", ");
+    reveal_strlit(": ");
+    reveal_strlit("Den");
+    reveal_strlit("");
+    reveal_strlit("Account 1, Account 2");
+    reveal_strlit("Account 1, Account 2: Den");
 }
 
 } // verus!

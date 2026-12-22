@@ -62,7 +62,7 @@ found is answered under I or V, which would have come before it.
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
 | W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 41: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B221, B223, B310, B311, B312, B313, B314 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 28: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 29: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B270 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 4: B2, B4, B39, B222 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 4: B7, B51, B130, B141 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
@@ -1548,10 +1548,12 @@ found is answered under I or V, which would have come before it.
   planted text, driven by random endpoint requests and actions, judged
   by "no reply carries a planted byte unless a reveal permit for its
   kind was given". It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "The automation endpoint: what Fable's
-  second look found", and its core part in "Specifications that Fable's
-  second look found weak".
+- **Regression test**:
+  `do_tests::a_refusal_has_no_text_outside_a_fixture_session`
+  (`kyubi-automation`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line: the reply
+  asks `may_reveal` for `StatusText` (AG-8), and without the permit
+  sends a fixed sentence.
 
 ### B59. 2026-12-19, a screenshot path with `..` writes outside the data root
 
@@ -1629,10 +1631,14 @@ found is answered under I or V, which would have come before it.
   event types: random contents of every JSON type for the stable and
   unstable events at room and global level, and failed reads, judged by
   the specification's two sentences. It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "A media preview setting the homeserver
-  sets to a value that is not text counts as unset", and its core part
-  in "Specifications that Fable's second look found weak".
+- **Regression test**:
+  `media_rules::tests::a_media_setting_that_is_not_text_is_off_and_not_unset`
+  and, through the SDK's store,
+  `avatars::a_media_setting_is_read_from_the_room_then_the_account`
+  (`kyubi-matrix`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line: the four
+  events reach the core as `RawSetting` (SR-19). What matrix-sdk drops
+  before its store is B270.
 
 ### B62. 2026-12-19, a late rename answer lands on another account's dialog
 
@@ -1680,9 +1686,14 @@ found is answered under I or V, which would have come before it.
   matrix-sdk: random events for several accounts and rooms, with IDs
   repeated across rooms as a hostile or old-version server can, judged
   by accounts-and-crypto.md's deduplication sentence. It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "Specifications that Fable's second look
-  found weak".
+- **Regression test**:
+  `notifier::tests::one_event_id_in_two_rooms_shows_two_notifications`
+  (`kyubi-ui`), and `nt4_an_event_id_in_another_room_is_another_event`
+  and `an_event_id_in_two_rooms_is_two_events_of_the_profile`
+  (`kyubi-matrix`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line: an event
+  is named by its room and its ID (`SharedEvent`, NT-4), in the core,
+  the interner and the notification's tag.
 
 ### B64. 2026-12-19, a harness homeserver typed with a trailing slash locks the fixture root
 
@@ -1706,9 +1717,10 @@ found is answered under I or V, which would have come before it.
   homeserver (a trailing slash, letter case, the default port written
   out) made through `Url` as the callers make them, judged by "NP-1's
   admission and the gate agree". It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "Specifications that Fable's second look
-  found weak".
+- **Regression test**:
+  `the_gate_admits_a_homeserver_however_it_was_typed` (`kyubi`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line: the gate
+  compares as NP-1 does (AG-1).
 
 ### B65. 2026-12-19, a harness file in a root with real accounts sets their registry aside and opens the endpoint
 
@@ -1741,10 +1753,18 @@ found is answered under I or V, which would have come before it.
   and build kind, judged by the design's start rules: the endpoint
   starts only when every stored account is on the allowlist, and a start
   it refuses changes nothing in the root. It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "A harness file in a root with real
-  accounts sets their registry aside", and its core part in
-  "Specifications that Fable's second look found weak".
+- **Regression test**:
+  `a_harness_file_beside_another_registry_changes_nothing`,
+  `a_damaged_harness_file_is_an_error` and
+  `the_gate_refuses_a_root_that_is_no_harness_before_its_accounts_are_known`
+  (`kyubi`), and `a_registry_the_harness_did_not_write_is_left_as_it_is`
+  (`kyubi-matrix`).
+- **Fixed by**: the commit of 2026-12-22 that adds this line:
+  `state_key_action` reads which store was chosen and refuses (ST-18),
+  before anything in the root is created. A harness file that is there
+  and does not read stops the start, and the automation gate is asked
+  once before the accounts are opened, so a start it refuses for the
+  root itself changes nothing there.
 
 ### B66. 2026-12-19, a panel that takes focus as it opens is drawn without the keys the window names
 
@@ -3381,6 +3401,29 @@ found is answered under I or V, which would have come before it.
   joined".
 - **Regression test**: `an_invitation_that_changes_is_followed`.
 - **Fixed by**: this entry's commit.
+
+### B270. 2026-12-22, a media preview setting of a wrong JSON type never reaches kyubi, so media loads
+
+- **Found by**: a test, through matrix-sdk's mock server, of the repair
+  of B61.
+- **Where**: matrix-sdk-base 0.20.1,
+  `response_processors/account_data/{room,global}.rs`: an account-data
+  event that ruma does not deserialize is logged and not stored. ruma
+  reads `media_previews` and `invite_avatars` as optional text.
+- **What goes wrong**: a value that is neither text nor `null`, such as
+  `false`, makes the SDK drop the whole event. Kyubi reads the event as
+  not there, or as the one it held before, and `on` lets media load,
+  where the Matrix specification counts an unrecognised value as `off`.
+  B61's repair covers what the store holds: `null`, unknown text and
+  failed reads.
+- **Since**: the first media rules; B61 described the same input as if
+  it reached them.
+- **Would have caught it first**: the independent test B61 asks for
+  ([I](#checks-the-entries-call-for)), run through the SDK's sync and
+  not over parsed values.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "A malformed media preview setting never
+  reaches kyubi".
 
 ### B310. 2026-12-22, closing the palette leaves the keys on the panel
 

@@ -1020,6 +1020,24 @@ proof fn lemma_on_harness_over_entries(homeserver: UrlModel, harness: Seq<UrlPar
     }
 }
 
+/// What the harness comparison reads: a homeserver is on a harness list
+/// exactly when an entry of scheme `http` or `https` names the same server,
+/// and a list that is not empty accepts exactly those. For proofs in other
+/// modules, which do not see the body of `on_harness` (AG-1).
+pub(crate) proof fn lemma_on_harness(homeserver: UrlModel, harness: Seq<UrlModel>)
+    ensures
+        on_harness(homeserver, harness) <==> exists|i: int|
+            0 <= i < harness.len() && (same_folded(harness[i].scheme, http()) || same_folded(
+                harness[i].scheme,
+                https(),
+            )) && same_server(#[trigger] harness[i], homeserver),
+        harness.len() > 0 ==> spec_homeserver_accepted(homeserver, harness) == on_harness(
+            homeserver,
+            harness,
+        ),
+{
+}
+
 /// NP-1. Scheme and host compare ASCII case-insensitively: two byte strings
 /// are equal exactly when they have the same length and each pair of bytes is
 /// equal once `A` to `Z` are folded to `a` to `z`. Every other byte, a

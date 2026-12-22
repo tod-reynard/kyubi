@@ -3608,6 +3608,35 @@ Backfilled on 2026-12-19 (issue 2).
   second.
 - **Follow-up**: the test gives each landing a second of its own. With
   one second for all, it fails as it did on CI.
+
+### 2026-12-22, `window_layouts::a_registry_set_aside_turns_saved_layouts_off`, slip
+
+- **Check**: `cargo test -p kyubi-matrix --test it` in a cloud session,
+  393 of 395 passed; the other failure needs IPv6, which the container
+  has not.
+- **Change under test**: a registry with no key in the fixture store
+  refuses the start (ST-18, B65).
+- **What failed**: the test opened its book with the fixture store and
+  expected the registry to be set aside.
+- **Cause**: the test stood for a keyring that lost its key and used the
+  fixture store for convenience; the rule now tells the two apart.
+- **Bug**: none.
+- **Follow-up**: the test's store says that it is a keyring.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `avatars::a_media_setting_is_read_from_the_room_then_the_account`, real bug
+
+- **Check**: a new test through matrix-sdk's mock server and store,
+  written because the shell review of the B61 repair found that no test
+  ran the reads themselves.
+- **Change under test**: the repair of B61.
+- **What failed**: a room event with `"media_previews": false` under an
+  account's `"on"` loaded the avatar.
+- **Cause**: matrix-sdk drops the event at sync, so the repair never
+  sees it.
+- **Bug**: B270.
+- **Follow-up**: the test uses `null`, which reaches the store;
+  `TODO.md`, "A malformed media preview setting never reaches kyubi".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the tests of what cannot be read of the settings, slip
@@ -3727,4 +3756,24 @@ Backfilled on 2026-12-19 (issue 2).
   `composer.confirm_send`, so the test's own reply was refused. The real
   tier had not been run on the branch, only the mock and gui tiers: a
   change to the account's start or its receipts needs it before landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `clippy` in a shared landing run, a test that no longer built
+
+- **Check**: `ci`'s clippy and test builds of `kyubi-automation`, on two
+  landing runs that several features shared; other threads' local builds
+  named it first.
+- **Change under test**: the five repaired specifications (AG-1, AG-8).
+- **What failed**: `copy_tests::fixture` gave the harness as a text
+  where `RevealInputs` now takes split URLs. With that mended,
+  `the_logs_copy_is_refused_with_its_reason` expected the status line's
+  text in a reply from a real session, which AG-8 withholds since B58.
+- **Cause**: D156 landed those tests after the branch had merged master.
+  The two merged without a conflict in the text, and nothing compiled
+  the merge before the landing.
+- **Bug**: none in the code. The stricter rule stands: the reply holds
+  the fixed sentence and the window's status line says why, and the test
+  checks both.
+- **Follow-up**: compile the merge with what is landing before asking to
+  land.
 - **Model**: `claude-opus-5-6`, in Claude Code.

@@ -16,9 +16,14 @@
 //! system's accessibility tree, the status line's text) asks [`may_reveal`] with the accounts the
 //! session holds at that moment. Only a fixture session is answered with a
 //! [`RevealPermit`], which the endpoint's converters take (AG-5 to AG-8).
+use crate::network::{UrlModel, UrlParts, is_on_harness};
 #[cfg(verus_only)]
-use crate::network::{UrlModel, harness_model, on_harness, same_server, spec_homeserver_accepted};
-use crate::network::{UrlParts, is_on_harness};
+use crate::network::{
+    dotless, harness_model, http, https, lemma_np1_comparison_is_ascii_case_insensitive,
+    lemma_np1_same_server_compares_scheme_host_and_port, lemma_np1_trailing_dots_are_ignored,
+    lemma_np1_words_are_their_ascii_bytes, lemma_on_harness, on_harness, same_folded, same_server,
+    spec_homeserver_accepted, spec_port,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -312,6 +317,7 @@ impl RevealPermit {
                 | (Reveal::LogField, Reveal::LogField)
                 | (Reveal::Pixels, Reveal::Pixels)
                 | (Reveal::OsTree, Reveal::OsTree)
+                | (Reveal::StatusText, Reveal::StatusText)
         )
     }
 }
@@ -402,8 +408,80 @@ pub fn automation_may_start(
             stored: servers_of(stored@),
         }),
 {
-    // A stub (D77): the code and its proof are the verus-prover's.
-    Err(GateRefusal::ReleaseBuild)
+    match build {
+        BuildKind::Release => {
+            return Err(GateRefusal::ReleaseBuild);
+        },
+        BuildKind::Development => {},
+    }
+    if !flag {
+        return Err(GateRefusal::NoFlag);
+    }
+    match root {
+        RootSource::PlatformDefaults => {
+            return Err(GateRefusal::NoOverride);
+        },
+        RootSource::Flag | RootSource::Environment => {},
+    }
+    let Some(allowlist) = harness else {
+        return Err(GateRefusal::NoHarness);
+    };
+    let allowed = allowlist.len();
+    if allowed == 0 {
+        return Err(GateRefusal::EmptyAllowlist);
+    }
+    let mut i: usize = 0;
+    while i < stored.len()
+        invariant
+            build is Development,
+            flag,
+            !(root is PlatformDefaults),
+            harness == Some(allowlist),
+            allowlist@.len() > 0,
+            i <= stored@.len(),
+            forall|k: int|
+                0 <= k < i ==> listed(harness_model(allowlist@), #[trigger] servers_of(stored@)[k]),
+        decreases stored@.len() - i,
+    {
+        // Its model, which each refusal below is about.
+        let ghost server = servers_of(stored@)[i as int];
+        let Some(url) = &stored[i] else {
+            assert(!listed(harness_model(allowlist@), server));
+            return Err(GateRefusal::ForeignAccount);
+        };
+        if !is_on_harness(url, allowlist) {
+            assert(!listed(harness_model(allowlist@), server));
+            return Err(GateRefusal::ForeignAccount);
+        }
+        i += 1;
+    }
+    proof {
+        // AG-2 over the arguments: the entry that names each homeserver.
+        assert forall|k: int| 0 <= k < stored@.len() implies (#[trigger] stored@[k] matches Some(
+            url,
+        ) && exists|j: int|
+            0 <= j < allowlist@.len() && same_server(#[trigger] allowlist@[j]@, url@)) by {
+            let models = harness_model(allowlist@);
+            assert(listed(models, servers_of(stored@)[k]));
+            let url = stored@[k]->0;
+            lemma_on_harness(url@, models);
+            let j = choose|j: int| 0 <= j < models.len() && same_server(#[trigger] models[j], url@);
+            assert(same_server(allowlist@[j]@, url@));
+        }
+    }
+    Ok(
+        AutomationPermit {
+            _asked: Ghost(
+                GateQuestion {
+                    build,
+                    flag,
+                    root,
+                    allowlist: allowlist_of(harness),
+                    stored: servers_of(stored@),
+                },
+            ),
+        },
+    )
 }
 
 /// Decides whether the automation endpoint may show `what` in clear. The
@@ -598,6 +676,13 @@ pub proof fn lemma_ag1_the_gate_admits_what_np1_admits(
         ) <==> spec_homeserver_accepted(homeserver, allowlist),
         !gate_open(BuildKind::Development, flag, root, Some(allowlist), stored.push(None)),
 {
+    lemma_on_harness(homeserver, allowlist);
+    let more = stored.push(Some(homeserver));
+    assert(more[stored.len() as int] == Some(homeserver));
+    assert forall|i: int| 0 <= i < stored.len() implies listed(allowlist, #[trigger] more[i]) by {
+        assert(more[i] == stored[i]);
+    }
+    assert(stored.push(None)[stored.len() as int] is None);
 }
 
 /// AG-1 in values, for the allowlist `http://127.0.0.1:20123` and
@@ -635,6 +720,90 @@ pub proof fn lemma_ag1_spellings_of_a_homeserver()
             &&& !open(seq![Some(local), Some(url("https"@, "real.test"@, None))])
         }),
 {
+    let bytes = |text: Seq<char>| vstd::utf8::encode_utf8(text);
+    let url = |scheme: Seq<char>, host: Seq<char>, port: Option<u16>|
+        UrlModel { scheme: bytes(scheme), host: bytes(host), port };
+    let local = url("http"@, "127.0.0.1"@, Some(20123u16));
+    let named = url("https"@, "hs.test"@, None);
+    reveal_strlit("http");
+    reveal_strlit("https");
+    reveal_strlit("HTTPS");
+    reveal_strlit("127.0.0.1");
+    reveal_strlit("hs.test");
+    reveal_strlit("HS.TEST.");
+    reveal_strlit("real.test");
+    vstd::utf8::is_ascii_chars_encode_utf8("http"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("https"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("HTTPS"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("127.0.0.1"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("hs.test"@);
+    vstd::utf8::is_ascii_chars_encode_utf8("HS.TEST."@);
+    vstd::utf8::is_ascii_chars_encode_utf8("real.test"@);
+    lemma_np1_words_are_their_ascii_bytes();
+    assert(bytes("http"@) =~= http());
+    assert(bytes("https"@) =~= https());
+    // `HS.TEST.` is read without its dot.
+    let shorter = bytes("HS.TEST."@).drop_last();
+    assert(shorter.push(0x2eu8) =~= bytes("HS.TEST."@));
+    lemma_np1_trailing_dots_are_ignored(shorter);
+    lemma_np1_trailing_dots_are_ignored(bytes("hs.test"@));
+    lemma_np1_trailing_dots_are_ignored(bytes("real.test"@));
+    // Texts that differ here differ in length, but for letter case.
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("https"@), bytes("HTTPS"@));
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("hs.test"@), shorter);
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("http"@), bytes("https"@));
+    lemma_np1_comparison_is_ascii_case_insensitive(http(), http());
+    lemma_np1_comparison_is_ascii_case_insensitive(https(), https());
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("127.0.0.1"@), bytes("hs.test"@));
+    lemma_np1_comparison_is_ascii_case_insensitive(bytes("hs.test"@), bytes("real.test"@));
+    lemma_listed_on_two(local, named, local);
+    lemma_listed_on_two(local, named, named);
+    lemma_listed_on_two(local, named, url("HTTPS"@, "HS.TEST."@, Some(443u16)));
+    lemma_listed_on_two(local, named, url("http"@, "127.0.0.1"@, Some(20124u16)));
+    lemma_listed_on_two(local, named, url("http"@, "127.0.0.1"@, None));
+    lemma_listed_on_two(local, named, url("http"@, "hs.test"@, None));
+    lemma_listed_on_two(local, named, url("https"@, "real.test"@, None));
+    // The account that closes the gate in each closed case.
+    let other_port = Some(url("http"@, "127.0.0.1"@, Some(20124u16)));
+    let no_port = Some(url("http"@, "127.0.0.1"@, None));
+    let other_scheme = Some(url("http"@, "hs.test"@, None));
+    let other_host = Some(url("https"@, "real.test"@, None));
+    assert(seq![other_port][0] == other_port);
+    assert(seq![no_port][0] == no_port);
+    assert(seq![other_scheme][0] == other_scheme);
+    assert(seq![other_host][0] == other_host);
+    assert(seq![None::<UrlModel>][0] is None);
+}
+
+/// Whether a homeserver is on a list of two web homeservers: it is the same
+/// server as one of them (AG-1).
+proof fn lemma_listed_on_two(first: UrlModel, second: UrlModel, homeserver: UrlModel)
+    requires
+        same_folded(first.scheme, http()) || same_folded(first.scheme, https()),
+        same_folded(second.scheme, http()) || same_folded(second.scheme, https()),
+    ensures
+        listed(seq![first, second], Some(homeserver)) <==> same_server(first, homeserver)
+            || same_server(second, homeserver),
+        same_server(homeserver, homeserver),
+        same_server(first, homeserver) <==> same_folded(first.scheme, homeserver.scheme)
+            && same_folded(dotless(first.host), dotless(homeserver.host)) && spec_port(first)
+            == spec_port(homeserver),
+        same_server(second, homeserver) <==> same_folded(second.scheme, homeserver.scheme)
+            && same_folded(dotless(second.host), dotless(homeserver.host)) && spec_port(second)
+            == spec_port(homeserver),
+        homeserver.port is Some ==> spec_port(homeserver) == homeserver.port,
+        homeserver.port is None && same_folded(homeserver.scheme, https()) ==> spec_port(homeserver)
+            == Some(443u16),
+        homeserver.port is None && same_folded(homeserver.scheme, http()) && !same_folded(
+            homeserver.scheme,
+            https(),
+        ) ==> spec_port(homeserver) == Some(80u16),
+{
+    let entries = seq![first, second];
+    lemma_on_harness(homeserver, entries);
+    lemma_np1_same_server_compares_scheme_host_and_port(first, homeserver);
+    lemma_np1_same_server_compares_scheme_host_and_port(second, homeserver);
+    lemma_np1_same_server_compares_scheme_host_and_port(homeserver, homeserver);
 }
 
 /// AG-3. Reasons: each reason is given exactly when every earlier condition
