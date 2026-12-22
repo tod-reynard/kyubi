@@ -1528,15 +1528,15 @@ What M6 built is under Done. What is left of the rules in
       [D147](docs/architecture.md#decision-records)): the spec of
       `unread_value` (`settings/unread.rs`) and `base_unread`
       (`settings/profile.rs`) was frozen on 2026-12-22 (ledger entry
-      "Settings resolver (what could not be read)"), with stubs that
-      name no value and no lost base. Left: the audit by the
-      verus-auditor ([D89](docs/architecture.md#decision-records)), the
-      proof by the verus-prover, the independent mutation pass
-      ([D84](docs/architecture.md#decision-records)), and the caller,
-      `kyubi-settings`' store, which keeps the five obligations
-      verification.md lists. Done when the gate passes with the two
-      bodies and the lemmas proved, the store adds the stand-ins, and
-      the mutation pass has run with each survivor fixed or explained.
+      "Settings resolver (what could not be read)"), audited
+      ([D89](docs/architecture.md#decision-records)), and proved the
+      same day by the verus-prover (the ledger entry of the same name,
+      "verified"). The caller, `kyubi-settings`' store, adds the
+      stand-ins since the same day (`tests/unread.rs`, and `kyubi`'s
+      `a_settings_file_that_cannot_be_read_requires_tor`). Left: the
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when it has
+      run with each survivor fixed or explained.
 
 - [ ] The test of what cannot be read (SR-23, SR-24;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
@@ -1548,12 +1548,13 @@ What M6 built is under Done. What is left of the rules in
       same store with the place made readable and holding each value of
       the setting in turn, the first never less safe than any of the
       second; the places the table says are not unreadable, which change
-      nothing; other keys and settings without an order unchanged; a
-      chain of eight profiles whose base would be the ninth; and a
-      registry test that no registered setting has the order `lower`,
-      `higher` or `superset`, for which a lost value stays lost. Done
-      when the test exists, fails on the frozen spec's stubs and passes
-      on the proved bodies with the store's caller.
+      nothing; other keys and settings without an order unchanged; and a
+      chain of eight profiles whose base would be the ninth. The
+      caller's own tests hold one fixed case for each row
+      (`tests/unread.rs`, 2026-12-22), and `tests/registry.rs` checks
+      that no setting has an order or a max scope the rule does not
+      cover. Done when the test exists, fails on the frozen spec's stubs
+      and passes on the proved bodies with the store's caller.
 
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
@@ -9454,14 +9455,10 @@ What is left:
       evidence in `crates/kyubi-settings/tests/`: `resolve.rs` with
       configuration.md's worked examples 1 to 6, `write.rs`,
       `convert.rs`). Left: the watcher (the store records its own
-      writes' hashes for it); the `extends-chain` diagnostic, which can
-      now call the core's `profile_chain_cut` for each declared profile
-      as the active one and put the diagnostic on the `extends` key of
-      each cut chain's root (the rule that `default` has no `extends` is
-      the core's since 2026-12-19, S-3); built-in profiles and
-      conditional defaults; and the actors' use of the store (the GUI's
-      began 2026-12-01: the settings editor and account markers). Done
-      when a file edited outside kyubi re-resolves its contexts.
+      writes' hashes for it); built-in profiles and conditional
+      defaults; and the actors' use of the store (the GUI's began
+      2026-12-01: the settings editor and account markers). Done when a
+      file edited outside kyubi re-resolves its contexts.
 
 - [ ] `kyubi config`: the parts left after the first subcommands. Built
       (M3, 2026-12-01): `check`, `path`, `defaults`, `schema` and

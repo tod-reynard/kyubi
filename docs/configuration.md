@@ -1096,7 +1096,7 @@ security-ordered, with the safe end first.
 | `privacy.at_rest.key_storage` | **`keyring`**, `passphrase` | application | replace | `keyring` falls back to a passphrase where no keyring exists (D14) |
 | `log.filter` | `EnvFilter` directives; default `info` for kyubi's crates and `warn` for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*` | application | replace | [D34](architecture.md#decision-records): the level filter. `kyubi --log-filter` overrides it for one run in every build, and `RUST_LOG` overrides it in development builds only. Session allowed: the log view sets it until kyubi exits and reloads the running filter ([D108](architecture.md#decision-records)). No filter disables the redactor |
 | `privacy.screen_capture.exclude` | `false`, `true`; **`true`** on Windows, **`false`** elsewhere ([D42](architecture.md#decision-records)) | profile | replace | `true` in the built-in `private` profile; on Windows a first-time notice explains a blank share |
-| `network.direct.ipv4_only` | **`false`**, `true` | account | replace | [D43](architecture.md#decision-records): `direct` clients connect over IPv4 only, for an IPv4-only VPN; an input of the egress decision. An account may set its own ([D145](architecture.md#decision-records)); read when kyubi starts |
+| `network.direct.ipv4_only` | **`false`**, `true` | account | replace | [D43](architecture.md#decision-records): `direct` clients connect over IPv4 only, for an IPv4-only VPN; an input of the egress decision. Its safe value is `true`, which stands in for one that [cannot be read](#what-cannot-be-read). An account may set its own ([D145](architecture.md#decision-records)); read when kyubi starts |
 | `privacy.clipboard.mark_messages` | **`false`**, `true` | room | replace | ordered `true` ⊑ `false`; secrets are always marked. Registered 2026-12-12 and read by nothing yet: copied message text is not marked (TODO.md) |
 | `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | profile | replace | Registered 2026-12-12 as a `u32`, whose range is its only bound so far ([Q268](open-questions.md#for-the-user)); read at each secret copy for the clear step's timer ([privacy-and-security.md](privacy-and-security.md#clipboard)) |
 | `notifications.enabled` | **`true`**, `false` | room | replace | session allowed; effect account |
@@ -1685,18 +1685,21 @@ allow-list. An order without a least value (`lower`, `higher`,
 
 | What could not be read | What counts as unreadable |
 |---|---|
-| The file does not parse at the start, is not UTF-8 text, or its top level is not an object | Every setting the file's top-level layer may set |
+| The file does not parse at the start, is not UTF-8 text, its top level is not an object, or it has a second YAML document | Every setting each layer from the file may set: its top level, and in an account's file the context's room and spaces |
 | The scope has two files | The same |
+| A name that would be the file's, or its directory's, is a link whose target is gone, or a directory stands under the file's name | The same |
 | A room or space table is given twice or is not an object | Every setting that table may set |
 | `rooms` or `spaces` is given twice or is not an object | The same, for every table of that kind |
 | A condition block is given twice or is not an object | Every setting that block may set, while its conditions hold |
+| A table's `settings_parent` is given twice or is not a room ID | Every setting that table may set, since the spaces the pin would have brought are lost (Q425) |
 | A key is given twice, is null or fails the schema or its type | That key, in that layer |
+| A group of keys such as `privacy` has a value that is not an object | Every setting of the group, in that layer |
 | `extends` is given twice or is not a string, or its chain is cut because the base does not exist or would be the ninth profile | Every setting a profile may set, in a layer below the chain's root |
 
 These are not unreadable: a file that does not exist, a key that names
 no setting, a key its layer may not set, a condition kyubi does not
-know, an `extends` in `default`, and a base that is already in the
-chain. None of them could have been in force.
+know, a table keyed by an alias, an `extends` in `default`, and a base
+that is already in the chain. None of them could have been in force.
 
 The layer takes its usual place, so the ordinary rules apply to it. A
 narrower layer that was read overrides a `replace` setting; a
@@ -1721,12 +1724,12 @@ pub struct Diagnostic {
 }
 ```
 
-Initial codes: `syntax`, `two-files`, `duplicate`, `null`, `unknown-key`
-(with a "did you mean"), `module-absent` (info: a `features.<id>` or
-`<id>.*` key for a module not in this build), `max-scope`,
-`condition-content`, `nonempty-scope`, `stored-on-homeserver`,
-`alias-key`, `reserved-key`, `type` (from the schema), `deprecated`,
-`extends-chain`, `restricted-from-sync`.
+Initial codes: `syntax`, `two-files`, `not-a-file`, `duplicate`, `null`,
+`unknown-key` (with a "did you mean"), `module-absent` (info: a
+`features.<id>` or `<id>.*` key for a module not in this build),
+`max-scope`, `condition-content`, `nonempty-scope`,
+`stored-on-homeserver`, `alias-key`, `reserved-key`, `type` (from the
+schema), `deprecated`, `extends-chain`, `restricted-from-sync`.
 
 ### Where diagnostics appear
 
@@ -2285,8 +2288,17 @@ resolved first without them.
   `settings.new_file_format` is registered.
 - **With no room** (an account-wide or window lookup) the store passes
   facts under which no condition holds.
-- Not built yet: the watcher, the `extends-chain` diagnostic, built-in
-  profiles and conditional defaults ([TODO.md](../TODO.md)).
+- **What cannot be read** (2026-12-22, D147). The reader records each
+  place it could not read (`read::Unread`), and the store adds what the
+  core's `unread_value` names for it as ordinary values of that layer,
+  or, where `base_unread` says that a base was lost, as a layer below
+  the chain's root. `LayerReport::unread` marks them in an inspection,
+  `Settings::unread_files` lists the files, and a window that opens on
+  such settings says so in its status line. A cut chain also has its
+  `extends-chain` diagnostic, from the core's `profile_chain_cut`. A
+  write starts from the file's text, so it never saves one.
+- Not built yet: the watcher, built-in profiles and conditional defaults
+  ([TODO.md](../TODO.md)).
 
 ### What is not verified
 

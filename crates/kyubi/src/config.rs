@@ -246,6 +246,7 @@ fn get(settings: &Settings, key: &str, explain: bool, profile: &str) -> Result<V
             "trusted": l.trusted,
             "role": l.role.name(),
             "value": l.value,
+            "unread": l.unread,
         })).collect::<Vec<_>>(),
     }))
 }
