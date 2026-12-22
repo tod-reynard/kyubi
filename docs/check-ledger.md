@@ -3558,3 +3558,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the first builds its cases instead of choosing among
   them; the others say the new behaviour.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk over the merged switcher, bug
+
+- **Check**: `cargo test -p kyubi-ui --lib`, 703 of 704 passed, on a
+  trial merge with what was being landed.
+- **Change under test**: the quick switcher (D370).
+- **What failed**: `the_workspace_holds_under_a_random_walk`, "stale
+  frame".
+- **Cause**: the code. The switcher's first frame looked its keys up in
+  a frame without its field. The walk's seed is fixed, and before the
+  merge it did not open the switcher.
+- **Bug**: B313.
+- **Follow-up**: the keys are read once more when they are drawn; a test
+  that opens the switcher as a walk's step.
+- **Model**: `claude-opus-5-6`, in Claude Code.

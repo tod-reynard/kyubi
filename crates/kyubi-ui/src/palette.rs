@@ -663,14 +663,30 @@ impl Palette {
         Some(drawn.into_any_element())
     }
 
-    /// The keys under the switcher's list, as the keymap in force has them.
-    fn render_ways(&self, window: &Window, cx: &App) -> Div {
-        let t = &self.tokens;
+    /// The keys of the ways to open a place, as the keymap in force has them
+    /// where the field was drawn last.
+    fn ways(&self, window: &Window, cx: &App) -> Vec<(SharedString, &'static str)> {
         let field = self.input.read(cx).focus_handle(cx);
-        let ways = WAYS.iter().filter_map(|(how, what)| {
-            let keys = crate::a11y::shortcut(how.action().as_ref(), &field, window, cx)?;
-            Some((keys, *what))
+        WAYS.iter()
+            .filter_map(|(how, what)| {
+                let keys = crate::a11y::shortcut(how.action().as_ref(), &field, window, cx)?;
+                Some((keys, *what))
+            })
+            .collect()
+    }
+
+    /// The keys under the switcher's list. The first frame that shows it was
+    /// drawn after one that had no field to find them from, so they are read
+    /// once more when it is drawn, and the next frame shows them (B313).
+    fn render_ways(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Div {
+        let ways = self.ways(window, cx);
+        let drawn = ways.clone();
+        cx.defer_in(window, move |this, window, cx| {
+            if this.ways(window, cx) != drawn {
+                cx.notify();
+            }
         });
+        let t = &self.tokens;
         let narrow = [("#", "rooms"), ("@", "direct messages")];
         div()
             .flex()
@@ -687,7 +703,8 @@ impl Palette {
             .text_size(scaled(11.))
             .text_color(t.text_muted)
             .children(
-                ways.chain(narrow.map(|(key, what)| (key.into(), what)))
+                ways.into_iter()
+                    .chain(narrow.map(|(key, what)| (key.into(), what)))
                     .map(|(keys, what)| {
                         div()
                             .flex()
