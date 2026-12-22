@@ -1351,7 +1351,7 @@ impl Workspace {
                     .line_height(scaled(16.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.hashed(member.face.seed))
-                    .child(name.clone())
+                    .child(crate::emoji::text(name.clone()))
             }))
             .child(
                 div()

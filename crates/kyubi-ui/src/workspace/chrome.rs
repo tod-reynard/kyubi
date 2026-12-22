@@ -639,7 +639,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_color(t.text)
-                    .child(status.drawn.clone()),
+                    .child(crate::emoji::text(status.drawn.clone())),
             )
             .children(hints)
             .child(self.render_announcer())

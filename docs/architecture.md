@@ -5488,3 +5488,39 @@ The owner asked on 2026-12-21 that kyubi show when others are typing.
 
 Reason: the owner's request. The empty line costs 18 px of height and
 buys a composer that does not jump under the user's hands.
+
+### D211. The bundled emoji fonts are fitted to the text around them and to DirectWrite (accepted; the choices listed as proposed are proposed)
+
+The owner reported on 2026-12-22 that emoji stand too close together in
+Twemoji, that reactions cut emoji off, and that replies still draw the
+system's emoji. One of the pictures also showed a flag of the United
+Kingdom's countries drawn as a black flag. This amends D133's "The
+bundled faces"; the rest of D133 stands.
+
+- **Twemoji's spacing** (**proposed**). The font as built by nanoemoji
+  draws a glyph 1.17 em wide in an advance of 1.245 em, so that two
+  emoji nearly touch. `scripts/fit-emoji-font.py` makes the em larger
+  and centres each glyph in a wider advance: 1.05 em of ink in 1.375 em,
+  close to what Segoe UI Emoji does. OpenMoji keeps its own spacing,
+  which has room round most drawings.
+- **Sequences DirectWrite does not shape** (B166). DirectWrite drops
+  `U+FE0F` and tag characters before it looks for a sequence's glyph.
+  The script gives OpenMoji a ligature without `U+FE0F` for each it had
+  with it. The flags of England, Scotland and Wales, which are a black
+  flag and tags, get a private code point each in both fonts, `U+F0001`
+  to `U+F0003`, and on Windows `kyubi_ui::emoji` draws that code point
+  and zero-width joiners in the place of the sequence, with the same
+  number of bytes, so every offset into the text holds. Only the drawn
+  text changes: labels, copies and what is sent keep the sequence.
+- **A reaction's box is as high as the tallest emoji** (B168). The box
+  that cuts a long key with an ellipsis cuts everything outside it. A
+  test measures every glyph of both bundled faces against it, so a new
+  font version that does not fit fails the build. The system's face
+  can't be measured that way.
+- **The outline of OpenMoji's drawings stays.** Each of its emoji has a
+  thin black outline by design, which on a dark theme shows as dark
+  specks round a small emoji. Taking it off would change the artwork.
+
+Reason: a private code point costs nothing in the data and is the one
+spelling of these flags DirectWrite passes on whole. Changing how gpui
+shapes text would mean carrying a patch of it.
