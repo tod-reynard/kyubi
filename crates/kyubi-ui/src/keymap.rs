@@ -861,6 +861,35 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", invite::Cancel, DIALOG),
         ]);
     }
+    // Answering an invitation and leaving a room (ui-and-keyboard.md,
+    // Invitations and leaving; D280), from the navigator's selected room,
+    // from the room's timeline and from the page an invitation shows in its
+    // place. `enter` alone never joins or leaves.
+    {
+        use crate::workspace::membership_actions as room;
+        const PAGE: &str = "Invitation && !Input";
+        const ASKING: &str = "LeavingRoom && !Input";
+        rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
+            [
+                vim("space i a", room::AcceptInvitation, at),
+                vim("space i d", room::DeclineInvitation, at),
+                vim("space i c", room::WithdrawRequest, at),
+            ]
+        }));
+        rows.extend([
+            bare("a", room::AcceptInvitation, PAGE),
+            all("secondary-enter", room::AcceptInvitation, PAGE),
+            bare("d", room::DeclineInvitation, PAGE),
+            all("secondary-backspace", room::DeclineInvitation, PAGE),
+            vim("space i l", room::Leave, NAV),
+            vim("space i l", room::Leave, TL),
+            vim("space i s", room::LeaveSpace, NAV),
+            bare("y", room::leave_question::Confirm, ASKING),
+            all("secondary-enter", room::leave_question::Confirm, ASKING),
+            bare("n", room::leave_question::Cancel, ASKING),
+            all("escape", room::leave_question::Cancel, ASKING),
+        ]);
+    }
     // The poll dialog (`polls::Create` from the palette): its two fields
     // push `Input` inside `PollQuestion` and `PollAnswer`.
     {

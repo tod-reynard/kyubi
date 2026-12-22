@@ -5793,6 +5793,39 @@ inert where it is read, teaches the reader that the palette does not
 work. The table costs a line for each new action, and buys a title
 written for a reader rather than cut from a doc comment.
 
+### D210. The interface's icons are Lucide's (accepted)
+
+The owner chose it on 2026-12-22, from the comparison of icon sets in
+[the research of 2026-12-21](research/2026-12-21-emoji-and-icon-sets.md)
+and a check that Lucide has a drawing for each icon kyubi uses. It
+supersedes the icons that came with D91's design, which a coding agent
+drew for kyubi, and D138's sentence that the pencil, key and clock are
+drawn by contributors.
+
+- **Every icon but the mark.** Each `Icon` that `kyubi-ui` draws is a
+  file of Lucide's. The nine-stroke mark (D129) stays kyubi's own.
+- **The files are not changed.** They are copied from one release of
+  `lucide-static`, under Lucide's names, into
+  `crates/kyubi-ui/assets/icons/lucide/`. The code names an icon by what
+  it is for (`Icon::Members`), and one table in `assets.rs` says which
+  drawing that is. A new icon is taken from the same release
+  ([how](dependencies.md#bundled-icons)); none is drawn by hand while
+  Lucide has one that fits.
+- **A heavier stroke.** Lucide draws a stroke of 2 on a grid of 24. Most
+  of kyubi's icons are 11 to 15 pixels, where that is about one pixel
+  and looks faint, so `assets.rs` gives GPUI each file with a stroke of
+  2.4, about the weight of the icons before.
+- **No choice of sets yet.** The owner also raised switchable icon
+  themes on 2026-12-21. This record gives one better default and no
+  setting; [TODO.md](../TODO.md) holds the question of a second set, and
+  the table in `assets.rs` is where one would go.
+
+Reason: one set drawn by one project to one set of rules reads better
+than icons made one at a time, has a drawing ready for each new button,
+and is the set gpui-component's own widgets ask for by name. Its licence
+(ISC, and MIT for the drawings that come from Feather) is compatible
+with the GPL.
+
 ### D212. Noto Color Emoji and Blobmoji2 are bundled too, in COLRv0 (accepted)
 
 The owner asked on 2026-12-22 which other freely licensed sets have the
@@ -5838,3 +5871,80 @@ adds to D133's setting and faces; the rest of D133 and D211 stands.
 Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
+
+### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
+
+Until 2026-12-22 the window listed an invitation as a room like any
+other, opened an empty timeline for it, and had no way to answer it. A
+room could not be left at all, only a space, from its browser.
+
+- **One rule in the core.** What an account may do about its membership
+  of a room, and what each ask leads to, is `kyubi_core::membership`
+  ([verification.md §95](verification.md#95-joining-and-leaving-a-room)).
+  There are four asks: accept an invitation, decline one, leave a joined
+  room, and withdraw a request to join. An ask that does not fit the
+  account's membership at the moment it is carried out is refused, so a
+  button drawn before a sync came in cannot join or leave the wrong way
+  round.
+- **An invited room's panel is its invitation.** It shows the room's
+  avatar, name, address and topic, who invited the account and their
+  reason, the account it is for in bold, and buttons that accept and
+  decline. No timeline is opened and there is no composer until the
+  account has joined, and then the same panel shows the timeline. The
+  avatar keeps to the media rules ([D190](#decision-records), EG-24):
+  unless the user lets every picture load, the picture of a stranger's
+  invitation is not fetched, and a letter stands in its place.
+- **Accepting goes through the account's own join**
+  (`kyubi_matrix::account::membership::join`, which `Command::Join`
+  calls too), which takes the history bundle the inviter shared (D46)
+  and marks a direct chat. It is done by the invited account alone and
+  never retried as another.
+- **An ask ends.** The SDK repeats a join or a leave for up to 15
+  minutes while a homeserver answers with a fault of its own. Kyubi
+  gives up after two minutes and says that it does not know what came of
+  it, so a server that recovers does not act on an ask long given up.
+- **An answer goes to the invitation the user chose.** The navigator's
+  selection is a place in its list. When another entry has moved there
+  since the user chose, accepting, declining and withdrawing are refused
+  once and say so. Leaving asks first, by the room's name.
+- **Declining asks nothing** (**proposed**): it is one click or key, as
+  in other clients. Being invited again undoes it.
+- **Leaving a room asks first**, always, and says what is lost: a room
+  that only takes invited people cannot be entered again without a new
+  invitation, and a room whose last owner leaves has none. A space's
+  "Leave" opens its browser's leave question, which lists its rooms.
+- **Invitations to spaces are listed too** (RL-24). A space the account
+  has not joined is a row on the Rooms tab, since it has no tab of its
+  own and no list was showing it.
+- **Leaving closes the room's panels** in that account (**proposed**),
+  as nothing in them can be used. They stay in the list of closed
+  panels.
+
+Whether an invitation raises a notification is
+[Q580](open-questions.md#for-the-user).
+
+Reason: the four asks differ in one word and in what they undo, which is
+where a wrong branch would send something that cannot be taken back; so
+the branch is a verified function and the buttons only name an ask.
+
+### D281. Kyubi leaves exactly the room it was asked to leave (accepted)
+
+matrix-sdk 0.20.1's `Room::leave` also leaves every earlier version of
+the room the account is in. It finds them by following `predecessor` in
+`m.room.create`, and checks nothing: not that the other room has a
+tombstone pointing back, nor that the chain ends. The creator of a room
+writes that field, so one leave can end memberships the user was not
+asked about, or never end (B220).
+
+- **Kyubi calls the SDK's `leave` only for a room whose create event it
+  holds and that names no predecessor.** For any other room it sends the
+  one `/leave` request itself, and the next sync brings the new
+  membership. The core chooses between the two and gives a permit that
+  names the room (JL-4).
+- Leaving a space with its rooms goes through the same step, room by
+  room, instead of the SDK's `LeaveSpaceHandle::leave`.
+- An upgraded room's earlier version stays joined when the newer one is
+  left, and is left on its own from its own row.
+
+Reason: a request that ends a membership may name only the room the user
+saw in the question. Reported upstream: not yet; `TODO.md` has the item.

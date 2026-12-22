@@ -97,6 +97,9 @@ mod id_words;
 mod identity;
 mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
+mod membership;
+pub use membership::actions as membership_actions;
+pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
 mod invite_tests;
 mod key_tip;
@@ -107,6 +110,9 @@ mod layouts_tests;
 mod link_opener;
 mod log_view;
 mod members;
+#[cfg(test)]
+mod membership_tests;
+mod membership_view;
 #[cfg(test)]
 mod mouse_tests;
 mod nav_keys;
@@ -442,6 +448,8 @@ pub struct Workspace {
     /// The invite dialogs of timeline panels and the failed invites
     /// (`invites.rs`).
     invites: invites::InvitesUi,
+    /// Invitations, and rooms being joined or left (`membership.rs`).
+    membership: membership::MembershipUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
     /// The message texts open for selecting by key (`text_dialog.rs`).
@@ -585,6 +593,7 @@ impl Workspace {
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
             invites: invites::InvitesUi::default(),
+            membership: membership::MembershipUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
             text_dialogs: text_dialog::TextDialogs::default(),
             review_dialogs: attachment_review::ReviewDialogs::default(),
@@ -799,6 +808,7 @@ impl Workspace {
             + self.verification.pending()
             + self.members.pending()
             + self.invites.pending()
+            + self.membership.pending()
             + self.manager.pending
             + self.removal.pending
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
@@ -1384,6 +1394,12 @@ impl Workspace {
     /// Focuses the focused timeline panel's composer.
     fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
+        // The page of an invitation has no composer to write in.
+        if let PanelKind::Timeline(account, room) = self.panel_kind(panel)
+            && self.not_joined_yet(account, room)
+        {
+            return;
+        }
         self.activate_sidebar(panel.raw(), false);
         if let Some(composer) = self.composers.get(&panel.raw()) {
             let handle = composer.read(cx).focus_handle(cx);
@@ -1631,6 +1647,7 @@ impl Workspace {
         self.keep_pinned(&live);
         self.keep_reports(&live);
         self.keep_invites(&live);
+        self.keep_membership(&live, cx);
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
@@ -1771,6 +1788,7 @@ impl Workspace {
         all.extend(self.pins.panel_keys());
         all.extend(self.reports.panel_keys());
         all.extend(self.invites.panel_keys());
+        all.extend(self.membership.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
         all.extend(self.review_dialogs.panel_keys());
@@ -1821,6 +1839,7 @@ impl Workspace {
             || self.text_dialogs.is_open(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
+            || self.membership.question(panel).is_some()
     }
 
     /// Runs one core edit, as [`Self::edited`] does.
@@ -2176,6 +2195,7 @@ impl Workspace {
                     sort: browsed.map_or("recent", |m| nav_style::sort_name(m.navigator.sort)),
                     rows: browsed.map_or("compact", |m| nav_style::rows_name(m.navigator.rows)),
                     create: self.create_snap(cx),
+                    leaving: self.leaving_snap(panel.raw()),
                     entries: self
                         .nav_rows()
                         .into_iter()
@@ -2277,6 +2297,8 @@ impl Workspace {
                     attachment: self.review_snap(panel.raw(), cx).map(Box::new),
                     invite: self.invite_snap(panel.raw(), cx),
                     failed_invites: self.failed_invites_snap(account, room),
+                    invitation: self.invitation_snap(account, room).map(Box::new),
+                    leaving: self.leaving_snap(panel.raw()).map(Box::new),
                     members: self.sidebar_model(panel, cx).map(Box::new),
                 })
             }
@@ -2485,6 +2507,11 @@ impl Workspace {
             let kind = self.panel_kind(panel);
             let view = self.panel_view_name(panel);
             let key_context = match kind {
+                // Before a room is left, its question alone takes keys.
+                _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
+                PanelKind::Timeline(account, room) if self.not_joined_yet(account, room) => {
+                    "Invitation"
+                }
                 PanelKind::View(ViewKind::AccountManager) if self.removing(panel.raw()) => {
                     "AccountManager removing"
                 }
@@ -3935,6 +3962,7 @@ impl Render for Workspace {
                     this.leave_sidebar(w, cx);
                 }),
             )
+            .map(|d| membership::on_actions(d, cx))
             .on_action(cx.listener(|this, _: &invites::actions::Open, w, cx| {
                 this.open_invite(w, cx);
             }))
@@ -4381,6 +4409,7 @@ impl Workspace {
             }
             event => Some(event),
         };
+        let place = this.nav_place();
         if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
             let acct = account.acct.to_string();
             this.features
@@ -4397,6 +4426,7 @@ impl Workspace {
                 kyubi_matrix::account::actor::AccountEvent::State(AccountState::Syncing)
             );
             let heard = announcer::added_rows(&event, &account.timelines);
+            let rooms = matches!(event, kyubi_matrix::account::actor::AccountEvent::Rooms(_));
             // What a gate reads changed, so what the rows show
             // may have too.
             let gates = matches!(
@@ -4421,8 +4451,15 @@ impl Workspace {
             for (account, room) in this.features.take_rebuilt() {
                 this.lists.rebuilt(account, room);
             }
+            if index == this.nav.account {
+                this.note_strayed(place);
+            }
             this.settle_reveal(cx);
             this.settle_arrival(cx);
+            this.settle_joined(index, cx);
+            if rooms {
+                this.read_invitations_again(index, cx);
+            }
             // What failed while the account was away may load now.
             if synced {
                 this.avatars.ask_again(Some(index));
