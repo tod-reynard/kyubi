@@ -31,7 +31,7 @@ use super::id_draw;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator::{NavRow, OpenRoom};
-use super::{PanelKind, Workspace, labels, nav_style, notifier};
+use super::{PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions::panel::What;
@@ -289,13 +289,20 @@ impl Workspace {
         let presence = self.account_colour(Element::AccountRailPresence, i);
         let syncing = a.state == AccountState::Syncing;
         let marks = self.crypto_marks_label(i);
-        let label = format!("{}, {}{marks}", a.label, accounts::state_name(a.state));
-        let mentions = badge_total(&[notifier::account_counts(
-            a.rooms.iter().map(|r| r.highlights),
-            a.muted,
-        )]);
+        let mentions = badge_total(&[self.quiet_counts(i)]);
+        // An account muted for a while says so beside its state.
+        let muted = if self.account_mute_holds(i) {
+            ", muted"
+        } else {
+            ""
+        };
+        let label = format!(
+            "{}, {}{muted}{marks}",
+            a.label,
+            accounts::state_name(a.state)
+        );
         let said = format!(
-            "{}, {}{marks}",
+            "{}, {}{muted}{marks}",
             a.drawn_name(),
             accounts::state_name(a.state)
         );
@@ -1029,6 +1036,9 @@ impl Workspace {
         // The exception is marked: most rooms are encrypted.
         let unencrypted = (!space && invited.is_none() && !room.is_some_and(|e| e.encrypted))
             .then(|| icon(Icon::Unlock, 11.).text_color(t.text_muted));
+        // Muted on this computer for a while (D340).
+        let muted = !space && self.room_is_muted(account, row.room);
+        let bell = muted.then(|| icon(Icon::BellOff, 11.).text_color(t.text_muted));
         // What a folded space hides says so on the space.
         let hidden = if space && !row.open {
             self.space_mark(account, row.room)
@@ -1073,7 +1083,10 @@ impl Workspace {
         let entry = div()
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)
-            .aria_label(labels::entry_label(&row.name, badge, invited, label))
+            .aria_label(Self::label_with_mute(
+                labels::entry_label(&row.name, badge, invited, label),
+                muted,
+            ))
             .when_some(
                 latest.clone(),
                 gpui::StatefulInteractiveElement::aria_description,
@@ -1169,7 +1182,8 @@ impl Workspace {
                             .items_center()
                             .gap(scaled(7.))
                             .child(name)
-                            .children(unencrypted),
+                            .children(unencrypted)
+                            .children(bell),
                     )
                     .children(under_name),
             )

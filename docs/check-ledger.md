@@ -3696,6 +3696,62 @@ Backfilled on 2026-12-19 (issue 2).
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `verusfmt --check` and clippy on the drafts of `quiet.rs`, slip
+
+- **Check**: `verusfmt --check` (lint) and clippy, in `check` runs
+  51107365748 on `3ab378c5` and 51121473786 on `db7bfbf3`.
+- **Change under test**: the spec of quiet and its reasons (component
+  101), its first draft and the draft of its revision after the audit.
+- **What failed**: the layout of six places in the first and two in the
+  second, and in the first clippy's `enum_variant_names` on
+  `Quiet::QuietHours`.
+- **Cause**: verusfmt is not in the cloud container, so its layout is
+  known only from CI. The lint is about a name the design gives.
+- **Bug**: none.
+- **Follow-up**: laid out as verusfmt asks in `e260ee83` and `c0f3e155`;
+  the type expects the lint, with its reason.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on `kyubi-e2e` after a new account event, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, in the cloud
+  container.
+- **Change under test**: `AccountEvent::Mutes` (D340).
+- **What failed**: two matches of `kyubi-e2e`'s tests, which name every
+  event, did not name the new one (E0004).
+- **Cause**: the earlier runs had checked only the packages changed.
+- **Bug**: none.
+- **Follow-up**: both name it and do nothing with it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, view tests of quiet and of a set's toggles, slip
+
+- **Check**: `kyubi-ui`'s view tests, run in the cloud container.
+- **Change under test**: the quiet dialog, the answers of "Did this
+  notify?" and the settings editor's toggles for a set.
+- **What failed**: four of the change's own new tests, on their first
+  runs: two on their set-up (no tab room was set, another preset's
+  keys), one on the order in which a typed set is written, and one that
+  pressed `enter` in the same call as the keys that open the dialog,
+  before the actor's answer was drawn.
+- **Cause**: the tests' own expectations. A set is written in the order
+  typed, which its type then reads as a set.
+- **Bug**: none.
+- **Follow-up**: the tests were corrected; none was loosened.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, rustdoc on the module of mutes, slip
+
+- **Check**: `cargo doc --workspace --no-deps` with warnings denied, in
+  the cloud container, before the landing.
+- **Change under test**: `kyubi-matrix::account::quiet` (D340).
+- **What failed**: the module's text linked a private function.
+- **Cause**: the module is public and the function is not; clippy does
+  not look at links.
+- **Bug**: none.
+- **Follow-up**: the text names it without a link.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the palette's test of keys that run where an action is offered, a limit of the test
 
 - **Check**: `kyubi-ui`'s
@@ -3851,6 +3907,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `gui::the_form_for_a_new_account_logs_in`, bug
+
+- **Check**: end-to-end, the gui tier on Linux, job 158026643199 of the
+  shared landing run on a96bcc36.
+- **Change under test**: settings and accounts as previews (D205),
+  landing beside other features.
+- **What failed**: `account_manager::RenameDevice` was refused with
+  "select an account first" after the test had been to the settings.
+- **Cause**: the selection was kept by panel, and the settings now
+  replace the account manager's panel.
+- **Bug**: B163.
+- **Follow-up**: the fix in this entry's commit. The gui tier runs on no
+  push to a branch, so a change to how views open has to run it on
+  demand before it asks to land.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, a test of a space edit that never ends, wrong check
 
 - **Check**: `kyubi-matrix`'s
@@ -3895,20 +3967,38 @@ Backfilled on 2026-12-19 (issue 2).
   still fails when a return arms no wait.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-22, `gui::the_form_for_a_new_account_logs_in`, bug
+### 2026-12-22, a download test that reads the count of work too early
 
-- **Check**: end-to-end, the gui tier on Linux, job 158026643199 of the
-  shared landing run on a96bcc36.
-- **Change under test**: settings and accounts as previews (D205),
-  landing beside other features.
-- **What failed**: `account_manager::RenameDevice` was refused with
-  "select an account first" after the test had been to the settings.
-- **Cause**: the selection was kept by panel, and the settings now
-  replace the account manager's panel.
-- **Bug**: B163.
-- **Follow-up**: the fix in this entry's commit. The gui tier runs on no
-  push to a branch, so a change to how views open has to run it on
-  demand before it asks to land.
+- **Check**:
+  `downloads::a_file_is_fetched_to_be_saved_and_named_by_what_it_is` in
+  `kyubi-matrix`, run by another session in a loaded cloud container; it
+  failed once, and five runs of it alone passed.
+- **Change under test**: none that reaches it; it is on master since
+  97100acb (D300).
+- **What failed**: the account counted one piece of work after the last
+  answer, and the test expects none.
+- **Cause**: a flaky test. The task answers first and leaves the count
+  after, on purpose: otherwise `kyubi-ctl` could take the app for idle
+  before the answer has reached it. The test could read the count in
+  between.
+- **Bug**: none.
+- **Follow-up**: it waits for the count, for 5 s at most, as
+  `a_fetch_ends_with_its_asker` did.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the view tests on Windows, the window's buttons
+
+- **Check**: `kyubi-ui`'s tests in the landing's `test-ui` job on
+  Windows (CI run 51183706071).
+- **Change under test**: the accessibility contract.
+- **What failed**: "a button that nothing can press", for minimize,
+  maximize and close, in `a_failed_login_is_told_in_the_form`, the first
+  view test the job ran.
+- **Cause**: the bug the contract is for. It had run on Linux alone
+  before, where the window manager draws those buttons in a test.
+- **Bug**: B348 in [bug-ledger.md](bug-ledger.md).
+- **Follow-up**: fixed, and the tests were run on Windows before the
+  next landing.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the tests of a room's settings editor, slips

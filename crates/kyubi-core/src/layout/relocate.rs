@@ -51,20 +51,24 @@ pub open spec fn plan_ok(m: LayoutModel, p: PanelId, plan: Plan) -> bool {
     match plan {
         Plan::Noop => true,
         Plan::Into(g2, idx) => m.is_group(g2) && g2 != g1 && idx <= m.tabs(g2).len(),
-        Plan::Reorder(idx) => m.tabs(g1).len() >= 2 && idx < m.tabs(g1).len(),
+        Plan::Reorder(idx) => m.tabs(g1).len() >= 2 && idx < m.tabs(g1).len() && m.tabs(
+            g1,
+        )[idx as int] != p,
         Plan::Beside(g2, _, _) => m.is_group(g2) && !(g2 == g1 && m.tabs(g1).len() == 1),
         Plan::NewDock(d) => d !is Centre && !m.roots.contains_key(d),
     }
 }
 
-/// A plan puts the panel where `dest` says (LT-5). Into or beside its own
-/// group, a panel that is alone there stays as it is; any other is moved.
+/// A plan puts the panel where `dest` says (LT-5). Into its own group, a
+/// panel stays as it is when the index is the one it has, so also when it
+/// is alone there; beside its own group, when it is alone there. Any other
+/// is moved.
 pub open spec fn plan_meets(m: LayoutModel, p: PanelId, dest: Dest, plan: Plan) -> bool {
     let g1 = m.info[p].group;
     match dest {
         Dest::Into(g2, idx) => plan == (if g2 != g1 {
             Plan::Into(g2, idx)
-        } else if m.tabs(g1).len() == 1 {
+        } else if idx < m.tabs(g1).len() && m.tabs(g1)[idx as int] == p {
             Plan::Noop
         } else {
             Plan::Reorder(idx)
@@ -209,6 +213,18 @@ pub open spec fn move_err(m: LayoutModel, p: PanelId, dest: Dest, next: nat, e: 
                 e is Full && (region_plan(m, p, r) is Beside || region_plan(m, p, r) is NewDock)
             },
         }
+    }
+}
+
+/// LT-5 (L1-2): a plan that gives `p` a group of its own beside another is
+/// one that `split`'s rules allow on the splits as they are once `p` has
+/// left ([`without_vacated`]). Where they do not, [`move_err`] refuses the
+/// move as too small or too deep, so a move succeeds beside a group only
+/// where the split fits. Every other plan needs no room in the splits.
+pub open spec fn beside_fits(m: LayoutModel, p: PanelId, plan: Plan) -> bool {
+    match plan {
+        Plan::Beside(g2, axis, _) => split_fits(without_vacated(m, p), g2, axis),
+        _ => true,
     }
 }
 
@@ -1026,7 +1042,8 @@ impl Arena {
                 if g2.same(g1) {
                     if idx >= len {
                         Err(EditError::OutOfRange)
-                    } else if len == 1 {
+                    } else if get(&self.tabs(g1), idx).same(p) {
+                        // The index `p` has: it stays as it is (L1-17).
                         Ok(Plan::Noop)
                     } else {
                         Ok(Plan::Reorder(idx))
@@ -1228,7 +1245,10 @@ impl Arena {
                     plan,
                     g1,
                     q,
-                ),
+                ) && match plan {
+                    Plan::Beside(g2, axis, _) => split_fits(old(self)@, g2, axis),
+                    _ => true,
+                },
                 Err(e) => match plan {
                     Plan::Beside(g2, axis, _) => beside_err(old(self)@, g2, axis, e),
                     Plan::NewDock(_) => e is Full,
@@ -1326,7 +1346,11 @@ impl Arena {
                         &&& final(self)@.wf()
                         &&& exists|plan: Plan|
                             #![trigger plan_meets(old(self)@, p, dest, plan)]
-                            plan_meets(old(self)@, p, dest, plan) && !(plan is Noop) && move_post(
+                            plan_meets(old(self)@, p, dest, plan) && !(plan is Noop) && beside_fits(
+                                old(self)@,
+                                p,
+                                plan,
+                            ) && move_post(
                                 old(self)@,
                                 final(self)@,
                                 p,
@@ -1413,6 +1437,20 @@ impl Arena {
         let ghost m2 = self@;
         self.finish(q, removed, replacement, false);
         proof {
+            if let Plan::Beside(g2, axis, _) = plan {
+                lemma_beside_err_taken(
+                    m,
+                    m1,
+                    p,
+                    next_panel as nat,
+                    start_key,
+                    start,
+                    removed,
+                    g2,
+                    axis,
+                    EditError::Full,
+                );
+            }
             lemma_move_post(
                 m,
                 m1,
@@ -2352,8 +2390,8 @@ proof fn lemma_split_fits_outside(
     }
 }
 
-/// Why a new group does not fit beside `target` once `p` has left its
-/// group is told by the nodes [`without_vacated`] keeps: the group `p` left
+/// Whether a new group fits beside `target` once `p` has left its group,
+/// and why it does not, is told by the nodes [`without_vacated`] keeps: the group `p` left
 /// is no split, so no check reads what is left in it.
 proof fn lemma_beside_err_taken(
     m: LayoutModel,
@@ -2373,6 +2411,7 @@ proof fn lemma_beside_err_taken(
         m.is_group(target),
         taken_out(m, m1, p, next, start_key, start, removed),
     ensures
+        split_fits(m1, target, axis) == split_fits(without_vacated(m, p), target, axis),
         beside_err(m1, target, axis, e) == beside_err(without_vacated(m, p), target, axis, e),
 {
     m.lemma_panel(p);

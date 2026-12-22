@@ -6,7 +6,7 @@
 //! lease an account takes.
 //!
 //! Component 13 of [verification.md](../../../../docs/verification.md), "Tor
-//! helper restart", properties RS-1 to RS-9. The supervisor in `kyubi-net`
+//! helper restart", properties RS-1 to RS-10. The supervisor in `kyubi-net`
 //! turns stdout EOF, child exits, failed spawns and helper messages into
 //! [`HelperEvent`]s with timestamps, calls [`restart_step`] with its
 //! [`SupervisorState`], keeps the state it gets back, and carries out the
@@ -38,6 +38,13 @@
 //! instance that listens. Only a lease taken in `Ready` has an opening of its
 //! gate scheduled at once; the others wait for `OpenGates`.
 //!
+//! An opening waits out a delay of its own (D11), and the gates may close
+//! before the delay ends. So what the shell keeps for a gate it is to open is
+//! a [`GateOpening`], which [`schedule_opening`] gives it, and when the delay
+//! has run out it asks [`opening_port`] with the state it holds then.
+//! `CloseGates` makes every opening scheduled before it void, for good: the
+//! next `OpenGates` begins a new round, and the old openings are not of it.
+//!
 //! Times are seconds on one clock of the shell's choosing. A time earlier
 //! than one already seen counts as within every window, so a clock that runs
 //! backwards makes the supervisor give up sooner, never later. Both windows
@@ -68,6 +75,12 @@ pub const BACKOFF_MAX_SECS: u32 = 60;
 /// seventh on, the wait is [`BACKOFF_MAX_SECS`] whatever the number, so
 /// nothing is lost by counting no further.
 pub const BACKOFF_STEPS: u8 = 7;
+
+/// RS-10. The number of rounds of open gates the state counts. The round
+/// with this number opens no gate, so that a round is never taken for an
+/// earlier one of the same number. A round a second reaches it after more
+/// than 500,000 million years.
+pub const GATE_ROUND_LIMIT: u64 = u64::MAX;
 
 /// RS-2. Backoff: the wait before the `n`-th consecutive restart, in seconds,
 /// `min(2^(n-1), 60)`. There is no restart before the first, and `n == 0` has
@@ -152,13 +165,37 @@ pub closed spec fn spec_port_hint(port: Option<u16>) -> u16 {
 /// shorter than [`EXIT_LIMIT`]; the restart count is at most
 /// [`BACKOFF_STEPS`]; a helper that listens has a port; one whose gates are
 /// open has been ready and ended the run of restarts; and a supervisor that
-/// gave up keeps no history.
+/// gave up keeps no history. RS-10: the count of rounds is at most
+/// [`GATE_ROUND_LIMIT`].
 pub closed spec fn supervisor_ok(s: SupervisorModel) -> bool {
     &&& s.exits.len() < EXIT_LIMIT
     &&& s.restarts <= BACKOFF_STEPS
     &&& (s.phase is Listening || s.phase is Ready) ==> s.port is Some
     &&& s.phase is Ready ==> s.first_ready is Some && s.restarts == 0
     &&& s.phase is GaveUp ==> s.exits.len() == 0 && s.restarts == 0 && s.first_ready is None
+    &&& s.round <= GATE_ROUND_LIMIT
+}
+
+/// RS-10. The count of rounds of open gates after one more, counted up to
+/// [`GATE_ROUND_LIMIT`].
+pub closed spec fn spec_next_round(round: nat) -> nat {
+    if round < GATE_ROUND_LIMIT {
+        round + 1
+    } else {
+        GATE_ROUND_LIMIT as nat
+    }
+}
+
+/// RS-10. The port an opening that was scheduled in the round `round` opens
+/// its gate on, when its delay has run out in state `s`: the port the helper
+/// listens on, while the gates are open and have not closed since that
+/// round began. Otherwise the opening is void.
+pub closed spec fn spec_opening_port(s: SupervisorModel, round: nat) -> Option<u16> {
+    if s.phase is Ready && round == s.round && round < GATE_ROUND_LIMIT {
+        s.port
+    } else {
+        None
+    }
 }
 
 /// The supervisor when the shell has spawned the first helper instance with
@@ -170,6 +207,7 @@ pub closed spec fn spec_started() -> SupervisorModel {
         restarts: 0,
         port: None,
         first_ready: None,
+        round: 0,
     }
 }
 
@@ -195,6 +233,7 @@ pub closed spec fn spec_exited(s: SupervisorModel, code: Option<i32>, at_secs: u
                     restarts: 0,
                     port: s.port,
                     first_ready: None,
+                    round: s.round,
                 },
                 seq![
                     Command::CloseGates,
@@ -209,6 +248,7 @@ pub closed spec fn spec_exited(s: SupervisorModel, code: Option<i32>, at_secs: u
                     restarts: spec_counted(s.restarts),
                     port: s.port,
                     first_ready: None,
+                    round: s.round,
                 },
                 seq![
                     Command::CloseGates,
@@ -251,7 +291,7 @@ pub closed spec fn spec_listening(s: SupervisorModel, port: u16) -> (
 /// the supervisor has given up, changes nothing. A ready one ends the run of
 /// consecutive restarts and is kept as the instance's first if it has none.
 /// It opens the gates exactly when the helper has reported its port and has
-/// not been seen ready since.
+/// not been seen ready since. RS-10: that begins a new round.
 pub closed spec fn spec_bootstrap(s: SupervisorModel, ready: bool, at_secs: u64) -> (
     SupervisorModel,
     Seq<Command>,
@@ -266,7 +306,13 @@ pub closed spec fn spec_bootstrap(s: SupervisorModel, ready: bool, at_secs: u64)
         };
         if s.phase is Listening {
             (
-                SupervisorModel { phase: Phase::Ready, restarts: 0, first_ready, ..s },
+                SupervisorModel {
+                    phase: Phase::Ready,
+                    restarts: 0,
+                    first_ready,
+                    round: spec_next_round(s.round),
+                    ..s
+                },
                 seq![Command::OpenGates],
             )
         } else {
@@ -288,6 +334,7 @@ pub closed spec fn spec_user_restart(s: SupervisorModel) -> (SupervisorModel, Se
                 restarts: 0,
                 port: s.port,
                 first_ready: None,
+                round: s.round,
             },
             seq![Command::Spawn { after_secs: 0, port_hint: spec_port_hint(s.port) }],
         )
@@ -412,6 +459,9 @@ pub ghost struct SupervisorModel {
     /// The time of the current helper instance's first
     /// `Bootstrap { ready: true }` event.
     pub first_ready: Option<u64>,
+    /// How many times the gates have been opened, counted up to
+    /// [`GATE_ROUND_LIMIT`]: the round they are open in, or were last.
+    pub round: nat,
 }
 
 /// What the supervisor waits for.
@@ -480,7 +530,7 @@ pub enum HelperEvent {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     /// Close every Tor account's connect gate and mark those accounts
-    /// "waiting for Tor".
+    /// "waiting for Tor". Every opening scheduled before it is void (RS-10).
     CloseGates,
     /// Spawn a helper instance.
     Spawn {
@@ -494,7 +544,8 @@ pub enum Command {
     Resend,
     /// Rebuild each Tor account's clients for the port just reported.
     RebuildClients,
-    /// Open each Tor account's connect gate, each after its own delay (D11).
+    /// Open each Tor account's connect gate, each after its own delay (D11):
+    /// one [`schedule_opening`] a gate.
     OpenGates,
     /// Stop retrying, and show the exit status and the "Restart Tor" action.
     GiveUp {
@@ -516,6 +567,23 @@ pub struct LeaseAdmission {
     pub schedule_open: bool,
 }
 
+/// RS-10. An opening of one gate that waits out its delay. Its field is
+/// private and it cannot be copied: only [`schedule_opening`] makes one,
+/// while the gates are open, and [`opening_port`] takes it when the delay
+/// has run out.
+pub struct GateOpening {
+    /// The round of open gates it was scheduled in.
+    round: u64,
+}
+
+impl View for GateOpening {
+    type V = nat;
+
+    closed spec fn view(&self) -> nat {
+        self.round as nat
+    }
+}
+
 /// The supervisor's state between two events. Only [`SupervisorState::started`]
 /// and [`restart_step`] make one.
 pub struct SupervisorState {
@@ -529,6 +597,9 @@ pub struct SupervisorState {
     port: Option<u16>,
     /// When the current helper instance was first ready.
     first_ready: Option<u64>,
+    /// How many times the gates have been opened, counted up to
+    /// [`GATE_ROUND_LIMIT`].
+    round: u64,
 }
 
 impl View for SupervisorState {
@@ -541,6 +612,7 @@ impl View for SupervisorState {
             restarts: self.restarts as nat,
             port: self.port,
             first_ready: self.first_ready,
+            round: self.round as nat,
         }
     }
 }
@@ -563,6 +635,7 @@ impl SupervisorState {
             s@.restarts == 0,
             s@.port is None,
             s@.first_ready is None,
+            s@.round == 0,
     {
         SupervisorState {
             phase: Phase::Starting,
@@ -570,6 +643,7 @@ impl SupervisorState {
             restarts: 0,
             port: None,
             first_ready: None,
+            round: 0,
         }
     }
 
@@ -637,6 +711,7 @@ impl SupervisorState {
             restarts: self.restarts,
             port: self.port,
             first_ready: self.first_ready,
+            round: self.round,
         }
     }
 }
@@ -804,6 +879,7 @@ fn exited(s: &SupervisorState, code: Option<i32>, at_secs: u64) -> (r: (
             restarts: 0,
             port: s.port,
             first_ready: None,
+            round: s.round,
         };
         return (next, commands);
     }
@@ -815,6 +891,7 @@ fn exited(s: &SupervisorState, code: Option<i32>, at_secs: u64) -> (r: (
         restarts: counted(s.restarts),
         port: s.port,
         first_ready: None,
+        round: s.round,
     };
     (next, commands)
 }
@@ -845,6 +922,7 @@ fn listening(s: &SupervisorState, port: u16) -> (r: (SupervisorState, Vec<Comman
         restarts: s.restarts,
         port: Some(port),
         first_ready: s.first_ready,
+        round: s.round,
     };
     (next, commands)
 }
@@ -863,11 +941,11 @@ fn bootstrap(s: &SupervisorState, ready: bool, at_secs: u64) -> (r: (SupervisorS
         return (s.copy(), commands);
     }
     let first_ready = Some(s.first_ready.unwrap_or(at_secs));
-    let phase = if matches!(s.phase, Phase::Listening) {
+    let (phase, round) = if matches!(s.phase, Phase::Listening) {
         commands.push(Command::OpenGates);
-        Phase::Ready
+        (Phase::Ready, s.round.saturating_add(1))
     } else {
-        s.phase
+        (s.phase, s.round)
     };
     let next = SupervisorState {
         phase,
@@ -875,6 +953,7 @@ fn bootstrap(s: &SupervisorState, ready: bool, at_secs: u64) -> (r: (SupervisorS
         restarts: 0,
         port: s.port,
         first_ready,
+        round,
     };
     (next, commands)
 }
@@ -896,6 +975,7 @@ fn user_restart(s: &SupervisorState) -> (r: (SupervisorState, Vec<Command>))
         restarts: 0,
         port: s.port,
         first_ready: None,
+        round: s.round,
     };
     (next, commands)
 }
@@ -930,6 +1010,9 @@ fn user_restart(s: &SupervisorState) -> (r: (SupervisorState, Vec<Command>))
 /// - RS-8: every `Listening` event the supervisor acts on gets `Resend`, and
 ///   only such an event brings it to a phase where [`lease_admission`] sends
 ///   a lease at once.
+/// - RS-10: every `OpenGates` begins a new round of open gates, and nothing
+///   else does; `CloseGates` leaves the gates closed, so [`opening_port`]
+///   gives no port for an opening scheduled before it.
 pub fn restart_step(s: &SupervisorState, ev: HelperEvent) -> (r: (SupervisorState, Vec<Command>))
     ensures
         restart_ok(s@, ev, r.0@, r.1@),
@@ -1022,6 +1105,14 @@ pub fn restart_step(s: &SupervisorState, ev: HelperEvent) -> (r: (SupervisorStat
         ev is Listening && !(s@.phase is GaveUp) ==> r.1@.contains(Command::Resend),
         (r.0@.phase is Listening || r.0@.phase is Ready) && !(s@.phase is Listening
             || s@.phase is Ready) ==> r.1@.contains(Command::Resend),
+        // RS-10. A round of open gates begins with each `OpenGates`, and only
+        // with one. `CloseGates` ends it.
+        r.1@.contains(Command::OpenGates) && s@.round < GATE_ROUND_LIMIT ==> r.0@.round == s@.round
+            + 1,
+        r.1@.contains(Command::OpenGates) && s@.round == GATE_ROUND_LIMIT ==> r.0@.round
+            == GATE_ROUND_LIMIT,
+        !r.1@.contains(Command::OpenGates) ==> r.0@.round == s@.round,
+        r.1@.contains(Command::CloseGates) ==> !(r.0@.phase is Ready),
 {
     let r = match ev {
         HelperEvent::Exited { code, at_secs } => exited(s, code, at_secs),
@@ -1072,6 +1163,61 @@ pub fn lease_admission(s: &SupervisorState) -> (r: LeaseAdmission)
     LeaseAdmission {
         send_now: matches!(s.phase, Phase::Listening | Phase::Ready),
         schedule_open: matches!(s.phase, Phase::Ready),
+    }
+}
+
+/// Schedules an opening of one gate: what the shell keeps, with the gate
+/// and the time its delay runs out, for each gate that `OpenGates` or
+/// [`LeaseAdmission::schedule_open`] has it open. `s` is the state that
+/// answer was given with.
+///
+/// RS-10: there is an opening exactly while the gates are open, and it is of
+/// the round they are open in. The function has no precondition and never
+/// panics.
+pub fn schedule_opening(s: &SupervisorState) -> (opening: Option<GateOpening>)
+    ensures
+        opening is Some <==> s@.phase is Ready,
+        opening is Some <==> spec_lease_admission(s@).schedule_open,
+        opening matches Some(o) ==> o@ == s@.round,
+{
+    if matches!(s.phase, Phase::Ready) {
+        Some(GateOpening { round: s.round })
+    } else {
+        None
+    }
+}
+
+/// Decides what becomes of an opening whose delay has run out: the port to
+/// open its gate on, or nothing. `s` is the state the supervisor holds then,
+/// not the one the opening was scheduled in.
+///
+/// RS-10: a port is given exactly while the gates are open and have not
+/// closed since the opening was scheduled, and it is the port the helper
+/// listens on now. So `CloseGates` makes every opening scheduled before it
+/// void, and one stays void when the gates open again, on the same port or
+/// on another: the account's gate then waits for the delay of its new
+/// opening. A void opening opens nothing and is dropped. The function has no
+/// precondition and never panics.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the opening is spent, so that one opening opens one gate"
+)]
+pub fn opening_port(s: &SupervisorState, opening: GateOpening) -> (port: Option<u16>)
+    ensures
+        port == spec_opening_port(s@, opening@),
+        // RS-10. Only while the gates are open, in the opening's own round.
+        port is Some <==> s@.phase is Ready && opening@ == s@.round && opening@ < GATE_ROUND_LIMIT,
+        // RS-10. The port the helper listens on now, and no other.
+        port is Some ==> port == s@.port,
+{
+    proof {
+        use_type_invariant(s);
+    }
+    if matches!(s.phase, Phase::Ready) && opening.round == s.round && opening.round
+        < GATE_ROUND_LIMIT {
+        s.port
+    } else {
+        None
     }
 }
 
@@ -1643,6 +1789,7 @@ pub proof fn lemma_rs5_open_gates_follows_listening(
             },
 {
     let before = events.take(i);
+    lemma_rs5_gates_open_only_when_ready(spec_run(s, before), events[i]);
     lemma_rs5_listening_phase_follows_a_listening_event(s, before);
     let j = choose|j: int| #[trigger] listening_since(s, before, j);
     assert(before.take(j) =~= events.take(j));
@@ -1650,6 +1797,7 @@ pub proof fn lemma_rs5_open_gates_follows_listening(
     events[k] is Exited) && !(events[k] is SpawnFailed) by {
         assert(before[k] == events[k]);
     }
+    assert(events[j] == before[j]);
     lemma_rs4_rebuild_exactly_for_a_new_port(spec_run(s, events.take(j)), events[j]);
 }
 
@@ -1967,6 +2115,239 @@ pub proof fn lemma_rs9_helper_starts_with_the_first_tor_account_and_stops_with_t
     if policy is Tor {
         assert(more[policies.len() as int] is Tor);
     }
+}
+
+/// A run of events is a run of its first part and then of the rest.
+proof fn lemma_rs6_run_in_two_parts(
+    s: SupervisorModel,
+    first: Seq<HelperEvent>,
+    rest: Seq<HelperEvent>,
+)
+    ensures
+        spec_run(s, first + rest) == spec_run(spec_run(s, first), rest),
+    decreases rest.len(),
+{
+    if rest.len() == 0 {
+        assert(first + rest =~= first);
+    } else {
+        lemma_rs6_run_in_two_parts(s, first, rest.drop_last());
+        assert((first + rest).drop_last() =~= first + rest.drop_last());
+    }
+}
+
+/// RS-10. Whether an event closes gates that are open.
+spec fn closes_gates(ev: HelperEvent) -> bool {
+    ev is Exited || ev is SpawnFailed || ev is Listening
+}
+
+/// RS-10. The rounds of a run only grow. Gates that are closed at its start
+/// are open at its end only in a later round, unless the count has reached
+/// its limit.
+proof fn lemma_rs10_closed_gates_open_in_a_later_round(s: SupervisorModel, events: Seq<HelperEvent>)
+    requires
+        supervisor_ok(s),
+    ensures
+        spec_run(s, events).round >= s.round,
+        !(s.phase is Ready) && spec_run(s, events).phase is Ready ==> spec_run(s, events).round
+            > s.round || s.round == GATE_ROUND_LIMIT,
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        lemma_rs10_closed_gates_open_in_a_later_round(s, events.drop_last());
+        lemma_rs6_history_stays_bounded(s, events.drop_last());
+    }
+}
+
+/// RS-10. A run in which no event closes the gates leaves open gates open,
+/// in their round and on their port.
+proof fn lemma_rs10_open_gates_stay_until_closed(s: SupervisorModel, events: Seq<HelperEvent>)
+    requires
+        s.phase is Ready,
+        forall|k: int| 0 <= k < events.len() ==> !closes_gates(#[trigger] events[k]),
+    ensures
+        spec_run(s, events).phase is Ready,
+        spec_run(s, events).round == s.round,
+        spec_run(s, events).port == s.port,
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        lemma_rs10_open_gates_stay_until_closed(s, events.drop_last());
+        assert(!closes_gates(events[events.len() - 1]));
+    }
+}
+
+/// RS-10. Once event `i` of a run has left the gates closed, no opening of
+/// the round before that event, or of an earlier one, is due at the end.
+proof fn lemma_rs10_a_closing_voids_earlier_rounds(
+    s: SupervisorModel,
+    events: Seq<HelperEvent>,
+    i: int,
+    round: nat,
+)
+    requires
+        supervisor_ok(s),
+        0 <= i < events.len(),
+        !(spec_run(s, events.take(i + 1)).phase is Ready),
+        round <= spec_run(s, events.take(i)).round,
+    ensures
+        spec_opening_port(spec_run(s, events), round) is None,
+{
+    lemma_rs6_history_stays_bounded(s, events.take(i));
+    lemma_rs6_run_is_its_steps(s, events, i);
+    lemma_rs10_closed_gates_open_in_a_later_round(
+        spec_run(s, events.take(i + 1)),
+        events.skip(i + 1),
+    );
+    lemma_rs6_run_in_two_parts(s, events.take(i + 1), events.skip(i + 1));
+    assert(events.take(i + 1) + events.skip(i + 1) =~= events);
+}
+
+/// RS-10. Which openings are still due, by the events alone. An opening
+/// scheduled in state `s`, whose gates are open, still opens its gate after
+/// a run of events exactly when none of them is an `Exited`, a `SpawnFailed`
+/// or a `Listening` event: those are the ones that close the gates. It then
+/// opens on the port of `s`. What came after a closing changes nothing, a
+/// new `OpenGates` included.
+pub proof fn lemma_rs10_an_opening_is_due_until_the_gates_close(
+    s: SupervisorModel,
+    events: Seq<HelperEvent>,
+)
+    requires
+        supervisor_ok(s),
+        s.phase is Ready,
+        s.round < GATE_ROUND_LIMIT,
+    ensures
+        spec_opening_port(spec_run(s, events), s.round) is Some <==> forall|k: int|
+            0 <= k < events.len() ==> !((#[trigger] events[k]) is Exited) && !(
+            events[k] is SpawnFailed) && !(events[k] is Listening),
+        spec_opening_port(spec_run(s, events), s.round) is Some ==> spec_opening_port(
+            spec_run(s, events),
+            s.round,
+        ) == s.port && s.port is Some && spec_run(s, events).phase is Ready,
+{
+    if forall|k: int| 0 <= k < events.len() ==> !closes_gates(#[trigger] events[k]) {
+        lemma_rs10_open_gates_stay_until_closed(s, events);
+    } else {
+        let i = choose|i: int| 0 <= i < events.len() && closes_gates(#[trigger] events[i]);
+        lemma_rs6_run_is_its_steps(s, events, i);
+        lemma_rs10_closed_gates_open_in_a_later_round(s, events.take(i));
+        lemma_rs10_a_closing_voids_earlier_rounds(s, events, i, s.round);
+    }
+}
+
+/// RS-10. What `CloseGates` does to the openings that wait, by the commands
+/// alone: once an event of a run got `CloseGates`, no opening scheduled
+/// before it, in the round open then or in an earlier one, opens a gate at
+/// that event or at any time after it.
+pub proof fn lemma_rs10_close_gates_voids_every_opening_before_it(
+    s: SupervisorModel,
+    events: Seq<HelperEvent>,
+    i: int,
+    round: nat,
+)
+    requires
+        supervisor_ok(s),
+        0 <= i < events.len(),
+        spec_commands_at(s, events, i).contains(Command::CloseGates),
+        round <= spec_run(s, events.take(i)).round,
+    ensures
+        spec_opening_port(spec_run(s, events.take(i + 1)), round) is None,
+        spec_opening_port(spec_run(s, events), round) is None,
+{
+    lemma_rs6_run_is_its_steps(s, events, i);
+    lemma_rs10_a_closing_voids_earlier_rounds(s, events, i, round);
+}
+
+/// RS-10, in values. The first helper listens on `port` and is ready: the
+/// first round, and its openings open on `port`, also after a bootstrap
+/// event and a user's restart. The helper exits before a delay has run out:
+/// the opening is void while the next instance starts, while it listens and
+/// once it is ready, on the same port as on another, where only the
+/// openings of the second round open a gate, and on the new port. The same
+/// holds when the helper reports another port without an exit.
+pub proof fn lemma_rs10_a_delay_that_outlasts_the_helper(port: u16, other: u16)
+    requires
+        port != other,
+    ensures
+        ({
+            let listens = |p: u16| HelperEvent::Listening { port: p };
+            let ready = |at_secs: u64| HelperEvent::Bootstrap { ready: true, at_secs };
+            let exit = HelperEvent::Exited { code: Some(1i32), at_secs: 5 };
+            let failed = HelperEvent::SpawnFailed { at_secs: 5 };
+            let after = |events: Seq<HelperEvent>, round: nat|
+                spec_opening_port(
+                    spec_run(
+                        spec_started(),
+                        seq![HelperEvent::Listening { port }, ready(0)] + events,
+                    ),
+                    round,
+                );
+            let calm = seq![
+                HelperEvent::Bootstrap { ready: false, at_secs: 1 },
+                ready(2),
+                HelperEvent::UserRestart,
+            ];
+            &&& after(Seq::empty(), 1) == Some(port)
+            &&& after(calm, 1) == Some(port)
+            &&& after(seq![exit], 1) is None
+            &&& after(seq![failed], 1) is None
+            &&& after(seq![exit, listens(port)], 1) is None
+            &&& after(seq![exit, listens(port), ready(20)], 1) is None
+            &&& after(seq![exit, listens(port), ready(20)], 2) == Some(port)
+            &&& after(seq![exit, listens(other), ready(20)], 1) is None
+            &&& after(seq![exit, listens(other), ready(20)], 2) == Some(other)
+            &&& after(seq![listens(other)], 1) is None
+            &&& after(seq![listens(other), ready(8)], 1) is None
+            &&& after(seq![listens(other), ready(8)], 2) == Some(other)
+        }),
+{
+    let ready = |at_secs: u64| HelperEvent::Bootstrap { ready: true, at_secs };
+    let exit = HelperEvent::Exited { code: Some(1i32), at_secs: 5 };
+    let failed = HelperEvent::SpawnFailed { at_secs: 5 };
+    let same = HelperEvent::Listening { port };
+    let moved = HelperEvent::Listening { port: other };
+    let calm = seq![
+        HelperEvent::Bootstrap { ready: false, at_secs: 1 },
+        ready(2),
+        HelperEvent::UserRestart,
+    ];
+    let first = seq![same, ready(0)];
+    let open = spec_run(spec_started(), first);
+    lemma_run_of_up_to_three(spec_started(), same, ready(0), exit);
+    assert(open.phase is Ready && open.round == 1 && open.port == Some(port));
+    // Each run goes on from the state in which the gates first opened.
+    lemma_rs6_run_in_two_parts(spec_started(), first, calm);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![exit]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![failed]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![exit, same]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![exit, same, ready(20)]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![exit, moved, ready(20)]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![moved]);
+    lemma_rs6_run_in_two_parts(spec_started(), first, seq![moved, ready(8)]);
+    lemma_run_of_up_to_three(open, calm[0], calm[1], calm[2]);
+    lemma_run_of_up_to_three(open, exit, same, ready(20));
+    lemma_run_of_up_to_three(open, exit, moved, ready(20));
+    lemma_run_of_up_to_three(open, failed, same, ready(20));
+    lemma_run_of_up_to_three(open, moved, ready(8), exit);
+}
+
+/// A run of no, one, two or three events, step by step.
+proof fn lemma_run_of_up_to_three(
+    s: SupervisorModel,
+    a: HelperEvent,
+    b: HelperEvent,
+    c: HelperEvent,
+)
+    ensures
+        spec_run(s, Seq::empty()) == s,
+        spec_run(s, seq![a]) == spec_step(s, a).0,
+        spec_run(s, seq![a, b]) == spec_step(spec_step(s, a).0, b).0,
+        spec_run(s, seq![a, b, c]) == spec_step(spec_step(spec_step(s, a).0, b).0, c).0,
+{
+    reveal_with_fuel(spec_run, 2);
+    assert(seq![a].drop_last() =~= Seq::empty());
+    assert(seq![a, b].drop_last() =~= seq![a]);
+    assert(seq![a, b, c].drop_last() =~= seq![a, b]);
 }
 
 } // verus!

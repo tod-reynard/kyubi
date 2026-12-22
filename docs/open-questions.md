@@ -4567,6 +4567,16 @@ document in brackets at the end of an entry is the one that raised it.
   adds nothing to the wire. `g u` (jump to the first unread) waits on
   the same answer. [ui-and-keyboard.md, The timeline]
 
+- **Q640. Does a mention get through a timed mute or quiet hours?**
+  (Raised 2026-12-22 with
+  [D340 and D341](architecture.md#decision-records), which an agent
+  proposed.) As built, nothing does: a room muted for an hour is silent
+  for an hour, and a mention only shows in the room's own unread marks.
+  Other clients differ: a muted Discord channel still marks a mention.
+  The other reading is a setting, `notifications.mentions_break_quiet`,
+  off by default. Recommended: leave it as built until it is missed.
+  [accounts-and-crypto.md]
+
 - **Q580. Does an invitation raise a notification?** (Raised 2026-12-22
   with [D280](architecture.md#decision-records).) The core's NT-14
   reports none, so an invitation is seen only in the navigator, where

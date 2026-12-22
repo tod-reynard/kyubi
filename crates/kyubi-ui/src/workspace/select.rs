@@ -24,7 +24,6 @@ use std::collections::HashMap;
 use gpui::{App, Context, Focusable as _, SharedString, Window};
 use kyubi_core::layout::NodeView;
 
-use super::start::StartStep;
 use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
 use crate::a11y::shortcut;
@@ -166,7 +165,7 @@ impl Workspace {
                     }
                 }
                 PanelKind::View(ViewKind::Start) => {
-                    for step in StartStep::ALL {
+                    for step in super::start::StartStep::ALL {
                         if let Some(text) = shortcut(&*step.action(), handle, window, cx) {
                             keys.start_steps.insert((p, step.name()), text);
                         }

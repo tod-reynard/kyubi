@@ -86,6 +86,13 @@ fn press(
     }
 }
 
+/// Whether a set's `values` hold `choice`.
+fn holds(values: &[Value], choice: &Choice) -> bool {
+    values
+        .iter()
+        .any(|v| v.as_str() == Some(choice.value.as_str()))
+}
+
 /// A value as a reader sees it, for the "Default" note.
 fn readable(shape: &Shape, value: &str) -> String {
     let value: Value = serde_json::from_str(value).unwrap_or(Value::Null);
@@ -96,6 +103,11 @@ fn readable(shape: &Shape, value: &str) -> String {
             .iter()
             .find(|c| c.value == *v)
             .map_or_else(|| v.clone(), |c| c.label.clone()),
+        (Shape::Set(choices), Value::Array(values)) => {
+            let chosen = choices.iter().filter(|c| holds(values, c));
+            let labels: Vec<&str> = chosen.map(|c| c.label.as_str()).collect();
+            labels.join(", ")
+        }
         _ => shape.edit_text(&value),
     };
     if text.is_empty() {
@@ -755,6 +767,10 @@ impl Drawing {
             Shape::Choice(choices) => d
                 .child(description)
                 .child(self.drop_down(i, row, choices, window)),
+            // Typed as words while its field is open, which `enter` opens.
+            Shape::Set(choices) if !self.open(i) => {
+                d.child(description).child(self.set(row, choices))
+            }
             shape => d.child(description).child(self.field(i, row, shape)),
         }
     }
@@ -793,6 +809,74 @@ impl Drawing {
                 (false, _) => d.border_color(t.border).bg(t.background),
             })
             .children(on.then(|| icon(Icon::Check, 12.).text_color(t.background)))
+            .into_any_element()
+    }
+
+    /// A button for each value a set can hold, pressed in where it does.
+    fn set(&self, row: &RowView, choices: &[Choice]) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        let locked = row.locked().is_some();
+        let values = row.current.as_array().map_or(&[][..], Vec::as_slice);
+        let buttons = choices.iter().map(|choice| {
+            let on = holds(values, choice);
+            // The set as it is after the press, in the choices' order.
+            let after: Vec<&str> = choices
+                .iter()
+                .filter(|c| holds(values, c) != (c.value == choice.value))
+                .map(|c| c.value.as_str())
+                .collect();
+            div()
+                .id(SharedString::from(format!(
+                    "setting-value-{p}-{}-{}",
+                    row.key, choice.value
+                )))
+                .role(Role::CheckBox)
+                .aria_label(choice.label.clone())
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .pressable(
+                    format!(
+                        "kyubi.panel.settings.{p}.setting.{}.value.{}",
+                        row.key, choice.value
+                    ),
+                    press(
+                        p,
+                        vec![Box::new(Set {
+                            key: row.key.to_owned(),
+                            value: after.join(", "),
+                        })],
+                    ),
+                )
+                .cursor_pointer()
+                .flex_none()
+                .h(scaled(27.))
+                .px(scaled(9.))
+                .flex()
+                .items_center()
+                .rounded(RADIUS_CONTROL)
+                .border_1()
+                .text_size(scaled(13.))
+                .map(|d| match (on, locked) {
+                    (true, false) => d.border_color(t.link).bg(t.link).text_color(t.background),
+                    (true, true) => d
+                        .border_color(t.text_disabled)
+                        .bg(t.text_disabled)
+                        .text_color(t.background),
+                    (false, _) => d
+                        .border_color(t.border)
+                        .bg(t.background)
+                        .text_color(if locked { t.text_disabled } else { t.text }),
+                })
+                .child(choice.label.clone())
+        });
+        div()
+            .id(SharedString::from(format!("setting-value-{p}-{}", row.key)))
+            .role(Role::Group)
+            .aria_label(row.title)
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(scaled(5.))
+            .children(buttons)
             .into_any_element()
     }
 
@@ -990,7 +1074,7 @@ impl Drawing {
                 .into_any_element();
         }
         let help = match shape {
-            Shape::Words => "Commas between the words; enter saves, escape cancels",
+            Shape::Words | Shape::Set(_) => "Commas between the words; enter saves, escape cancels",
             _ => "Enter saves, escape cancels",
         };
         let button = |name: &'static str, label: &'static str, action: Box<dyn Action>| {

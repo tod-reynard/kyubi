@@ -39,6 +39,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 - [Default keymap](#default-keymap)
 - [Keyboard tools: which-key, palette, switcher, hints](#keyboard-tools-which-key-palette-switcher-hints)
 - [Mouse gestures and their keyboard equivalents](#mouse-gestures-and-their-keyboard-equivalents)
+- [Quiet](#quiet)
 - [Focus rules](#focus-rules)
 - [Keymap files, feature bindings and conflicts](#keymap-files-feature-bindings-and-conflicts)
 - [The timeline](#the-timeline)
@@ -1849,6 +1850,8 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
 | `space o n` | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | yes |
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
+| `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
+| `space q w` / `q r` | `notifications::Why`: say why the selected message did or did not notify, or whether the room notifies now | yes |
 | `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` / `o /` | open members / room info / thread list / space browser / search for the focused room | yes |
 | `space o v` | `verification::Open`: the verification panel of the focused panel's account, of the one selected in the account manager, or of the only account (built 2026-12-07; [Verification](#verification-panel)) | yes |
@@ -2435,6 +2438,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `u` | show the sender in the members view | yes |
 | `g s` | view the event source (JSON) | yes |
 | `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
+| `g +` | show who reacted to the event, or close that: a card with every reaction large, the people who sent it and its digit, which follows the selection; `pagedown` and `pageup` scroll it and `escape` closes it (`timeline::ShowReactions`, D267) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
@@ -3096,6 +3100,13 @@ Context `ContextMenu`, in every preset
 | `enter` | the menu | run the entry |
 | `escape` | the menu | close it |
 
+#### Quiet dialog
+
+Context `QuietDialog`, in every preset ([Quiet](#quiet)): `up` and
+`down`, `shift-tab` and `tab`, `ctrl-p` and `ctrl-n`, and `k` and `j`
+(not in `standard`) move between its buttons, `enter` presses the
+selected one and `escape` closes it.
+
 ### Held keys
 
 A key held down repeats. That moves a selection on, and runs an action
@@ -3370,7 +3381,8 @@ mouse must reach by itself, is in
 | Point at a message for its buttons | Select it with `j` and `k`: the selected message shows them, each with its key |
 | Drag a scroll bar, or press beside its thumb | The list's own keys: `ctrl-d`/`ctrl-u`, `g g`, `shift-g` |
 | Right-click a message, a room, a space's tab, an account, a panel's tab, a member or a dock | `.`, `shift-f10` or the `menu` key for what is selected ([Context menus](#context-menus)) |
-| Hover to see a timestamp, read receipts or a reaction's senders | Shown on the selected event: selection reveals everything hover reveals |
+| Hover to see a timestamp or read receipts | Shown on the selected event: selection reveals everything hover reveals |
+| Hover a reaction to see it large and who sent it | `g +` on the selected event, for all its reactions (D267) |
 | Click a link, mention or avatar | `o` on the event, hint mode (`secondary-j`), `u` for the sender |
 | Click an image, or *Save* on a file (built 2026-12-22, D300, D301) | `o` (or `enter`, by preset); `s` |
 | In the media viewer: click the image, drag it, turn the wheel, click a side or beside the image | `enter`; `shift` and an arrow; `+` and `-`; the arrows; `escape` |
@@ -3394,12 +3406,12 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | open image and save file, where it holds one; reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; pin or unpin, report message, report sender |
-| A room | open, open in a new tab, to the right, below; settings, reset settings; leave |
+| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; pin or unpin, report message, report sender |
+| A room | open, open in a new tab, to the right, below; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
 | An invitation or a request to join | open and its places; accept and decline, or withdraw |
 | A subspace | fold or unfold; settings, reset settings; leave |
 | A space's tab | show its rooms, browse space; space settings, reset space settings; leave space |
-| An account of the rail | show its rooms, verification and recovery, manage accounts |
+| An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
@@ -3514,6 +3526,41 @@ has no drag of a whole group.
 
 Dragging out of the window and dragging a room onto the composer are not
 built.
+
+## Quiet
+
+**Proposed** ([D340 to D342](architecture.md#decision-records)), built
+on 2026-12-22 (`kyubi-ui` `workspace/quiet.rs`). What quiet means is in
+[accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons).
+
+| Action | Mouse | Keys (`vim-like` preset) |
+|---|---|---|
+| Mute a room or an account (`notifications::Mute`) | "Mute…" in its menu | `space q m` for the room |
+| Take the mute off (`notifications::Unmute`) | the same menu, which then says so | `space q u` for the room |
+| Ask about the selected message, or the room where none is selected (`notifications::Why`) | "Did this notify?" in a message's menu | `space q w` |
+| Ask about the room (`notifications::Why { "room": true }`) | "Does this room notify?" in a room's menu | `space q r` |
+
+The other presets have no key for them. The palette lists all of them,
+for each account too. The room is the focused panel's, or the one
+selected in the navigator.
+
+- **Muting asks how long** in a small dialog whose buttons are the
+  lengths. `kyubi-ctl do` gives it as an argument instead:
+  `{ "length": { "minutes": 60 } }`, `"morning"` or `"always"`, with
+  `"account": 1` for the first account of the rail.
+- **What shows a mute.** A muted room's row has a struck-out bell and
+  its label ends in ", muted"; an account's label and tooltip say it
+  too. It goes away when the mute ends, within a minute of it after the
+  machine slept or its clock was set.
+- **A message is one of any panel**: the room's timeline, a thread or an
+  event panel. An answer that comes when the keys are elsewhere by then
+  is said in the status line instead of a dialog.
+- **The answer** to "Did this notify?" is one sentence, with a button
+  for what decided where kyubi can change it: take the mute off, end "do
+  not disturb", or open the setting, which the settings editor then has
+  selected.
+- **One thing at a time.** The dialog, a context menu and the palette
+  close one another, and the focus goes back to the panel that had it.
 
 ## Focus rules
 
@@ -4138,6 +4185,25 @@ Where each reader stands, the order and the number of avatars are
 SDK's receipts and the account's stored member list. A name or avatar
 that changes is drawn at once. The snapshot's rows have the number as
 `readers` (automation protocol 38).
+
+### Who reacted
+
+Pointing at a reaction under a message shows its emoji large and the
+people who sent it ([D267](architecture.md#decision-records)); `g +`
+(`timeline::ShowReactions`) shows the same of every reaction to the
+selected message, in a card between the rows and the composer.
+
+- The names come from the account's stored member list, as those of the
+  readers do, and a name that changes is drawn at once.
+- A reaction's label is its key, its count and the display names, such
+  as "👍 3: you, Mika and Ren". The card is
+  `kyubi.panel.timeline.<p>.reacted`, a `Group`, with a `List` of the
+  same labels.
+- While the card is open the panel's key context has `reactions_open`,
+  and the rows keep their keys.
+
+*Built (2026-12-22):* `workspace/who_reacted.rs`, over the reactions'
+`others`, which `kyubi-matrix`'s `account/readers.rs` fills.
 
 ### Who is typing
 

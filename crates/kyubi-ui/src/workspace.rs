@@ -142,6 +142,7 @@ pub use poll_dialog::PollDraftSnap;
 mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
+mod quiet;
 #[cfg(test)]
 mod removal_tests;
 mod reporting;
@@ -191,6 +192,7 @@ mod view_place;
 mod view_tests;
 #[cfg(test)]
 mod walk_tests;
+mod who_reacted;
 mod window_buttons;
 pub(crate) mod window_geometry;
 mod window_place;
@@ -218,6 +220,7 @@ use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use previews::actions as preview_actions;
+pub use quiet::actions as quiet_actions;
 pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
@@ -231,6 +234,7 @@ use status::StatusLine;
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use verification::actions as verification_actions;
+pub use who_reacted::actions as reactions_actions;
 
 const RESIZE_STEP: u32 = 500;
 
@@ -369,6 +373,8 @@ pub struct Workspace {
     palette_back: Option<FocusHandle>,
     /// The open context menu (D161).
     menu: Option<Entity<context_menu::ContextMenu>>,
+    /// Timed mutes, and why something notified (`quiet.rs`).
+    quiet: quiet::QuietUi,
     which_key: Entity<WhichKey>,
     /// Every account, in the order they were added; a panel's account is
     /// its index here plus one, as an `AcctRef`.
@@ -569,6 +575,7 @@ impl Workspace {
             palette: None,
             palette_back: None,
             menu: None,
+            quiet: quiet::QuietUi::default(),
             which_key,
             accounts: Vec::new(),
             timeline_contexts: HashMap::new(),
@@ -1740,7 +1747,11 @@ impl Workspace {
         // A new-tab panel that an edit made or brought back (undo, redo,
         // `ReopenClosed`, a layout) gets its filter before focus is given.
         self.reconcile_new_tabs(window, cx);
-        if self.palette.is_some() || self.menu.is_some() || self.viewer_stays(cx) {
+        if self.palette.is_some()
+            || self.menu.is_some()
+            || self.quiet.dialog.is_some()
+            || self.viewer_stays(cx)
+        {
             return;
         }
         // An edit moved the focus to another panel than the viewer's.
@@ -2090,6 +2101,7 @@ impl Workspace {
             }
         }
         self.menu = None;
+        self.quiet.dialog = None;
         self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
         self.palette_back = window.focused(cx);
@@ -2194,6 +2206,7 @@ impl Workspace {
                     withheld,
                     do_not_disturb: notifier::do_not_disturb(cx),
                     badge: self.badge(),
+                    quiet: self.quiet_snap(cx),
                     latest: self.notifier.latest_text(),
                 }
             },
@@ -2630,6 +2643,9 @@ impl Workspace {
                 }
                 PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
+                PanelKind::Timeline(..) if self.reactions_open(panel.raw()) => {
+                    "Timeline reactions_open"
+                }
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) if self.asks_room_reset(panel.raw()) => {
                     "SettingsEditor resetting"
@@ -3848,6 +3864,20 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::ShowRowNotes, _, cx| {
                 this.show_row_notes(cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
+                this.show_reactions(cx);
+            }))
+            .on_action(cx.listener(|this, _: &reactions_actions::Close, _, cx| {
+                this.close_reactions(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &reactions_actions::ScrollDown, _, cx| {
+                    this.scroll_reactions(true, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &reactions_actions::ScrollUp, _, cx| {
+                this.scroll_reactions(false, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::PickReaction, w, cx| {
                 this.pick_reaction(w, cx);
             }))
@@ -3879,6 +3909,15 @@ impl Render for Workspace {
                     this.toggle_do_not_disturb(a.minutes, cx);
                 }),
             )
+            .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
+                this.mute(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &quiet::actions::Unmute, _, cx| {
+                this.unmute(a, cx);
+            }))
+            .on_action(cx.listener(|this, a: &quiet::actions::Why, w, cx| {
+                this.why(a, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))
@@ -4363,6 +4402,7 @@ impl Render for Workspace {
             .children(self.palette.clone())
             .children(self.viewer.clone())
             .children(self.menu.clone())
+            .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
     }
 }
@@ -4457,6 +4497,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
                 this.notified(index, &facts, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Mutes(mutes) => {
+                this.mutes_told(index, mutes, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::TorRequired => {

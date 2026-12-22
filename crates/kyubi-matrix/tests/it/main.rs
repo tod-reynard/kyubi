@@ -71,6 +71,8 @@ mod pool_confirm;
 mod preview_rules;
 #[path = "../previews.rs"]
 mod previews;
+#[path = "../quiet.rs"]
+mod quiet;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipts.rs"]

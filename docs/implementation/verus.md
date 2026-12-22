@@ -69,10 +69,11 @@ and time is never read.
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, `copied`, `membership`, `switcher`, plus `trusted`. The
-names for components 8 to 18 are **proposed**. A new decision gets its
-own module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it.
+`room_order`, `readers`, `copied`, `quiet`, `membership`, `switcher`,
+plus `trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -215,10 +216,10 @@ From
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
-  previews, in `egress`), `PC-` (the pieces of a copied stretch), `JL-`
-  (joining and leaving a room), `QS-` (the quick switcher's order),
-  `RF-` (received files). The ranges are in the
-  [summary table](../verification.md#summary).
+  previews, in `egress`), `PC-` (the pieces of a copied stretch), `QT-`
+  (quiet and its reasons), `JL-` (joining and leaving a room), `QS-`
+  (the quick switcher's order), `RF-` (received files). The ranges are
+  in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -269,16 +270,19 @@ The rules in
   as a property.
 
 **Capability tokens** are `KeyPoolPermit` (a pooled decryption),
-`SendPermit` (message), `ReceiptPermit` (receipt or typing notice),
-`EgressPermit` (a route off the machine), `AttachmentPermit` (an
-upload), `HierarchyPermit` (a page of a space's hierarchy),
-`SpaceEditPermit` (an edit of a space's children), `LeavePermit`
-(leaving one room, one way), `RevealPermit` (something the automation
-endpoint shows in clear) and `Authorized` (a SOCKS connection). Each has
-private fields, no public constructor other than its verified decision
-function and no `Clone`, and the shell's effect function takes it by
-value. The core cannot make the shell ask for a token, so a shell
-integration test checks each effect path
+`SendPermit` (message), `ReceiptPermit` (receipt or typing notice; the
+account's actor turns it into the `OwnReceipt` its calls take),
+`TypingStop` (the end of a typing notice), `RequestPermit` (a step of a
+verification request), `GateOpening` (the opening of a Tor account's
+connect gate), `EgressPermit` (a route off the machine),
+`AttachmentPermit` (an upload), `HierarchyPermit` (a page of a space's
+hierarchy), `SpaceEditPermit` (an edit of a space's children),
+`LeavePermit` (leaving one room, one way), `RevealPermit` (something the
+automation endpoint shows in clear) and `Authorized` (a SOCKS
+connection). Each has private fields, no public constructor other than
+its verified decision function and no `Clone`, and the shell's effect
+function takes it by value. The core cannot make the shell ask for a
+token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1478,7 +1482,7 @@ that every other statement named. What that means in kyubi:
   top-level `ensures` clauses in its report and the owner reads them;
   *Spec review* in the ledger records whether the owner has. The list: 2
   (settings resolver), 3 (key-pool policy), 5 (device names: DN-9 to
-  DN-13, the typed name), 6 (log redactor), 7 (kyubi-socks), 9
+  DN-16, the typed name), 6 (log redactor), 7 (kyubi-socks), 9
   (sending-account checks), 10 (notification decision), 13 (network
   decisions), 17 (attachment decisions), 19 (data root and automation
   gate), 20 (storage decisions), 23 (screen-capture exclusion), 24

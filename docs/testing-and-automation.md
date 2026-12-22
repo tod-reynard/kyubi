@@ -3862,7 +3862,9 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    that each side took out (D224). Any other conflict, or a dirty or
    diverged local `master`, ends it here. The landing is announced as a
    request, the branch `land/<branch>`: a commit on HEAD with the
-   landing's message and no files, so that no workflow runs for it.
+   landing's message and no files, so that no workflow runs for it. A
+   request that replaces one of its branch that still waits keeps that
+   one's place in the line.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
    request that waits and merges, the oldest first, six features at most

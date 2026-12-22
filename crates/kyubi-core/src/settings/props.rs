@@ -4,7 +4,8 @@
 //! non-interference (SR-2), tighten-only (SR-3), policy dominance (SR-4),
 //! what `inspect` records (SR-8), storage-order independence (SR-9),
 //! untrusted layers never loosen (SR-11), profile locality (SR-12), derived
-//! trust (SR-13), permission (SR-14) and non-empty scopes (SR-21).
+//! trust (SR-13), permission (SR-14), non-empty scopes (SR-21) and depths
+//! (SR-25).
 //!
 //! "Two stacks differ only in layers of a kind" is written with [`keep`]:
 //! the two stacks are equal once the layers of that kind are dropped.
@@ -21,7 +22,8 @@ use super::fold::{
 use super::layer::{
     CondSet, Facts, Ignored, JoinRule, LayerKey, LayerModel, MetaModel, Permit, Scope, Source,
     applies, in_scopes, key_rank, lemma_key_rank_is_injective, lemma_sr7_scope_major,
-    lemma_sr7_sources_apply_in_order, narrower, permitted, same_value, scope_rank, spec_permits,
+    lemma_sr7_sources_apply_in_order, narrower, permitted, same_value, scope_rank, source_rank,
+    spec_permits,
 };
 #[cfg(verus_only)]
 use super::order::{
@@ -34,8 +36,9 @@ use super::seqs::{keep, lemma_keep_contains, lemma_keep_push};
 #[cfg(verus_only)]
 use super::stack::{
     StackError, bound, first_error, holds, is_stack_of, pin_confirmed, pin_table, pins_match,
-    policy_block, repeats_key, shares_key, some_policy_block, some_repeats, some_unbound,
-    spec_trusted, strictly_ordered, trust_derived, well_formed,
+    policy_block, repeats_key, shares_key, some_policy_block, some_repeats, some_stray_depth,
+    some_stray_policy, some_unbound, spec_trusted, stray_depth, stray_policy, strictly_ordered,
+    trust_derived, well_formed,
 };
 #[cfg(verus_only)]
 use super::value::{ValueModel, index_of, is_empty_set, is_in, list_inter, same_members};
@@ -841,8 +844,57 @@ pub proof fn lemma_sr4_locked_means_a_policy_layer_set_it(
 
 /// SR-4. The three policy sources rank, from the highest: the derived
 /// policy values, then the machine policy file, then the user's lock file.
-/// The fold applies them in the reverse order, so the last applied wins.
-pub proof fn lemma_sr4_policy_sources_rank(user: LayerKey, machine: LayerKey, derived: LayerKey)
+/// The fold applies them in the reverse order, so the last applied wins. It
+/// holds of every stack, since a policy layer has no depth (SR-25). No layer
+/// of any scope or source comes after the derived values.
+pub proof fn lemma_sr4_policy_sources_rank(s: Seq<Placed>, chain: ChainModel)
+    requires
+        well_formed(s, chain),
+    ensures
+        forall|i: int, j: int|
+            #![trigger s[i], s[j]]
+            0 <= i < s.len() && 0 <= j < s.len() && s[i].layer.key.scope is Policy
+                && s[j].layer.key.scope is Policy && ((s[i].layer.key.source is File
+                && s[j].layer.key.source is MachinePolicy) || (s[i].layer.key.source is File
+                && s[j].layer.key.source is Derived) || (s[i].layer.key.source is MachinePolicy
+                && s[j].layer.key.source is Derived)) ==> i < j,
+        forall|d: int|
+            0 <= d < s.len() && (#[trigger] s[d]).layer.key.scope is Policy
+                && s[d].layer.key.source is Derived ==> d == s.len() - 1,
+{
+    assert forall|i: int, j: int|
+        #![trigger s[i], s[j]]
+        0 <= i < s.len() && 0 <= j < s.len() && s[i].layer.key.scope is Policy
+            && s[j].layer.key.scope is Policy && source_rank(s[i].layer.key.source) < source_rank(
+            s[j].layer.key.source,
+        ) implies i < j by {
+        assert(!stray_depth(s[i].layer) && !stray_depth(s[j].layer));
+        lemma_sr7_sources_apply_in_order(s[i].layer.key, s[j].layer.key);
+        if j < i {
+            assert(key_rank(s[j].layer.key) < key_rank(s[i].layer.key));
+        }
+    }
+    assert forall|d: int|
+        0 <= d < s.len() && (#[trigger] s[d]).layer.key.scope is Policy
+            && s[d].layer.key.source is Derived implies d == s.len() - 1 by {
+        let last = s.len() - 1;
+        if d < last {
+            let here = s[d].layer;
+            let after = s[last].layer;
+            assert(key_rank(here.key) < key_rank(after.key));
+            lemma_later_layers_have_no_lower_scope(here.key, after.key);
+            assert(!stray_depth(here) && !stray_depth(after));
+            assert(source_rank(after.key.source) < source_rank(here.key.source));
+        }
+    }
+}
+
+/// SR-4. The ranks of the three policy sources, for keys of one depth.
+proof fn lemma_policy_sources_rank_at_one_depth(
+    user: LayerKey,
+    machine: LayerKey,
+    derived: LayerKey,
+)
     requires
         user.scope is Policy && user.source is File,
         machine.scope is Policy && machine.source is MachinePolicy,
@@ -1636,6 +1688,232 @@ pub proof fn lemma_sr8_worked_example_3(
     lemma_role_is_active(own, key, meta, private_dm, 2);
 }
 
+/// SR-8. The same members in another order: the account is overridden.
+proof fn lemma_sr8_the_same_members_are_overridden(
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+    a: ValueModel,
+    b: ValueModel,
+)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Subset),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+        a != b,
+    ensures
+        ({
+            let s = example_pair(key, seq![a, b], seq![b, a]);
+            &&& spec_resolve(s, key, meta, facts).value == ValueModel::List(seq![a, b])
+            &&& spec_role(s, key, meta, facts, 0) == Role::Winner { tightened: false }
+            &&& spec_role(s, key, meta, facts, 1) == Role::Overridden
+        }),
+{
+    let app = seq![a, b];
+    let account = seq![b, a];
+    let s = example_pair(key, app, account);
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::List(app),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(
+        Scope::Account,
+        None,
+        key,
+        ValueModel::List(account),
+        true,
+        meta,
+        facts,
+    );
+    lemma_contains_literals(0int, 0int, 0int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 1int);
+    // The meet has the account's members, so the two are the same set.
+    lemma_keep_literals(a, b, b, is_in(account));
+    lemma_contains_literals(b, a, a, a);
+    lemma_contains_literals(b, a, a, b);
+    assert(list_inter(app, account) =~= app);
+    assert(same_members(app, account)) by {
+        assert forall|e: ValueModel| app.contains(e) <==> account.contains(e) by {
+            lemma_contains_literals(a, b, b, e);
+            lemma_contains_literals(b, a, a, e);
+        }
+    }
+    lemma_trace_prefixes(s, key, meta, facts);
+    lemma_trace_is_the_fold(s, key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 1);
+    let t1 = trace(s.take(1), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 2);
+    let t2 = trace(s.take(2), key, meta, facts);
+    assert(t1.v.acc == ValueModel::List(app) && t1.winner == Some(0int));
+    assert(t2.v.acc == ValueModel::List(app) && t2.winner == Some(0int));
+    assert(t2.tightened.len() == 0 && t2.clamped.len() == 0 && t2.merged.len() == 0);
+    lemma_role_is_active(s, key, meta, facts, 0);
+    lemma_role_is_active(s, key, meta, facts, 1);
+}
+
+/// SR-8. Fewer members, one of them new: the account limits the result and
+/// is clamped.
+proof fn lemma_sr8_fewer_members_limit_and_are_clamped(
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+    a: ValueModel,
+    b: ValueModel,
+    c: ValueModel,
+    d: ValueModel,
+)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Subset),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+        a != b && a != c && b != c && a != d && b != d && c != d,
+    ensures
+        ({
+            let s = example_pair(key, seq![a, b, c], seq![b, c, d]);
+            &&& spec_resolve(s, key, meta, facts).value == ValueModel::List(seq![b, c])
+            &&& spec_role(s, key, meta, facts, 0) == Role::Winner { tightened: false }
+            &&& spec_role(s, key, meta, facts, 1) == Role::Met { tightened: true, clamped: true }
+        }),
+{
+    let app = seq![a, b, c];
+    let account = seq![b, c, d];
+    let s = example_pair(key, app, account);
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::List(app),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(
+        Scope::Account,
+        None,
+        key,
+        ValueModel::List(account),
+        true,
+        meta,
+        facts,
+    );
+    lemma_contains_literals(0int, 0int, 0int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 1int);
+    // The meet is neither layer's set.
+    let met = seq![b, c];
+    lemma_keep_literals(a, b, c, is_in(account));
+    lemma_contains_literals(b, c, d, a);
+    lemma_contains_literals(b, c, d, b);
+    lemma_contains_literals(b, c, d, c);
+    assert(list_inter(app, account) =~= met);
+    lemma_contains_literals(b, c, c, a);
+    lemma_contains_literals(b, c, c, d);
+    lemma_contains_literals(a, b, c, a);
+    assert(!same_members(met, app));
+    assert(!same_members(met, account));
+    lemma_trace_prefixes(s, key, meta, facts);
+    lemma_trace_is_the_fold(s, key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 1);
+    let t1 = trace(s.take(1), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 2);
+    let t2 = trace(s.take(2), key, meta, facts);
+    assert(t1.v.acc == ValueModel::List(app) && t1.winner == Some(0int));
+    assert(t2.v.acc == ValueModel::List(met) && t2.winner == Some(0int));
+    assert(t2.tightened == seq![1int] && t2.clamped == seq![1int] && t2.merged.len() == 0);
+    lemma_role_is_active(s, key, meta, facts, 0);
+    lemma_role_is_active(s, key, meta, facts, 1);
+}
+
+/// SR-8. The account's own members in another order: the account is the winner.
+proof fn lemma_sr8_its_own_members_win(
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+    a: ValueModel,
+    b: ValueModel,
+    c: ValueModel,
+)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Subset),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+        a != b && a != c && b != c,
+    ensures
+        ({
+            let s = example_pair(key, seq![a, b, c], seq![c, b]);
+            &&& spec_resolve(s, key, meta, facts).value == ValueModel::List(seq![b, c])
+            &&& spec_role(s, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(s, key, meta, facts, 1) == Role::Winner { tightened: true }
+        }),
+{
+    let app = seq![a, b, c];
+    let account = seq![c, b];
+    let s = example_pair(key, app, account);
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::List(app),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(
+        Scope::Account,
+        None,
+        key,
+        ValueModel::List(account),
+        true,
+        meta,
+        facts,
+    );
+    lemma_contains_literals(0int, 0int, 0int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 1int);
+    // The meet has the account's members and not the application's.
+    let met = seq![b, c];
+    lemma_keep_literals(a, b, c, is_in(account));
+    lemma_contains_literals(c, b, b, a);
+    lemma_contains_literals(c, b, b, b);
+    lemma_contains_literals(c, b, b, c);
+    assert(list_inter(app, account) =~= met);
+    assert(same_members(met, account)) by {
+        assert forall|e: ValueModel| met.contains(e) <==> account.contains(e) by {
+            lemma_contains_literals(b, c, c, e);
+            lemma_contains_literals(c, b, b, e);
+        }
+    }
+    lemma_contains_literals(b, c, c, a);
+    lemma_contains_literals(a, b, c, a);
+    assert(!same_members(met, app));
+    lemma_trace_prefixes(s, key, meta, facts);
+    lemma_trace_is_the_fold(s, key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 1);
+    let t1 = trace(s.take(1), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 2);
+    let t2 = trace(s.take(2), key, meta, facts);
+    assert(t1.v.acc == ValueModel::List(app) && t1.winner == Some(0int));
+    assert(t2.v.acc == ValueModel::List(met) && t2.winner == Some(1int));
+    assert(t2.tightened == seq![1int] && t2.clamped.len() == 0 && t2.merged.len() == 0);
+    lemma_role_is_active(s, key, meta, facts, 0);
+    lemma_role_is_active(s, key, meta, facts, 1);
+}
+
 /// SR-8, S-11, in values: a `subset`-ordered `tighten-only` setting whose
 /// application file anchors it. An account value holding the same members
 /// in another order is neither limiting nor limited: it is overridden. One
@@ -1677,109 +1955,10 @@ pub proof fn lemma_sr8_a_set_in_another_order(key: Seq<char>, meta: MetaModel, f
     let b = ValueModel::Str(seq!['b']);
     let c = ValueModel::Str(seq!['c']);
     let d = ValueModel::Str(seq!['d']);
-    let ab = seq![a, b];
-    let ba = seq![b, a];
-    let abc = seq![a, b, c];
-    let bcd = seq![b, c, d];
-    let cb = seq![c, b];
-    let bc = seq![b, c];
-    let same = example_pair(key, ab, ba);
-    let fewer = example_pair(key, abc, bcd);
-    let own = example_pair(key, abc, cb);
     lemma_letters_differ();
-    lemma_example_contributes(
-        Scope::Application,
-        None,
-        key,
-        ValueModel::List(ab),
-        true,
-        meta,
-        facts,
-    );
-    lemma_example_contributes(Scope::Account, None, key, ValueModel::List(ba), true, meta, facts);
-    lemma_example_contributes(
-        Scope::Application,
-        None,
-        key,
-        ValueModel::List(abc),
-        true,
-        meta,
-        facts,
-    );
-    lemma_example_contributes(Scope::Account, None, key, ValueModel::List(bcd), true, meta, facts);
-    lemma_example_contributes(Scope::Account, None, key, ValueModel::List(cb), true, meta, facts);
-    lemma_contains_literals(0int, 0int, 0int, 0int);
-    lemma_contains_literals(1int, 1int, 1int, 0int);
-    lemma_contains_literals(1int, 1int, 1int, 1int);
-    // The meets.
-    lemma_keep_literals(a, b, c, is_in(ba));
-    lemma_keep_literals(a, b, c, is_in(bcd));
-    lemma_keep_literals(a, b, c, is_in(cb));
-    lemma_contains_literals(b, a, a, a);
-    lemma_contains_literals(b, a, a, b);
-    lemma_contains_literals(b, c, d, a);
-    lemma_contains_literals(b, c, d, b);
-    lemma_contains_literals(b, c, d, c);
-    lemma_contains_literals(c, b, b, a);
-    lemma_contains_literals(c, b, b, b);
-    lemma_contains_literals(c, b, b, c);
-    assert(list_inter(ab, ba) =~= ab);
-    assert(list_inter(abc, bcd) =~= bc);
-    assert(list_inter(abc, cb) =~= bc);
-    // Which values are the same sets.
-    assert(same_members(ab, ba)) by {
-        assert forall|e: ValueModel| ab.contains(e) <==> ba.contains(e) by {
-            lemma_contains_literals(a, b, b, e);
-            lemma_contains_literals(b, a, a, e);
-        }
-    }
-    assert(same_members(bc, cb)) by {
-        assert forall|e: ValueModel| bc.contains(e) <==> cb.contains(e) by {
-            lemma_contains_literals(b, c, c, e);
-            lemma_contains_literals(c, b, b, e);
-        }
-    }
-    lemma_contains_literals(b, c, c, a);
-    lemma_contains_literals(b, c, c, d);
-    lemma_contains_literals(a, b, c, a);
-    assert(!same_members(bc, abc));
-    assert(!same_members(bc, bcd));
-    // Same members in another order: the account is overridden.
-    lemma_trace_prefixes(same, key, meta, facts);
-    lemma_trace_is_the_fold(same, key, meta, facts);
-    lemma_trace_step(same, key, meta, facts, 1);
-    let s1 = trace(same.take(1), key, meta, facts);
-    lemma_trace_step(same, key, meta, facts, 2);
-    let s2 = trace(same.take(2), key, meta, facts);
-    assert(s1.v.acc == ValueModel::List(ab) && s1.winner == Some(0int));
-    assert(s2.v.acc == ValueModel::List(ab) && s2.winner == Some(0int));
-    assert(s2.tightened.len() == 0 && s2.clamped.len() == 0 && s2.merged.len() == 0);
-    lemma_role_is_active(same, key, meta, facts, 0);
-    lemma_role_is_active(same, key, meta, facts, 1);
-    // Fewer members: the account limits the result and is clamped.
-    lemma_trace_prefixes(fewer, key, meta, facts);
-    lemma_trace_is_the_fold(fewer, key, meta, facts);
-    lemma_trace_step(fewer, key, meta, facts, 1);
-    let f1 = trace(fewer.take(1), key, meta, facts);
-    lemma_trace_step(fewer, key, meta, facts, 2);
-    let f2 = trace(fewer.take(2), key, meta, facts);
-    assert(f1.v.acc == ValueModel::List(abc) && f1.winner == Some(0int));
-    assert(f2.v.acc == ValueModel::List(bc) && f2.winner == Some(0int));
-    assert(f2.tightened == seq![1int] && f2.clamped == seq![1int] && f2.merged.len() == 0);
-    lemma_role_is_active(fewer, key, meta, facts, 0);
-    lemma_role_is_active(fewer, key, meta, facts, 1);
-    // Its own members in another order: the account is the winner.
-    lemma_trace_prefixes(own, key, meta, facts);
-    lemma_trace_is_the_fold(own, key, meta, facts);
-    lemma_trace_step(own, key, meta, facts, 1);
-    let o1 = trace(own.take(1), key, meta, facts);
-    lemma_trace_step(own, key, meta, facts, 2);
-    let o2 = trace(own.take(2), key, meta, facts);
-    assert(o1.v.acc == ValueModel::List(abc) && o1.winner == Some(0int));
-    assert(o2.v.acc == ValueModel::List(bc) && o2.winner == Some(1int));
-    assert(o2.tightened == seq![1int] && o2.clamped.len() == 0 && o2.merged.len() == 0);
-    lemma_role_is_active(own, key, meta, facts, 0);
-    lemma_role_is_active(own, key, meta, facts, 1);
+    lemma_sr8_the_same_members_are_overridden(key, meta, facts, a, b);
+    lemma_sr8_fewer_members_limit_and_are_clamped(key, meta, facts, a, b, c, d);
+    lemma_sr8_its_own_members_win(key, meta, facts, a, b, c);
 }
 
 /// SR-3, SR-8, S-11, in values: the third audit of the spec (2026-12-19,
@@ -1945,6 +2124,198 @@ pub open spec fn example_three(key: Seq<char>, app: u16, profile: u16, account: 
     ]
 }
 
+/// The fold over three layers that each may set the setting, step by step,
+/// and membership in its records.
+proof fn lemma_three_steps(
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+    app: u16,
+    profile: u16,
+    account: u16,
+)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Enum),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Profile),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+    ensures
+        ({
+            let s = example_three(key, app, profile, account);
+            let step = |v: u16| Step { value: ValueModel::Enum(v), trusted: true, policy: false };
+            let t0 = Trace {
+                v: initial(meta),
+                winner: None,
+                tightened: Seq::empty(),
+                clamped: Seq::empty(),
+                merged: Seq::empty(),
+            };
+            &&& trace(s.take(1), key, meta, facts) == tstep(meta, t0, step(app), 0)
+            &&& trace(s.take(2), key, meta, facts) == tstep(
+                meta,
+                trace(s.take(1), key, meta, facts),
+                step(profile),
+                1,
+            )
+            &&& trace(s, key, meta, facts) == tstep(
+                meta,
+                trace(s.take(2), key, meta, facts),
+                step(account),
+                2,
+            )
+            &&& spec_resolve(s, key, meta, facts).value == trace(s, key, meta, facts).v.acc
+        }),
+        forall|x: int, e: int| #[trigger] seq![x].contains(e) <==> e == x,
+{
+    let s = example_three(key, app, profile, account);
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::Enum(app),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(
+        Scope::Profile,
+        None,
+        key,
+        ValueModel::Enum(profile),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(
+        Scope::Account,
+        None,
+        key,
+        ValueModel::Enum(account),
+        true,
+        meta,
+        facts,
+    );
+    lemma_trace_prefixes(s, key, meta, facts);
+    lemma_trace_is_the_fold(s, key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 1);
+    lemma_trace_step(s, key, meta, facts, 2);
+    lemma_trace_step(s, key, meta, facts, 3);
+    assert forall|x: int, e: int| #[trigger] seq![x].contains(e) <==> e == x by {
+        lemma_contains_literals(x, x, x, e);
+    }
+}
+
+/// SR-8. The application's 1 anchors, the profile's 2 is clamped, and the
+/// account's 0 gives its own value.
+proof fn lemma_sr8_looser_then_tighter(key: Seq<char>, meta: MetaModel, facts: Facts)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Enum),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Profile),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+    ensures
+        ({
+            let s = example_three(key, 1, 2, 0);
+            &&& spec_resolve(s, key, meta, facts).value == ValueModel::Enum(0)
+            &&& spec_role(s, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(s, key, meta, facts, 1) == Role::Met { tightened: false, clamped: true }
+            &&& spec_role(s, key, meta, facts, 2) == Role::Winner { tightened: true }
+        }),
+{
+    let s = example_three(key, 1, 2, 0);
+    lemma_three_steps(key, meta, facts, 1, 2, 0);
+    let t1 = trace(s.take(1), key, meta, facts);
+    let t2 = trace(s.take(2), key, meta, facts);
+    let t3 = trace(s, key, meta, facts);
+    assert(t1.v.acc == ValueModel::Enum(1) && t1.v.anchored && t1.winner == Some(0int));
+    assert(t1.tightened.len() == 0 && t1.clamped.len() == 0 && t1.merged.len() == 0);
+    assert(t2.v.acc == ValueModel::Enum(1) && t2.winner == Some(0int));
+    assert(t2.tightened.len() == 0 && t2.clamped == seq![1int]);
+    assert(t3.v.acc == ValueModel::Enum(0) && t3.winner == Some(2int));
+    assert(t3.tightened == seq![2int] && t3.clamped == seq![1int] && t3.merged.len() == 0);
+    lemma_role_is_active(s, key, meta, facts, 0);
+    lemma_role_is_active(s, key, meta, facts, 1);
+    lemma_role_is_active(s, key, meta, facts, 2);
+}
+
+/// SR-8. The application's 1 anchors, the profile's 0 gives its own value,
+/// and the account's 2 is clamped.
+proof fn lemma_sr8_tighter_then_looser(key: Seq<char>, meta: MetaModel, facts: Facts)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Enum),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Profile),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+    ensures
+        ({
+            let s = example_three(key, 1, 0, 2);
+            &&& spec_resolve(s, key, meta, facts).value == ValueModel::Enum(0)
+            &&& spec_role(s, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(s, key, meta, facts, 1) == Role::Winner { tightened: true }
+            &&& spec_role(s, key, meta, facts, 2) == Role::Met { tightened: false, clamped: true }
+        }),
+{
+    let s = example_three(key, 1, 0, 2);
+    lemma_three_steps(key, meta, facts, 1, 0, 2);
+    let t1 = trace(s.take(1), key, meta, facts);
+    let t2 = trace(s.take(2), key, meta, facts);
+    let t3 = trace(s, key, meta, facts);
+    assert(t1.v.acc == ValueModel::Enum(1) && t1.v.anchored && t1.winner == Some(0int));
+    assert(t1.tightened.len() == 0 && t1.clamped.len() == 0 && t1.merged.len() == 0);
+    assert(t2.v.acc == ValueModel::Enum(0) && t2.winner == Some(1int));
+    assert(t2.tightened == seq![1int] && t2.clamped.len() == 0);
+    assert(t3.v.acc == ValueModel::Enum(0) && t3.winner == Some(1int));
+    assert(t3.tightened == seq![1int] && t3.clamped == seq![2int] && t3.merged.len() == 0);
+    lemma_role_is_active(s, key, meta, facts, 0);
+    lemma_role_is_active(s, key, meta, facts, 1);
+    lemma_role_is_active(s, key, meta, facts, 2);
+}
+
+/// SR-8. Each meet gives its own value: the account is the winner, and the
+/// only layer that limits the result.
+proof fn lemma_sr8_each_tighter(key: Seq<char>, meta: MetaModel, facts: Facts)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Enum),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Profile),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+    ensures
+        ({
+            let s = example_three(key, 2, 1, 0);
+            &&& spec_resolve(s, key, meta, facts).value == ValueModel::Enum(0)
+            &&& spec_role(s, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(s, key, meta, facts, 1) == Role::Overridden
+            &&& spec_role(s, key, meta, facts, 2) == Role::Winner { tightened: true }
+        }),
+{
+    let s = example_three(key, 2, 1, 0);
+    lemma_three_steps(key, meta, facts, 2, 1, 0);
+    let t1 = trace(s.take(1), key, meta, facts);
+    let t2 = trace(s.take(2), key, meta, facts);
+    let t3 = trace(s, key, meta, facts);
+    assert(t1.v.acc == ValueModel::Enum(2) && t1.v.anchored && t1.winner == Some(0int));
+    assert(t1.tightened.len() == 0 && t1.clamped.len() == 0 && t1.merged.len() == 0);
+    assert(t2.v.acc == ValueModel::Enum(1) && t2.winner == Some(1int));
+    assert(t2.tightened == seq![1int] && t2.clamped.len() == 0);
+    assert(t3.v.acc == ValueModel::Enum(0) && t3.winner == Some(2int));
+    assert(t3.tightened == seq![2int] && t3.clamped.len() == 0 && t3.merged.len() == 0);
+    lemma_role_is_active(s, key, meta, facts, 0);
+    lemma_role_is_active(s, key, meta, facts, 1);
+    lemma_role_is_active(s, key, meta, facts, 2);
+}
+
 /// SR-3, SR-8, in values: the audit of the frozen spec (2026-12-19, finding
 /// 1). `encryption.receive_from` is `tighten-only`, ordered `cross-signed`
 /// (0) ⊑ `cross-signed-or-legacy` (1) ⊑ `any-device` (2). The application
@@ -1995,93 +2366,9 @@ pub proof fn lemma_sr8_a_clamp_stays_under_a_later_winner(
             &&& spec_role(each_tighter, key, meta, facts, 2) == Role::Winner { tightened: true }
         }),
 {
-    let looser_first = example_three(key, 1, 2, 0);
-    let tighter_first = example_three(key, 1, 0, 2);
-    let each_tighter = example_three(key, 2, 1, 0);
-    lemma_example_contributes(
-        Scope::Application,
-        None,
-        key,
-        ValueModel::Enum(1),
-        true,
-        meta,
-        facts,
-    );
-    lemma_example_contributes(
-        Scope::Application,
-        None,
-        key,
-        ValueModel::Enum(2),
-        true,
-        meta,
-        facts,
-    );
-    lemma_example_contributes(Scope::Profile, None, key, ValueModel::Enum(2), true, meta, facts);
-    lemma_example_contributes(Scope::Profile, None, key, ValueModel::Enum(1), true, meta, facts);
-    lemma_example_contributes(Scope::Profile, None, key, ValueModel::Enum(0), true, meta, facts);
-    lemma_example_contributes(Scope::Account, None, key, ValueModel::Enum(0), true, meta, facts);
-    lemma_example_contributes(Scope::Account, None, key, ValueModel::Enum(2), true, meta, facts);
-    lemma_contains_literals(1int, 1int, 1int, 0int);
-    lemma_contains_literals(1int, 1int, 1int, 1int);
-    lemma_contains_literals(1int, 1int, 1int, 2int);
-    lemma_contains_literals(2int, 2int, 2int, 0int);
-    lemma_contains_literals(2int, 2int, 2int, 1int);
-    lemma_contains_literals(2int, 2int, 2int, 2int);
-    // The application's 1 anchors; the profile's 2 is clamped; the
-    // account's 0 gives its own value.
-    lemma_trace_prefixes(looser_first, key, meta, facts);
-    lemma_trace_is_the_fold(looser_first, key, meta, facts);
-    lemma_trace_step(looser_first, key, meta, facts, 1);
-    let l1 = trace(looser_first.take(1), key, meta, facts);
-    lemma_trace_step(looser_first, key, meta, facts, 2);
-    let l2 = trace(looser_first.take(2), key, meta, facts);
-    lemma_trace_step(looser_first, key, meta, facts, 3);
-    let l3 = trace(looser_first.take(3), key, meta, facts);
-    assert(l1.v.acc == ValueModel::Enum(1) && l1.v.anchored && l1.winner == Some(0int));
-    assert(l1.tightened.len() == 0 && l1.clamped.len() == 0 && l1.merged.len() == 0);
-    assert(l2.v.acc == ValueModel::Enum(1) && l2.winner == Some(0int));
-    assert(l2.tightened.len() == 0 && l2.clamped == seq![1int]);
-    assert(l3.v.acc == ValueModel::Enum(0) && l3.winner == Some(2int));
-    assert(l3.tightened == seq![2int] && l3.clamped == seq![1int] && l3.merged.len() == 0);
-    lemma_role_is_active(looser_first, key, meta, facts, 0);
-    lemma_role_is_active(looser_first, key, meta, facts, 1);
-    lemma_role_is_active(looser_first, key, meta, facts, 2);
-    // The profile's 0 gives its own value; the account's 2 is clamped.
-    lemma_trace_prefixes(tighter_first, key, meta, facts);
-    lemma_trace_is_the_fold(tighter_first, key, meta, facts);
-    lemma_trace_step(tighter_first, key, meta, facts, 1);
-    let t1 = trace(tighter_first.take(1), key, meta, facts);
-    lemma_trace_step(tighter_first, key, meta, facts, 2);
-    let t2 = trace(tighter_first.take(2), key, meta, facts);
-    lemma_trace_step(tighter_first, key, meta, facts, 3);
-    let t3 = trace(tighter_first.take(3), key, meta, facts);
-    assert(t1.v.acc == ValueModel::Enum(1) && t1.v.anchored && t1.winner == Some(0int));
-    assert(t1.tightened.len() == 0 && t1.clamped.len() == 0 && t1.merged.len() == 0);
-    assert(t2.v.acc == ValueModel::Enum(0) && t2.winner == Some(1int));
-    assert(t2.tightened == seq![1int] && t2.clamped.len() == 0);
-    assert(t3.v.acc == ValueModel::Enum(0) && t3.winner == Some(1int));
-    assert(t3.tightened == seq![1int] && t3.clamped == seq![2int] && t3.merged.len() == 0);
-    lemma_role_is_active(tighter_first, key, meta, facts, 0);
-    lemma_role_is_active(tighter_first, key, meta, facts, 1);
-    lemma_role_is_active(tighter_first, key, meta, facts, 2);
-    // Each meet gives its own value: the account is the winner.
-    lemma_trace_prefixes(each_tighter, key, meta, facts);
-    lemma_trace_is_the_fold(each_tighter, key, meta, facts);
-    lemma_trace_step(each_tighter, key, meta, facts, 1);
-    let e1 = trace(each_tighter.take(1), key, meta, facts);
-    lemma_trace_step(each_tighter, key, meta, facts, 2);
-    let e2 = trace(each_tighter.take(2), key, meta, facts);
-    lemma_trace_step(each_tighter, key, meta, facts, 3);
-    let e3 = trace(each_tighter.take(3), key, meta, facts);
-    assert(e1.v.acc == ValueModel::Enum(2) && e1.v.anchored && e1.winner == Some(0int));
-    assert(e1.tightened.len() == 0 && e1.clamped.len() == 0 && e1.merged.len() == 0);
-    assert(e2.v.acc == ValueModel::Enum(1) && e2.winner == Some(1int));
-    assert(e2.tightened == seq![1int] && e2.clamped.len() == 0);
-    assert(e3.v.acc == ValueModel::Enum(0) && e3.winner == Some(2int));
-    assert(e3.tightened == seq![2int] && e3.clamped.len() == 0 && e3.merged.len() == 0);
-    lemma_role_is_active(each_tighter, key, meta, facts, 0);
-    lemma_role_is_active(each_tighter, key, meta, facts, 1);
-    lemma_role_is_active(each_tighter, key, meta, facts, 2);
+    lemma_sr8_looser_then_tighter(key, meta, facts);
+    lemma_sr8_tighter_then_looser(key, meta, facts);
+    lemma_sr8_each_tighter(key, meta, facts);
 }
 
 /// SR-3, SR-8, in values: the third audit of the spec (2026-12-19). A
@@ -2687,9 +2974,10 @@ pub proof fn lemma_sr21_layers_outside_the_scopes_cannot_grant(
 /// SR-0. `LayerStack::new` accepts a list of layers exactly when no two
 /// layers share `(scope, depth, condition, source)`, no layer defines a key
 /// twice, no policy layer holds a condition block, every space and room
-/// layer belongs to the chain's context, and every pinned hop of the chain
-/// matches the layers (SR-13). Each reason is given exactly when its check
-/// is the first to fail.
+/// layer belongs to the chain's context, every pinned hop of the chain
+/// matches the layers (SR-13), no layer has a depth its scope does not use
+/// (SR-25), and no policy layer has a source that is no policy (SR-26). Each
+/// reason is given exactly when its check is the first to fail.
 pub proof fn lemma_sr0_accepted_exactly_when_the_checks_pass(
     input: Seq<LayerModel>,
     chain: ChainModel,
@@ -2699,7 +2987,8 @@ pub proof fn lemma_sr0_accepted_exactly_when_the_checks_pass(
             let error = first_error(input, chain);
             &&& error is None <==> !shares_key(input) && !some_repeats(input) && !some_policy_block(
                 input,
-            ) && !some_unbound(input, chain) && pins_match(input, chain)
+            ) && !some_unbound(input, chain) && pins_match(input, chain) && !some_stray_depth(input)
+                && !some_stray_policy(input)
             &&& error == Some(StackError::DuplicateLayer) <==> shares_key(input)
             &&& error == Some(StackError::RepeatedKey) <==> !shares_key(input) && some_repeats(
                 input,
@@ -2716,6 +3005,18 @@ pub proof fn lemma_sr0_accepted_exactly_when_the_checks_pass(
                 input,
                 chain,
             )
+            &&& error == Some(StackError::StrayDepth) <==> !shares_key(input) && !some_repeats(
+                input,
+            ) && !some_policy_block(input) && !some_unbound(input, chain) && pins_match(
+                input,
+                chain,
+            ) && some_stray_depth(input)
+            &&& error == Some(StackError::StrayPolicy) <==> !shares_key(input) && !some_repeats(
+                input,
+            ) && !some_policy_block(input) && !some_unbound(input, chain) && pins_match(
+                input,
+                chain,
+            ) && !some_stray_depth(input) && some_stray_policy(input)
         }),
 {
 }
@@ -2761,6 +3062,8 @@ proof fn lemma_checks_of_a_rearrangement(
         some_policy_block(b) ==> some_policy_block(a),
         some_unbound(b, chain) ==> some_unbound(a, chain),
         pins_match(b, chain) ==> pins_match(a, chain),
+        some_stray_depth(b) ==> some_stray_depth(a),
+        some_stray_policy(b) ==> some_stray_policy(a),
 {
     if shares_key(b) {
         let (i, j) = choose|i: int, j: int|
@@ -2787,6 +3090,14 @@ proof fn lemma_checks_of_a_rearrangement(
     if some_unbound(b, chain) {
         let i = choose|i: int| 0 <= i < b.len() && !bound(#[trigger] b[i], chain);
         assert(!bound(a[from[i]], chain));
+    }
+    if some_stray_depth(b) {
+        let i = choose|i: int| 0 <= i < b.len() && stray_depth(#[trigger] b[i]);
+        assert(stray_depth(a[from[i]]));
+    }
+    if some_stray_policy(b) {
+        let i = choose|i: int| 0 <= i < b.len() && stray_policy(#[trigger] b[i]);
+        assert(stray_policy(a[from[i]]));
     }
     if pins_match(b, chain) {
         assert forall|hop: int|
@@ -2820,6 +3131,137 @@ pub proof fn lemma_sr9_refusal_ignores_the_listing_order(
 {
     lemma_checks_of_a_rearrangement(a, b, b_from_a, chain);
     lemma_checks_of_a_rearrangement(b, a, a_from_b, chain);
+}
+
+/// The checks of a list of one or two layers, each asked of the layers
+/// themselves.
+proof fn lemma_checks_of_two(a: LayerModel, b: LayerModel, chain: ChainModel)
+    ensures
+        ({
+            let one = seq![a];
+            let two = seq![a, b];
+            &&& !shares_key(one)
+            &&& some_repeats(one) <==> repeats_key(a.entries)
+            &&& some_policy_block(one) <==> policy_block(a)
+            &&& some_unbound(one, chain) <==> !bound(a, chain)
+            &&& some_stray_depth(one) <==> stray_depth(a)
+            &&& some_stray_policy(one) <==> stray_policy(a)
+            &&& shares_key(two) <==> a.key == b.key
+            &&& some_repeats(two) <==> repeats_key(a.entries) || repeats_key(b.entries)
+            &&& some_policy_block(two) <==> policy_block(a) || policy_block(b)
+            &&& some_unbound(two, chain) <==> !bound(a, chain) || !bound(b, chain)
+            &&& some_stray_depth(two) <==> stray_depth(a) || stray_depth(b)
+            &&& some_stray_policy(two) <==> stray_policy(a) || stray_policy(b)
+        }),
+{
+    let one = seq![a];
+    let two = seq![a, b];
+    assert(one[0] == a);
+    assert(two[0] == a && two[1] == b);
+}
+
+/// SR-25. Which scopes have places, scope by scope: a list of one layer that
+/// passes every other check is accepted with a depth at the `profile` and
+/// `space` scopes, and at the other six only with depth 0.
+pub proof fn lemma_sr25_a_depth_by_scope(layer: LayerModel, chain: ChainModel)
+    requires
+        layer.entries.len() == 0,
+        !policy_block(layer),
+        !stray_policy(layer),
+        bound(layer, chain),
+        pins_match(seq![layer], chain),
+    ensures
+        ({
+            let error = first_error(seq![layer], chain);
+            let refused = Some(StackError::StrayDepth);
+            &&& layer.key.depth == 0 ==> error is None
+            &&& layer.key.scope is Profile ==> error is None
+            &&& layer.key.scope is Space ==> error is None
+            &&& layer.key.scope is Default && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Application && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Account && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Room && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Session && layer.key.depth >= 1 ==> error == refused
+            &&& layer.key.scope is Policy && layer.key.depth >= 1 ==> error == refused
+        }),
+{
+    lemma_checks_of_two(layer, layer, chain);
+}
+
+/// SR-26. Which sources a policy layer has, source by source, and that the
+/// rule is about policy layers alone.
+pub proof fn lemma_sr26_a_policy_by_source(layer: LayerModel, chain: ChainModel)
+    requires
+        layer.entries.len() == 0,
+        !policy_block(layer),
+        !stray_depth(layer),
+        bound(layer, chain),
+        pins_match(seq![layer], chain),
+    ensures
+        ({
+            let error = first_error(seq![layer], chain);
+            let refused = Some(StackError::StrayPolicy);
+            &&& !(layer.key.scope is Policy) ==> error is None
+            &&& layer.key.scope is Policy && layer.key.source is File ==> error is None
+            &&& layer.key.scope is Policy && layer.key.source is MachinePolicy ==> error is None
+            &&& layer.key.scope is Policy && layer.key.source is Derived ==> error is None
+            &&& layer.key.scope is Policy && layer.key.source is BuiltIn ==> error == refused
+            &&& layer.key.scope is Policy && layer.key.source is Sync ==> error == refused
+            &&& layer.key.scope is Policy && layer.key.source is CommandLine ==> error == refused
+            &&& layer.key.scope is Policy && layer.key.source is Session ==> error == refused
+        }),
+{
+    lemma_checks_of_two(layer, layer, chain);
+}
+
+/// SR-4, SR-25, in values: the user's lock file says that calls are on, and
+/// the derived policy values, for an account on Tor, that they are off. With
+/// a depth on the lock file's layer it would rank above the derived values,
+/// and the list is refused. Without one the list is accepted and the derived
+/// values rank above it. The same holds of the machine policy file.
+pub proof fn lemma_sr25_no_file_outranks_the_derived_values(
+    calls: Seq<char>,
+    depth: u8,
+    source: Source,
+)
+    requires
+        depth >= 1,
+        source is File || source is MachinePolicy,
+    ensures
+        ({
+            let chain = ChainModel { room: None, hops: Seq::empty() };
+            let policy = |depth: u8, source: Source, on: bool|
+                LayerModel {
+                    key: LayerKey { scope: Scope::Policy, depth, condition: None, source },
+                    table: None,
+                    settings_parent: None,
+                    entries: seq![(calls, ValueModel::Bool(on))],
+                };
+            let derived = policy(0, Source::Derived, false);
+            &&& first_error(seq![policy(depth, source, true), derived], chain) == Some(
+                StackError::StrayDepth,
+            )
+            &&& first_error(seq![derived, policy(depth, source, true)], chain) == Some(
+                StackError::StrayDepth,
+            )
+            &&& first_error(seq![policy(0, source, true), derived], chain) is None
+            &&& key_rank(policy(depth, source, true).key) > key_rank(derived.key)
+            &&& key_rank(policy(0, source, true).key) < key_rank(derived.key)
+        }),
+{
+    let chain = ChainModel { room: None, hops: Seq::empty() };
+    let policy = |depth: u8, source: Source, on: bool|
+        LayerModel {
+            key: LayerKey { scope: Scope::Policy, depth, condition: None, source },
+            table: None,
+            settings_parent: None,
+            entries: seq![(calls, ValueModel::Bool(on))],
+        };
+    let derived = policy(0, Source::Derived, false);
+    lemma_checks_of_two(policy(depth, source, true), derived, chain);
+    lemma_checks_of_two(derived, policy(depth, source, true), chain);
+    lemma_checks_of_two(policy(0, source, true), derived, chain);
+    reveal(key_rank);
 }
 
 } // verus!

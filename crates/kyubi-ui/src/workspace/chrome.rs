@@ -367,6 +367,83 @@ impl Workspace {
         )
     }
 
+    /// The header of a view that is alone in its centre group, in place of a
+    /// tab bar (D205): its name, slanted while it is a preview, and the
+    /// buttons that keep and close it. Dragging it moves the panel (D100)
+    /// and a double click keeps it (D99), as a room's header does.
+    fn render_view_header(&self, panel: PanelId) -> AnyElement {
+        let t = &self.tokens;
+        let p = panel.raw();
+        let preview = self.layout.is_preview(panel);
+        let keep = actions::panel::KeepOpen { panel: Some(p) };
+        let button = |name: &str, which, label, action| {
+            self.icon_button(
+                format!("kyubi.header.{p}.{name}"),
+                which,
+                label,
+                false,
+                Some(p),
+                action,
+            )
+        };
+        let grip = div().id(SharedString::from(format!("header-{p}")));
+        let grip = self
+            .draggable(grip, What::Panel(p), self.tab_title(panel))
+            .on_click({
+                let keep = keep.clone();
+                move |event, window, cx| {
+                    if event.click_count() > 1 {
+                        window.dispatch_action(Box::new(keep.clone()), cx);
+                    }
+                }
+            })
+            .menu_of(Subject::Panel { panel: p })
+            .tooltip(id_tip(
+                self.title_for(Reader::Eye, panel),
+                self.panel_account_id(panel).as_slice(),
+            ))
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(9.))
+            .children(self.tab_avatars(panel, false))
+            .child(
+                div()
+                    .id(SharedString::from(format!("header-{p}-title")))
+                    .role(Role::Heading)
+                    .aria_label(self.marked_title(panel))
+                    .min_w_0()
+                    .truncate()
+                    .text_size(scaled(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .when(preview, gpui::Styled::italic)
+                    .child(id_text(
+                        self.tab_title(panel),
+                        self.panel_account_id(panel).as_slice(),
+                    )),
+            );
+        let close = Box::new(actions::panel::Close { panel: p });
+        div()
+            .flex_none()
+            .h(scaled(super::timeline_view::HEADER))
+            .px(scaled(12.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(3.))
+            .bg(t.surface)
+            .border_b_1()
+            .border_color(t.divider)
+            .debug_selector(|| format!("header-{p}"))
+            .child(grip)
+            .children(preview.then(|| button("keep", Icon::Pin, "Keep open", Box::new(keep))))
+            .child(button("close", Icon::Close, "Close", close))
+            .into_any_element()
+    }
+
     /// A tab group's tabs. The bar is always in the accessibility tree. A
     /// room alone in its group names itself in its own header, which also
     /// closes it and is dragged, so no bar is drawn; nor is one for the
@@ -565,83 +642,6 @@ impl Workspace {
                 }
             })
             .items_center()
-            .into_any_element()
-    }
-
-    /// The header of a view that is alone in its centre group, in place of a
-    /// tab bar (D205): its name, slanted while it is a preview, and the
-    /// buttons that keep and close it. Dragging it moves the panel (D100)
-    /// and a double click keeps it (D99), as a room's header does.
-    fn render_view_header(&self, panel: PanelId) -> AnyElement {
-        let t = &self.tokens;
-        let p = panel.raw();
-        let preview = self.layout.is_preview(panel);
-        let keep = actions::panel::KeepOpen { panel: Some(p) };
-        let button = |name: &str, which, label, action| {
-            self.icon_button(
-                format!("kyubi.header.{p}.{name}"),
-                which,
-                label,
-                false,
-                Some(p),
-                action,
-            )
-        };
-        let grip = div().id(SharedString::from(format!("header-{p}")));
-        let grip = self
-            .draggable(grip, What::Panel(p), self.tab_title(panel))
-            .on_click({
-                let keep = keep.clone();
-                move |event, window, cx| {
-                    if event.click_count() > 1 {
-                        window.dispatch_action(Box::new(keep.clone()), cx);
-                    }
-                }
-            })
-            .menu_of(Subject::Panel { panel: p })
-            .tooltip(id_tip(
-                self.title_for(Reader::Eye, panel),
-                self.panel_account_id(panel).as_slice(),
-            ))
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(9.))
-            .children(self.tab_avatars(panel, false))
-            .child(
-                div()
-                    .id(SharedString::from(format!("header-{p}-title")))
-                    .role(Role::Heading)
-                    .aria_label(self.marked_title(panel))
-                    .min_w_0()
-                    .truncate()
-                    .text_size(scaled(14.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .when(preview, gpui::Styled::italic)
-                    .child(id_text(
-                        self.tab_title(panel),
-                        self.panel_account_id(panel).as_slice(),
-                    )),
-            );
-        let close = Box::new(actions::panel::Close { panel: p });
-        div()
-            .flex_none()
-            .h(scaled(super::timeline_view::HEADER))
-            .px(scaled(12.))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(3.))
-            .bg(t.surface)
-            .border_b_1()
-            .border_color(t.divider)
-            .debug_selector(|| format!("header-{p}"))
-            .child(grip)
-            .children(preview.then(|| button("keep", Icon::Pin, "Keep open", Box::new(keep))))
-            .child(button("close", Icon::Close, "Close", close))
             .into_any_element()
     }
 

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 42;
+pub const PROTOCOL_VERSION: u32 = 43;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -346,6 +346,29 @@ pub struct NotificationsSnapshot {
     /// The latest notification's body, or a length marker.
     #[serde(default)]
     pub latest_body: Option<String>,
+    /// How many accounts are muted for a while (protocol 42, D340).
+    #[serde(default)]
+    pub muted_accounts: usize,
+    /// How many rooms are, over all accounts (protocol 42, D340).
+    #[serde(default)]
+    pub muted_rooms: usize,
+    /// The dialog of mutes and of "Does this notify?", while it is open
+    /// (protocol 42, D340, D342).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialog: Option<QuietDialogSnapshot>,
+}
+
+/// The dialog of mutes and of "Does this notify?".
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct QuietDialogSnapshot {
+    /// Its title, or a length marker: it may name a room or an account.
+    pub title: String,
+    /// What it says, a line for each paragraph.
+    pub text: String,
+    /// Its buttons, by the last part of their IDs, `kyubi.quiet.choice.<id>`.
+    pub choices: Vec<String>,
+    /// Which button is selected, from 0.
+    pub selected: usize,
 }
 
 /// One label of hint mode.
@@ -1222,8 +1245,8 @@ pub struct SettingRowSnapshot {
     /// The name of the section it is listed under (protocol 34).
     #[serde(default)]
     pub section: String,
-    /// Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`
-    /// (protocol 34).
+    /// Its widget: `toggle`, `choice`, `number`, `text`, `words`,
+    /// `json` (protocol 34) or `set` (protocol 42).
     #[serde(default)]
     pub widget: String,
     /// Its value in the editor's context, as JSON, or a length marker.
@@ -1326,6 +1349,9 @@ pub struct EntrySnapshot {
     /// The badge's unread mentions (TH-6).
     #[serde(default)]
     pub mentions: u64,
+    /// Whether the room is muted for a while (protocol 42, D340).
+    #[serde(default)]
+    pub muted: bool,
     /// The account's membership where it is not joined: `invited`, or
     /// `asked` for its request to join (protocol 39).
     #[serde(default, skip_serializing_if = "Option::is_none")]

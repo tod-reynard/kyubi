@@ -126,6 +126,12 @@ pub const ACCOUNT_THREADS_PAGED: &str = "account.threads_paged";
 /// The thread memory learnt something; `written` says whether the store
 /// took it.
 pub const ACCOUNT_THREAD_MEMORY: &str = "account.thread_memory";
+/// A timed mute was set or taken off (D340); `written` says whether the
+/// store took it.
+pub const ACCOUNT_MUTES_KEPT: &str = "account.mutes_kept";
+/// The account's sealed mutes could not be read, and count as none;
+/// `reason` says whether the store or the seal failed.
+pub const ACCOUNT_MUTES_UNREADABLE: &str = "account.mutes_unreadable";
 /// A pin or unpin finished (`m.room.pinned_events`); `pin` says which and
 /// `changed` whether the pinned list changed.
 pub const ACCOUNT_PIN_CHANGED: &str = "account.pin_changed";
@@ -201,7 +207,8 @@ pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
 /// whether it was public, and `sent` whether a request went out.
 pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
 /// An automatic read receipt or typing notice failed; `kind` as for
-/// `account.receipt_sent`, `reason` a written-out word.
+/// `account.receipt_sent`, or `not_own` for a permit that names another
+/// account; `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
 /// An avatar the UI asked for was loaded, held back or not loaded;
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
@@ -536,6 +543,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_THREAD_MEMORY,
         level: "info",
         fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_MUTES_KEPT,
+        level: "info",
+        fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_MUTES_UNREADABLE,
+        level: "warn",
+        fields: &[("reason", "string")],
     },
     EventDecl {
         name: ACCOUNT_PIN_CHANGED,

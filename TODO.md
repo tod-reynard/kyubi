@@ -737,6 +737,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `font` read as a coloured `span`), and HS-2 says so. *Done when*
       the spec is frozen, audited and proved.
 
+- [ ] A mute waits behind what its account is doing. The account's actor
+      takes one command at a time, and opening a room, joining one or
+      preparing an attachment waits for the homeserver, so a mute set
+      meanwhile is kept only afterwards (found by reading the code,
+      2026-12-22; the wait was not measured). Intended: commands that
+      only touch what is stored do not wait for the network. Done when a
+      test with a slow homeserver sees a mute kept while a room opens.
+
 ## Design language
 
 - [ ] Draw the bundled emoji faces in colour on macOS and Linux
@@ -1221,6 +1229,17 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
+      and QT-12, component 101;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::quiet`'s specification functions (D77), in `kyubi-ui`
+      and, for the push rules, `kyubi-matrix`, written from
+      [D340, D341 and D342](docs/architecture.md#decision-records). What
+      it compares with what is in the row "Quiet and its reasons" of
+      that table. Done when it passes on the proved bodies, fails on the
+      frozen spec's stubs, and the row says so.
+
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read
@@ -1457,6 +1476,21 @@ What M6 built is under Done. What is left of the rules in
       cover. Done when the test exists, fails on the frozen spec's stubs
       and passes on the proved bodies with the store's caller.
 
+- [ ] An independent look at the tests of the four repaired
+      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
+      SR-25 and SR-26;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      rows "Sending-account checks", "Network decisions", "Verification
+      actions" and "Settings resolver"). The tests exist since
+      2026-12-22 (`kyubi-matrix`'s `tests/send.rs`, `receipts.rs`,
+      `own_accounts.rs` and `verify_direct_room.rs`, `kyubi-net`'s
+      `tests/gates.rs`, `kyubi-settings`'s `tests/stack.rs`), and four
+      mutants of the bodies and callers each failed one. Their author
+      had read the specification, which
+      [D77](docs/architecture.md#decision-records) does not want. Done
+      when someone in neither Verus role has checked their expected
+      values against the design documents alone.
+
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
       [D150](docs/architecture.md#decision-records)): the spec of
@@ -1630,7 +1664,15 @@ What M6 built is under Done. What is left of the rules in
   panels' marks (part of L1-10). Since D102, the same day, the contract
   of `move_group` states its place, its frame and every refusal but
   `Full` (L1-4), and is proved; the weights round the group it makes
-  stay open, as L1-9 has it for every edit that makes one.
+  stay open, as L1-9 has it for every edit that makes one. Since
+  2026-12-19 the refusals (the first bullet, L2-7 and L1-17) are frozen
+  (ledger entry "Workspace and layout tree (the edits' refusals, pass A
+  of the audit's layout item)"), and since 2026-12-22 audited and
+  proved. An always-refusing body that answers `Full` still meets
+  `split_out`, `open` and `move_panel` (L1-2, L1-7): only the tests in
+  `tests/layout/refusals.rs` refuse it, until the contracts name the
+  node table's free places. The second and third bullets, L1-13 and
+  L1-14 stay open.
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -1905,54 +1947,14 @@ What M6 built is under Done. What is left of the rules in
   and with them HS10-2, HS10-3 and HS10-9; the entries "Five
   specifications that hid live bugs" of the verification ledger.
 
-  Not reached today:
-  - HS2-2: `LayerStack::new` accepts a policy layer with a depth, and
-    `key_rank` puts the depth above the source, so a machine-file layer
-    at depth 1 outranks the derived values. "The three policy sources
-    rank, from highest: the derived policy values, then the machine
-    policy file, then the user lock file" (SR-4).
-  - HS5-2: `typed_permit` attests neither the public-names warning nor
-    that the dialog passed it. "A name goes out only after the user
-    generated or typed it and saw the spec's warning"
-    (privacy-and-security.md); §5's "Not proved" leaves it out.
-  - HS5-5 (low): what flags a name (`spec_fold`, `spec_occurs_at`,
-    `spec_flags`) is stated once, and DN-12's second statements sit on
-    `spec_flags`. D77 does not require older components to be brought
-    up.
-  - HS7-1: the accepted side of the SOCKS5 subset is stated once: no
-    lemma says that a whole handshake of the subset for a registered
-    pair ends in `Connect`, so a `spec_feed` that closes on some
-    acceptable input passes. "The subset accepted: SOCKS version 5,
-    method `X'02'` username/password only, command `CONNECT` only,
-    address types IPv4, domain name and IPv6" (§7). It fails closed.
-    HS7-3: §7's "Not proved" lacks what the ledger's "Left unverified"
-    names, and the table from slot ID to isolated client (`tor::Slots`).
-  - HS9-2: a receipt permit names an `AcctRef` that the actor cannot
-    compare with itself, so nothing checks that the actor that spends it
-    is the account it names. "The rules below are layered, so that no
-    single bug sends from the wrong account" (accounts-and-crypto.md).
-  - HS13-1: a gate opening scheduled before `CloseGates` is void, a rule
-    only the shell holds (`close_gates`, `open_due`), unproved and
-    untested. "The decisions in these steps are `kyubi-core`'s, not the
-    supervisor's (D15): ... the per-account gate state after each helper
-    event" (privacy-and-security.md, Restart).
-  - HS17-1: the PNG, WebP and GIF keep lists are allow-lists in their
-    spec functions only, and `lemma_at12_metadata_chunks_are_dropped`
-    admits a deny-list. Original quality "removes metadata by
-    allow-list, never by deny-list" (privacy-and-security.md, Images).
-    Smaller: `spec_class` and `spec_extension` have no lemma in values.
-  - HS20-6 and HS20-7: §20 lists no readings for ST-1 to ST-10 (ACE
-    flags and mask not read, an empty protected DACL acceptable, the
-    owner no input, the least free label reused, a key missing from the
-    chosen store read as lost, the fixture store over `key_storage`,
-    `session_place` blind to the store); "Not proved" omits that
-    `acl_acceptable` and `session_place` have no caller; and ST-13 to
-    ST-15's whole-run sentences are proved a step at a time (a trace
-    lemma; low).
-  - HS25-2: `RequestPermit` names neither the asking account nor the
-    step, and a `Party` can be built by anyone; KV-11's permits name
-    both accounts in their direction. "A permit is not kept across the
-    wait" (§25).
+  Done the same day, none of them reached by the shell as it was (the
+  ledger's "The second look's repairs, verified"): HS2-2 (SR-25, SR-26),
+  HS5-2 (DN-14 to DN-17; its wiring waits on
+  [Q261](docs/open-questions.md#for-the-user)), HS5-5, HS7-1 and HS7-3
+  (SX-12), HS9-2 (SA-16, SA-17), HS13-1 (RS-10), HS17-1, HS20-6, HS20-7
+  and HS25-2 (KV-14, KV-17).
+
+  Left:
   - HS25-3: which accounts count, and when the list counts as not read,
     are folded in the shell (`own_users.rs`, `actor.rs`), since `party`
     and `request_permit` take a list; whatever
@@ -1962,6 +1964,32 @@ What M6 built is under Done. What is left of the rules in
   Done when each is corrected and proved, or the design is changed to
   match it with the owner's word, and for HS2-1, HS19-1 and HS20-1 when
   the shell's item is done too.
+
+- [ ] Tests for the specifications repaired on 2026-12-22 (the ledger
+      entry "Keep lists, SOCKS acceptance, the rename dialog and removal
+      runs"). Verus checks them against their author's reading alone
+      (D77). Written by neither Verus role, from the design documents
+      and not from the specification functions: (1) the rename dialog
+      (`NameDialog`,
+      [verification.md §5](docs/verification.md#5-device-name-generator),
+      DN-14 to DN-16) in `kyubi-matrix`'s `tests/typed_name.rs`: random
+      runs of its steps against a model written from
+      privacy-and-security.md's sentences (a name goes out only after
+      the warning, a flagged one only when the user confirmed that very
+      name), with late flags of another dialog's account and text among
+      them; fixed walks through the dialog are there since 2026-12-22,
+      by the shell's author. (2) SOCKS acceptance (SX-12, §7) in
+      `kyubi-tor`'s `tests/socks_properties.rs`: random handshakes of
+      RFC 1928 and RFC 1929 with 1 to 255 methods, names, passwords and
+      domain names of any bytes and lengths, 1 and 255 among them, and
+      all three address types, each ending in `Connect` with its host
+      and port. The four recorded handshakes are the only accepted ones
+      today. (3) The keep lists (AT-12 to AT-14, §17) in `kyubi-media`'s
+      `tests/processing.rs`: every chunk type the PNG and WebP
+      registries name and random others, and every GIF introducer and
+      label, dropped unless privacy-and-security.md lists them; today's
+      test samples a few. Done when the three exist and pass on the
+      proved bodies.
 
 - [ ] Property tests for LR-10 to LR-12 of the log redactor (no match is
       cut, encoded aliases, `Authorization` spellings;
@@ -9755,8 +9783,10 @@ What is left:
       forget or keep it; KV-14's walk-through keeps it when the last
       permit is refused); whether a leave, a ban or a declined invite
       ends the wait, and with what the panel says; a time limit (D47
-      names none); whether a direct room the SDK already finds but the
-      other user has only been invited to counts as none; whether a
+      names none); whether a direct room
+      the SDK already finds but the other user has only been invited to,
+      or has left, counts as none (for one who left, matrix-sdk 0.20.1
+      invites and sends in one call); whether a
       second request to the same user joins the running wait; and
       whether a wait outlives the actor's stop. A leave on cancel would
       be a request to the homeserver, which egress row 42 of
@@ -10605,6 +10635,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] Timed mutes, quiet hours and "Did this notify?"
+      ([D340 to D342](docs/architecture.md#decision-records), proposed;
+      [Quiet](docs/ui-and-keyboard.md#quiet)). Done 2026-12-22: a room
+      or an account can be muted for a while on this machine, quiet
+      hours are settings with days, and one command says why a message
+      did or did not notify and leads to the setting. Decided by
+      `kyubi-core::quiet` (component 101, verified). Tested:
+      `workspace/quiet_tests.rs`, `kyubi-matrix`'s `tests/quiet.rs` and
+      `tests/notify.rs`, and tried in the running app on Linux over a
+      local fixture server. To take it out again: the three `quiet`
+      modules and the calls of them, with the settings
+      `notifications.quiet_*`. Left: the independent test (below
+      "Verified core") and whether a mention gets through (Q640).
+
+- [x] Hand-drawn refusals of the layout edits. Done 2026-12-22:
+      `kyubi-ui`'s `tests/layout/refusals.rs`, 20 cases with the errors
+      taken from
+      [Edit operations](docs/ui-and-keyboard.md#edit-operations): for
+      each edit one call it must carry out and one it must refuse, and
+      for LT-36 the calls with nothing to do, after which `redo` is as
+      it was. They run in CI's test job. Their author had read the
+      specification, which D77 would rather not; the ledger says so.
 
 - [x] Links, spoilers and `details` act in thread panels and the event
       panel ([D382](docs/architecture.md#decision-records)). Done

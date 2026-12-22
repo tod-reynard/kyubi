@@ -110,6 +110,7 @@ async fn a_read_receipt_goes_only_from_the_focused_panel_at_its_tail() {
     // main timeline.
     let panel = PanelContext {
         account: AcctRef::new(1),
+        acct: kyubi_core::key_pool::AcctId::new(kyubi.handle.acct().as_u128()),
         room: room.0,
         thread: None,
     };

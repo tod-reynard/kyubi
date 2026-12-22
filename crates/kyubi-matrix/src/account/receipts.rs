@@ -35,7 +35,11 @@
 
 use std::sync::Arc;
 
-use kyubi_core::send::{PrivacyRead, ReceiptKind, ReceiptPermit, receipt_public, typing_step};
+use kyubi_core::key_pool::AcctId as CoreAcct;
+use kyubi_core::send::{
+    OwnReceipt, PrivacyRead, ReceiptKind, ReceiptPermit, TypingEnd, TypingStop, receipt_check,
+    receipt_public, typing_end, typing_step,
+};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Timeline;
@@ -56,13 +60,17 @@ const TYPING_SEND: &str = "privacy.typing.send";
 pub enum ReceiptCommand {
     /// Send the read receipt or typing notice the permit allows.
     Permitted(ReceiptPermit),
-    /// End the typing notice this account started, if one is on.
-    StopTyping,
+    /// End the typing notice the account it names started, if one is on.
+    StopTyping(TypingStop),
 }
 
 /// Why an automatic receipt or notice was not sent.
 #[derive(Debug, thiserror::Error)]
 pub enum ReceiptError {
+    /// The permit, or the end of a typing notice, names another account
+    /// than this actor's own. Nothing was sent or ended.
+    #[error("the receipt was meant for another account")]
+    NotOwnAccount,
     /// The permit's room, or its thread, has no open timeline here.
     #[error("the permit's timeline is not open in this account")]
     NotOpen,
@@ -78,6 +86,7 @@ impl ReceiptError {
     /// The reason as a written-out word, for the log outline.
     fn reason(&self) -> &'static str {
         match self {
+            Self::NotOwnAccount => "not_own_account",
             Self::NotOpen => "not_open",
             Self::Receipt(_) => "receipt",
             Self::Typing(_) => "typing",
@@ -109,6 +118,9 @@ pub enum Done {
 /// through, and the room whose typing notice it turned on. Public so tests
 /// can drive it against a mock server without a running actor.
 pub struct Receipts {
+    /// The account's own `acct-id`, as the core takes it: what a permit is
+    /// compared with, never what the permit says (SA-16).
+    acct: CoreAcct,
     /// The account's `acct-id` and its room-scope settings route; `None`
     /// reads nothing, so both settings take their safe end.
     settings: Option<(String, RoomSettingsLookups)>,
@@ -123,6 +135,7 @@ impl Receipts {
     #[must_use]
     pub fn new(client: Client, acct: AcctId, lookups: Option<RoomSettingsLookups>) -> Self {
         Self {
+            acct: CoreAcct::new(acct.as_u128()),
             settings: lookups.map(|l| (acct.to_string(), l)),
             typing: None,
             client,
@@ -134,7 +147,9 @@ impl Receipts {
     ///
     /// # Errors
     ///
-    /// [`ReceiptError::NotOpen`] for a permit whose timeline is not open,
+    /// [`ReceiptError::NotOwnAccount`] for a permit or an end that names
+    /// another account, [`ReceiptError::NotOpen`] for a permit whose
+    /// timeline is not open,
     /// and the request's error when one fails.
     pub async fn command(
         &mut self,
@@ -144,12 +159,21 @@ impl Receipts {
     ) -> Result<Done, ReceiptError> {
         let mut on_thread = false;
         let (kind, result) = match command {
-            ReceiptCommand::StopTyping => ("typing_stop", self.stop_typing().await),
+            ReceiptCommand::StopTyping(stop) => ("typing_stop", self.end_typing(stop).await),
             ReceiptCommand::Permitted(permit) => {
-                on_thread = permit.thread().is_some();
-                match permit.kind() {
-                    ReceiptKind::Read => ("read", self.read(permit, &main, &thread).await),
-                    ReceiptKind::Typing => ("typing", self.type_in(permit, &main, &thread).await),
+                // Asked before anything else is done with the permit: one
+                // that names another account sends nothing (SA-16).
+                match receipt_check(permit, self.acct) {
+                    None => ("not_own", Err(ReceiptError::NotOwnAccount)),
+                    Some(own) => {
+                        on_thread = own.thread().is_some();
+                        match own.kind() {
+                            ReceiptKind::Read => ("read", self.read(own, &main, &thread).await),
+                            ReceiptKind::Typing => {
+                                ("typing", self.type_in(own, &main, &thread).await)
+                            }
+                        }
+                    }
                 }
             }
         };
@@ -179,7 +203,7 @@ impl Receipts {
     /// The permit is taken by value: it is spent here.
     async fn read(
         &self,
-        permit: ReceiptPermit,
+        permit: OwnReceipt,
         main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
         thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
     ) -> Result<Done, ReceiptError> {
@@ -202,7 +226,7 @@ impl Receipts {
     /// `true` there.
     async fn type_in(
         &mut self,
-        permit: ReceiptPermit,
+        permit: OwnReceipt,
         main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
         thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
     ) -> Result<Done, ReceiptError> {
@@ -224,6 +248,17 @@ impl Receipts {
             .map_err(|e| ReceiptError::Typing(Box::new(e)))?;
         self.typing = Some((RoomKey(permit.room()), room));
         Ok(Done::Typing)
+    }
+
+    /// Ends the typing notice that is on when the core says so: `stop`
+    /// names this account and one is on (SA-17).
+    async fn end_typing(&mut self, stop: TypingStop) -> Result<Done, ReceiptError> {
+        let on = self.typing.as_ref().map(|(key, _)| key.0);
+        match typing_end(on, stop, self.acct) {
+            TypingEnd::End => self.stop_typing().await,
+            TypingEnd::NoneOn => Ok(Done::Stopped),
+            TypingEnd::NotOwnAccount => Err(ReceiptError::NotOwnAccount),
+        }
     }
 
     /// Ends the typing notice that is on, if one is.
@@ -276,7 +311,7 @@ pub(super) async fn public_in(
 /// The open timeline a permit names: the room's main timeline, or the
 /// thread's.
 fn named(
-    permit: &ReceiptPermit,
+    permit: &OwnReceipt,
     main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
     thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
 ) -> Option<Arc<Timeline>> {
