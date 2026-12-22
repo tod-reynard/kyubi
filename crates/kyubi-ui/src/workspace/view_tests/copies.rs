@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use eyeball_im::VectorDiff;
-use gpui::{App, Entity, TestAppContext, VisualTestContext};
+use gpui::{Action as _, App, Entity, TestAppContext, VisualTestContext};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
@@ -160,4 +160,78 @@ fn an_uninstalled_clipboard_is_gpuis_in_tests(cx: &mut TestAppContext) {
     assert_eq!(copied, Ok(Copied::Made));
     let held = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(held.as_deref(), Some("a plain text"));
+}
+
+/// While copies are withheld from automation (D156) every copy is refused
+/// and says why, and nothing reaches the clipboard: a message's text, a
+/// permalink, a link, and a text field's copy and cut. The recovery key's
+/// is in `verification_tests.rs`.
+#[gpui::test]
+fn a_withheld_copy_reaches_no_clipboard(cx: &mut TestAppContext) {
+    let href = "https://example.org/copied";
+    let (workspace, cx, panel) = links::shown(
+        cx,
+        "copies-withheld",
+        Some((NetworkPolicy::Direct, false)),
+        href,
+    );
+    let clipboard = install(cx, Ok(Copied::Made));
+    let row = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.timeline_ui.get(&panel).and_then(|ui| ui.selected)
+    });
+    assert!(row.is_some(), "a row is selected");
+    cx.update(|_, cx| crate::clipboard::withhold(true, cx));
+    let refused = |cx: &mut VisualTestContext, what: &str| {
+        cx.run_until_parked();
+        assert_eq!(
+            status(&workspace, cx),
+            Some(format!(
+                "{what} not copied: automation may not copy from real accounts"
+            ))
+        );
+        assert!(clipboard.given.borrow().is_empty(), "{what}");
+        assert!(cx.read_from_clipboard().is_none(), "{what}");
+    };
+    cx.dispatch_action(crate::accounts::CopyText);
+    refused(cx, "Message");
+    cx.dispatch_action(link::CopyPermalink);
+    refused(cx, "Permalink");
+    cx.dispatch_action(OpenLink::default());
+    cx.run_until_parked();
+    cx.dispatch_action(link::Copy);
+    refused(cx, "Link");
+
+    cx.dispatch_action(crate::actions::palette::Open);
+    cx.simulate_input("typed");
+    for action in [
+        gpui_base::input::SelectAll.boxed_clone(),
+        gpui_base::input::Copy.boxed_clone(),
+        gpui_base::input::Cut.boxed_clone(),
+    ] {
+        cx.update(|window, cx| window.dispatch_action(action, cx));
+    }
+    refused(cx, "Text");
+
+    cx.update(|_, cx| crate::clipboard::withhold(false, cx));
+    cx.update(|window, cx| {
+        window.dispatch_action(gpui_base::input::Copy.boxed_clone(), cx);
+    });
+    cx.run_until_parked();
+    let held = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(held.as_deref(), Some("typed"), "the user's own copy");
+}
+
+/// The homeservers the endpoint judges a session by include a removed
+/// account's, whose log records the window still shows.
+#[gpui::test]
+fn a_removed_accounts_homeserver_still_counts(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx, permalinking());
+    let before = workspace.read_with(cx, |ws, _| ws.account_homeservers());
+    assert_eq!(before.len(), 1);
+    workspace.update(cx, |ws, _| {
+        ws.accounts.get_mut(0).expect("the account").removed = true;
+    });
+    let after = workspace.read_with(cx, |ws, _| ws.account_homeservers());
+    assert_eq!(after, before);
 }

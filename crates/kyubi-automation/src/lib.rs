@@ -438,8 +438,74 @@ async fn write_reply(
     write.flush().await
 }
 
-/// Answers one request on the main thread.
+/// Answers one request on the main thread. Input it sends copies nothing
+/// unless the session may show its text in clear (D156): a copy would put
+/// on the clipboard, where the client can read it, what the endpoint does
+/// not show.
 async fn handle(
+    request: Request,
+    window: AnyWindowHandle,
+    workspace: &Entity<Workspace>,
+    screenshots: &Path,
+    reveal: &RevealInputs,
+    cx: &mut AsyncApp,
+) -> Response {
+    let withheld = sends_input(&request) && cx.update(|cx| withhold_copies(reveal, workspace, cx));
+    let response = answer(request, window, workspace, screenshots, reveal, cx).await;
+    if withheld {
+        cx.update(|cx| end_input(window, cx));
+    }
+    response
+}
+
+/// Whether answering `request` sends input to the window. Every kind is
+/// named, so that a new one is decided here before it compiles.
+fn sends_input(request: &Request) -> bool {
+    match request {
+        Request::Do { .. } | Request::Keys { .. } | Request::Type { .. } => true,
+        Request::Hello { .. }
+        | Request::Actions
+        | Request::Snapshot { .. }
+        | Request::Logs { .. }
+        | Request::Idle
+        | Request::Screenshot { .. }
+        | Request::Shutdown
+        | Request::Session
+        | Request::A11yDump { .. } => false,
+    }
+}
+
+/// Withholds copies unless the core lets this session show its text in
+/// clear; says whether it did.
+fn withhold_copies(reveal: &RevealInputs, workspace: &Entity<Workspace>, cx: &mut App) -> bool {
+    let homeservers = workspace.read(cx).account_homeservers();
+    let clear = permit(reveal, &homeservers, Reveal::SnapshotText);
+    let withhold = !text_in_clear(clear.as_ref());
+    if withhold {
+        kyubi_ui::clipboard::withhold(true, cx);
+    }
+    withhold
+}
+
+/// Ends input whose copies were withheld. Keys that begin a longer binding
+/// wait for the rest, without a limit when they have none of their own, and
+/// would run after this: they are dropped, as GPUI drops them when the
+/// focus moves, which is the only way it offers.
+fn end_input(window: AnyWindowHandle, cx: &mut App) {
+    let _gone = window.update(cx, |_, window, cx| {
+        if window.has_pending_keystrokes() {
+            let focused = window.focused(cx);
+            window.blur(cx);
+            if let Some(handle) = focused {
+                window.focus(&handle, cx);
+            }
+        }
+    });
+    kyubi_ui::clipboard::withhold(false, cx);
+}
+
+/// [`handle`]'s answer, whoever may copy.
+async fn answer(
     request: Request,
     window: AnyWindowHandle,
     workspace: &Entity<Workspace>,
@@ -2062,6 +2128,226 @@ mod do_tests {
             (DoAnswer::Refused, NO_SOURCE.to_owned()),
             "the text came after the move"
         );
+    }
+}
+
+/// Input the endpoint sends copies nothing in a session on real accounts
+/// (D156), and as ever in a fixture session.
+#[cfg(test)]
+mod copy_tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use gpui::{AnyWindowHandle, App, KeyBinding, TestAppContext};
+    use kyubi_automation_proto::{ErrorCode, Request, Response};
+    use kyubi_core::dirs::RootSource;
+    use kyubi_ui::clipboard::{self, Clipboard, ClipboardError, ClipboardGlobal, Copied};
+
+    use super::{RevealInputs, handle};
+
+    gpui::actions!(
+        copy_tests,
+        [
+            /// Copies a text and keeps what the clipboard answered.
+            CopyProbe,
+            /// The longer of two bindings that begin alike.
+            Longer,
+        ]
+    );
+
+    const REAL: RevealInputs = RevealInputs {
+        root: RootSource::PlatformDefaults,
+        harness: Vec::new(),
+    };
+
+    fn fixture() -> RevealInputs {
+        RevealInputs {
+            root: RootSource::Flag,
+            harness: vec!["harness.test".to_owned()],
+        }
+    }
+
+    /// A clipboard that takes every copy.
+    struct Taking(RefCell<Vec<String>>);
+
+    impl Clipboard for Taking {
+        fn copy(&self, text: &str, _cx: &mut App) -> Result<Copied, ClipboardError> {
+            self.0.borrow_mut().push(text.to_owned());
+            Ok(Copied::Made)
+        }
+    }
+
+    type Outcomes = Rc<RefCell<Vec<Result<Copied, ClipboardError>>>>;
+
+    struct Probe {
+        window: AnyWindowHandle,
+        workspace: gpui::Entity<kyubi_ui::Workspace>,
+        taken: Rc<Taking>,
+        outcomes: Outcomes,
+    }
+
+    #[expect(
+        clippy::default_trait_access,
+        reason = "the preset's type is of kyubi-settings, which this crate does not depend on"
+    )]
+    fn open(cx: &mut TestAppContext) -> Probe {
+        cx.update(|cx| {
+            kyubi_ui::init(cx, kyubi_ui::notify::Delivery::Withheld, Default::default());
+        });
+        let opening =
+            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown));
+        let (window, workspace) = cx
+            .foreground_executor()
+            .block_test(opening)
+            .expect("a window");
+        let taken = Rc::new(Taking(RefCell::default()));
+        let outcomes = Outcomes::default();
+        cx.update(|cx| {
+            let installed: Rc<dyn Clipboard> = Rc::<Taking>::clone(&taken);
+            cx.set_global(ClipboardGlobal(installed));
+            let kept = Rc::clone(&outcomes);
+            cx.on_action(move |_: &CopyProbe, cx| {
+                let outcome = clipboard::copy("probe", cx);
+                kept.borrow_mut().push(outcome);
+            });
+            cx.bind_keys([
+                KeyBinding::new("f9", CopyProbe, None),
+                KeyBinding::new("f8", CopyProbe, None),
+                KeyBinding::new("f8 f7", Longer, None),
+                KeyBinding::new("f6 f7", Longer, None),
+                KeyBinding::new("q", CopyProbe, None),
+            ]);
+        });
+        cx.run_until_parked();
+        Probe {
+            window: window.into(),
+            workspace,
+            taken,
+            outcomes,
+        }
+    }
+
+    fn send(
+        cx: &mut TestAppContext,
+        probe: &Probe,
+        request: Request,
+        reveal: RevealInputs,
+    ) -> Response {
+        let (window, workspace) = (probe.window, probe.workspace.clone());
+        let mut app = cx.to_async();
+        let task = cx.foreground_executor().spawn(async move {
+            let screenshots = std::path::Path::new("unused");
+            handle(request, window, &workspace, screenshots, &reveal, &mut app).await
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(5));
+        cx.run_until_parked();
+        cx.foreground_executor().block_test(task)
+    }
+
+    fn inputs() -> [Request; 3] {
+        [
+            Request::Do {
+                action: "copy_tests::CopyProbe".to_owned(),
+                args: serde_json::Value::Null,
+                panel: None,
+            },
+            Request::Keys {
+                keys: "f9".to_owned(),
+            },
+            Request::Type {
+                text: "q".to_owned(),
+            },
+        ]
+    }
+
+    /// `do`, `keys` and `type` each run the action, whose copy is refused
+    /// in a session on real accounts and made in a fixture session. The
+    /// user's own copy right after the answer is made in both.
+    #[gpui::test]
+    fn input_copies_only_in_a_fixture_session(cx: &mut TestAppContext) {
+        let probe = open(cx);
+        for (real, outcome) in [
+            (true, Err(ClipboardError::Withheld)),
+            (false, Ok(Copied::Made)),
+        ] {
+            for request in inputs() {
+                let reveal = if real { REAL } else { fixture() };
+                let answer = send(cx, &probe, request, reveal);
+                assert!(matches!(answer, Response::Dispatched { .. }));
+                assert_eq!(probe.outcomes.borrow_mut().split_off(0), [outcome]);
+                assert_eq!(probe.taken.0.borrow_mut().split_off(0).is_empty(), real);
+                cx.update(|cx| {
+                    assert_eq!(clipboard::copy("the user's", cx), Ok(Copied::Made));
+                });
+                probe.taken.0.borrow_mut().clear();
+            }
+        }
+    }
+
+    /// Keys that begin a longer binding are dropped with the request that
+    /// sent them, whether or not they have a binding of their own: nothing
+    /// is copied later, and the user's next copy is made at once. In a
+    /// fixture session they wait as ever.
+    #[gpui::test]
+    fn keys_left_waiting_are_dropped(cx: &mut TestAppContext) {
+        let probe = open(cx);
+        let keys = |keys: &str| Request::Keys {
+            keys: keys.to_owned(),
+        };
+        let wait = |cx: &mut TestAppContext| {
+            for _ in 0..60 {
+                cx.executor().advance_clock(Duration::from_millis(50));
+                cx.run_until_parked();
+            }
+        };
+        for prefix in ["f8", "f6"] {
+            let focused = cx
+                .update(|cx| probe.window.update(cx, |_, window, cx| window.focused(cx)))
+                .expect("the window");
+            let _answer = send(cx, &probe, keys(prefix), REAL);
+            let (waiting, focus) = cx
+                .update(|cx| {
+                    probe.window.update(cx, |_, window, cx| {
+                        (window.has_pending_keystrokes(), window.focused(cx))
+                    })
+                })
+                .expect("the window");
+            assert!(!waiting, "{prefix} waits for nothing");
+            assert_eq!(focus, focused, "{prefix} left the focus where it was");
+            cx.update(|cx| {
+                assert_eq!(clipboard::copy("the user's", cx), Ok(Copied::Made));
+            });
+            wait(cx);
+            assert!(probe.outcomes.borrow().is_empty(), "{prefix} copied later");
+        }
+        let _answer = send(cx, &probe, keys("f8"), fixture());
+        wait(cx);
+        assert_eq!(*probe.outcomes.borrow(), [Ok(Copied::Made)]);
+    }
+
+    /// The log's copy answers `do` with a refusal that says why.
+    #[gpui::test]
+    fn the_logs_copy_is_refused_with_its_reason(cx: &mut TestAppContext) {
+        let probe = open(cx);
+        let act = |action: &str| Request::Do {
+            action: action.to_owned(),
+            args: serde_json::Value::Null,
+            panel: None,
+        };
+        let opened = send(cx, &probe, act("workspace::OpenLog"), REAL);
+        assert!(matches!(opened, Response::Dispatched { .. }));
+        for copy in ["log::CopySelected", "log::CopySelectedRedacted"] {
+            let Response::Error { code, message } = send(cx, &probe, act(copy), REAL) else {
+                panic!("{copy} was not refused");
+            };
+            assert!(matches!(code, ErrorCode::Refused), "{message}");
+            assert_eq!(
+                message,
+                "Log records not copied: automation may not copy from real accounts"
+            );
+        }
     }
 }
 

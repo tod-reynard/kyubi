@@ -28,6 +28,12 @@
 //!
 //! A refused copy is not tried again.
 //!
+//! Input the automation endpoint sends in a session on real accounts copies
+//! nothing (D156): the endpoint calls [`withhold`] around it, and then
+//! [`copy`], the secret clipboard's `current` and the text fields' own copy
+//! and cut each refuse. A copy made after waiting for an answer has to ask
+//! [`withheld`] before it waits.
+//!
 //! Views copy through [`copy`], which takes the clipboard a test installed
 //! ([`ClipboardGlobal`]) or the platform's. In this crate's own tests the
 //! default is GPUI's test clipboard, never the operating system's.
@@ -63,6 +69,28 @@ pub trait Clipboard {
 pub struct ClipboardGlobal(pub Rc<dyn Clipboard>);
 
 impl gpui::Global for ClipboardGlobal {}
+
+/// Present while input from the automation endpoint may copy nothing.
+struct Withheld;
+
+impl gpui::Global for Withheld {}
+
+/// Refuses every copy from now on, or stops refusing: for the automation
+/// endpoint, around the input it sends in a session whose text it may not
+/// show (D156).
+pub fn withhold(refuse: bool, cx: &mut App) {
+    if refuse {
+        cx.set_global(Withheld);
+    } else if withheld(cx) {
+        cx.remove_global::<Withheld>();
+    }
+}
+
+/// Whether a copy asked for now is refused ([`withhold`]).
+#[must_use]
+pub fn withheld(cx: &App) -> bool {
+    cx.has_global::<Withheld>()
+}
 
 /// The platform's clipboard.
 #[derive(Clone, Copy, Debug, Default)]
@@ -101,8 +129,12 @@ fn write_and_read_back(text: &str, cx: &mut App) -> Result<Copied, ClipboardErro
 ///
 /// # Errors
 ///
-/// As for [`Clipboard::copy`].
+/// As for [`Clipboard::copy`], and [`ClipboardError::Withheld`] while
+/// copies are withheld.
 pub fn copy(text: &str, cx: &mut App) -> Result<Copied, ClipboardError> {
+    if withheld(cx) {
+        return Err(ClipboardError::Withheld);
+    }
     let installed = cx
         .try_global::<ClipboardGlobal>()
         .map(|global| Rc::clone(&global.0));

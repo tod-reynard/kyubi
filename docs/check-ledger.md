@@ -3301,6 +3301,15 @@ Backfilled on 2026-12-19 (issue 2).
   `verusfmt`; clippy and Verus passed the same commit.
 - **Bug**: none.
 - **Follow-up**: `a961c32`, with the tool's own layout.
+
+### 2026-12-22, clippy on a new test of D156, slip
+
+- **Check**: `cargo clippy --all-targets` in the cloud thread's
+  container.
+- **What failed**: `redundant_closure_for_method_calls` in
+  `verification_tests.rs`.
+- **Cause**: a closure around `to_string`.
+- **Bug**: none.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `ctl::snapshot_as_aria_text_is_ascii_and_names_refs`, slip
