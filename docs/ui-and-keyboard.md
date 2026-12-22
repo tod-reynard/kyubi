@@ -4219,7 +4219,10 @@ window under a light native title bar.
 - On Windows and macOS, kyubi draws its own title bar: windows open with
   `TitlebarOptions { appears_transparent: true, .. }`, and
   gpui-component's `TitleBar` draws the caption in theme colours. The
-  native caption's colour then no longer matters.
+  native caption's colour then no longer matters. Since 2026-12-22 kyubi
+  draws the minimize, maximize and close buttons in it itself
+  (`workspace/window_buttons.rs`), so that they follow the interface
+  zoom; macOS draws its own, at one size.
 - On Linux, kyubi requests client-side decorations
   (`WindowDecorations::Client`) and falls back to server-side
   decorations, which follow the desktop theme, where the compositor does
@@ -4230,9 +4233,9 @@ window under a light native title bar.
 *Built 2026-12-21* ([D170](architecture.md#decision-records)).
 `appearance.zoom` is a percentage from 50 to 300. The window's text size
 is 16 logical pixels times it, and text, icons, avatars, spacing, rows,
-docks and the frame are measured in that text size, so they grow and
-shrink together. One-pixel lines stay one pixel. The display's own scale
-factor applies on top.
+docks, the frame and the window's own buttons in it are measured in that
+text size, so they grow and shrink together. One-pixel lines stay one
+pixel. The display's own scale factor applies on top.
 
 - `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
   70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
@@ -4669,8 +4672,10 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   names the split. The start panel's accounts button is
   `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
   window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>` and,
-  since 2026-12-21, `kyubi.bar.settings`, a tab's close button
-  `kyubi.tab.<p>.close`, the navigator's filter
+  since 2026-12-21, `kyubi.bar.settings`; since 2026-12-22 the window's
+  own buttons, where kyubi draws them, are `kyubi.bar.minimize`,
+  `kyubi.bar.maximize` and `kyubi.bar.close`. There are a tab's close
+  button `kyubi.tab.<p>.close`, the navigator's filter
   `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
   `.reveal`, and a room that stands under a subspace
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may
