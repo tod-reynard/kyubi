@@ -13,7 +13,7 @@ use eyeball_im::VectorDiff;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use jiff::civil::date;
 use jiff::tz::TimeZone;
-use kyubi_core::notify::{ContentLevel, NotifySettings};
+use kyubi_core::notify::{ContentLevel, NotifySettings, SharedEvent};
 use kyubi_core::quiet::{Mute, PushRule, QuietHours, RoomPush};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::focused::FocusTarget;
@@ -207,6 +207,11 @@ fn settings() -> NotifySettings {
     }
 }
 
+/// The profile's name for event `id` of `general`.
+const fn named(id: u64) -> SharedEvent {
+    SharedEvent { room: 40, id }
+}
+
 /// Event `event` of `general`, which the push rules notify for.
 fn arrives(
     workspace: &Entity<Workspace>,
@@ -227,7 +232,7 @@ fn arrives_for(
 ) -> u64 {
     let facts = NotifyFacts {
         room: GENERAL,
-        event,
+        event: named(event),
         sender: 500,
         encrypted: false,
         push_notify: true,
@@ -427,7 +432,7 @@ fn a_message_says_why_it_was_silent(cx: &mut TestAppContext) {
     tell(&workspace, room_muted(Mute::Until(monday(8))), cx);
     arrives(&workspace, 1, NO_HOURS, cx);
     read_message(&workspace, cx);
-    answer(Some(notifies(Some(1), false, PushRule::Notifies)));
+    answer(Some(notifies(Some(named(1)), false, PushRule::Notifies)));
     press(cx, "space q w");
     let open = dialog(&workspace, cx).expect("an answer");
     assert_eq!(open.text, "No. The room was muted until 08:00.");
@@ -444,13 +449,13 @@ fn a_message_says_why_it_was_silent(cx: &mut TestAppContext) {
     press(cx, "escape");
 
     for (facts, said) in [
-        (notifies(Some(2), false, PushRule::Notifies), "Yes."),
+        (notifies(Some(named(2)), false, PushRule::Notifies), "Yes."),
         (
-            notifies(Some(9), true, PushRule::Notifies),
+            notifies(Some(named(9)), true, PushRule::Notifies),
             "No. This account",
         ),
         (
-            notifies(Some(9), false, PushRule::Notifies),
+            notifies(Some(named(9)), false, PushRule::Notifies),
             "No. Kyubi did not",
         ),
         (
@@ -628,7 +633,7 @@ fn accounts_are_quiet_apart(cx: &mut TestAppContext) {
     cx.run_until_parked();
     select_reply(&workspace, 1, ThreadKey(9), cx);
     told.lock().expect("the lock").message = Some(MessageNotifies {
-        event: Some(1),
+        event: Some(named(1)),
         own: false,
         rule: PushRule::Notifies,
     });

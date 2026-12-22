@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 40;
+pub const PROTOCOL_VERSION: u32 = 41;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -297,6 +297,29 @@ pub struct Snapshot {
     /// each way.
     #[serde(default)]
     pub notifications: NotificationsSnapshot,
+    /// The media viewer, while it is open: `kyubi.media_viewer` (D301,
+    /// protocol 40).
+    #[serde(default)]
+    pub viewer: Option<ViewerSnapshot>,
+}
+
+/// The open media viewer (D301).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ViewerSnapshot {
+    /// The panel whose image it shows.
+    pub panel: u64,
+    /// The row the image is in, as `msg:<k>`.
+    pub row: String,
+    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    pub image: String,
+    /// The scale in thousandths of a device pixel for each image pixel; none
+    /// while the image is fitted to the window.
+    pub scale: Option<u32>,
+    /// The image's place among the panel's, from 1; none once its row has
+    /// left the loaded ones.
+    pub nth: Option<usize>,
+    /// How many images the panel has loaded.
+    pub count: usize,
 }
 
 /// How the process delivers desktop notifications. An automation session
@@ -323,14 +346,14 @@ pub struct NotificationsSnapshot {
     /// The latest notification's body, or a length marker.
     #[serde(default)]
     pub latest_body: Option<String>,
-    /// How many accounts are muted for a while (protocol 40, D340).
+    /// How many accounts are muted for a while (protocol 41, D340).
     #[serde(default)]
     pub muted_accounts: usize,
-    /// How many rooms are, over all accounts (protocol 40, D340).
+    /// How many rooms are, over all accounts (protocol 41, D340).
     #[serde(default)]
     pub muted_rooms: usize,
     /// The dialog of mutes and of "Does this notify?", while it is open
-    /// (protocol 40, D340, D342).
+    /// (protocol 41, D340, D342).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialog: Option<QuietDialogSnapshot>,
 }
@@ -1206,7 +1229,7 @@ pub struct SettingRowSnapshot {
     #[serde(default)]
     pub section: String,
     /// Its widget: `toggle`, `choice`, `number`, `text`, `words`,
-    /// `json` (protocol 34) or `set` (protocol 40).
+    /// `json` (protocol 34) or `set` (protocol 41).
     #[serde(default)]
     pub widget: String,
     /// Its value in the editor's context, as JSON, or a length marker.
@@ -1309,7 +1332,7 @@ pub struct EntrySnapshot {
     /// The badge's unread mentions (TH-6).
     #[serde(default)]
     pub mentions: u64,
-    /// Whether the room is muted for a while (protocol 40, D340).
+    /// Whether the room is muted for a while (protocol 41, D340).
     #[serde(default)]
     pub muted: bool,
     /// The account's membership where it is not joined: `invited`, or
@@ -1393,6 +1416,11 @@ pub struct RichSnapshot {
     /// `kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).
     #[serde(default)]
     pub image: Option<String>,
+    /// Where the save of the message's file is (D300, protocol 40): `here`
+    /// while there is none, `fetching`, `asking` while the save dialog is
+    /// open, or `writing`; none for a row without a file.
+    #[serde(default)]
+    pub file: Option<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

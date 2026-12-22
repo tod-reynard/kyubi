@@ -427,8 +427,11 @@ open (D15):
    already open focuses its panel, and the status line says "already
    open; split and choose it in the new-tab panel to duplicate".
 
-Opening from the quick switcher uses the focused group if it is in the
-centre and the default target otherwise. While zoomed, a room that is
+The [quick switcher](#quick-switcher) opens a room as the navigator
+does, wherever the focus is ([D370](architecture.md#decision-records)),
+so the rules above say where: `enter` as the navigator's preview,
+`shift-enter` as a tab that is kept, `secondary-enter` and
+`secondary-shift-enter` beside the target. While zoomed, a room that is
 not open anywhere opens as a tab in the zoomed group, which keeps the
 zoom; a room open in another group is focused by rule 1, which clears
 the zoom. Opening a room starts that one account's room subscription; no
@@ -439,9 +442,9 @@ its in-room verifications' rooms; a subscription carries the room's
 
 Open-existing works within one window. Another window may hold a panel
 of the same context. Its composer shares the draft
-([The composer](#the-composer)). The switcher marks such an entry "open
-in window N", and `enter` on it focuses that window and that panel
-instead of opening a second one (**proposed**).
+([The composer](#the-composer)). *Proposed, not built:* the switcher
+marks such an entry "open in window N", and `enter` on it focuses that
+window and that panel instead of opening a second one.
 
 ### Preview panels
 
@@ -1834,8 +1837,8 @@ Context `Workspace`. These work anywhere in the window unless marked.
 |---|---|---|
 | `secondary-shift-p`, `f1` | `palette::Open` | |
 | `:` | `palette::Open` | yes |
-| `secondary-k` | `switcher::Open` (quick switcher) | |
-| `space space` | `switcher::Open` | yes |
+| `secondary-k` | `switcher::Open`, the [quick switcher](#quick-switcher), in every preset; again closes it | |
+| `space space` | `switcher::Open`, in the vim-like preset | yes |
 | `secondary-j` | `hint::Start`: label every element on screen that can be pressed and every tab group; a label does what a click on its target does, and one finished with `shift` opens its target in a split where it can be ([Hint mode](#hint-mode), D122) | |
 | `f` / `shift-f` | the vim-like preset alone: `hint::Start` / `hint::StartSplit` (every label opens its target in a split where it can be); `standard` and `kyubi` reach `hint::StartSplit` from the palette | yes |
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
@@ -2397,7 +2400,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `+` | open the reaction picker | yes |
 | `1` … `9` | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
-| `enter`, `o` | open: the media viewer, the event's one link, or link hints when there are several | yes |
+| `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
+| `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-v` | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
@@ -2883,8 +2887,9 @@ Context `Palette`, with `mode=commands` for the command palette and
 | Keys | Predicate | Action |
 |---|---|---|
 | `up` / `down`, `ctrl-p` / `ctrl-n` | `Palette > Input` | previous / next entry |
-| `enter` | `Palette > Input` | run the action, or open the room |
-| `secondary-enter` / `shift-enter` | `Palette mode=switcher > Input` | open the room in a new group right of / below the group it would open in |
+| `enter` | `Palette > Input` | run the action, or go to the place |
+| `shift-enter` | `Palette mode=switcher > Input` | open the room in a tab that is kept (`switcher::OpenTab`) |
+| `secondary-enter` / `secondary-shift-enter` | `Palette mode=switcher > Input` | open the room in a new group right of / below the group it would open in (`switcher::OpenRight`, `OpenBelow`) |
 | `tab` | `Palette > Input` | fill the query with the selected entry |
 | `alt-enter` | `Palette mode=commands > Input` | edit the selected action's binding in the keymap editor |
 | `escape` | `Palette > Input` | close and restore the previous focus |
@@ -2917,7 +2922,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `P-n` / `P-r` / `P-b` | everywhere, text too | show or hide the navigator (the left dock), the right dock, the bottom dock (`workspace::ToggleDock {side}`) |
 | `P-m` | everywhere, text too | show or hide the focused timeline's member list (`timeline::ToggleMembers`) |
 | `P-1` … `P-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
-| `secondary-k` | everywhere, text too | find a room: show the navigator, opening it or its dock if needed, and put focus in its filter (`navigator::FindRoom`), until the [quick switcher](#quick-switcher) is built ([TODO.md](../TODO.md)) |
+| `secondary-k` | everywhere, text too | go to a room of any account, a space, an open panel or a view by its name (`switcher::Open`, the [quick switcher](#quick-switcher), D370); until 2026-12-22 `navigator::FindRoom`, which the palette still has |
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
@@ -3071,8 +3076,12 @@ A key held down repeats. That moves a selection on, and runs an action
 that sends, answers a question or starts a reply only once: its repeats
 do nothing until the key is released (built 2026-12-17). So holding `l`
 reacts once, and holding `enter` starts a reply, from a menu too,
-without sending the draft. Keystrokes from `kyubi-ctl` have no release
-and always count as presses.
+without sending the draft. Since 2026-12-22 (D370) a named key such as
+`enter` that ran such an action does nothing at all until it is
+released, though its modifiers are let go first: holding
+`secondary-enter` in the quick switcher does not send the draft of the
+room it goes to. Keystrokes from `kyubi-ctl` have no release and always
+count as presses.
 
 ## Keyboard tools: which-key, palette, switcher, hints
 
@@ -3170,24 +3179,57 @@ picker holds them all (TODO.md).
 
 ### Quick switcher
 
-**Proposed.** `secondary-k` opens the palette in `mode=switcher`. It
-lists the rooms and spaces of every account, plus the open panels:
+**Built 2026-12-22** ([D370](architecture.md#decision-records), whose
+choices are proposed). `secondary-k` (`switcher::Open`) opens the
+palette's list over places instead of actions, in every preset and in
+text too; the vim-like preset has `space space` outside text as well.
+Pressed again it closes. The command palette's key changes it to the
+palette, and its own changes the palette to it. The palette's first
+entry, "Go to a room, a space or a view", opens it too, and so does the
+left half of the field in the window bar, "Go to a room", whose right
+half, "Run a command", opens the palette.
 
-- Each entry shows the room's name, canonical alias or DM partner, and
-  its account marker. A room joined by two accounts has one entry per
-  (account, room) context ([D38](architecture.md#decision-records)), and
-  each opens through its own account.
-- Matching is local, over every room list of the window's profile.
-  Nothing is sent to a server while typing.
-- `enter` opens the room by the rules in
-  [Where an open lands](#where-an-open-lands): if it is open anywhere in
-  the window, its panel is focused; otherwise it opens as a tab in the
-  focused group when that is in the centre, and in the default target
-  when focus is in a dock. `secondary-enter` and `shift-enter` open it
-  in a new group beside that one. Opening a room starts that one
-  account's room subscription; no other account acts (D11).
-- Rooms the user has not joined are reached through `room::Join` in the
-  command palette, not the switcher.
+- **What it lists.** Every room and every top-level space of each
+  account the window shows, the open panels that are not a room's
+  timeline, and the views no panel shows. A room joined by two accounts
+  has one entry per (account, room) context
+  ([D38](architecture.md#decision-records)), and each opens through its
+  own account.
+- **An entry** shows the avatar, the name, what is unread as the
+  navigator draws it, "Direct message", "Space", "Open panel" or "View"
+  where it is no ordinary room, and, in a window of several accounts,
+  the account's marker. The address is drawn only beside rooms of one
+  account that share a name.
+- **The order** is the core's
+  ([verification.md, 104](verification.md#104-the-quick-switchers-order)).
+  With nothing typed: the five places focused last, the latest first, so
+  `secondary-k` `enter` goes back to the room left last; then rooms with
+  a mention, rooms with something unread and the rest; and last where
+  the focus is. With something typed, places found by their name come
+  before those found by their account's label or their alias.
+- **`#` and `@`.** A query that starts with `#` lists only rooms that
+  are not direct messages, one that starts with `@` only direct
+  messages.
+- **Going there.** `enter` shows a room as a click in the navigator
+  does: where it is open, or else as the navigator's preview
+  ([Where an open lands](#where-an-open-lands)), with the keyboard in
+  its composer. `shift-enter` opens a tab that is kept,
+  `secondary-enter` a new group to the right and `secondary-shift-enter`
+  one below; a click takes the same modifiers, and the list says the
+  keys under it. A space is shown in the navigator, which takes the
+  focus, an open panel is focused, and a view opens. With nothing found
+  `enter` does nothing.
+- **What leaves the machine.** Nothing while it lists and matches: it
+  reads what the accounts hold. Opening a room starts that one account's
+  room subscription; no other account acts (D11).
+- **Accessibility IDs.** An entry's is `kyubi.switcher.item.` and then
+  `room.<n>.<k>` or `space.<n>.<k>`, with `<n>` the account's position
+  and `<k>` the room's key, `panel.<p>` or `view.<view>`. Neither an ID
+  nor a label holds a Matrix identifier.
+
+Not built: threads that no panel shows, rooms open in another window,
+and rooms the user has not joined, which are reached through "Create or
+join" in the palette ([TODO.md](../TODO.md)).
 
 ### Hint mode
 
@@ -3303,10 +3345,13 @@ mouse must reach by itself, is in
 | Right-click a message, a room, a space's tab, an account, a panel's tab, a member or a dock | `.`, `shift-f10` or the `menu` key for what is selected ([Context menus](#context-menus)) |
 | Hover to see a timestamp, read receipts or a reaction's senders | Shown on the selected event: selection reveals everything hover reveals |
 | Click a link, mention or avatar | `o` on the event, hint mode (`secondary-j`), `u` for the sender |
+| Click an image, or *Save* on a file (built 2026-12-22, D300, D301) | `o` (or `enter`, by preset); `s` |
+| In the media viewer: click the image, drag it, turn the wheel, click a side or beside the image | `enter`; `shift` and an arrow; `+` and `-`; the arrows; `escape` |
 | Click anything else that can be pressed: a button, a tab, a room, a member, a reaction, a field | hint mode (`secondary-j`): its label does what the click does, and with `shift` on the last letter opens it in a split where it can be (D122) |
 | Click a reaction | `1` … `9` on the selected event, `+` for the picker |
 | Drop a file on the composer | `secondary-u`, or paste an image from the clipboard |
-| Double-click a room in the list | `shift-enter` in the navigator, the quick switcher |
+| Double-click a room in the list | `shift-enter` in the navigator or the quick switcher |
+| Click an entry of the quick switcher, with `shift`, `secondary` or both | `enter` with the same modifiers |
 
 ### Context menus
 
@@ -3322,7 +3367,7 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; pin or unpin, report message, report sender |
+| A message | open image and save file, where it holds one; reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; pin or unpin, report message, report sender |
 | A room | open, open in a new tab, to the right, below; mute or take the mute off, "Does this room notify?"; leave |
 | An invitation or a request to join | open and its places; accept and decline, or withdraw |
 | A subspace | fold or unfold |
@@ -3902,9 +3947,8 @@ image is freed when its panel closes is
 
 *Built (2026-12-22, [D190](architecture.md#decision-records)).* An image
 message (`m.image`) shows its image in the timeline, a thread panel and
-an event panel. Only its preview is fetched; the media viewer is not
-built
-([plans/media.md](plans/media.md)).
+an event panel. Only its preview is fetched here; a click on it opens
+the [media viewer](#media-viewer), which fetches the image itself.
 
 - **Which file.** The core's `preview_fetch`
   ([verification.md §82](verification.md#82-image-previews)) names the
@@ -3958,6 +4002,94 @@ Not drawn as previews: videos, stickers, images inside a formatted body,
 and the images of messages that only the key pool could decrypt. A
 spoiler mark on an image is not read
 ([Q350](open-questions.md#for-the-user)).
+
+### Files in messages
+
+*Built (2026-12-22, [D300](architecture.md#decision-records)).* An
+image, a video, a sound or another file can be saved from a message in a
+timeline, a thread panel and an event panel.
+
+- **What a message shows.** A message with a file other than an image
+  shows a card: a symbol, the file's name, its declared size and *Save*.
+  An image shows its preview, with *Save* among the message's buttons
+  and in its menu. The name and the size are the sender's words and
+  decide nothing.
+- **Saving.** `media::Save` (`s`, `secondary-s`, the button, *Save file*
+  in the menu and in the palette, and the same in the media viewer). The
+  account's actor fetches the file whole and decrypts it. Then the
+  system's save dialog opens with the name `saved_name` allows
+  ([Saved files](privacy-and-security.md#saved-files)), in the folder
+  last saved to, or the downloads folder at first. Then it is written to
+  a new file beside the chosen one, which takes the name last.
+- **Meanwhile** the button says "Fetching", and the same key or button
+  gives the file up. Nothing gives it up once the dialog is open, but
+  the dialog. Several files may be fetched at once.
+- **What is replaced.** A file that was there when the dialog answered,
+  which the dialog asked about, and no other. A window saves at most
+  eight files at once. Quitting removes what is half written.
+- **At the end** the status line says that the file was saved, that the
+  disk could not mark it as coming from the internet, or why it was not
+  saved. It names neither the file nor the folder.
+- **For scripts** the action takes a `path`, which skips the dialog and
+  never replaces a file that is there. A log or a snapshot never holds
+  the path. The snapshot's row says `rich.file` (`here`, `fetching`,
+  `asking` or `writing`, automation protocol 40). The log has
+  `account.file` with the outcome alone.
+
+Not built: opening a saved file with another program, a list of
+transfers with their progress, and saving the file of a message that
+only the key pool could decrypt.
+
+### Media viewer
+
+*Built for images (2026-12-22,
+[D301](architecture.md#decision-records)).* `media::Open` on a message
+with an image, by a click on its preview, `o`, or `enter` in the
+vim-like and standard presets, covers the window with the image. It is
+an overlay: no tab opens, nothing under it moves, and the focus goes
+back to the panel it came from.
+
+| Keys (context `MediaViewer`) | Action |
+|---|---|
+| `left`, `h` / `right`, `l` | the image before / after it among those the panel has loaded; at either end it stays |
+| `+`, `=`, `up`, `k` / `-`, `down`, `j` | closer / farther, by fixed steps |
+| `0`, `home` / `1`, `end` | the whole image / one pixel of the image for one of the screen |
+| `enter` | between those two |
+| `shift` with an arrow or `h`, `j`, `k`, `l` | move a larger image |
+| `s`, `secondary-s` | save the file |
+| `r`, `f5` | fetch it again, after it failed |
+| `escape`, `q` | close |
+
+The `standard` preset has no bare letters. With the mouse, a click on
+the image does what `enter` does, a drag moves it, the wheel zooms round
+the pointer, the sides of the window step, and a click beside the image
+closes the viewer.
+
+- **What it draws.** The preview stands in, stretched to the image's
+  place, until the whole image is there. The actor fetches that up to 64
+  MiB, decodes it as it does a preview and hands over at most 4096
+  pixels a side. The scale in the head counts those pixels, so a larger
+  photo at 100 % is not drawn at its camera's pixels; saving it gives
+  the file as it was sent. An animation shows its first frame.
+- **What it fetches** is the image it shows and never its neighbours.
+- **Who sent it,** when, the file's name, and which of how many images
+  it is stand at the top, a caption at the bottom.
+- **When it closes by itself:** its message is deleted, its account is
+  removed, the palette opens, or something it covers takes the focus. A
+  message that only left the loaded rows is still shown. Hint mode and a
+  menu's key are refused while it is open.
+- **Which scale comes next** and what a message opens are the core's
+  ([verification.md §97](verification.md#97-received-files)). Where the
+  image is drawn is pixel geometry (`kyubi-ui`
+  `workspace/view_place.rs`).
+- **Without pixels.** The viewer is a `Dialog` (`kyubi.media_viewer`)
+  with the image (`.image`) and its buttons (`.previous`, `.next`,
+  `.zoom_out`, `.toggle_size`, `.zoom_in`, `.save`, `.retry`, `.close`).
+  The snapshot's `viewer` names the panel, the row, the image's state,
+  the scale and which of how many it is (automation protocol 40).
+
+Not built: videos, sounds and animations, a room's media apart from its
+messages, and a strip of thumbnails.
 
 ### Keyboard selection and focusable rows
 
@@ -4081,7 +4213,8 @@ handling, and stable accessibility IDs.
 
   *Built (2026-12-07, M6 R11-B):* every link the sanitizer keeps is
   drawn clickable, and a click on it, or `o` on the selected message
-  (its first link), runs `timeline::OpenLink`, which asks the core's
+  where it holds no file (its first link; `media::Open` since
+  2026-12-22), runs `timeline::OpenLink`, which asks the core's
   `link_action_for` with the panel's policy as `PanelPolicy::Known`: the
   workspace keeps the policy each account was started under and reads
   the resolved `network.require_tor` for it, and where that cannot be
@@ -4897,10 +5030,11 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   names the split. The start panel's accounts button is
   `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
   window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>` and,
-  since 2026-12-21, `kyubi.bar.settings`; since 2026-12-22 the window's
-  own buttons, where kyubi draws them, are `kyubi.bar.minimize`,
-  `kyubi.bar.maximize` and `kyubi.bar.close`. There are a tab's close
-  button `kyubi.tab.<p>.close`, the navigator's filter
+  since 2026-12-21, `kyubi.bar.settings`; since 2026-12-22 the switcher
+  field is `kyubi.bar.switcher` (D370) and the window's own buttons,
+  where kyubi draws them, are `kyubi.bar.minimize`, `kyubi.bar.maximize`
+  and `kyubi.bar.close`. There are a tab's close button
+  `kyubi.tab.<p>.close`, the navigator's filter
   `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
   `.reveal`, and a room that stands under a subspace
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may

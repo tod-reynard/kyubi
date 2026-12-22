@@ -41,10 +41,10 @@ otherwise.
 
 Decided and built on 2026-12-21: settings are settable as narrowly as
 they can take effect, with the application scope shown as "All profiles"
-([D145](architecture.md#decision-records)). Decided the same day and not
-built, so the sections below still describe the earlier design: the
-values of one room or space move from the account's file into a sealed
-file, with presets to follow ([D146](architecture.md#decision-records)).
+([D145](architecture.md#decision-records)). Decided the same day and
+built on 2026-12-22: the values of one room or space are in a
+[sealed file](#sealed-room-settings) of the account, with presets to
+follow ([D146](architecture.md#decision-records)).
 [plans/settings-scopes.md](plans/settings-scopes.md) lists each
 setting's new max scope and the work.
 
@@ -252,9 +252,7 @@ its condition hold ([the initial set](#the-initial-set)).
   {
     "$schema": "../../schemas/account.schema.json",
     "privacy.presence.publish": false,
-    "accounts.marker_tag": "W",
-    // Rooms and spaces are seen through this account only.
-    "rooms": { "!Vb3q...": { "composer.send_key": "ctrl-enter" } }
+    "accounts.marker_tag": "W"
   }
   ```
 
@@ -264,10 +262,10 @@ its condition hold ([the initial set](#the-initial-set)).
   a given space in its [space chain](#the-space-chain), for example a
   quieter notification sound for every room of a large community.
 
-- **Stored.** `spaces."<space-room-id>"` tables in the account file. The
-  key is the space's room ID. Aliases are rejected with a diagnostic,
-  because whoever controls an alias's server can point it at another
-  room.
+- **Stored.** `spaces."<space-room-id>"` tables in the account's
+  [sealed room settings](#sealed-room-settings). The key is the space's
+  room ID. Aliases are rejected with a diagnostic, because whoever
+  controls an alias's server can point it at another room.
 
 - **Trust.** A space layer applies because of `m.space.child` and
   `m.space.parent` edges that other users control. It is untrusted
@@ -285,17 +283,13 @@ its condition hold ([the initial set](#the-initial-set)).
 ### room
 
 - **For.** Values for one room as one account sees it. The same room
-  joined by two local accounts has two independent room tables, one in
-  each account file.
+  joined by two local accounts has two independent room tables, one for
+  each account.
 
-- **Stored.** `rooms."<room-id>"` tables in the account file. Keys are
-  room IDs, never aliases. A table for a room the account has not joined
-  is kept and shown as "not joined"; it is never deleted automatically.
-  Room and space IDs therefore sit in plain text under `<config>`, and
-  pre-v12 room IDs contain server names. They stay plain so the file
-  stays editable by hand; the state kyubi writes is sealed instead
-  ([D32](architecture.md#decision-records), from
-  [Q22](open-questions.md#for-the-user)).
+- **Stored.** `rooms."<room-id>"` tables in the account's
+  [sealed room settings](#sealed-room-settings). Keys are room IDs,
+  never aliases. A table for a room the account has not joined is kept
+  and shown as "not joined"; it is never deleted automatically.
 
 - **Example (YAML).**
 
@@ -307,6 +301,46 @@ its condition hold ([the initial set](#the-initial-set)).
       "[thread]":
         timeline.show_membership_events: false
   ```
+
+### Sealed room settings
+
+Built 2026-12-22 ([D146](architecture.md#decision-records)). An
+account's `rooms` and `spaces` tables name rooms, and pre-v12 room IDs
+contain server names, so they are state that kyubi seals
+([D32](architecture.md#decision-records)) and no configuration file it
+writes holds one.
+
+- **The file** is `<data>/accounts/<acct-id>/rooms.enc`, sealed under
+  the account's store key and padded to a multiple of 4 KiB
+  ([privacy-and-security.md](privacy-and-security.md#kyubis-state-files)).
+  Its content is JSONC in the form the tables have in an account's
+  settings file, read by the same [pipeline](#pipeline) and schema. It
+  goes when the account is removed.
+- **Who holds what.** Only the account's actor has the key. When it
+  starts, it gives the store the text before it asks for any room's
+  settings; until then no room of the account resolves, and what asked
+  takes its own safe answer. For a change, the actor turns the `RoomKey`
+  into the ID, the store checks the change and answers the new text
+  (`Settings::edit_rooms`, with every step of the
+  [write procedure](#write-procedure) but the file's), and the actor
+  seals and writes it. Only then does the store take it.
+- **If it cannot be read**, its tables count as
+  [unreadable](#what-cannot-be-read), the window says so, and changes
+  are refused, since they would lose what it holds. The file stays where
+  it is, so the next start finds the same. The command "Discard unread
+  room settings" (`workspace::DiscardUnreadRoomSettings`) first tries a
+  file that did not open once more, since what stopped it may have
+  passed. If it still does not open, or its text could not be read in
+  full, the command renames it to `rooms.enc.rejected-N`, of which three
+  are kept, and starts again without room settings.
+- **Old tables.** `rooms` and `spaces` tables in an account's settings
+  file still apply, with the warning `unsealed-rooms`. Where both hold a
+  room, the sealed values are set over the plain ones, key by key. Where
+  one of the two is lost, the other no longer counts for that room or
+  space: the lost one may have had a stricter condition block. No action
+  moves the old tables yet ([TODO.md](../TODO.md)).
+
+Q422 asks which text editing of these values the app should offer.
 
 ### session
 
@@ -436,7 +470,8 @@ window with profile P:
    plain then condition blocks
 4. account A: plain, then condition blocks
 5. space chain of R as A sees it, outermost space first: for each space,
-   its table plain, then its condition blocks
+   its table plain, then its condition blocks (the
+   [sealed](#sealed-room-settings) values set over an old table's)
 6. room R's table: plain, then condition blocks
 7. session
 8. policy: user lock file, then machine file, then the derived policy
@@ -1071,7 +1106,7 @@ security-ordered, with the safe end first.
 | `network.default_policy` | **`direct`**, `tor`, `tor-external`, `proxy` | application | replace | preselected at onboarding, except on Tails and Whonix, where onboarding preselects `tor-external` |
 | `network.tor.bridges` | list of bridge lines, default empty | application | replace | restricted |
 | `network.tor.transports` | map: transport name to executable path, default empty | application | replace | restricted; kyubi bundles none ([D41](architecture.md#decision-records)) |
-| `network.tor.detect_environment` | **`true`**, `false` | application | replace | Tails and Whonix detection |
+| `network.tor.detect_environment` | **`true`**, `false` | application | replace | Tails and Whonix detection: accounts use the system's Tor there (`tor-external`), never a second one of kyubi's |
 | `network.tor.dormant_when_idle` | **`true`**, `false` | application | replace | |
 | `privacy.device_name` | device display name the user types, default none | account | replace | [D23](architecture.md#decision-records): with no value, kyubi sends no `initial_device_display_name` at password or SSO login, gives dehydrated devices no name, and clears a name an OAuth authorization server derived where the server allows it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A typed name is set only after the spec's warning that device names are public; the verified generator offers a neutral name for users who want one. No default names kyubi. Registered 2026-12-12 as a string, empty (the default) for none, with no bound on its length ([Q261](open-questions.md#for-the-user)); nothing reads it yet ([TODO.md](../TODO.md), the device rename) |
 | `privacy.timing.startup_delay_max_secs` | seconds, bounded, default 30 | application | replace | D11. Also bounds each Tor account's gate delay after a helper restart (TM-10, proposed; [Q120](open-questions.md#for-the-user)). Registered 2026-12-07 as a `u32`, whose range is its only bound so far; read once at start for the restore of the registry's accounts |
@@ -1692,6 +1727,7 @@ allow-list. An order without a least value (`lower`, `higher`,
 |---|---|
 | The file does not parse at the start, is not UTF-8 text, its top level is not an object, or it has a second YAML document | Every setting each layer from the file may set: its top level, and in an account's file the context's room and spaces |
 | The scope has two files | The same |
+| An account's sealed room settings do not open under its key, or their text does not parse | Every setting the tables of the context's room and spaces may set |
 | A name that would be the file's, or its directory's, is a link whose target is gone, or a directory stands under the file's name | The same |
 | A room or space table is given twice or is not an object | Every setting that table may set |
 | `rooms` or `spaces` is given twice or is not an object | The same, for every table of that kind |
@@ -1734,7 +1770,9 @@ Initial codes: `syntax`, `two-files`, `not-a-file`, `duplicate`, `null`,
 `features.<id>` or `<id>.*` key for a module not in this build),
 `max-scope`, `condition-content`, `nonempty-scope`,
 `stored-on-homeserver`, `alias-key`, `reserved-key`, `type` (from the
-schema), `deprecated`, `extends-chain`, `restricted-from-sync`.
+schema), `deprecated`, `extends-chain`, `restricted-from-sync`,
+`unsealed-rooms` (an account's settings file that names rooms or
+spaces).
 
 ### Where diagnostics appear
 
@@ -1970,9 +2008,11 @@ Its rules:
 - Each property resolves independently: the room event's value, else the
   global event's, else `on`. A room value overrides the global one in
   either direction.
-- Unrecognised values are treated as `off`. `private` permits previews
-  only in rooms whose join rule is `invite`, `knock`, `restricted` or
-  `knock_restricted`.
+- Unrecognised values are treated as `off`. That includes a value that
+  is not text, such as `false` or `null`: the property is there, so it
+  does not pass to the global event or to `on` (SR-19). `private`
+  permits previews only in rooms whose join rule is `invite`, `knock`,
+  `restricted` or `knock_restricted`.
 
 In matrix-sdk 0.20.0, `Account` reads the stable global event first and
 falls back to the unstable `io.element.msc4278.media_preview_config`

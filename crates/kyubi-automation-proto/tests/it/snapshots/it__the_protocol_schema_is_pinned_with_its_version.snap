@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 40,
+  "protocol_version": 41,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2142,7 +2142,7 @@ expression: schema
             "default": 0
           },
           "muted": {
-            "description": "Whether the room is muted for a while (protocol 40, D340).",
+            "description": "Whether the room is muted for a while (protocol 41, D340).",
             "type": "boolean",
             "default": false
           },
@@ -2423,6 +2423,14 @@ expression: schema
           },
           "image": {
             "description": "What stands for an image message's image (D190): `loading`,\n`shown`, `held` until `timeline::ShowImage` asks for it, `too_large`\nor `failed`; none for any other row. It is\n`kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "file": {
+            "description": "Where the save of the message's file is (D300, protocol 40): `here`\nwhile there is none, `fetching`, `asking` while the save dialog is\nopen, or `writing`; none for a row without a file.",
             "type": [
               "string",
               "null"
@@ -2787,7 +2795,7 @@ expression: schema
             "default": ""
           },
           "widget": {
-            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words`,\n`json` (protocol 34) or `set` (protocol 40).",
+            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words`,\n`json` (protocol 34) or `set` (protocol 41).",
             "type": "string",
             "default": ""
           },
@@ -3684,21 +3692,21 @@ expression: schema
             "default": null
           },
           "muted_accounts": {
-            "description": "How many accounts are muted for a while (protocol 40, D340).",
+            "description": "How many accounts are muted for a while (protocol 41, D340).",
             "type": "integer",
             "format": "uint",
             "minimum": 0,
             "default": 0
           },
           "muted_rooms": {
-            "description": "How many rooms are, over all accounts (protocol 40, D340).",
+            "description": "How many rooms are, over all accounts (protocol 41, D340).",
             "type": "integer",
             "format": "uint",
             "minimum": 0,
             "default": 0
           },
           "dialog": {
-            "description": "The dialog of mutes and of \"Does this notify?\", while it is open\n(protocol 40, D340, D342).",
+            "description": "The dialog of mutes and of \"Does this notify?\", while it is open\n(protocol 41, D340, D342).",
             "anyOf": [
               {
                 "$ref": "#/$defs/QuietDialogSnapshot"
@@ -3746,6 +3754,56 @@ expression: schema
           "text",
           "choices",
           "selected"
+        ]
+      },
+      "ViewerSnapshot": {
+        "description": "The open media viewer (D301).",
+        "type": "object",
+        "properties": {
+          "panel": {
+            "description": "The panel whose image it shows.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "row": {
+            "description": "The row the image is in, as `msg:<k>`.",
+            "type": "string"
+          },
+          "image": {
+            "description": "`loading`, `shown`, `too_large`, `held` or `failed`.",
+            "type": "string"
+          },
+          "scale": {
+            "description": "The scale in thousandths of a device pixel for each image pixel; none\nwhile the image is fitted to the window.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "nth": {
+            "description": "The image's place among the panel's, from 1; none once its row has\nleft the loaded ones.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          },
+          "count": {
+            "description": "How many images the panel has loaded.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "panel",
+          "row",
+          "image",
+          "count"
         ]
       },
       "Snapshot": {
@@ -3839,6 +3897,18 @@ expression: schema
               "muted_accounts": 0,
               "muted_rooms": 0
             }
+          },
+          "viewer": {
+            "description": "The media viewer, while it is open: `kyubi.media_viewer` (D301,\nprotocol 40).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ViewerSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [

@@ -102,13 +102,15 @@ pub use membership::actions as membership_actions;
 pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
 mod invite_tests;
-mod key_tip;
+pub(crate) mod key_tip;
 mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
 mod link_opener;
 mod log_view;
+mod media;
+mod media_viewer;
 mod members;
 #[cfg(test)]
 mod membership_tests;
@@ -143,6 +145,7 @@ mod removal_tests;
 mod reporting;
 mod rich_rows;
 mod room_picker;
+mod room_settings;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
@@ -163,6 +166,7 @@ mod source;
 mod space_browser;
 mod space_edit;
 mod status;
+pub(crate) mod switcher;
 mod text_dialog;
 mod text_select;
 mod thread_rows;
@@ -175,6 +179,7 @@ mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
 #[cfg(test)]
 mod verification_tests;
+mod view_place;
 #[cfg(test)]
 mod view_tests;
 #[cfg(test)]
@@ -198,6 +203,9 @@ pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
 pub use link_opener::actions as link_actions;
 pub use log_view::actions as log_actions;
+pub use media::SaveFolder;
+pub use media::actions as media_actions;
+pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
@@ -329,6 +337,9 @@ pub struct Workspace {
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
+    /// What had the focus when the palette opened, which has it again once
+    /// the palette closes.
+    palette_back: Option<FocusHandle>,
     /// The open context menu (D161).
     menu: Option<Entity<context_menu::ContextMenu>>,
     /// Timed mutes, and why something notified (`quiet.rs`).
@@ -354,6 +365,10 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// The files being saved (`media.rs`).
+    media: media::MediaUi,
+    /// The open media viewer (`media_viewer.rs`).
+    viewer: Option<Entity<media_viewer::MediaViewer>>,
     /// The window's size in text units in this frame (`window_units`).
     window_units: (u32, u32),
     /// Each timeline panel's composer, by `PanelId`.
@@ -456,6 +471,9 @@ pub struct Workspace {
     window: gpui::WindowId,
     /// Saving and restoring the layout (`session.rs`, D110).
     session: session::SessionUi,
+    /// The accounts whose room settings the window said could not be read
+    /// (`room_settings.rs`, D146).
+    lost_rooms: std::collections::BTreeSet<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -505,6 +523,7 @@ impl Workspace {
         let moved = cx.observe_window_bounds(window, |this: &mut Self, _, cx| {
             this.window_bounds_changed(cx);
         });
+        let settings = cx.observe_global::<SettingsGlobal>(Self::say_lost_rooms);
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -520,6 +539,7 @@ impl Workspace {
             notice: None,
             revision: 0,
             palette: None,
+            palette_back: None,
             menu: None,
             quiet: quiet::QuietUi::default(),
             which_key,
@@ -536,6 +556,8 @@ impl Workspace {
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
+            media: media::MediaUi::default(),
+            viewer: None,
             window_units: window_units(window),
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
@@ -579,12 +601,14 @@ impl Workspace {
             title: None,
             window: window.window_handle().window_id(),
             session: session::SessionUi::default(),
-            _subscriptions: vec![appearance, dnd_end, keystrokes, quit, moved],
+            lost_rooms: std::collections::BTreeSet::new(),
+            _subscriptions: vec![appearance, dnd_end, keystrokes, quit, moved, settings],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
         this.apply_capture(window, cx);
         this.say_unread_settings(cx);
+        this.say_lost_rooms(cx);
         this.sync_focus(window, cx);
         this
     }
@@ -603,9 +627,12 @@ impl Workspace {
     /// keep accounts from connecting. No file is named, since an account's
     /// is only known by its `acct-id`; the settings editor's rows say more.
     fn say_unread_settings(&mut self, cx: &Context<'_, Self>) {
-        let lost = cx
-            .try_global::<SettingsGlobal>()
-            .is_some_and(|settings| settings.0.unread_files().next().is_some());
+        let lost = cx.try_global::<SettingsGlobal>().is_some_and(|settings| {
+            settings
+                .0
+                .unread_files()
+                .any(|id| !matches!(id, kyubi_settings::store::FileId::Rooms(_)))
+        });
         if lost {
             // Beside what the screen-capture setting had to say, never over
             // it. The line is cut at the window's width, so a failure comes
@@ -1360,7 +1387,8 @@ impl Workspace {
         }
     }
 
-    /// Focuses the focused timeline panel's composer.
+    /// Focuses the focused timeline panel's composer, which a panel opened
+    /// since the last frame does not have yet.
     fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         // The page of an invitation has no composer to write in.
@@ -1370,6 +1398,9 @@ impl Workspace {
             return;
         }
         self.activate_sidebar(panel.raw(), false);
+        if !self.composers.contains_key(&panel.raw()) {
+            self.reconcile_composers(window, cx);
+        }
         if let Some(composer) = self.composers.get(&panel.raw()) {
             let handle = composer.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
@@ -1746,9 +1777,15 @@ impl Workspace {
         // A new-tab panel that an edit made or brought back (undo, redo,
         // `ReopenClosed`, a layout) gets its filter before focus is given.
         self.reconcile_new_tabs(window, cx);
-        if self.palette.is_some() || self.menu.is_some() || self.quiet.dialog.is_some() {
+        if self.palette.is_some()
+            || self.menu.is_some()
+            || self.quiet.dialog.is_some()
+            || self.viewer_stays(cx)
+        {
             return;
         }
+        // An edit moved the focus to another panel than the viewer's.
+        self.viewer = None;
         let panel = self.layout.focused_panel();
         // What `log::FilterFocusedAccount` filters by (D108).
         if let Some(account) = self.panel_account(panel) {
@@ -2060,20 +2097,30 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.palette.is_some() {
-            return;
+        if let Some(open) = self.palette.as_ref().map(|p| p.read(cx).listing()) {
+            // The switcher's key closes it, and each of the two changes to
+            // the other (D370).
+            if open == listing && listing != Listing::Places {
+                return;
+            }
+            self.close_palette(window, cx);
+            if open == listing {
+                return;
+            }
         }
         self.menu = None;
         self.quiet.dialog = None;
+        self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
+        self.palette_back = window.focused(cx);
         let offer = self.palette_offer(query, listing, cx);
-        let palette = cx.new(|cx| Palette::new(workspace, &offer, window, cx));
+        let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
         cx.notify();
     }
 
-    /// Closes the palette and gives focus back to the core's focused panel.
+    /// Closes the palette and gives focus back to where it was.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.picking = None;
         self.close_palette_to_run(window, cx);
@@ -2083,7 +2130,17 @@ impl Workspace {
     /// finds the message a reaction was picked for.
     pub(crate) fn close_palette_to_run(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.palette = None;
+        let back = self.palette_back.take();
         self.sync_focus(window, cx);
+        // The composer or another field the palette was opened from has the
+        // keys again, so that what is typed next is no bare key (B310); only
+        // in the focused panel, since the focus may have moved on.
+        let panel = self.layout.focused_panel();
+        if let (Some(back), Some(own)) = (back, self.focus_handles.get(&panel.raw()))
+            && own.contains(&back, window)
+        {
+            window.focus(&back, cx);
+        }
         cx.notify();
     }
 
@@ -2148,6 +2205,7 @@ impl Workspace {
                 .collect(),
             hints: self.hints.snap(),
             announcement: self.announcer.said(),
+            viewer: self.viewer_snap(cx),
             notifications: {
                 let (delivery, posted, withheld) = crate::notify::counts(cx);
                 crate::snapshot::NotificationsSnap {
@@ -3078,6 +3136,7 @@ impl Render for Workspace {
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
         self.settle_drag(cx);
+        self.reconcile_viewer(window, cx);
         self.reconcile_navigator(window, cx);
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);
@@ -3124,11 +3183,11 @@ impl Render for Workspace {
                 |text| Text::from(text.to_string()),
             );
         Self::drag_root(div().id("workspace"), cx)
-            .capture_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| {
-                this.held_keys.borrow_mut().released();
+            .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
+                this.held_keys.borrow_mut().released(&event.keystroke);
             }))
             .on_modifiers_changed(cx.listener(|this, _: &gpui::ModifiersChangedEvent, _, _| {
-                this.held_keys.borrow_mut().forget();
+                this.held_keys.borrow_mut().modifiers_changed();
             }))
             // A text field copies past `crate::clipboard`, so what is
             // withheld stops here (D156). With no focus an action misses
@@ -3525,6 +3584,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &nav_actions::LeaveFilter, w, cx| {
                 this.leave_nav_filter(false, w, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &actions::DiscardUnreadRoomSettings, _, cx| {
+                    this.discard_lost_rooms(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
                 this.open_log(w, cx);
             }))
@@ -3629,6 +3693,9 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
+            .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
+                this.open_palette_with(None, Listing::Places, w, cx);
+            }))
             .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
             .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
                 this.zoom_by(ZoomStep::In, w, cx);
@@ -3882,6 +3949,12 @@ impl Render for Workspace {
                     this.show_image(a, cx);
                 }),
             )
+            .on_action(cx.listener(|this, a: &media::actions::Open, w, cx| {
+                this.open_media(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &media::actions::Save, w, cx| {
+                this.save_media(a, w, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &link_opener::actions::Confirm, w, cx| {
                     this.link_confirm(w, cx);
@@ -4317,6 +4390,7 @@ impl Render for Workspace {
             .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())
+            .children(self.viewer.clone())
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())

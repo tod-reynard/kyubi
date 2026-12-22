@@ -139,6 +139,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     thread: None,
                     time: Some(1_797_152_730_250),
                     rich: Some(RichSnapshot {
+                        file: None,
                         shortened: true,
                         spoilers: Some("masked".to_owned()),
                         details: vec!["closed".to_owned()],
@@ -238,6 +239,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         hints: Vec::new(),
         announcement: None,
         notifications: NotificationsSnapshot::default(),
+        viewer: None,
     }
 }
 

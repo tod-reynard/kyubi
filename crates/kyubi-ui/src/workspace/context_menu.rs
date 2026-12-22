@@ -27,7 +27,7 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::{NodeView, Region, Visibility};
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey};
+use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey};
 
 use self::actions::{At, Subject};
 use super::membership::actions as membership;
@@ -289,6 +289,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.viewer_covers(cx) {
+            return;
+        }
         self.leave_overlay(window, cx);
         let subject = open.on.clone().unwrap_or_else(|| self.selected_subject());
         // A panel's tab, an account, a space's tab and a dock are shown by a
@@ -545,6 +548,14 @@ impl Workspace {
         let Some(row) = row else {
             return;
         };
+        if let Some(file) = super::media::file_of(row) {
+            use super::media::actions as media;
+            if file.kind == FileKind::Image {
+                items.on_chosen("open", "Open image", media::Open::default());
+            }
+            items.on_chosen("save", "Save file", media::Save::default());
+            items.line();
+        }
         items.on_chosen("reply", "Reply", accounts::Reply);
         items.module("thread", "Reply in thread", THREAD, window, cx);
         items.on_chosen("react", "React", accounts::PickReaction);

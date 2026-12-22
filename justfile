@@ -441,19 +441,27 @@ e2e-down *args:
 automation-build profile="dev":
     sh e2e/harness/automation-build.sh {{ profile }}
 
-# Check HEAD on CI as one squashed commit on the latest origin/master, update
-# local master first, and then push master to origin once everything passed
-# (D93, D103; scripts/land.py). It waits while another thread lands, refuses if
-# local master is dirty or has unpushed commits (when landing from another
-# branch), and takes the length of a CI run, so run it in the background.
-# `-F <file>` is the commit message; `--first <rev> <file>` lands a frozen spec
-# as a commit of its own.
+# Check HEAD on CI as one squashed commit on the latest origin/master, in one
+# run with the other features that wait to land, update local master first, and
+# then push master to origin once everything passed (D93, D103, D220;
+# scripts/land.py). It refuses if local master is dirty or has unpushed commits
+# (when landing from another branch), and takes the length of a CI run or two,
+# so run it in the background. `-F <file>` is the commit message;
+# `--first <rev> <file>` lands a frozen spec as a commit of its own;
+# `--withdraw` takes back the landing of this branch.
 [doc("Have CI check this branch as one commit, update local master, then push it")]
 [positional-arguments]
 [script("uv", "run", "--no-project", "python")]
 land *args:
     import subprocess, sys
     sys.exit(subprocess.run([sys.executable, "scripts/land.py", *sys.argv[1:]]).returncode)
+
+# In a merge that stopped, settle the conflicts of TODO.md and the ledgers where
+# both sides only added entries, and stage them (D221; scripts/merge_records.py).
+# It names what is left, and exits 1 if anything is. Then run `just fmt`.
+[doc("Settle a merge's conflicts in the records that both sides only added to")]
+merge-records:
+    uv run --no-project python scripts/merge_records.py
 
 # List what GitHub has found wrong with master that no landing waits for:
 # failed nightly and after-landing runs, the issues workflows filed, and open

@@ -332,17 +332,17 @@ fn the_palette_fits_the_window_at_the_largest_zoom(cx: &mut TestAppContext) {
     let _clean = std::fs::remove_dir_all(&dir);
 }
 
-/// The palette's field keeps room for its key at the largest zoom, where the
-/// bar's ends, measured in text units too, would leave it none, and stays
-/// centred on the window.
+/// The window bar's field keeps room for its words at the largest zoom,
+/// where the bar's ends, measured in text units too, would leave it none,
+/// and stays centred on the window.
 #[gpui::test]
-fn the_palette_field_keeps_its_room_at_the_largest_zoom(cx: &mut TestAppContext) {
+fn the_bars_field_keeps_its_room_at_the_largest_zoom(cx: &mut TestAppContext) {
     let dir = config("bar", "{ \"appearance.zoom\": 300 }");
     let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
     cx.simulate_resize(gpui::size(px(1600.), px(1000.)));
     cx.run_until_parked();
     let field = bounds(cx, "bar-search");
-    assert_eq!(field.size.width, px(480.));
+    assert_eq!(field.size.width, px(630.));
     assert!((field.center().x - px(800.)).abs() <= px(1.), "{field:?}");
     let _clean = std::fs::remove_dir_all(&dir);
 }

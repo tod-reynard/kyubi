@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kyubi_core::notify::NotifySettings;
+use kyubi_core::notify::{NotifySettings, SharedEvent};
 use kyubi_core::quiet::{
     KnownRule, Mute, PushRule, QuietHours, RoomMode, RoomPush, RuleFacts, RuleKind, classify_room,
     classify_rule, mute_holds,
@@ -110,9 +110,9 @@ pub enum Shown {
 /// What the actor knows of a message for "Does this notify?".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MessageNotifies {
-    /// The profile's number for the event, as [`notify::NotifyFacts`] names
+    /// The profile's name for the event, as [`notify::NotifyFacts`] names
     /// it; `None` where the account reports no notifications.
-    pub event: Option<u64>,
+    pub event: Option<SharedEvent>,
     /// Whether the account sent it.
     pub own: bool,
     /// What the push rule that matches it now means.
@@ -358,7 +358,10 @@ impl Quiet {
             _ => PushRule::Unknown,
         };
         Some(MessageNotifies {
-            event: self.ids.as_ref().map(|ids| ids.event(event)),
+            event: self
+                .ids
+                .as_ref()
+                .map(|ids| ids.event(timeline.room().room_id(), event)),
             own,
             rule,
         })

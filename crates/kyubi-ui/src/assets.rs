@@ -176,6 +176,14 @@ icons! {
     ChevronDown => "lucide/chevron-down",
     /// Folded.
     ChevronRight => "lucide/chevron-right",
+    /// The one before.
+    ChevronLeft => "lucide/chevron-left",
+    /// A minus sign.
+    Minus => "lucide/minus",
+    /// An arrow down into a tray: save a file.
+    Download => "lucide/download",
+    /// A sheet with a folded corner: a file.
+    File => "lucide/file",
     /// A paper clip.
     Attach => "lucide/paperclip",
     /// A paper plane: send.

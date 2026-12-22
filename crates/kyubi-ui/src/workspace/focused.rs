@@ -372,6 +372,16 @@ impl FocusedUi {
         self.contexts.get(&focus).map(|f| &f.list)
     }
 
+    /// The rows event panel `focus` shows.
+    pub(super) fn rows(&self, focus: u64) -> Option<&Vector<TimelineRow>> {
+        self.contexts.get(&focus).map(|panel| &panel.rows)
+    }
+
+    /// The selected row of event panel `focus`.
+    pub(super) fn chosen(&self, focus: u64) -> Option<RowKey> {
+        self.contexts.get(&focus)?.chosen()
+    }
+
     /// Row `place`'s element of event panel `focus`'s list, with the canvas
     /// that records where the list draws it.
     /// Measures the rows `which` picks again in each event panel of

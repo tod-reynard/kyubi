@@ -30,7 +30,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString, Task, Window};
-use kyubi_core::notify::{AccountCounts, NotifySettings};
+use kyubi_core::notify::{AccountCounts, NotifySettings, SharedEvent};
 use kyubi_core::quiet::{
     Length, LocalTime, MessageFacts, Mute, Outcome, QuietFacts, QuietHours, RoomCount, Weekday,
     account_is_muted, counted_highlights, keep_outcome, mute_for, mute_holds, next_end,
@@ -152,8 +152,8 @@ pub(super) struct QuietUi {
     /// Looks again when the next mute ends.
     timer: Option<Task<()>>,
     /// What was decided about each event handed to the notifier, by the
-    /// account's index and the event's number.
-    outcomes: HashMap<(usize, u64), Outcome>,
+    /// account's index and the profile's numbers of the room and the event.
+    outcomes: HashMap<(usize, u64, u64), Outcome>,
     /// The open dialog.
     pub(super) dialog: Option<Entity<Dialog>>,
 }
@@ -416,8 +416,8 @@ impl Workspace {
 
     /// Notes what was decided about event `event` for account `account`.
     /// Of two decisions the core says which stays (QT-11).
-    pub(super) fn decided(&mut self, account: usize, event: u64, outcome: Outcome) {
-        let at = (account, event);
+    pub(super) fn decided(&mut self, account: usize, event: SharedEvent, outcome: Outcome) {
+        let at = (account, event.room, event.id);
         let kept = self.quiet.outcomes.get(&at).copied();
         self.quiet.outcomes.insert(at, keep_outcome(kept, outcome));
     }
@@ -638,6 +638,7 @@ impl Workspace {
         if self.palette.is_some() {
             self.close_palette(window, cx);
         }
+        self.close_viewer(window, cx);
         self.leave_overlay(window, cx);
         let workspace = cx.entity().downgrade();
         let tokens = self.tokens.clone();
@@ -777,7 +778,10 @@ impl Workspace {
             own: facts.own,
             decided: facts
                 .event
-                .and_then(|event| self.quiet.outcomes.get(&(asked.subject.account, event)))
+                .and_then(|event| {
+                    let at = (asked.subject.account, event.room, event.id);
+                    self.quiet.outcomes.get(&at)
+                })
                 .copied(),
             rule: facts.rule,
         });

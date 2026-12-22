@@ -471,10 +471,13 @@ Windows, runs `just test-ui` a second time with `ITERATIONS=50`, so
 every `#[gpui::test]` of `kyubi-ui` and the feature crates, the async
 wiring tests among them, runs under 50 seeds of the test dispatcher
 (locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
-one). The accessibility contract test is not built: gpui-base's query
-helpers need its `test-support` feature, which `cargo deny` refuses, and
-they see only elements that call `.test_support()`, which no kyubi view
-does ([TODO.md](../TODO.md), the in-process contract layer;
+one). Since 2026-12-22 the dev profile optimizes GPUI and its component
+crates, which halves the time these tests take
+([D222](architecture.md#decision-records)). The accessibility contract
+test is not built: gpui-base's query helpers need its `test-support`
+feature, which `cargo deny` refuses, and they see only elements that
+call `.test_support()`, which no kyubi view does ([TODO.md](../TODO.md),
+the in-process contract layer;
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### 5. Property and model-based tests
@@ -937,6 +940,7 @@ the crates that hold harnesses.
 | `kyubi-settings` | number conversion to and from the core's `Value` | `every_i64_converts_and_back` (each direction alone), `a_larger_integer_is_refused`, `a_fraction_is_refused` | every `i64`, `u64` and finite `f64` |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::window_place::place`, where a saved window opens (EX-1 geometry, D121) | `one_display_places_within_it`, `two_displays_place_within_one`: no overflow; `None` only for no display or a size below the grab; a kept window is unchanged and its display shows the grab of its bar; a moved one lies within the main display and is no larger than it or than it was | every `i32` place, `u32` size, main and named display and grab, with one and two displays |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `device_px`: the device pixels a picture covers and a thumbnail's drawn size (EX-1 geometry, D143) | `a_span_never_panics`, `a_thumbnail_size_never_panics`: no panic and no NaN computed, and nothing more | every `f32` start and length within a million and scale up to 100; every `u32` side and `f32` bound |
+| `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::view_place`: where the media viewer draws its image (EX-1 geometry, D301) | `a_moved_image_leaves_no_gap`: an image the stage holds stays in its middle, and a larger one never moves further than its edge, whatever the offset; `a_place_never_panics`: whether a point is on the image, nothing more | every `f32` offset; lengths up to a million |
 
 Condition names to and from `CondSet` are checked by an exhaustive unit
 test of all 128 sets (`every_condition_set_reads_back` in
@@ -2550,8 +2554,14 @@ mechanics below are this document's and proposed.
   allowlist, and the stored accounts' homeservers), so it is a
   `kyubi-core` decision under [D15](architecture.md#decision-records),
   proved never to start the endpoint with an empty allowlist or with a
-  stored account outside it. When it refuses, kyubi exits with the
-  reason on stderr, which `launch` reports
+  stored account outside it. A homeserver is on the list by its scheme,
+  host and port, as the network policy compares them, so
+  `http://127.0.0.1:20123/` is on a list that holds
+  `http://127.0.0.1:20123` (AG-1). The stored accounts are those the
+  root held when kyubi started: a registry in a root with a harness
+  file, whose key is not in the fixture store, is neither read as empty
+  nor moved, and the start is refused (ST-18). When it refuses, kyubi
+  exits with the reason on stderr, which `launch` reports
   ([How `launch` detaches](#subcommands)). It refuses the user's default
   directories by the same rule, since they carry no harness file.
   `kyubi-ctl launch` passes `--automation` and `--data-root`, creates
@@ -2822,7 +2832,7 @@ absolute.
 | `launch` (D25) | `--fixture <name>`, `--instance <name>`, `--profile dev\|automation-opt` (default `dev`), `--window minimized|background|shown` (default `minimized`), `--timeout` | `kyubi-ctl` | Builds nothing; building is `just automation-build`. Takes `kyubi` from `<target>/<profile>/` and fails with `NotAutomationBuild` unless the binary contains the endpoint's sentinel ([Gating](#gating-dev-builds-only)). Fails with `NoHarness` or `StaleFixture` as [Test-account control](#test-account-control) describes. Shuts down the instance already running on the same root (same worktree, fixture and instance): that is the relaunch, the one case in which `launch` replaces an instance, and the output's `replaced` field names the process it stopped. Copies the binary to a shadow path under `<target>/kyubi-ctl/run/`, writes the harness file into the root, and starts the copy detached (below) with `--automation`, `--data-root <root>` and no `KYUBI_DATA_ROOT`. On Windows a running `kyubi.exe` cannot be overwritten, so the shadow copy keeps `cargo build` free to replace the built binary (plausible, not tested). `--window` passes the same option to `kyubi`, which accepts it only with `--automation`. `minimized` opens the window without focus and minimizes it at once, so a session never comes to the front: it sits on the taskbar, and actions, keystrokes, snapshots and screenshots work as when shown. `background` shows it without activating it, and `shown` is a normal start. GPUI's `WindowOptions` gives `show` and `focus`, and `Window::minimize_window` minimizes (gpui-pre 0.3.14, read 2026-11-30). A window never shown at all is not offered: its screenshot is 1x1, because GPUI sizes the drawing surface on the first normal show ([Q86](open-questions.md#settled-by-a-test-or-prototype)). Prints `{pid, data_root, instance, build_id, started_at, fixture_session, replaced}` |
 | `shutdown` | | the app | Asks the app to quit and waits for its process to exit. Prints `{pid, exit_code}` |
 | `actions` (D25) | `--available`, `--filter <text>`, `[<name>]` | `all_action_names`, `action_documentation`, `action_schema_by_name`, `Window::available_actions`, `highest_precedence_binding_for_action` | Per action: name, doc, argument JSON Schema (or none), current binding, available now. With a name, that action alone. Kyubi's `nvim_get_api_info` |
-| `do` (D25) | `<action> [<json args>]`, `--args-file <path>` (`-` for stdin), `--panel <ref>`, `--no-settle`, `--timeout` | `build_action`; `Window::is_action_available` without `--panel`, `Window::is_action_available_in(action, focus_handle)` with it; then `Window::dispatch_action` or the panel's `FocusHandle::dispatch_action` | `Window::dispatch_action` defers and targets the focus in the *rendered* frame, so the app pre-checks availability, and draws a frame first, since a background window may not have drawn since the last edit moved focus and the action would miss the new group (seen 2026-11-30). `is_action_available` checks only the rendered focus path, so with `--panel` the check uses `is_action_available_in` on that panel's `FocusHandle` (gpui-pre 0.3.14 `window.rs`, read 2026-11-29). The reply comes after the next frame and then idle ([Waiting for idle](#waiting-for-idle)) and carries `revision_changed: bool`, so an action that changes nothing still returns. Errors: `NotFound`, `ActionArgsInvalid` (from `build_action`), `NotAvailable{context_stack}`, `SettleTimeout{dispatched, settled}`, and `Refused` or `Failed` with the status line's text when this action itself was refused or did not succeed, read before any task runs, so never an earlier action's text, a success or a later answer (2026-12-15) |
+| `do` (D25) | `<action> [<json args>]`, `--args-file <path>` (`-` for stdin), `--panel <ref>`, `--no-settle`, `--timeout` | `build_action`; `Window::is_action_available` without `--panel`, `Window::is_action_available_in(action, focus_handle)` with it; then `Window::dispatch_action` or the panel's `FocusHandle::dispatch_action` | `Window::dispatch_action` defers and targets the focus in the *rendered* frame, so the app pre-checks availability, and draws a frame first, since a background window may not have drawn since the last edit moved focus and the action would miss the new group (seen 2026-11-30). `is_action_available` checks only the rendered focus path, so with `--panel` the check uses `is_action_available_in` on that panel's `FocusHandle` (gpui-pre 0.3.14 `window.rs`, read 2026-11-29). The reply comes after the next frame and then idle ([Waiting for idle](#waiting-for-idle)) and carries `revision_changed: bool`, so an action that changes nothing still returns. Errors: `NotFound`, `ActionArgsInvalid` (from `build_action`), `NotAvailable{context_stack}`, `SettleTimeout{dispatched, settled}`, and `Refused` or `Failed` with the status line's text when this action itself was refused or did not succeed, read before any task runs, so never an earlier action's text, a success or a later answer (2026-12-15). The text can name an account or a file, so it crosses the socket only under a permit for `StatusText` ([D25](architecture.md#decision-records)); without one the same code comes with a fixed sentence (AG-8) |
 | `keys` (D25) | `"ctrl-k j enter"`, `--no-settle`, `--timeout` | `Keystroke::parse_with_os(stroke, os)` and `Window::dispatch_keystroke` per stroke, through the real keymap. `Keystroke::parse` takes `&'static str`, and its doc comment says to use `parse_with_os` for dynamic input (gpui-pre 0.3.14 `platform/keystroke.rs`) | Which strokes matched bindings and whether a multi-stroke sequence is pending |
 | `type` | `"<text>"`, `--file <path>`, `--stdin`, `--no-settle`, `--timeout` | one `Keystroke { key, key_char: Some(..) }` per character through `Window::dispatch_keystroke`. No public live API reaches the input handler directly: `dispatch_keystroke` first dispatches `KeyDown` through the keymap and calls the input handler's `dispatch_input` only if the key propagates (gpui-pre 0.3.14 `window.rs`) | For the composer and text fields. A single-key binding fires unless the input's key context consumes it, so a view test asserts that `j` and `k` typed into the composer are inserted, not bound |
 | `snapshot` (D25) | `--root <ref>`, `--depth <n>`, `--format aria\|json`, `--only tree\|layout\|focus`, `--panel <ref>`, `--unredacted` | kyubi's view models ([below](#the-semantic-snapshot)); `kyubi-core`'s regions, layout trees and link graph; the core's focused panel, `Window::context_stack`, pending input and modal state | The default view for agents, in three parts. `tree`: the semantic snapshot. `layout`: centre and docks, splits and tab groups, panel views, target and filter links, the focused panel; no well-formedness field, because `wf` is a `pub open spec fn`, erased in a plain build, and `Layout`'s type invariant already makes every value well formed ([D8](architecture.md#decision-records), [verification.md](verification.md)). `focus`: like `nvim_get_mode` with its blocking flag, it tells the agent when a dialog or prompt is waiting, with `native_dialog: true` for a native one the automation build did not replace ([Native dialogs](#native-dialogs)). `--panel` prints one panel's view model as JSON instead: a timeline's loaded rows, selection and scroll anchor, a room list's entries, filter and target, with its context as automation aliases. With `--format aria` the tree is a string field of the JSON object, so the shell contract holds for every format. `--unredacted` only in a fixture automation session |
@@ -3778,10 +3788,13 @@ alone:
 alone compiles nothing. Neither run gates anything, and nobody waits for
 them. They are there so that an agent hears of broken code while it
 works and not from the gate. They leave out Windows-only code, the
-tests, rustdoc, `fuzz/` and the end-to-end tiers. Type checking starts
-from the dependencies' cache on a fresh machine each time, so kyubi's
-own crates are checked whole; with 30 s for all of them, keeping their
-incremental state between runs was judged not worth its download.
+tests, `fuzz/` and the end-to-end tiers. Since 2026-12-22 `check.yml`
+also builds the documentation of the workspaces that changed and runs
+the inventory test of `kyubi-e2e`: both had stopped landings that no
+check of the branch had warned of. Type checking starts from the
+dependencies' cache on a fresh machine each time, so kyubi's own crates
+are checked whole; with 30 s for all of them, keeping their incremental
+state between runs was judged not worth its download.
 
 ### Anything else on CI
 
@@ -3812,14 +3825,23 @@ them, so do not start many together.
 
 ### CI as the gate
 
-**Decided** ([D93, D103, D142](architecture.md#decision-records),
-2026-12-17 to 2026-12-21, superseding D76 of 2026-12-12 and D72 of
-2026-12-06). Every commit on `origin/master` passed `gate` as that same
-commit, except a Verus feature's frozen spec, which lands right under
-its proof (D71), and local `master` is updated before `origin/master` is
-pushed.
+**Decided**
+([D93, D103, D142, D220, D221](architecture.md#decision-records),
+2026-12-17 to 2026-12-22, superseding D76 of 2026-12-12 and D72 of
+2026-12-06). Whatever commit `origin/master` is moved to passed `gate`
+as that same commit. A commit below it that landed in the same run was
+checked together with those above it: another feature of the batch
+(D220), or a Verus feature's frozen spec, which lands right under its
+proof (D71). Local `master` is updated before `origin/master` is pushed.
 
-`just land -F <message file>` (`scripts/land.py`) lands HEAD:
+Until 2026-12-25, 00:00 UTC, features that wait share a run, as the
+owner allowed for those days (D220). From then on `just land` gives each
+feature a run of its own again, by itself: what the steps below say of
+requests, of other features and of halving a run no longer applies, and
+every commit on master has passed `gate` as itself, a frozen spec aside.
+
+`just land -F <message file>` (`scripts/land.py`, and
+`scripts/land_together.py` while features share a run) lands HEAD:
 
 1. It checks local `master` before taking the lock: when landing from
    another branch, local `master` must be an ancestor of `origin/master`
@@ -3827,26 +3849,41 @@ pushed.
    changes to tracked files. It then merges HEAD into the latest
    `origin/master` with `git merge-tree` and makes one commit of the
    result, in the object database alone: the landing worktree and its
-   branch stay as they are. A conflict or a dirty or diverged local
-   `master` ends it here.
+   branch stay as they are. Entries both sides added to TODO.md and the
+   ledgers are merged ([D221](architecture.md#decision-records)). Any
+   other conflict, or a dirty or diverged local `master`, ends it here.
+   The landing is announced as a request, the branch `land/<branch>`: a
+   commit on HEAD with the landing's message and no files, so that no
+   workflow runs for it.
 2. It pushes that commit to `ci/landing`, which the server accepts only
-   if the branch does not exist. The branch is the lock: while another
-   thread holds it, the script waits, then starts again at 1 from the
-   new master. A lock left behind is taken over by moving the branch to
-   the new landing's commit: at once when the lock's commit is on master
-   already, and otherwise when its CI runs have been over for 30
-   minutes, since its thread then died. A landing whose script was cut
-   off goes on with the CI run it has when the same command is run
-   again, as long as HEAD, the message and master are the same.
+   if the branch does not exist, with a commit on top for each other
+   request that waits and merges, the oldest first, six features at most
+   ([D220](architecture.md#decision-records)). The branch is the lock:
+   while a run without this feature holds it, the script waits, then
+   starts again at 1 from the new master; when a run holds this feature,
+   whoever started it, the script waits for that run. A lock left behind
+   is taken over by moving the branch to the new landing's commit: at
+   once when the lock's commit is on master already or CI failed on it,
+   and otherwise when its CI runs have been over for 30 minutes, since
+   its threads then died. A landing whose script was cut off goes on
+   when the same command is run again, as long as HEAD and the message
+   are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
-   started them. The first failure ends it, with the command that prints
-   the failed job's log.
+   started them. The first failure ends the run, with the command that
+   prints the failed job's log. If the feature was alone in it, the
+   landing has failed. Otherwise the next run takes at most half of the
+   features of the one that failed, and so on until the culprit is
+   alone; its landing fails, and the others go on.
+   `just land --withdraw` takes a feature out, for an agent that sees in
+   the log that it is at fault.
 4. It re-checks local `master`, updates local `master` to the checked
    commit first (fast-forwarding its checked-out worktree if any, or
    resetting with `--keep` when landing directly from `master`), and
    only then pushes `refs/heads/master:refs/heads/master` to `origin`
-   (rolling local `master` back if the push fails). It deletes
-   `ci/landing`, which it also does when anything above fails.
+   (rolling local `master` back if the push fails). Every script whose
+   feature is in the run does this, and the first one's push counts. It
+   deletes `ci/landing` and its request, which it also does when its
+   feature fails alone.
 
 **Who frees the lock** ([D142](architecture.md#decision-records),
 2026-12-21). `just land` deletes `ci/landing` where the machine may
@@ -3854,11 +3891,12 @@ delete branches. A cloud session's git proxy lets it push but not
 delete, so `.github/workflows/landing-lock.yml` does the same on GitHub:
 on each push to master, and when a workflow run on `ci/landing` ends, it
 runs `scripts/land.py --free`, which deletes the branch if its commit is
-on master or CI failed on it. Nobody has to delete the branch by hand. A
-failure in `ci` frees it when that whole run has ended, which can be
-later than `just land` gave up. A commit that passed but never landed
-keeps the lock until the next landing takes it over, 30 minutes after
-its runs ended.
+on master or CI failed on it, and the requests `land/*` that have landed
+or were withdrawn. Nobody has to delete a branch by hand. A failure in
+`ci` frees it when that whole run has ended; a landing that waits does
+not wait for that, and takes the lock over at the first failure. A
+commit that passed but never landed keeps the lock until the next
+landing takes it over, 30 minutes after its runs ended.
 
 It takes as long as CI's slowest gating job, so it runs in the
 background. `just land-test` tests it against a throwaway repository. A
@@ -3871,10 +3909,11 @@ Documentation alone runs the `fmt` job only: Markdown, skills, REUSE and
 the inventory test of `kyubi-e2e`, the one test that reads documents
 (`docs/implementation/rust.md` and `docs/privacy-and-security.md`),
 which `rustc` builds alone in seconds. A commit that reaches master
-having passed on `ci/landing` runs nothing more there, unless a lockfile
-or the toolchain changed or one of master's caches is missing:
-rust-cache saves caches only on master, since a run restores only its
-own branch's caches and the default branch's (GitHub's
+having passed on `ci/landing` runs nothing more there, unless a
+lockfile, a workspace's `Cargo.toml` or the toolchain changed or one of
+master's caches is missing: rust-cache saves caches only on master,
+since a run restores only its own branch's caches and the default
+branch's (GitHub's
 [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
 read 2026-12-06).
 

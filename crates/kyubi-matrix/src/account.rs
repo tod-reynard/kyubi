@@ -20,6 +20,7 @@ pub mod attachments;
 pub mod avatars;
 pub mod crypto;
 pub mod device;
+pub mod downloads;
 pub mod facts;
 pub mod filter;
 pub mod focused;
