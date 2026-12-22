@@ -41632,8 +41632,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   says `false` for a space and for a room that was left. Checked again
   by its author against D175 as amended: a subspace is ordered by the
   list of the space it stands under, and no other list is read. A stub
-  that answers no rows fails. The revised text has not been audited. Not
-  on the high-stakes list.
+  that answers no rows fails. Not on the high-stakes list. The revision
+  was audited on 2026-12-21 by the verus-auditor against a model of its
+  own, 180,000 random graphs and nine wrong rules, each caught: nothing
+  WRONG, and the specification functions stand as frozen. WEAK: the
+  caller was not told where a child known only by its `m.space.parent`
+  goes, and RT-7 was claimed of the ordered rows where no statement
+  gives it; DOUBT: D175's status line had no place in section 70.
+  Answered in the text of section 70 and of `ordered_rows`, the commit
+  after; no `ensures` changed.
 
 - **Upgrade breakage**: none yet.
 
@@ -41665,3 +41672,106 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   no statement, body or proof of `tree_rows` changed. `spec_walk` and
   `spec_tree_rows` stay closed there, so the lemma of (b) belongs in
   `room_tree`, or needs a lemma there that unfolds a step.
+
+### 2026-12-22, Room order and the tab of direct messages, verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-1 to RO-8, as
+  frozen in `2d4f289fb`; [14. Room list](verification.md#14-room-list),
+  RL-10, RL-11, RL-12, RL-14, RL-16, RL-17, RL-20 and RL-23, and
+  [41. Room tree](verification.md#41-room-tree), RT-8 with a direct room
+  ([D175, D176](architecture.md#decision-records)). This entry closes
+  what the three entries of 2026-12-21 left open: the three bodies and
+  ten lemmas of `room_order.rs`, six functions of `room_list.rs` and
+  `reveal_tab`. All are proved; no specification function, `requires` or
+  `ensures` was changed.
+
+- **Kind**: core (`kyubi-core::room_order` with its private submodules
+  `sorting`, `walk`, `listed`, `tree` and `cases`,
+  `kyubi-core::room_list`, `kyubi-core::room_tree`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier at a reasoning-effort setting of 8 (the entries of
+  2026-12-21). The bodies and proofs, `claude-opus-5-6`, as the
+  verus-prover (Claude Code harness, a subagent, at a reasoning-effort
+  setting of 8), in one session continued once from a summary of itself.
+  No escalation to the specifier, no switch of model, no subagent.
+
+- **Size**: `room_list.rs` 16 lines added and 12 removed, `room_tree.rs`
+  171 and 76, `room_order.rs` 267 and 9 (`git diff --numstat`). The
+  submodules hold 4,438 lines: `sorting` 1,186 (five exec functions),
+  `walk` 776 (seven exec functions), `listed` 424, `tree` 1,206 and
+  `cases` 846, with 36 specification functions and 83 lemmas between
+  them. In `room_tree.rs` most of the change is visibility:
+  specification functions, lemmas and four exec helpers are `pub(crate)`
+  now, `spec_walk` is so and stays closed, and four small lemmas say
+  what the closed ones are made of.
+
+- **Effort**: one session. Each run applied the working diff to the
+  branch's head through `on-ci.yml`, one module at a time. The bodies
+  passed the shell's property test of the three orders before their
+  proofs were finished. The runs that failed, with their causes:
+  50933644682 (lemmas named and not yet written), 50934206867 and
+  50934207187 (a private specification function in the `ensures` of a
+  `pub(crate)` lemma), 50935097059 (`lemma_first_kept_was`, a missing
+  trigger for the shorter list), 50935097525 and 50935522158 (the
+  multiset of an empty list, which extensionality alone does not give;
+  `lemma_multiset_empty_len` does), 50936236483, 50936236511,
+  50936236519 and 50936236571 (one type error in `cases.rs`, `nat` for
+  `int`, in four runs started together), and 50936519945 (the relation
+  of RO-5: the hypothesis is about the rows of `spec_ordered_rows`, and
+  the proof named the same rows only by the model behind it). The runs
+  that verified: `room_list` and `room_tree` 50935096899 (231), `walk`
+  50935096993 (20), `sorting` 50935522326 (38), `listed` 50936518842
+  (14), `tree` 50936520013 (21), `cases` 50936519289 (24), `room_order`
+  50936519945 (24, and the one error above) and that lemma alone
+  50937120559. The gate, on the committed text, is run 50938388964:
+  `just verus kyubi-core` (`--no-cheating`, unfocused; 5,369 verified, 0
+  errors), `just api-check` (449 files, 0 findings) and
+  `just erase kyubi-core`; `verusfmt --check` passed in 50938388541. No
+  function has an rlimit of its own. The proofs were not trimmed
+  afterwards.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run was a
+  matter of the proof.
+
+- **Second statements**: as the entries of 2026-12-21 list them; all are
+  proved. The trees of `lemma_ro_cases` and of RO-5's two lemmas of
+  cases are computed (`by (compute_only)`) by functions without
+  quantifiers in `cases.rs`, each proved equal to the model.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: the shell's tests, by neither Verus role (D77):
+  `cargo test -p kyubi-ui --test layout_props -- room_tree`, six passed,
+  `every_order_is_the_references` among them, which waited for these
+  bodies. Of `cargo test -p kyubi-matrix --test it -- room_list`, 28
+  passed and one failed for an expectation older than D176 (check
+  ledger, 2026-12-22); it says nothing of the body.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the audit of 2026-12-21. The prover found
+  no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the three components' frozen text. The
+  shell's part stays the shell's: that names come folded, that
+  `children` stands in the space's order, and that `direct` is read from
+  `m.direct`.
+
+- **Notes**: under `Name` both lists are merge sorted, by indices; under
+  `Space` nothing is compared by name, and each open space's children
+  list is walked once with a set of what is still to be placed. On a
+  release build in a cloud container a made-up account with 4,000 rooms
+  and 100 spaces, giving 9,007 rows, took 2.4 ms under `Recent`, 5.3 ms
+  under `Name` and 3.1 ms under `Space`, and one four times as large
+  took 14, 29 and 13 ms.

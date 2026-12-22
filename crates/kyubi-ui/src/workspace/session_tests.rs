@@ -228,6 +228,7 @@ fn every_kind() -> WindowFile {
             folded: vec![Id("!s:hs.test".to_owned())],
             browsed: true,
             space: Some(Id("!t:hs.test".to_owned())),
+            direct: false,
         }],
         window: Some(GeometryFile {
             state: WindowStateFile::Maximized,
@@ -2398,12 +2399,14 @@ fn the_navigators_folds_and_space_come_back(cx: &mut TestAppContext) {
                     folded: vec![id("!s:hs.test"), id("!t:hs.test")],
                     browsed: true,
                     space: Some(id("!s:hs.test")),
+                    direct: false,
                 },
                 NavFile {
                     account: b.to_string(),
                     folded: vec![id("!u:hs.test")],
                     browsed: false,
                     space: None,
+                    direct: false,
                 },
             ],
             ..window.clone()
@@ -2453,6 +2456,7 @@ fn the_navigators_folds_and_space_come_back(cx: &mut TestAppContext) {
                 folded: vec![id("!s:hs.test")],
                 browsed: true,
                 space: Some(id("!s:hs.test")),
+                direct: false,
             }]
         );
     }

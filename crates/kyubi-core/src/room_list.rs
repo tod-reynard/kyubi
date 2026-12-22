@@ -616,12 +616,11 @@ pub fn room_facts(room: u64, membership: Membership, is_space: bool, direct: boo
         facts.left == spec_has_left(membership),
         facts.left <==> membership is Left || membership is Banned,
 {
-    let _ = direct;
     RoomFacts {
         room,
         left: matches!(membership, Membership::Left | Membership::Banned),
         is_space,
-        direct: false,
+        direct,
     }
 }
 
@@ -661,13 +660,15 @@ pub fn nav_tabs(spaces: &[u64]) -> (tabs: Vec<Tab>)
 {
     let mut tabs: Vec<Tab> = Vec::new();
     tabs.push(Tab::Outside);
+    tabs.push(Tab::Direct);
     let mut at: usize = 0;
     while at < spaces.len()
         invariant
             at <= spaces@.len(),
-            tabs@.len() == at + 1,
+            tabs@.len() == at + 2,
             tabs@[0] == Tab::Outside,
-            forall|k: int| 1 <= k <= at ==> #[trigger] tabs@[k] == Tab::Space(spaces@[k - 1]),
+            tabs@[1] == Tab::Direct,
+            forall|k: int| 2 <= k < at + 2 ==> #[trigger] tabs@[k] == Tab::Space(spaces@[k - 2]),
         decreases spaces@.len() - at,
     {
         tabs.push(Tab::Space(spaces[at]));
@@ -696,7 +697,7 @@ pub fn kept_tab(current: Tab, spaces: &[u64]) -> (tab: Tab)
         current is Outside || current is Direct ==> tab == current,
 {
     match current {
-        Tab::Outside | Tab::Direct => Tab::Outside,
+        Tab::Outside | Tab::Direct => current,
         Tab::Space(space) => {
             let mut at: usize = 0;
             while at < spaces.len()
@@ -758,7 +759,7 @@ pub fn kept_tab_after(current: Tab, batch: &[DiffKind], spaces: &[u64]) -> (step
     }
     let tab = kept_tab(current, spaces);
     let kept = match (tab, current) {
-        (Tab::Outside, Tab::Outside) => true,
+        (Tab::Outside, Tab::Outside) | (Tab::Direct, Tab::Direct) => true,
         (Tab::Space(now), Tab::Space(before)) => now == before,
         _ => false,
     };
@@ -858,7 +859,7 @@ pub fn tab_lists(tab: Tab, room: RoomFacts, lists: &[SpaceList]) -> (listed: boo
     }
     match tab {
         Tab::Outside => {
-            if room.is_space {
+            if room.is_space || room.direct {
                 return false;
             }
             let mut at: usize = 0;
@@ -867,6 +868,7 @@ pub fn tab_lists(tab: Tab, room: RoomFacts, lists: &[SpaceList]) -> (listed: boo
                     tab == Tab::Outside,
                     !room.left,
                     !room.is_space,
+                    !room.direct,
                     at <= lists@.len(),
                     forall|i: int|
                         0 <= i < at ==> !spec_list_holds(#[trigger] lists@[i], room.room),
@@ -879,7 +881,7 @@ pub fn tab_lists(tab: Tab, room: RoomFacts, lists: &[SpaceList]) -> (listed: boo
             }
             true
         },
-        Tab::Direct => false,
+        Tab::Direct => room.direct && !room.is_space,
         Tab::Space(space) => {
             let mut at: usize = 0;
             while at < lists.len()
@@ -1391,17 +1393,19 @@ pub proof fn lemma_rl14_kept_tab(current: Tab, spaces: Seq<u64>)
             Tab::Outside => {
                 assert(tabs[0] == current);
             },
-            Tab::Direct => {},
+            Tab::Direct => {
+                assert(tabs[1] == current);
+            },
             Tab::Space(space) => {
                 let i = choose|i: int| 0 <= i < spaces.len() && #[trigger] spaces[i] == space;
-                assert(tabs[i + 1] == current);
+                assert(tabs[i + 2] == current);
             },
         }
     }
     if tabs.contains(current) {
         let k = choose|k: int| 0 <= k < tabs.len() && tabs[k] == current;
-        if k > 0 {
-            assert(spaces[k - 1] == current->Space_0);
+        if k > 1 {
+            assert(spaces[k - 2] == current->Space_0);
         }
     }
 }

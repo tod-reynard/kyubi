@@ -179,6 +179,23 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
         RESIZES,
     ),
     (
+        "navigator::SetSort",
+        "names the order as its argument, for a keymap and the automation \
+         endpoint; the button and its key go round the orders",
+        &["navigator::NextSort"],
+    ),
+    (
+        "navigator::SetRows",
+        "names the rows as its argument, for a keymap and the automation \
+         endpoint; the button and its key change between the two",
+        &["navigator::ToggleRows"],
+    ),
+    (
+        "create_join::ShowPage",
+        "a click on one of the dialog's pages",
+        &["create_join::NextPage", "create_join::PrevPage"],
+    ),
+    (
         "account_manager::AddPassword",
         "takes its password as arguments, for the automation endpoint; the \
          account manager's form reaches the same login",

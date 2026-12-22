@@ -23,10 +23,12 @@ pub mod device;
 pub mod facts;
 pub mod filter;
 pub mod focused;
+pub mod latest;
 pub mod layouts;
 pub mod links;
 pub mod manager;
 pub mod members;
+pub mod new_room;
 pub mod notify;
 pub mod own_users;
 pub mod pins;
@@ -40,6 +42,7 @@ pub mod rows;
 pub mod saved;
 pub mod send_as;
 pub mod services;
+mod space_children;
 pub mod space_edits;
 pub mod spaces;
 pub mod threads;
@@ -625,6 +628,10 @@ async fn build_client_telling(
         .with_enable_share_history_on_invite(true)
         // `features.threads` and `threads.subscriptions` at account start.
         .with_threading_support(spec.threading.support())
+        // The SDK's default today, said here because the navigator's latest
+        // messages rest on it (D175): with it on, every synced room without
+        // a message to show would ask the homeserver for older ones.
+        .with_enable_automatic_back_pagination(false)
         .build()
         .await
         .map_err(|e| match e {

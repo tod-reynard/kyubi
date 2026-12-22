@@ -64,6 +64,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             profile: "default".to_owned(),
             marker: Marker::default(),
             muted: false,
+            navigator: kyubi_settings::groups::Navigator::default(),
             homeserver: "https://hs.invalid".to_owned(),
             state: kyubi_matrix::account::actor::AccountState::Syncing,
             rooms: eyeball_im::Vector::new(),
@@ -90,6 +91,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
                 face: kyubi_matrix::account::avatars::Face::default(),
                 address: "#room:example.org".to_owned(),
                 direct_with: Vec::new(),
+                latest: None,
             };
             model.rooms.push_back(entry.clone());
             model.tab_rooms.push_back(entry);

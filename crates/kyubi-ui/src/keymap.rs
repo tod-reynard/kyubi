@@ -232,6 +232,7 @@ const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
 
 /// Every row of every preset on `os`, in the order they are bound.
 fn rows(os: OperatingSystem) -> Vec<Row> {
+    use crate::workspace::create_join_actions as create_join;
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
@@ -474,6 +475,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("enter", navigator::Open, NAV_FILTER),
         all("escape", navigator::ClearFilter, NAV_FILTER),
         vim("space n r", navigator::RevealFocused, WS),
+        vim("space n m", navigator::ShowDirect, WS),
+        vim("space n s", navigator::NextSort, WS),
+        vim("space n v", navigator::ToggleRows, WS),
+        vim("space n c", create_join::OpenCreateJoin, WS),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),
         bare("i", accounts::FocusComposer, TL),
@@ -490,6 +495,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         ),
         all("escape", accounts::composer::Leave, "Composer > Input"),
     ]);
+    // The navigator's dialog that creates or joins (D177), whose field
+    // pushes `Input` inside `CreateJoinField`.
+    rows.extend(
+        ["NavigatorDialog && !Input", "CreateJoinField > Input"]
+            .into_iter()
+            .flat_map(|dialog| {
+                [
+                    all("tab", create_join::NextPage, dialog),
+                    all("shift-tab", create_join::PrevPage, dialog),
+                    all("secondary-e", create_join::ToggleEncryption, dialog),
+                    all("enter", create_join::Submit, dialog),
+                    all("escape", create_join::Cancel, dialog),
+                ]
+            }),
+    );
     // The timeline's rows (ui-and-keyboard.md, Default keymap: Timeline and
     // TimelineEvent), and the confirmation before acting on a row decrypted
     // with another account's keys (D46), which the panel's context names
@@ -1153,6 +1173,12 @@ fn app_rows() -> Vec<Row> {
         ),
         kyubi("secondary-shift-o", actions::OpenLayout { name: None }, WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
+        kyubi("secondary-shift-d", navigator::ShowDirect, WS),
+        kyubi(
+            "secondary-n",
+            crate::workspace::create_join::actions::OpenCreateJoin,
+            WS,
+        ),
     ]
 }
 

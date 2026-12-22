@@ -392,6 +392,49 @@ pub struct Window {
     pub default_profile: ProfileName,
 }
 
+/// The order the navigator lists rooms in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RoomSort {
+    /// The rooms with the latest activity first.
+    #[default]
+    Recent,
+    /// By name.
+    Name,
+    /// As each space orders its rooms. Rooms outside spaces and direct
+    /// messages keep the latest activity first.
+    SpaceOrder,
+}
+
+/// What a row of the navigator shows of a room.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RoomRows {
+    /// The room's picture and name, on one line.
+    #[default]
+    Compact,
+    /// A larger picture, the name, and under it the room's latest message,
+    /// cut to fit.
+    Preview,
+}
+
+/// # Navigator
+/// The list of rooms and spaces.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "navigator", order = 150)]
+pub struct Navigator {
+    /// # Room order
+    /// The order rooms are listed in. Subspaces always come after the
+    /// rooms beside them. The button at the top of the list changes it.
+    #[setting(max_scope = "account", keywords = ["sort", "order", "alphabetic", "recent", "rooms"])]
+    pub sort: RoomSort,
+    /// # Room rows
+    /// What each row of the list shows. The latest message is read from
+    /// this computer; showing it asks no server for anything.
+    #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
+    pub rows: RoomRows,
+}
+
 /// The key that sends a message.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]

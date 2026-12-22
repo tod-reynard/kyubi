@@ -23,7 +23,7 @@
 //! Nothing here decides: the functions convert, ask and carry out the
 //! answer (D15).
 
-use kyubi_core::room_list::{self, TabStep, kept_tab, kept_tab_after};
+use kyubi_core::room_list::{TabStep, kept_tab, kept_tab_after};
 use kyubi_core::timeline::DiffKind;
 use kyubi_matrix::account::actor::{AccountEvent, Command, Tab, diff_kind};
 use kyubi_matrix::account::rows::RoomKey;
@@ -43,15 +43,10 @@ pub(super) fn spaces_batch(event: &AccountEvent) -> Option<Vec<DiffKind>> {
 /// spaces, when the core names one: `current` is the tab browsed and
 /// `spaces` the account's spaces once the batch is applied.
 pub(super) fn tab_to_browse(current: Tab, batch: &[DiffKind], spaces: &[RoomKey]) -> Option<Tab> {
-    let current = match current {
-        Tab::Outside => room_list::Tab::Outside,
-        Tab::Space(space) => room_list::Tab::Space(space.0),
-    };
     let spaces: Vec<u64> = spaces.iter().map(|space| space.0).collect();
-    match kept_tab_after(current, batch, &spaces) {
+    match kept_tab_after(current.into(), batch, &spaces) {
         TabStep::Wait | TabStep::Keep => None,
-        TabStep::Browse(room_list::Tab::Outside) => Some(Tab::Outside),
-        TabStep::Browse(room_list::Tab::Space(space)) => Some(Tab::Space(RoomKey(space))),
+        TabStep::Browse(tab) => Some(tab.into()),
     }
 }
 
@@ -61,10 +56,7 @@ pub(super) fn tab_to_browse(current: Tab, batch: &[DiffKind], spaces: &[RoomKey]
 /// room but no tab.
 pub(super) fn kept_space(space: RoomKey, spaces: &[RoomKey]) -> Tab {
     let spaces: Vec<u64> = spaces.iter().map(|space| space.0).collect();
-    match kept_tab(room_list::Tab::Space(space.0), &spaces) {
-        room_list::Tab::Outside => Tab::Outside,
-        room_list::Tab::Space(space) => Tab::Space(RoomKey(space)),
-    }
+    kept_tab(Tab::Space(space).into(), &spaces).into()
 }
 
 impl Workspace {

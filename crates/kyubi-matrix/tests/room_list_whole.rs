@@ -252,3 +252,119 @@ async fn every_room_is_listed_past_one_page() {
     drop(events);
     let _removed = std::fs::remove_dir_all(&dir);
 }
+
+/// Answers the room list's requests with `answers`, one after another, each
+/// once the test let it out by adding it, and every other request with
+/// nothing new.
+struct Queue(std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<Value>>>);
+
+impl matrix_sdk::test_utils::wiremock::Respond for Queue {
+    fn respond(
+        &self,
+        request: &matrix_sdk::test_utils::wiremock::Request,
+    ) -> matrix_sdk::test_utils::wiremock::ResponseTemplate {
+        let room_list = serde_json::from_slice::<Value>(&request.body)
+            .is_ok_and(|body| body["conn_id"] == "room-list");
+        let answer = room_list
+            .then(|| self.0.lock().ok().and_then(|mut all| all.pop_front()))
+            .flatten();
+        match answer {
+            Some(body) => {
+                matrix_sdk::test_utils::wiremock::ResponseTemplate::new(200).set_body_json(body)
+            }
+            None => matrix_sdk::test_utils::wiremock::ResponseTemplate::new(200)
+                .set_body_json(json!({ "pos": "idle" }))
+                .set_delay(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// D175: a space whose admin moves one of its rooms, which leaves the SDK's
+/// space filters as they were, gives its rooms in the new order.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_child_is_listed_in_its_new_place() {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    let mut rooms = Map::new();
+    rooms.insert(SPACE.to_owned(), room(SPACE, "Space", true, &OLD, 1));
+    for (n, id) in OLD.iter().enumerate() {
+        let name = format!("Old {n}");
+        rooms.insert((*id).to_owned(), room(id, &name, false, &[], 2));
+    }
+    let answers = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from([
+        json!({
+            "pos": "1",
+            "lists": { "all_rooms": { "count": rooms.len() } },
+            "rooms": rooms,
+        }),
+    ])));
+    server
+        .mock_sliding_sync()
+        .respond_with(Queue(std::sync::Arc::clone(&answers)))
+        .mount()
+        .await;
+    let (client, dir, writer) = client_and_writer(&server, "moved-child").await;
+    let (handle, mut events) = actor::start_with(writer.acct, client, writer, Options::default())
+        .await
+        .expect("the actor starts");
+
+    let mut seen = Seen::default();
+    for (expected, next) in [
+        (["Old 0", "Old 1", "Old 2"], true),
+        (["Old 2", "Old 0", "Old 1"], false),
+    ] {
+        let settled = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let order: Vec<String> = seen
+                    .children
+                    .iter()
+                    .flat_map(|(_, rooms)| rooms)
+                    .filter_map(|key| {
+                        let entry = seen.rooms.iter().find(|entry| entry.room.0 == *key)?;
+                        Some(entry.name.clone())
+                    })
+                    .collect();
+                if order == expected {
+                    return;
+                }
+                seen.take(events.recv().await.expect("the actor runs"));
+            }
+        })
+        .await;
+        assert!(
+            settled.is_ok(),
+            "{expected:?}, children {:?}",
+            seen.children
+        );
+        if next {
+            let mut moved = state(
+                SPACE,
+                "m.space.child",
+                OLD[2],
+                json!({ "via": ["hs.test"], "order": "a" }),
+            );
+            moved["event_id"] = json!("$moved");
+            answers.lock().expect("the answers").push_back(json!({
+                "pos": "2",
+                "lists": { "all_rooms": { "count": 4 } },
+                "rooms": { SPACE: { "required_state": [moved], "timeline": [], "bump_stamp": 1 } },
+            }));
+        }
+    }
+
+    let (done, stopped) = oneshot::channel();
+    handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    tokio::time::timeout(STEP, stopped)
+        .await
+        .expect("the actor stops in time")
+        .expect("the actor stopped");
+    drop(events);
+    let _removed = std::fs::remove_dir_all(&dir);
+}

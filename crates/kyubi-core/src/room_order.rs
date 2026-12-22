@@ -19,13 +19,21 @@
 //!
 //! Rooms and spaces are the shell's interned keys, never room IDs. Names are
 //! read to compare them and are in no answer.
-use crate::room_tree::{SpaceChildren, TreeRow};
+use crate::room_tree::{self, SpaceChildren, TreeRow};
 #[cfg(verus_only)]
 use crate::room_tree::{
-    TreeRoom, lemma_split_len, spec_child, spec_fresh, spec_listed_first, spec_of_kind,
-    spec_root_taken, spec_rows, spec_side_by_side, spec_split, spec_stands_under, spec_tree_rows,
+    TreeRoom, lemma_rt3_plain_rooms_first_then_the_lists_order, lemma_split_len,
+    lemma_tree_by_hand, spec_account_plain, spec_child, spec_first_rows, spec_first_spaces,
+    spec_first_waiting, spec_fresh, spec_listed_first, spec_of_kind, spec_root_taken, spec_rows,
+    spec_side_by_side, spec_split, spec_stands_under, spec_tree_rows,
 };
 use vstd::prelude::*;
+
+mod cases;
+mod listed;
+mod sorting;
+mod tree;
+mod walk;
 
 verus! {
 
@@ -338,7 +346,8 @@ pub enum WriteScope {
 /// recent order; `spaces` the direct children of each joined space; and
 /// `closed` the spaces the user folded.
 ///
-/// Beside that, each `children` must be in its space's own order, which
+/// Beside that, each `children` must be in its space's own order, with the
+/// children known only by their own `m.space.parent` after the others, which
 /// matters under `Space` alone. In which order `spaces` has the spaces makes
 /// no difference, as long as each has one entry; several entries for one
 /// space are read one after the other. Names must be folded where the order
@@ -348,7 +357,7 @@ pub enum WriteScope {
 ///   entries, listed in another order, in which the plain rooms side by side
 ///   under one space may change places. So a row deeper than 0 stands under
 ///   its parent, an open space that holds it; side by side plain rooms stand
-///   before spaces; a parent and a room name one row; and RT-1 to RT-7 and
+///   before spaces; a parent and a room name one row; and RT-1 to RT-6 and
 ///   RT-12 hold but for the order RT-3 gives below the kinds.
 /// - RO-2: `Recent` gives the tree of the lists as given.
 /// - RO-3: `Name` sorts side by side entries of one kind by name, code point
@@ -408,8 +417,37 @@ pub fn ordered_rows(
             0 <= a < rows@.len() ==> root != Some((#[trigger] rows@[a]).room) && (rows@[a].open
                 <==> rows@[a].space && !closed@.contains(rows@[a].room)),
 {
-    let _ = (order, root, top, rooms, spaces, closed);
-    Vec::new()
+    let rows = match order {
+        RoomOrder::Recent => {
+            let top = sorting::as_given(top);
+            let rooms = sorting::as_given(rooms);
+            room_tree::tree_rows(root, top.as_slice(), rooms.as_slice(), spaces, closed)
+        },
+        RoomOrder::Name => {
+            let top = sorting::by_name(top);
+            let rooms = sorting::by_name(rooms);
+            room_tree::tree_rows(root, top.as_slice(), rooms.as_slice(), spaces, closed)
+        },
+        RoomOrder::Space => {
+            let top = sorting::as_given(top);
+            let rooms = sorting::as_given(rooms);
+            walk::own_rows(root, top.as_slice(), rooms.as_slice(), spaces, closed)
+        },
+    };
+    proof {
+        assert(rooms@.len() == rooms.len());
+        let lists = lemma_a_tree_of_the_lists(order, root, top@, rooms@, spaces@, closed@);
+        tree::lemma_rooms_of_the_same(lists.1, rooms@);
+        tree::lemma_alike_contract(
+            root,
+            spec_rooms(lists.0),
+            spec_rooms(lists.1),
+            spaces@,
+            closed@,
+            rows@,
+        );
+    }
+    rows
 }
 
 /// Decides the order the navigator's sort button goes on to
@@ -425,7 +463,11 @@ pub fn next_order(order: RoomOrder) -> (next: RoomOrder)
         order is Name ==> next is Space,
         order is Space ==> next is Recent,
 {
-    order
+    match order {
+        RoomOrder::Recent => RoomOrder::Name,
+        RoomOrder::Name => RoomOrder::Space,
+        RoomOrder::Space => RoomOrder::Recent,
+    }
 }
 
 /// Decides which settings file a button of the navigator writes, from
@@ -444,8 +486,12 @@ pub fn write_scope(set_in_account: bool, set_in_profile: bool) -> (scope: WriteS
         !set_in_account && set_in_profile ==> scope is Profile,
         !set_in_account && !set_in_profile ==> scope is Profile,
 {
-    let _ = (set_in_account, set_in_profile);
-    WriteScope::Profile
+    let _ = set_in_profile;
+    if set_in_account {
+        WriteScope::Account
+    } else {
+        WriteScope::Profile
+    }
 }
 
 /// RO-1. What an order changes. The two lists answered hold the entries of
@@ -488,7 +534,50 @@ pub proof fn lemma_ro1_the_tree_of_the_lists_in_another_order(
                 }
         }),
 {
-    (top, rooms)
+    lemma_a_tree_of_the_lists(order, root, top, rooms, spaces, closed)
+}
+
+/// RO-1. The lists of entries whose tree the rows under an order are.
+proof fn lemma_a_tree_of_the_lists(
+    order: RoomOrder,
+    root: Option<u64>,
+    top: Seq<NamedRoom>,
+    rooms: Seq<NamedRoom>,
+    spaces: Seq<SpaceChildren>,
+    closed: Seq<u64>,
+) -> (lists: (Seq<NamedRoom>, Seq<NamedRoom>))
+    requires
+        rooms.len() <= usize::MAX,
+    ensures
+        lists.0.to_multiset() == top.to_multiset(),
+        lists.1.to_multiset() == rooms.to_multiset(),
+        tree::spec_alike(
+            spec_ordered_rows(order, root, top, rooms, spaces, closed),
+            spec_tree_rows(root, spec_rooms(lists.0), spec_rooms(lists.1), spaces, closed),
+        ),
+{
+    match order {
+        RoomOrder::Recent => (top, rooms),
+        RoomOrder::Name => {
+            sorting::lemma_in_order(top, spec_by_name());
+            sorting::lemma_in_order(rooms, spec_by_name());
+            (spec_in_order(top, spec_by_name()), spec_in_order(rooms, spec_by_name()))
+        },
+        RoomOrder::Space => {
+            let own = match root {
+                Some(space) => tree::lemma_named_by_place(top, spec_children_of(spaces, space)),
+                None => top,
+            };
+            let keys = tree::lemma_own_tree(
+                root,
+                spec_rooms(own),
+                spec_rooms(rooms),
+                spaces,
+                closed,
+            );
+            (own, tree::lemma_named_by_place(rooms, keys))
+        },
+    }
 }
 
 /// RO-1. Changing the order hides no room and shows no other: a room has a
@@ -520,6 +609,34 @@ pub proof fn lemma_ro1_every_order_shows_the_same_rooms(
                 spec_has_plain_row(rows, room, parent) == spec_has_plain_row(recent, room, parent)
         }),
 {
+    let rows = spec_ordered_rows(order, root, top, rooms, spaces, closed);
+    let recent = spec_tree_rows(root, spec_rooms(top), spec_rooms(rooms), spaces, closed);
+    let lists = lemma_a_tree_of_the_lists(order, root, top, rooms, spaces, closed);
+    tree::lemma_rooms_of_the_same(lists.0, top);
+    tree::lemma_rooms_of_the_same(lists.1, rooms);
+    tree::lemma_agree(top, rooms);
+    tree::lemma_shown_in_another_order(
+        root,
+        spec_rooms(lists.0),
+        spec_rooms(lists.1),
+        spec_rooms(top),
+        spec_rooms(rooms),
+        spaces,
+        closed,
+        rows,
+        recent,
+    );
+    tree::lemma_shown_in_another_order(
+        root,
+        spec_rooms(top),
+        spec_rooms(rooms),
+        spec_rooms(lists.0),
+        spec_rooms(lists.1),
+        spaces,
+        closed,
+        recent,
+        rows,
+    );
 }
 
 /// RO-3. Two rows of one kind side by side under `Name`: the first's name
@@ -552,6 +669,50 @@ pub proof fn lemma_ro3_side_by_side_by_name(
             spec_named_first(list, rows[a].room, rows[b].room)
         }),
 {
+    let rows = spec_ordered_rows(RoomOrder::Name, root, top, rooms, spaces, closed);
+    let by_name = spec_by_name();
+    let list = if rows[a].depth == 0 {
+        top
+    } else {
+        rooms
+    };
+    let (one, other) = (rows[a].room, rows[b].room);
+    let ordered = spec_in_order(list, by_name);
+    sorting::lemma_in_order(top, by_name);
+    sorting::lemma_in_order(rooms, by_name);
+    lemma_rt3_plain_rooms_first_then_the_lists_order(
+        root,
+        spec_rooms(spec_in_order(top, by_name)),
+        spec_rooms(spec_in_order(rooms, by_name)),
+        spaces,
+        closed,
+        a,
+        b,
+    );
+    let i = choose|i: int|
+        0 <= i < ordered.len() && (#[trigger] spec_rooms(ordered)[i]).room == one && forall|j: int|
+            0 <= j < ordered.len() && (#[trigger] spec_rooms(ordered)[j]).room == other ==> i < j;
+    let is_one = |entry: NamedRoom| entry.room == one;
+    let is_other = |entry: NamedRoom| entry.room == other;
+    assert(is_one(ordered[i]));
+    assert forall|j: int| 0 <= j < ordered.len() && is_other(#[trigger] ordered[j]) implies i
+        < j by {
+        assert(spec_rooms(ordered)[j].room == other);
+    }
+    sorting::lemma_by_name_orders();
+    let k = sorting::lemma_first_as_given(list, by_name, is_one, is_other);
+    assert(list[k].room == one);
+    assert forall|j: int|
+        0 <= j < list.len() && (#[trigger] list[j]).room == other implies spec_reads_first(
+        list[k].name@,
+        list[j].name@,
+    ) || (list[k].name@ =~= list[j].name@ && k < j) by {
+        assert(is_other(list[j]));
+        sorting::lemma_names(list[k].name@, list[j].name@, list[j].name@);
+        if by_name(list[k], list[j]) {
+            let at = sorting::lemma_reads_first(list[k].name@, list[j].name@);
+        }
+    }
 }
 
 /// RO-3, in values: the order of two names. The empty name comes before every
@@ -573,6 +734,11 @@ pub proof fn lemma_ro3_names_in_values()
         !spec_name_before(seq![97u32, 98], seq![97u32, 98]),
         spec_name_before(seq![0xFF21u32], seq![0x1F600u32]),
 {
+    reveal_with_fuel(spec_name_before, 4);
+    assert(seq![97u32].drop_first() =~= Seq::empty());
+    assert(seq![97u32, 98].drop_first() =~= seq![98u32]);
+    assert(seq![98u32].drop_first() =~= Seq::empty());
+    assert(seq![97u32, 97, 122].drop_first() =~= seq![97u32, 122]);
 }
 
 /// RO-4. Two plain rooms side by side under `Space`. Under a space, the first
@@ -614,6 +780,22 @@ pub proof fn lemma_ro4_side_by_side_in_the_spaces_order(
             }
         }),
 {
+    let rows = spec_ordered_rows(RoomOrder::Space, root, top, rooms, spaces, closed);
+    let own = match root {
+        Some(space) => spec_in_order(
+            spec_rooms(top),
+            spec_by_place(spec_children_of(spaces, space)),
+        ),
+        None => spec_rooms(top),
+    };
+    if rows[a].depth > 0 {
+        tree::lemma_side_by_side_below(root, own, spec_rooms(rooms), spaces, closed, a, b);
+    } else {
+        tree::lemma_side_by_side_above(root, own, spec_rooms(rooms), spaces, closed, a, b);
+        if let Some(space) = root {
+            tree::lemma_listed_in_order(spec_rooms(top), spaces, space, rows[a].room, rows[b].room);
+        }
+    }
 }
 
 /// RO-5. Two subspaces side by side under a space, under `Space`: the first
@@ -641,6 +823,14 @@ pub proof fn lemma_ro5_subspaces_in_their_parents_order(
             &&& spec_child_first(spaces, rows[a].parent->0, rows[a].room, rows[b].room)
         }),
 {
+    let own = match root {
+        Some(space) => spec_in_order(
+            spec_rooms(top),
+            spec_by_place(spec_children_of(spaces, space)),
+        ),
+        None => spec_rooms(top),
+    };
+    tree::lemma_side_by_side_below(root, own, spec_rooms(rooms), spaces, closed, a, b);
 }
 
 /// RO-5. A space that has no open row, and is not the one browsed, orders
@@ -676,6 +866,42 @@ pub proof fn lemma_ro5_a_space_with_no_open_row_orders_nothing(
             closed,
         ),
 {
+    let own = match root {
+        Some(space) => spec_in_order(
+            spec_rooms(top),
+            spec_by_place(spec_children_of(spaces, space)),
+        ),
+        None => spec_rooms(top),
+    };
+    let rows = spec_own_rows(root, own, spec_rooms(rooms), spaces, closed);
+    let first = spec_first_rows(root, own, closed);
+    let walk = spec_own_walk(
+        spec_first_spaces(root, own, closed),
+        spec_first_waiting(root, own, spec_rooms(rooms)),
+        spec_account_plain(root, spec_rooms(rooms)),
+        spaces,
+        closed,
+    );
+    let drawn = spec_ordered_rows(RoomOrder::Space, root, top, rooms, spaces, closed);
+    assert(drawn == rows);
+    assert(rows == first + walk);
+    assert forall|a: int| 0 <= a < walk.len() && (#[trigger] walk[a]).open implies spec_children_of(
+        others,
+        walk[a].room,
+    ) =~= spec_children_of(spaces, walk[a].room) by {
+        let at = first.len() + a;
+        assert(0 <= at < drawn.len());
+        assert(drawn[at] == walk[a]);
+        assert(drawn[at].open);
+    }
+    tree::lemma_walk_reads_open_spaces(
+        spec_first_spaces(root, own, closed),
+        spec_first_waiting(root, own, spec_rooms(rooms)),
+        spec_account_plain(root, spec_rooms(rooms)),
+        spaces,
+        others,
+        closed,
+    );
 }
 
 /// Whether an entry is a room or space with a name, in values.
@@ -802,6 +1028,25 @@ pub proof fn lemma_ro_cases(top: Seq<NamedRoom>, rooms: Seq<NamedRoom>, spaces: 
             ]
         }),
 {
+    let kids = cases::spec_case_kids();
+    let given = spec_rooms(top);
+    let list = spec_rooms(rooms);
+    assert forall|i: int| 0 <= i < kids.len() implies (#[trigger] kids[i]).0 == spaces[i].space
+        && kids[i].1 == spaces[i].children@ by {}
+    assert(cases::spec_named(top) =~= cases::spec_case_top());
+    assert(cases::spec_named(rooms) =~= cases::spec_case_rooms());
+    cases::lemma_rooms_by_hand(top);
+    cases::lemma_rooms_by_hand(rooms);
+    cases::lemma_by_name_by_hand(top);
+    cases::lemma_by_name_by_hand(rooms);
+    cases::lemma_values();
+    let top_by_name = spec_rooms(spec_in_order(top, spec_by_name()));
+    let list_by_name = spec_rooms(spec_in_order(rooms, spec_by_name()));
+    lemma_tree_by_hand(Some(1), given, list, spaces, kids, seq![]);
+    lemma_tree_by_hand(Some(1), top_by_name, list_by_name, spaces, kids, seq![]);
+    cases::lemma_own_by_hand(Some(1), top, rooms, spaces, kids, seq![]);
+    cases::lemma_own_by_hand(Some(1), top, rooms, spaces, kids, seq![10]);
+    cases::lemma_own_by_hand(None, top, rooms, spaces, kids, seq![]);
 }
 
 /// Whether an entry of the children lists is a space's with these children,
@@ -846,6 +1091,14 @@ pub proof fn lemma_ro5_cases_another_space_lists_them(
             &&& spec_ordered_rows(RoomOrder::Space, Some(1), top, rooms, last, seq![]) =~= rows
         }),
 {
+    let first = seq![another] + spaces;
+    let last = spaces.push(another);
+    assert(spec_rooms(top) =~= cases::spec_one_space());
+    assert(spec_rooms(rooms) =~= cases::spec_another_rooms());
+    cases::lemma_own_by_hand(Some(1), top, rooms, spaces, cases::spec_another_kids(0), seq![]);
+    cases::lemma_own_by_hand(Some(1), top, rooms, first, cases::spec_another_kids(1), seq![]);
+    cases::lemma_own_by_hand(Some(1), top, rooms, last, cases::spec_another_kids(2), seq![]);
+    cases::lemma_another_values();
 }
 
 /// RO-5, in values: two subspaces that two open spaces hold below depth 0.
@@ -898,6 +1151,12 @@ pub proof fn lemma_ro5_cases_shared_below_the_first_level(
             ]
         }),
 {
+    let kids = cases::spec_shared_kids();
+    assert(spec_rooms(top) =~= cases::spec_one_space());
+    assert(spec_rooms(rooms) =~= cases::spec_shared_rooms());
+    cases::lemma_own_by_hand(Some(1), top, rooms, spaces, kids, seq![]);
+    cases::lemma_own_by_hand(Some(1), top, rooms, spaces, kids, seq![60]);
+    cases::lemma_shared_values();
 }
 
 /// A list in order has the entries of the list given, one for one.

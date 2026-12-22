@@ -797,7 +797,7 @@ impl Workspace {
         let target = match self.panel_kind(panel) {
             PanelKind::View(ViewKind::Navigator) => match self.nav.tab {
                 Tab::Space(space) => Some((self.nav.account, space)),
-                Tab::Outside => None,
+                Tab::Outside | Tab::Direct => None,
             },
             PanelKind::SpaceBrowser(context) => self.browsers.get(&context).and_then(|ui| {
                 ui.selected()

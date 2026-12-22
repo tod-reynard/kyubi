@@ -190,10 +190,21 @@ The navigator occupies the dedicated left dock with three layers:
      `space n c`) opens a popover scoped to the active account with
      **Create a room**, **Create a space**, **Start a direct message**,
      **Explore public directory**, and an inline
-     **Join by address or Matrix link** input.
+     **Join by address or Matrix link** input. *Built 2026-12-21*
+     ([D177](../architecture.md#decision-records)) as a dialog in place
+     of the tree with three pages, a new room, a new space and an
+     address, the last of which also starts a direct message; the public
+     directory is not built.
+   - **Direct messages:** a pinned tab under the one of rooms outside
+     spaces, with the chat icon (built 2026-12-21, D176).
 3. **Room tree:** Shows the selected space's avatar and name in the
    header, filter input (`/`), optional `On screen` section once two or
    more panels are open, plain rooms, and collapsible subspaces.
+   - **Order and rows (built 2026-12-21, D175):** two buttons at the end
+     of the header. The first goes round latest activity, name and the
+     space's own order; the second changes between one line for each
+     room and a 32 px avatar with the room's latest message under its
+     name.
    - **Room avatars in the room list:** Every room row leads with a 20
      px avatar — rounded square (radius 5 px) for rooms, circular
      (radius 999 px) for 1:1 direct messages, with deterministic

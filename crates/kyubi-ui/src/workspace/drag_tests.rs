@@ -35,6 +35,7 @@ pub(super) fn entry(key: u64, space: bool) -> RoomEntry {
         face: Face::default(),
         address: format!("#room{key}:example.org"),
         direct_with: Vec::new(),
+        latest: None,
     }
 }
 

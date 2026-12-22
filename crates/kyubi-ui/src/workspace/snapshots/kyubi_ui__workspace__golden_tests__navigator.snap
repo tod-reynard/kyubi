@@ -22,12 +22,22 @@ PanelSnap {
             ],
             tabs: [
                 TabSnap {
-                    space: None,
+                    key: "outside",
+                    space: false,
                     name: "Rooms outside spaces",
                     selected: true,
                 },
+                TabSnap {
+                    key: "direct",
+                    space: false,
+                    name: "Direct messages",
+                    selected: false,
+                },
             ],
             filter: "",
+            sort: "recent",
+            rows: "compact",
+            create: None,
             entries: [
                 EntrySnap {
                     account: 1,
@@ -40,6 +50,7 @@ PanelSnap {
                     unread: false,
                     count: 0,
                     mentions: 0,
+                    latest: None,
                 },
                 EntrySnap {
                     account: 1,
@@ -52,6 +63,7 @@ PanelSnap {
                     unread: true,
                     count: 1,
                     mentions: 1,
+                    latest: None,
                 },
             ],
             report: None,

@@ -249,6 +249,7 @@ fn room(key: u64, name: &str) -> RoomEntry {
         face: kyubi_matrix::account::avatars::Face::default(),
         address: "#room:example.org".to_owned(),
         direct_with: Vec::new(),
+        latest: None,
     }
 }
 

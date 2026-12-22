@@ -73,6 +73,7 @@ pub(super) fn workspace_with(
             profile: "default".to_owned(),
             marker: Marker::default(),
             muted: false,
+            navigator: kyubi_settings::groups::Navigator::default(),
             homeserver: "https://hs.invalid".to_owned(),
             state: kyubi_matrix::account::actor::AccountState::Syncing,
             rooms: eyeball_im::Vector::new(),
@@ -98,6 +99,7 @@ pub(super) fn workspace_with(
             face: kyubi_matrix::account::avatars::Face::default(),
             address: "#room:example.org".to_owned(),
             direct_with: Vec::new(),
+            latest: None,
         });
         ws.accounts.push(model);
     });

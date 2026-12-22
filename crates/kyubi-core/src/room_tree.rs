@@ -133,7 +133,7 @@ pub(crate) open spec fn spec_rows(
 /// them every waiting space its children list holds gets its place at once,
 /// beside those rooms, and waits no longer. The plain rooms never run out: a
 /// later space that holds one shows it again.
-closed spec fn spec_walk(
+pub(crate) closed spec fn spec_walk(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     plain: Seq<TreeRoom>,
@@ -615,13 +615,15 @@ pub fn reveal_tab(
             0 <= t < tabs@.len() ==> #[trigger] tabs@[t] != room && (browsed is Direct
                 || !spec_holds(spaces@, tabs@[t], room)),
 {
-    let _ = on_direct_tab;
     if has_key(tabs, room) {
         return Tab::Space(room);
     }
     let found = holders(room, spaces);
     match browsed {
         Tab::Space(space) if space != room && has_key(found.as_slice(), space) => {
+            return browsed;
+        },
+        Tab::Direct if on_direct_tab => {
             return browsed;
         },
         _ => {},
@@ -632,6 +634,7 @@ pub fn reveal_tab(
             at <= tabs@.len(),
             !tabs@.contains(room),
             !(browsed matches Tab::Space(space) && spec_holds(spaces@, space, room)),
+            !(browsed is Direct && on_direct_tab),
             forall|space: u64| #[trigger]
                 spec_holds(spaces@, space, room) <==> space != room && found@.contains(space),
             forall|j: int| 0 <= j < at ==> !spec_holds(spaces@, #[trigger] tabs@[j], room),
@@ -649,7 +652,11 @@ pub fn reveal_tab(
     proof {
         lemma_first_tab(tabs@, room, spaces@, on_direct_tab, tabs@.len() as int);
     }
-    Tab::Outside
+    if on_direct_tab {
+        Tab::Direct
+    } else {
+        Tab::Outside
+    }
 }
 
 /// Decides which folds are left when the tree is to show `room`: `closed`
@@ -1553,7 +1560,7 @@ pub proof fn lemma_rt_cases_reveal(spaces: Seq<SpaceChildren>)
 ///
 /// The pinned tabs are not covered. RT-8 names the tab of direct messages for
 /// a direct room, and that tab lists every direct room (RL-23), so the room
-/// is there whenever the caller's `direct` is that answer. It names the Rooms
+/// is there whenever the caller's `on_direct_tab` is that answer. It names the Rooms
 /// tab when no tab's space holds the room, but what that tab lists, `top`, is
 /// component 14's answer (RL-11) from lists of its own: the rooms that are no
 /// space, not direct and in no space's list. The two agree only when the caller's `spaces` is the SDK's
@@ -1635,39 +1642,41 @@ pub proof fn lemma_rt11_cases()
 }
 
 /// Whether a list has an entry of a key.
-spec fn spec_has(entries: Seq<TreeRoom>, key: u64) -> bool {
+pub(crate) open spec fn spec_has(entries: Seq<TreeRoom>, key: u64) -> bool {
     exists|i: int| 0 <= i < entries.len() && (#[trigger] entries[i]).room == key
 }
 
 /// Whether rows have one of a key.
-spec fn spec_drawn(rows: Seq<TreeRow>, key: u64) -> bool {
+pub(crate) open spec fn spec_drawn(rows: Seq<TreeRow>, key: u64) -> bool {
     exists|i: int| 0 <= i < rows.len() && (#[trigger] rows[i]).room == key
 }
 
 /// Whether no two entries of a list have the same key.
-spec fn spec_once(entries: Seq<TreeRoom>) -> bool {
+pub(crate) open spec fn spec_once(entries: Seq<TreeRoom>) -> bool {
     forall|i: int, j: int|
         0 <= i < j < entries.len() ==> (#[trigger] entries[i]).room != (#[trigger] entries[j]).room
 }
 
 /// Whether an entry of one key comes before an entry of another.
-spec fn spec_before(entries: Seq<TreeRoom>, one: u64, other: u64) -> bool {
+pub(crate) open spec fn spec_before(entries: Seq<TreeRoom>, one: u64, other: u64) -> bool {
     exists|i: int, j: int|
         0 <= i < j < entries.len() && (#[trigger] entries[i]).room == one && (
         #[trigger] entries[j]).room == other
 }
 
 /// The test of `spec_split`.
-spec fn spec_side(spaces: Seq<SpaceChildren>, space: u64, held: bool) -> spec_fn(TreeRoom) -> bool {
+pub(crate) open spec fn spec_side(spaces: Seq<SpaceChildren>, space: u64, held: bool) -> spec_fn(
+    TreeRoom,
+) -> bool {
     |entry: TreeRoom| spec_child(spaces, space, entry.room) == held
 }
 
 /// The test of `spec_of_kind`.
-spec fn spec_kind(space: bool) -> spec_fn(TreeRoom) -> bool {
+pub(crate) open spec fn spec_kind(space: bool) -> spec_fn(TreeRoom) -> bool {
     |entry: TreeRoom| entry.space == space
 }
 
-proof fn lemma_split_is_a_filter(
+pub(crate) proof fn lemma_split_is_a_filter(
     waiting: Seq<TreeRoom>,
     spaces: Seq<SpaceChildren>,
     space: u64,
@@ -1683,7 +1692,7 @@ proof fn lemma_split_is_a_filter(
     }
 }
 
-proof fn lemma_of_kind_is_a_filter(entries: Seq<TreeRoom>, space: bool)
+pub(crate) proof fn lemma_of_kind_is_a_filter(entries: Seq<TreeRoom>, space: bool)
     ensures
         spec_of_kind(entries, space) == entries.filter(spec_kind(space)),
     decreases entries.len(),
@@ -1774,7 +1783,7 @@ proof fn lemma_filtered(entries: Seq<TreeRoom>, keep: spec_fn(TreeRoom) -> bool)
     }
 }
 
-proof fn lemma_split_holds(
+pub(crate) proof fn lemma_split_holds(
     entries: Seq<TreeRoom>,
     spaces: Seq<SpaceChildren>,
     space: u64,
@@ -1797,7 +1806,7 @@ proof fn lemma_split_holds(
     lemma_filtered(entries, spec_side(spaces, space, held));
 }
 
-proof fn lemma_of_kind_holds(entries: Seq<TreeRoom>, space: bool)
+pub(crate) proof fn lemma_of_kind_holds(entries: Seq<TreeRoom>, space: bool)
     ensures
         forall|entry: TreeRoom| #[trigger]
             spec_of_kind(entries, space).contains(entry) <==> entries.contains(entry) && entry.space
@@ -1835,7 +1844,7 @@ proof fn lemma_kinds_len(entries: Seq<TreeRoom>, one: Seq<u64>, other: Seq<u64>)
 
 /// Whether the entry at `i` is the first of its key in a list, and its key is
 /// not among `taken`.
-spec fn spec_is_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>, i: int) -> bool {
+pub(crate) open spec fn spec_is_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>, i: int) -> bool {
     &&& 0 <= i < entries.len()
     &&& !taken.contains(entries[i].room)
     &&& forall|j: int| 0 <= j < i ==> (#[trigger] entries[j]).room != entries[i].room
@@ -1843,7 +1852,7 @@ spec fn spec_is_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>, i: int) -> bool {
 
 /// RT-4. The fresh entries are the first of each key that is not taken, in
 /// the list's order.
-proof fn lemma_fresh_holds(entries: Seq<TreeRoom>, taken: Seq<u64>)
+pub(crate) proof fn lemma_fresh_holds(entries: Seq<TreeRoom>, taken: Seq<u64>)
     ensures
         forall|entry: TreeRoom| #[trigger]
             spec_fresh(entries, taken).contains(entry) <==> exists|i: int| #[trigger]
@@ -1968,7 +1977,7 @@ proof fn lemma_fresh_misses_nothing(entries: Seq<TreeRoom>, taken: Seq<u64>, i: 
 }
 
 /// RT-2. The spaces one step of the walk gives their place.
-spec fn spec_placed(
+pub(crate) open spec fn spec_placed(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     spaces: Seq<SpaceChildren>,
@@ -1989,7 +1998,7 @@ spec fn spec_placed(
 
 /// RT-2. The rows one step of the walk draws: a space, and the plain rooms
 /// directly under it when it is open.
-spec fn spec_drawn_now(
+pub(crate) open spec fn spec_drawn_now(
     pending: Seq<TreeRow>,
     plain: Seq<TreeRoom>,
     spaces: Seq<SpaceChildren>,
@@ -2009,7 +2018,7 @@ spec fn spec_drawn_now(
 }
 
 /// The spaces still waiting after one step of the walk.
-spec fn spec_still_waiting(
+pub(crate) open spec fn spec_still_waiting(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     spaces: Seq<SpaceChildren>,
@@ -2021,8 +2030,61 @@ spec fn spec_still_waiting(
     }
 }
 
+/// A walk from nothing draws nothing.
+pub(crate) proof fn lemma_walk_of_nothing(
+    waiting: Seq<TreeRoom>,
+    plain: Seq<TreeRoom>,
+    spaces: Seq<SpaceChildren>,
+    closed: Seq<u64>,
+)
+    ensures
+        spec_walk(Seq::empty(), waiting, plain, spaces, closed) == Seq::<TreeRow>::empty(),
+{
+}
+
+/// The tree, in the parts its walk starts from.
+pub(crate) proof fn lemma_tree_parts(
+    root: Option<u64>,
+    top: Seq<TreeRoom>,
+    rooms: Seq<TreeRoom>,
+    spaces: Seq<SpaceChildren>,
+    closed: Seq<u64>,
+)
+    ensures
+        spec_tree_rows(root, top, rooms, spaces, closed) == spec_first_rows(root, top, closed)
+            + spec_whole_walk(root, top, rooms, spaces, closed),
+{
+}
+
+/// What it is to be a child of a space, for another module.
+pub(crate) proof fn lemma_child_parts(spaces: Seq<SpaceChildren>, space: u64, room: u64)
+    ensures
+        spec_child(spaces, space, room) <==> exists|i: int|
+            0 <= i < spaces.len() && (#[trigger] spaces[i]).space == space
+                && spaces[i].children@.contains(room),
+{
+}
+
+/// What the row of an entry is, for another module.
+pub(crate) proof fn lemma_row_parts(
+    entry: TreeRoom,
+    depth: usize,
+    closed: Seq<u64>,
+    parent: Option<u64>,
+)
+    ensures
+        spec_row(entry, depth, closed, parent) == (TreeRow {
+            room: entry.room,
+            space: entry.space,
+            depth,
+            open: entry.space && !closed.contains(entry.room),
+            parent,
+        }),
+{
+}
+
 /// One step of the walk, in the parts above.
-proof fn lemma_walk_step(
+pub(crate) proof fn lemma_walk_step(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     plain: Seq<TreeRoom>,
@@ -2053,7 +2115,7 @@ proof fn lemma_walk_step(
 
 /// What holds between two steps of the walk. `room_for` bounds the depth of a
 /// row that is still to be placed.
-spec fn spec_ready(
+pub(crate) open spec fn spec_ready(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     plain: Seq<TreeRoom>,
@@ -2086,17 +2148,17 @@ spec fn spec_ready(
 }
 
 /// A space as an entry of a list.
-spec fn spec_a_space(room: u64) -> TreeRoom {
+pub(crate) open spec fn spec_a_space(room: u64) -> TreeRoom {
     TreeRoom { room, space: true }
 }
 
 /// A room that is no space as an entry of a list.
-spec fn spec_a_room(room: u64) -> TreeRoom {
+pub(crate) open spec fn spec_a_room(room: u64) -> TreeRoom {
     TreeRoom { room, space: false }
 }
 
 /// Rows of entries side by side keep the entries' order.
-proof fn lemma_rows_hold(
+pub(crate) proof fn lemma_rows_hold(
     entries: Seq<TreeRoom>,
     depth: usize,
     closed: Seq<u64>,
@@ -2136,7 +2198,7 @@ proof fn lemma_rows_hold(
 }
 
 /// What the rows of one step are.
-proof fn lemma_drawn_now(
+pub(crate) proof fn lemma_drawn_now(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     plain: Seq<TreeRoom>,
@@ -2227,7 +2289,7 @@ proof fn lemma_drawn_now(
 
 /// What the spaces placed in one step are, and that the walk is ready for the
 /// next.
-proof fn lemma_next_step(
+pub(crate) proof fn lemma_next_step(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     plain: Seq<TreeRoom>,
@@ -2429,7 +2491,7 @@ proof fn lemma_next_step(
 
 /// What a row of the walk is: one that was pending, or one under a space that
 /// was pending or waiting.
-spec fn spec_fits(
+pub(crate) open spec fn spec_fits(
     row: TreeRow,
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
@@ -2489,7 +2551,7 @@ proof fn lemma_fits_the_step_before(
 }
 
 /// Every row of the walk fits.
-proof fn lemma_walk_rows(
+pub(crate) proof fn lemma_walk_rows(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     plain: Seq<TreeRoom>,
@@ -2578,7 +2640,7 @@ proof fn lemma_pending_is_drawn(
 
 /// RT-4. No two rows of the walk have the same parent and room, and no two
 /// rows of one room are both spaces.
-proof fn lemma_walk_once(
+pub(crate) proof fn lemma_walk_once(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     plain: Seq<TreeRoom>,
@@ -2773,7 +2835,12 @@ proof fn lemma_nothing_above_is_less_deep(
 
 /// RT-2. Where the row at `b` stands: under the open row at `a`, whose
 /// children list holds it, and for a space no open row above does.
-spec fn spec_placed_under(rows: Seq<TreeRow>, spaces: Seq<SpaceChildren>, a: int, b: int) -> bool {
+pub(crate) open spec fn spec_placed_under(
+    rows: Seq<TreeRow>,
+    spaces: Seq<SpaceChildren>,
+    a: int,
+    b: int,
+) -> bool {
     &&& spec_stands_under(rows, a, b)
     &&& rows[a].open
     &&& rows[b].parent == Some(rows[a].room)
@@ -2847,7 +2914,7 @@ proof fn lemma_walk_under(
 }
 
 /// Whether a row of one key comes before a row of another.
-spec fn spec_row_before(rows: Seq<TreeRow>, one: u64, other: u64) -> bool {
+pub(crate) open spec fn spec_row_before(rows: Seq<TreeRow>, one: u64, other: u64) -> bool {
     exists|i: int, j: int|
         0 <= i < j < rows.len() && (#[trigger] rows[i]).room == one && (#[trigger] rows[j]).room
             == other
@@ -2855,7 +2922,7 @@ spec fn spec_row_before(rows: Seq<TreeRow>, one: u64, other: u64) -> bool {
 
 /// RT-3. How two rows with one parent stand: both were pending, in that
 /// order; or the plain rooms come first, and each kind in its list's order.
-spec fn spec_in_order(
+pub(crate) open spec fn spec_in_order(
     one: TreeRow,
     other: TreeRow,
     pending: Seq<TreeRow>,
@@ -2874,7 +2941,7 @@ spec fn spec_in_order(
     }
 }
 
-proof fn lemma_walk_order(
+pub(crate) proof fn lemma_walk_order(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     plain: Seq<TreeRoom>,
@@ -3015,7 +3082,7 @@ proof fn lemma_order_before_the_step(
 }
 
 /// Which of the rows of the next step were pending before it.
-proof fn lemma_still_pending(
+pub(crate) proof fn lemma_still_pending(
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
     plain: Seq<TreeRoom>,
@@ -3106,19 +3173,29 @@ proof fn lemma_parent_was_there(
 }
 
 /// The tab's own plain rooms, as they are drawn before the walk.
-spec fn spec_first_rows(root: Option<u64>, top: Seq<TreeRoom>, closed: Seq<u64>) -> Seq<TreeRow> {
+pub(crate) open spec fn spec_first_rows(
+    root: Option<u64>,
+    top: Seq<TreeRoom>,
+    closed: Seq<u64>,
+) -> Seq<TreeRow> {
     spec_rows(spec_of_kind(spec_fresh(top, spec_root_taken(root)), false), 0, closed, None)
 }
 
 /// The tab's own spaces, from which the walk starts.
-spec fn spec_first_spaces(root: Option<u64>, top: Seq<TreeRoom>, closed: Seq<u64>) -> Seq<TreeRow> {
+pub(crate) open spec fn spec_first_spaces(
+    root: Option<u64>,
+    top: Seq<TreeRoom>,
+    closed: Seq<u64>,
+) -> Seq<TreeRow> {
     spec_rows(spec_of_kind(spec_fresh(top, spec_root_taken(root)), true), 0, closed, None)
 }
 
 /// The spaces that wait when the walk starts.
-spec fn spec_first_waiting(root: Option<u64>, top: Seq<TreeRoom>, rooms: Seq<TreeRoom>) -> Seq<
-    TreeRoom,
-> {
+pub(crate) open spec fn spec_first_waiting(
+    root: Option<u64>,
+    top: Seq<TreeRoom>,
+    rooms: Seq<TreeRoom>,
+) -> Seq<TreeRoom> {
     spec_of_kind(
         spec_fresh(rooms, spec_root_taken(root) + top.map_values(|entry: TreeRoom| entry.room)),
         true,
@@ -3126,12 +3203,14 @@ spec fn spec_first_waiting(root: Option<u64>, top: Seq<TreeRoom>, rooms: Seq<Tre
 }
 
 /// The account's plain rooms.
-spec fn spec_account_plain(root: Option<u64>, rooms: Seq<TreeRoom>) -> Seq<TreeRoom> {
+pub(crate) open spec fn spec_account_plain(root: Option<u64>, rooms: Seq<TreeRoom>) -> Seq<
+    TreeRoom,
+> {
     spec_of_kind(spec_fresh(rooms, spec_root_taken(root)), false)
 }
 
 /// The walk from the tab's own spaces.
-spec fn spec_whole_walk(
+pub(crate) open spec fn spec_whole_walk(
     root: Option<u64>,
     top: Seq<TreeRoom>,
     rooms: Seq<TreeRoom>,
@@ -3148,7 +3227,7 @@ spec fn spec_whole_walk(
 }
 
 /// The keys that no waiting space has when the walk starts.
-proof fn lemma_taken_at_first(root: Option<u64>, top: Seq<TreeRoom>, key: u64)
+pub(crate) proof fn lemma_taken_at_first(root: Option<u64>, top: Seq<TreeRoom>, key: u64)
     ensures
         (spec_root_taken(root) + top.map_values(|entry: TreeRoom| entry.room)).contains(key) <==> (
         root == Some(key) || spec_has(top, key)),
@@ -3169,7 +3248,7 @@ proof fn lemma_taken_at_first(root: Option<u64>, top: Seq<TreeRoom>, key: u64)
 }
 
 /// The walk is ready to start.
-proof fn lemma_ready_at_first(
+pub(crate) proof fn lemma_ready_at_first(
     root: Option<u64>,
     top: Seq<TreeRoom>,
     rooms: Seq<TreeRoom>,
@@ -3241,7 +3320,7 @@ proof fn lemma_ready_at_first(
 }
 
 /// RT-1. The rows before the walk: the tab's own plain rooms.
-proof fn lemma_first_rows(root: Option<u64>, top: Seq<TreeRoom>, closed: Seq<u64>)
+pub(crate) proof fn lemma_first_rows(root: Option<u64>, top: Seq<TreeRoom>, closed: Seq<u64>)
     ensures
         ({
             let first = spec_first_rows(root, top, closed);
@@ -3345,7 +3424,7 @@ proof fn lemma_first_rows(root: Option<u64>, top: Seq<TreeRoom>, closed: Seq<u64
 }
 
 /// What the lists of the walk hold when it starts.
-proof fn lemma_first_lists(root: Option<u64>, top: Seq<TreeRoom>, rooms: Seq<TreeRoom>)
+pub(crate) proof fn lemma_first_lists(root: Option<u64>, top: Seq<TreeRoom>, rooms: Seq<TreeRoom>)
     ensures
         forall|entry: TreeRoom| #[trigger]
             spec_first_waiting(root, top, rooms).contains(entry) ==> root != Some(entry.room)
@@ -3430,7 +3509,7 @@ proof fn lemma_top_is_drawn(
 }
 
 /// RT-1, RT-2, RT-4 and RT-6. What every row of the tree is.
-proof fn lemma_tree_row(
+pub(crate) proof fn lemma_tree_row(
     root: Option<u64>,
     top: Seq<TreeRoom>,
     rooms: Seq<TreeRoom>,
@@ -3474,7 +3553,7 @@ proof fn lemma_tree_row(
 
 /// RT-4. Two rows of one room in the tree have two parents, and one of them
 /// at most is a space.
-proof fn lemma_tree_once(
+pub(crate) proof fn lemma_tree_once(
     root: Option<u64>,
     top: Seq<TreeRoom>,
     rooms: Seq<TreeRoom>,
@@ -4167,7 +4246,7 @@ proof fn lemma_presence(panels: Seq<(u64, bool)>, key: u64)
 }
 
 /// RT-2. Where a row of the tree below depth 0 stands.
-proof fn lemma_tree_under(
+pub(crate) proof fn lemma_tree_under(
     root: Option<u64>,
     top: Seq<TreeRoom>,
     rooms: Seq<TreeRoom>,
@@ -4297,7 +4376,8 @@ proof fn lemma_shown_along_a_chain(
 }
 
 /// Decides a row (RT-6).
-fn row_of(entry: TreeRoom, depth: usize, closed: &[u64], parent: Option<u64>) -> (row: TreeRow)
+pub(crate) fn row_of(entry: TreeRoom, depth: usize, closed: &[u64], parent: Option<u64>) -> (row:
+    TreeRow)
     ensures
         row == spec_row(entry, depth, closed@, parent),
 {
@@ -4312,10 +4392,11 @@ fn row_of(entry: TreeRoom, depth: usize, closed: &[u64], parent: Option<u64>) ->
 
 /// The fresh entries of a list (RT-4), the plain rooms and the spaces apart.
 /// `seen` holds the keys that are taken, and the list's too afterwards.
-fn fresh(entries: &[TreeRoom], seen: &mut BTreeSet<u64>, Ghost(taken): Ghost<Seq<u64>>) -> (kinds: (
-    Vec<TreeRoom>,
-    Vec<TreeRoom>,
-))
+pub(crate) fn fresh(
+    entries: &[TreeRoom],
+    seen: &mut BTreeSet<u64>,
+    Ghost(taken): Ghost<Seq<u64>>,
+) -> (kinds: (Vec<TreeRoom>, Vec<TreeRoom>))
     requires
         vstd::std_specs::btree::btree_set_wf(old(seen)),
         forall|key: u64| old(seen)@.contains(key) <==> #[trigger] taken.contains(key),
@@ -4563,7 +4644,7 @@ fn push_rooms(
 
 /// RT-3. Puts spaces on the stack of those still to be drawn, the first of
 /// them on top.
-fn push_spaces(
+pub(crate) fn push_spaces(
     stack: &mut Vec<TreeRow>,
     entries: &[TreeRoom],
     depth: usize,
@@ -4592,9 +4673,12 @@ fn push_spaces(
 }
 
 /// The rows of a list's entries.
-fn rows_of(entries: &[TreeRoom], depth: usize, closed: &[u64], parent: Option<u64>) -> (rows: Vec<
-    TreeRow,
->)
+pub(crate) fn rows_of(
+    entries: &[TreeRoom],
+    depth: usize,
+    closed: &[u64],
+    parent: Option<u64>,
+) -> (rows: Vec<TreeRow>)
     ensures
         rows@ == spec_rows(entries@, depth, closed@, parent),
 {
@@ -4847,7 +4931,7 @@ proof fn lemma_step_at_a_depth(
 }
 
 /// The literal clauses of `tree_rows`' contract, for the specified rows.
-proof fn lemma_tree_contract(
+pub(crate) proof fn lemma_tree_contract(
     root: Option<u64>,
     top: Seq<TreeRoom>,
     rooms: Seq<TreeRoom>,
@@ -4962,7 +5046,11 @@ proof fn lemma_filters_swap<A>(list: Seq<A>, one: spec_fn(A) -> bool, other: spe
 }
 
 /// Two tests that agree on a list filter it alike.
-proof fn lemma_filters_agree<A>(list: Seq<A>, one: spec_fn(A) -> bool, other: spec_fn(A) -> bool)
+pub(crate) proof fn lemma_filters_agree<A>(
+    list: Seq<A>,
+    one: spec_fn(A) -> bool,
+    other: spec_fn(A) -> bool,
+)
     requires
         forall|i: int| 0 <= i < list.len() ==> one(#[trigger] list[i]) == other(list[i]),
     ensures
@@ -4977,7 +5065,7 @@ proof fn lemma_filters_agree<A>(list: Seq<A>, one: spec_fn(A) -> bool, other: sp
 }
 
 /// A test that every item passes, or none does.
-proof fn lemma_filter_all_or_none<A>(list: Seq<A>, keep: spec_fn(A) -> bool)
+pub(crate) proof fn lemma_filter_all_or_none<A>(list: Seq<A>, keep: spec_fn(A) -> bool)
     ensures
         (forall|i: int| 0 <= i < list.len() ==> keep(#[trigger] list[i])) ==> list.filter(keep)
             == list,
@@ -6404,27 +6492,31 @@ proof fn lemma_fold_first_parts(
 /// Whether a list holds a key, read from its end. With the functions that
 /// follow it states the tree without quantifiers, so that Verus can compute
 /// the trees in values.
-spec fn spec_hand_has(list: Seq<u64>, key: u64) -> bool
+pub(crate) open spec fn spec_hand_has(list: Seq<u64>, key: u64) -> bool
     decreases list.len(),
 {
     list.len() > 0 && (list.last() == key || spec_hand_has(list.drop_last(), key))
 }
 
-spec fn spec_hand_child(kids: Seq<(u64, Seq<u64>)>, space: u64, room: u64) -> bool
+pub(crate) open spec fn spec_hand_child(kids: Seq<(u64, Seq<u64>)>, space: u64, room: u64) -> bool
     decreases kids.len(),
 {
     kids.len() > 0 && ((kids.last().0 == space && spec_hand_has(kids.last().1, room))
         || spec_hand_child(kids.drop_last(), space, room))
 }
 
-spec fn spec_hand_listed(entries: Seq<TreeRoom>, key: u64) -> bool
+pub(crate) open spec fn spec_hand_listed(entries: Seq<TreeRoom>, key: u64) -> bool
     decreases entries.len(),
 {
     entries.len() > 0 && (entries.last().room == key || spec_hand_listed(entries.drop_last(), key))
 }
 
 /// The fresh entries of one kind.
-spec fn spec_hand_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>, space: bool) -> Seq<TreeRoom>
+pub(crate) open spec fn spec_hand_fresh(
+    entries: Seq<TreeRoom>,
+    taken: Seq<u64>,
+    space: bool,
+) -> Seq<TreeRoom>
     decreases entries.len(),
 {
     if entries.len() == 0 {
@@ -6443,7 +6535,7 @@ spec fn spec_hand_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>, space: bool) ->
     }
 }
 
-spec fn spec_hand_keys(entries: Seq<TreeRoom>, taken: Seq<u64>) -> Seq<u64>
+pub(crate) open spec fn spec_hand_keys(entries: Seq<TreeRoom>, taken: Seq<u64>) -> Seq<u64>
     decreases entries.len(),
 {
     if entries.len() == 0 {
@@ -6453,7 +6545,7 @@ spec fn spec_hand_keys(entries: Seq<TreeRoom>, taken: Seq<u64>) -> Seq<u64>
     }
 }
 
-spec fn spec_hand_split(
+pub(crate) open spec fn spec_hand_split(
     entries: Seq<TreeRoom>,
     kids: Seq<(u64, Seq<u64>)>,
     space: u64,
@@ -6473,7 +6565,7 @@ spec fn spec_hand_split(
     }
 }
 
-spec fn spec_hand_rows(
+pub(crate) open spec fn spec_hand_rows(
     entries: Seq<TreeRoom>,
     depth: usize,
     closed: Seq<u64>,
@@ -6498,7 +6590,7 @@ spec fn spec_hand_rows(
 }
 
 /// The walk, with a bound on its steps.
-spec fn spec_hand_walk(
+pub(crate) open spec fn spec_hand_walk(
     steps: nat,
     pending: Seq<TreeRow>,
     waiting: Seq<TreeRoom>,
@@ -6541,7 +6633,7 @@ spec fn spec_hand_walk(
     }
 }
 
-spec fn spec_hand_tree(
+pub(crate) open spec fn spec_hand_tree(
     root: Option<u64>,
     top: Seq<TreeRoom>,
     rooms: Seq<TreeRoom>,
@@ -6564,7 +6656,10 @@ spec fn spec_hand_tree(
 }
 
 /// Whether children lists are given as pairs of a space and its list.
-spec fn spec_same_kids(spaces: Seq<SpaceChildren>, kids: Seq<(u64, Seq<u64>)>) -> bool {
+pub(crate) open spec fn spec_same_kids(
+    spaces: Seq<SpaceChildren>,
+    kids: Seq<(u64, Seq<u64>)>,
+) -> bool {
     &&& spaces.len() == kids.len()
     &&& forall|i: int|
         0 <= i < kids.len() ==> (#[trigger] kids[i]).0 == spaces[i].space && kids[i].1
@@ -6625,7 +6720,7 @@ proof fn lemma_hand_child(
     }
 }
 
-proof fn lemma_hand_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>, space: bool)
+pub(crate) proof fn lemma_hand_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>, space: bool)
     ensures
         spec_hand_fresh(entries, taken, space) == spec_of_kind(spec_fresh(entries, taken), space),
     decreases entries.len(),
@@ -6640,7 +6735,7 @@ proof fn lemma_hand_fresh(entries: Seq<TreeRoom>, taken: Seq<u64>, space: bool)
     }
 }
 
-proof fn lemma_hand_keys(entries: Seq<TreeRoom>, taken: Seq<u64>)
+pub(crate) proof fn lemma_hand_keys(entries: Seq<TreeRoom>, taken: Seq<u64>)
     ensures
         spec_hand_keys(entries, taken) == taken + entries.map_values(|entry: TreeRoom| entry.room),
     decreases entries.len(),
@@ -6650,7 +6745,7 @@ proof fn lemma_hand_keys(entries: Seq<TreeRoom>, taken: Seq<u64>)
     }
 }
 
-proof fn lemma_hand_split(
+pub(crate) proof fn lemma_hand_split(
     entries: Seq<TreeRoom>,
     spaces: Seq<SpaceChildren>,
     kids: Seq<(u64, Seq<u64>)>,
@@ -6669,7 +6764,7 @@ proof fn lemma_hand_split(
     }
 }
 
-proof fn lemma_hand_rows(
+pub(crate) proof fn lemma_hand_rows(
     entries: Seq<TreeRoom>,
     depth: usize,
     closed: Seq<u64>,
@@ -6736,7 +6831,7 @@ proof fn lemma_hand_walk(
     }
 }
 
-proof fn lemma_tree_by_hand(
+pub(crate) proof fn lemma_tree_by_hand(
     root: Option<u64>,
     top: Seq<TreeRoom>,
     rooms: Seq<TreeRoom>,
@@ -6777,7 +6872,7 @@ proof fn lemma_tree_by_hand(
     );
 }
 
-proof fn lemma_fresh_len(entries: Seq<TreeRoom>, taken: Seq<u64>, space: bool)
+pub(crate) proof fn lemma_fresh_len(entries: Seq<TreeRoom>, taken: Seq<u64>, space: bool)
     ensures
         spec_of_kind(spec_fresh(entries, taken), space).len() <= entries.len(),
 {
@@ -6785,7 +6880,7 @@ proof fn lemma_fresh_len(entries: Seq<TreeRoom>, taken: Seq<u64>, space: bool)
 }
 
 /// A row in values.
-spec fn spec_case(
+pub(crate) open spec fn spec_case(
     room: u64,
     space: bool,
     depth: usize,

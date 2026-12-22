@@ -139,8 +139,10 @@ pub(crate) struct NavFile {
     /// Whether the navigator browsed this account.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) browsed: bool,
-    /// The space tab it browsed; none for the tab of rooms outside any
-    /// space.
+    /// Whether it browsed the tab of direct messages (D176).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) direct: bool,
+    /// The space tab it browsed; none for a pinned tab.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) space: Option<Id>,
 }

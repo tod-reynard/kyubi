@@ -3047,6 +3047,121 @@ Backfilled on 2026-12-19 (issue 2).
 - **Cause**: style slips.
 - **Bug**: none.
 - **Follow-up**: fixed before the commit; clippy clean.
+
+### 2026-12-21, clippy on the first draft of `room_order`, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets` with warnings
+  denied, through `on-ci.yml` on Linux, run 50914519986, job
+  157167442257. The job itself passed, since its command went on after
+  clippy to rustdoc and verusfmt.
+- **Change under test**: the draft of component 70's specification
+  (D175), applied to the branch's head as a patch, before it was
+  committed.
+- **What failed**: `unused_imports` on `TreeRoom` in
+  `crates/kyubi-core/src/room_order.rs`.
+- **Cause**: only specification functions name the type, and the plain
+  build erases them, so the import belongs under `cfg(verus_only)`. The
+  Verus run of the same draft (50914460551) accepts it either way.
+- **Bug**: none.
+- **Follow-up**: the import moved under `cfg(verus_only)` before the
+  spec was frozen in `e4d9162df`; clippy passed there (run 50915496367).
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-21, verusfmt on the revised draft of `room_order`, slip
+
+- **Check**: `verusfmt --check` 0.7.4, through `on-ci.yml` on Linux, run
+  50920227745. Clippy, the plain build and rustdoc passed before it in
+  the same run.
+- **Change under test**: the draft of component 70's specification as
+  revised after its audit, applied to the branch's head as a patch.
+- **What failed**: the layout of one `seq![..]` in `room_order.rs`,
+  which fits on one line.
+- **Cause**: verusfmt is not installed on the machine the draft was
+  written on.
+- **Bug**: none.
+- **Follow-up**: laid out as verusfmt has it before the commit; the
+  frozen text passed (run 50921284381).
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, `room_list::rl20_the_strip_holds_through_a_replacement_in_two_batches`, wrong check
+
+- **Check**: the unit test of that name in `kyubi-matrix`'s
+  `tests/room_list.rs`, run as
+  `cargo test -p kyubi-matrix --test it -- room_list` in a cloud
+  container.
+- **Change under test**: the bodies of `room_list` for the tab of direct
+  messages (D176), before their proof.
+- **What failed**: `nav_tabs(&[])` gave the Rooms tab and the tab of
+  direct messages, and the test expects the Rooms tab alone. The other
+  28 tests passed.
+- **Cause**: the assertion is older than D176, by which RL-10 has two
+  pinned tabs; it held only on the stub. The commit that moved the other
+  expectations of the file to two pinned tabs (`3b0d8b72`) missed it.
+- **Bug**: none.
+- **Follow-up**: the expectation is to be `[Tab::Outside, Tab::Direct]`,
+  and the test's comment to say two pinned tabs. Left to the session
+  that has the shell's part of D176 in hand, which was told; done in
+  `b3cc5a31`.
+- **Model**: not known to this entry's author; the bodies are
+  `claude-opus-5-6`'s, as the verus-prover, in Claude Code.
+
+### 2026-12-22, clippy and rustdoc on the bodies of `room_order`, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets` and
+  `cargo doc -p kyubi-core --no-deps` with warnings denied, in a cloud
+  container.
+- **Change under test**: component 70's bodies and proofs, before they
+  were committed.
+- **What failed**: `semicolon_if_nothing_returned` at three `proof`
+  blocks that end a branch, in `room_order/sorting.rs` and
+  `room_order/walk.rs`; and rustdoc's "redundant explicit link target"
+  at two links to `tree_rows` in `room_order.rs`.
+- **Cause**: the first is the clash of clippy and verusfmt that
+  [verus.md](implementation/verus.md) names. The second came with
+  importing `tree_rows` for the body, which made the full paths in the
+  frozen comments redundant.
+- **Bug**: none.
+- **Follow-up**: the two modules carry the `expect` that `room_tree.rs`
+  has, and the body calls `room_tree::tree_rows` by its path. Both pass.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-22, the workspace's tests after the review's fixes, slip
+
+- **Check**: `cargo nextest run --workspace` through `on-ci.yml` on
+  Linux, run 50943762714: 1481 of 1484 passed.
+- **Change under test**: `67a9ccdc`, the navigator's sort, rows, direct
+  messages and create or join dialog.
+- **What failed**: `inventory::inventory_rows_name_code_that_exists` in
+  `kyubi-e2e`, and two tests of `kyubi-ctl`'s focus part,
+  `snapshot_narrows_to_a_subtree_a_depth_and_a_part` and
+  `the_focus_part_names_an_open_dialog_and_blocks`.
+- **Cause**: egress row 49 put an enum variant in code font, which the
+  test reads as a function's path; and the fake app's navigator had the
+  new dialog open in every test, so one with no dialog was blocked. The
+  machine the change was written on cannot link `kyubi-ctl`.
+- **Bug**: none.
+- **Follow-up**: this entry's commit words the row in prose and opens
+  the fake dialog only for the test of dialogs. Run 50946509321, 1490 of
+  1491 passed, failed `the_focus_part_names_an_open_dialog_and_blocks`
+  once more: the two dialogs were expected in the wrong order.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the live-app tests after the tab of direct messages, wrong check
+
+- **Check**: `just e2e --tier gui` through `on-ci.yml` on Linux, run
+  50943765961: 9 of 11 passed.
+- **Change under test**: `67a9ccdc`, whose navigator has a pinned tab of
+  direct messages (D176).
+- **What failed**:
+  `two_accounts_send_read_and_pool_keys_in_their_own_panels` timed out
+  waiting for the space's tab, and
+  `verification_with_a_peer_user_runs_through_the_panels_named_actions`
+  waiting for a direct room on the tab of rooms outside spaces.
+- **Cause**: both rest on one pinned tab: the space at place two, and
+  the direct room among the rooms outside spaces.
+- **Bug**: none.
+- **Follow-up**: this entry's commit counts two pinned tabs and looks
+  for the direct room on its own.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, clippy of the log table's sort, slip
@@ -3096,37 +3211,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test closes the bottom dock before it goes on.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-21, clippy on the first draft of `room_order`, slip
+### 2026-12-22, rustdoc on the module that creates rooms, slip
 
-- **Check**: `cargo clippy -p kyubi-core --all-targets` with warnings
-  denied, through `on-ci.yml` on Linux, run 50914519986, job
-  157167442257. The job itself passed, since its command went on after
-  clippy to rustdoc and verusfmt.
-- **Change under test**: the draft of component 70's specification
-  (D175), applied to the branch's head as a patch, before it was
-  committed.
-- **What failed**: `unused_imports` on `TreeRoom` in
-  `crates/kyubi-core/src/room_order.rs`.
-- **Cause**: only specification functions name the type, and the plain
-  build erases them, so the import belongs under `cfg(verus_only)`. The
-  Verus run of the same draft (50914460551) accepts it either way.
+- **Check**: `cargo doc` in the `clippy` job of the navigator's landing,
+  run 51012164022.
+- **Change under test**: the navigator's create or join dialog (D177).
+- **What failed**: `rustdoc::private-intra-doc-links`, twice: the module
+  documentation of `kyubi-matrix`'s `account::new_room` linked to two
+  functions that are not public.
+- **Cause**: rustdoc was not run before the landing, only clippy, whose
+  lints do not include rustdoc's.
 - **Bug**: none.
-- **Follow-up**: the import moved under `cfg(verus_only)` before the
-  spec was frozen in `e4d9162df`; clippy passed there (run 50915496367).
-- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
-
-### 2026-12-21, verusfmt on the revised draft of `room_order`, slip
-
-- **Check**: `verusfmt --check` 0.7.4, through `on-ci.yml` on Linux, run
-  50920227745. Clippy, the plain build and rustdoc passed before it in
-  the same run.
-- **Change under test**: the draft of component 70's specification as
-  revised after its audit, applied to the branch's head as a patch.
-- **What failed**: the layout of one `seq![..]` in `room_order.rs`,
-  which fits on one line.
-- **Cause**: verusfmt is not installed on the machine the draft was
-  written on.
-- **Bug**: none.
-- **Follow-up**: laid out as verusfmt has it before the commit; the
-  frozen text passed (run 50921284381).
-- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+- **Follow-up**: the names are plain code now, and `cargo doc` was run
+  over the workspace before the next attempt.
+- **Model**: `claude-opus-5-6`, in Claude Code.

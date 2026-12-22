@@ -5048,16 +5048,17 @@ room's latest message, cut to fit, under its name.
   another's rooms.
 - **The filter** ranks by match under every order, as before.
 - **The latest message** is the SDK's `latest_event`, read from the
-  account's own store. The SDK computes it only for rooms it is told to
-  listen to, so an account's actor starts listening the first time one
-  of its navigator's rows needs it, and not while the rows are compact:
-  where the store's newest events hold no message, the SDK asks the
-  account's homeserver for older ones. The line shows a message's text
-  on one line, "Encrypted message" where the account has no key, and
-  names what has no text; the account's own messages begin with "You:".
-  Another sender's name is not shown yet (TODO.md). The text is message
-  content: it is in no log, and the snapshot redacts it as it does a
-  row's.
+  account's own store. The SDK works it out for every room a sync names,
+  whether or not a row shows it, and keeps it with the room; showing it
+  asks no server anything (matrix-sdk 0.20.1's
+  `subscribe_to_room_latest_events`; its automatic back-pagination,
+  which would, is off). A message the account cannot decrypt is no
+  candidate, so the line then shows the one before it. The line shows a
+  message's text on one line, "Message with a spoiler" in place of one
+  that holds one, and names what has no text; the account's own messages
+  begin with "You:". Another sender's name is not shown yet (TODO.md).
+  The text is message content: it is in no log, and the snapshot redacts
+  it as it does a row's.
 - **Where the rules live.** The orders, the order after each one, and
   the file a change is written to are `kyubi-core`'s
   (`kyubi_core::room_order`, RO-1 to RO-8,
@@ -5081,7 +5082,8 @@ messages, like the one for rooms outside spaces. D38 had proposed it.
   room is still on at least one tab.
 - An invitation to a direct chat is not in `m.direct` until it is
   accepted, so it is on the Rooms tab until then.
-- **Actions.** `navigator::ShowDirect` (`space n d`) shows it, beside
+- **Actions.** `navigator::ShowDirect` (`space n m`, and
+  `secondary-shift-d` in the `kyubi` preset) shows it, beside
   `navigator::ShowOutside`. The tab counts as the strip's second for
   `navigator::ShowNthTab`; the chords that count spaces (D119) do not
   count it. Revealing a direct room no space holds goes to it.
@@ -5098,9 +5100,10 @@ The owner asked on 2026-12-21 for buttons and UI to create or join rooms
 and spaces from the navigator. D98 had placed the button.
 
 - **The button** is a `+` after the rail's last space
-  (`navigator::OpenCreateJoin`, `space n c`). It opens a dialog in the
-  navigator for the browsed account, which the dialog names, with three
-  pages: a new room, a new space, and an address.
+  (`navigator::OpenCreateJoin`, `space n c`, and `secondary-n` in the
+  `kyubi` preset). It opens a dialog in the navigator for the browsed
+  account, which the dialog names, with three pages: a new room, a new
+  space, and an address.
 - **A new room** takes a name and whether it is encrypted, which it is
   unless the user turns that off. **A new space** takes a name. Both are
   created on the account's homeserver, invite-only, in the server's

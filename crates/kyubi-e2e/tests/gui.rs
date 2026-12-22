@@ -902,8 +902,8 @@ fn open_room(ctl: &Ctl, n: usize, name: &str, open: &str) {
     panic!("each open of {name} opened another room: {instead:?}");
 }
 
-/// Browses account `n` in the navigator and selects `name` in its pinned
-/// tab, moving up or down from the selection, since a move stops at the
+/// Browses account `n` in the navigator and selects `name` in the pinned
+/// tab that lists it, moving up or down from the selection, since a move stops at the
 /// list's ends (NV-2, NV-3) and the list may reorder while it moves.
 #[expect(
     clippy::panic,
@@ -913,6 +913,9 @@ fn select_in_navigator(ctl: &Ctl, n: usize, name: &str) {
     let account = format!("acct:{n}");
     ctl.act("workspace::OpenNavigator", None);
     ctl.act("navigator::BrowseAccount", Some(json!({ "account": n })));
+    // The scenario's direct room is on the tab of direct messages (D176).
+    let tab = if name == "chat" { "direct" } else { "outside" };
+    ctl.act("navigator::ShowTab", Some(json!({ "tab": tab })));
     ctl.until(
         &format!("{name} in the pinned tab"),
         Duration::from_secs(60),
@@ -1112,16 +1115,17 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     assert_eq!(timed_out["error"]["kind"], "Timeout");
     ctl.run(&["wait", "idle"]);
 
-    // The navigator: a marker per account on the rail, the pinned tab and
-    // the space `team` as tabs, and each tab's own rooms.
+    // The navigator: a marker per account on the rail, the two pinned tabs
+    // and the space `team` as tabs, and each tab's own rooms.
     ctl.act("workspace::OpenNavigator", None);
     ctl.act("navigator::BrowseAccount", Some(json!({ "account": 1 })));
     let tabs = ctl.until("the space tab", Duration::from_secs(30), |s| {
         let nav = model(s, "navigator")?;
         let tabs = nav["tabs"].as_array()?;
-        (tabs.len() == 2 && tabs[1]["name"] == "team").then(|| tabs.clone())
+        (tabs.len() == 3 && tabs[2]["name"] == "team").then(|| tabs.clone())
     });
     assert_eq!(tabs[0]["ref"], "tab:outside");
+    assert_eq!(tabs[1]["ref"], "tab:direct");
     assert_eq!(tabs[0]["selected"], true);
     let snapshot = ctl.snapshot();
     let nav = model(&snapshot, "navigator").expect("the navigator is open");
@@ -1137,15 +1141,17 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     assert!(nav["rail"][0]["tag"].is_null());
     // The tab keys, through the real keymap with the navigator focused.
     ctl.run(&["keys", "]"]);
+    ctl.run(&["keys", "]"]);
     ctl.until(
         "planning alone in the team tab",
         Duration::from_secs(30),
         |s| {
             let nav = model(s, "navigator")?;
-            (nav["tabs"][1]["selected"] == true && entry_names(s, "acct:1")? == ["planning"])
+            (nav["tabs"][2]["selected"] == true && entry_names(s, "acct:1")? == ["planning"])
                 .then_some(())
         },
     );
+    ctl.run(&["keys", "["]);
     ctl.run(&["keys", "["]);
 
     // `general` through each account, the second beside the first. After
@@ -2118,10 +2124,12 @@ fn selected_name(browser: &Value) -> Option<String> {
 fn space_browser(ctl: &Ctl) {
     ctl.act("workspace::OpenNavigator", None);
     ctl.act("navigator::BrowseAccount", Some(json!({ "account": 1 })));
+    // Past the tab of direct messages.
+    ctl.act("navigator::NextTab", None);
     ctl.act("navigator::NextTab", None);
     ctl.until("the team tab", Duration::from_secs(30), |s| {
         let nav = model(s, "navigator")?;
-        (nav["tabs"][1]["selected"] == true).then_some(())
+        (nav["tabs"][2]["selected"] == true).then_some(())
     });
     ctl.act("spaces::OpenBrowser", None);
     let opened = ctl.until("the space browser's rooms", Duration::from_secs(60), |s| {
@@ -2223,7 +2231,7 @@ fn space_browser(ctl: &Ctl) {
             let nav = model(s, "navigator")?;
             let tabs = nav["tabs"].as_array()?;
             let names = entry_names(s, "acct:1")?;
-            (tabs.len() == 1
+            (tabs.len() == 2
                 && names.iter().any(|n| n == "planning")
                 && !names.iter().any(|n| n == "lobby"))
             .then_some(())
@@ -2413,20 +2421,22 @@ fn log_names_since(ctl: &Ctl, seen: u64, prefixes: &[&str]) -> Vec<String> {
 /// (TODO.md, "The navigator's lists from the core"; RL-16). With account 2
 /// browsed on its `team` tab, `kyubi-b` leaves `team` from another device
 /// (`kyubi-ctl peer kyubi-b leave team`); once account 2's sync brings the
-/// leave, the navigator browses the pinned tab, the only one left, which
-/// lists `planning`, still joined, outside any space.
+/// leave, the navigator browses the tab of rooms outside spaces, one of the
+/// two pinned ones left, which lists `planning`, still joined.
 fn space_left_elsewhere(ctl: &Ctl) {
     ctl.act("workspace::OpenNavigator", None);
     ctl.act("navigator::BrowseAccount", Some(json!({ "account": 2 })));
     ctl.until("account 2's team tab", Duration::from_secs(30), |s| {
         let nav = model(s, "navigator")?;
         let tabs = nav["tabs"].as_array()?;
-        (nav["account"] == "acct:2" && tabs.len() == 2 && tabs[1]["name"] == "team").then_some(())
+        (nav["account"] == "acct:2" && tabs.len() == 3 && tabs[2]["name"] == "team").then_some(())
     });
+    // Past the tab of direct messages.
+    ctl.act("navigator::NextTab", None);
     ctl.act("navigator::NextTab", None);
     ctl.until("account 2 on its team tab", Duration::from_secs(30), |s| {
         let nav = model(s, "navigator")?;
-        (nav["account"] == "acct:2" && nav["tabs"][1]["selected"] == true).then_some(())
+        (nav["account"] == "acct:2" && nav["tabs"][2]["selected"] == true).then_some(())
     });
     let left = ctl.run(&["peer", "kyubi-b", "leave", "team"]);
     assert_eq!(left["left"], true, "{left}");
@@ -2437,7 +2447,7 @@ fn space_left_elsewhere(ctl: &Ctl) {
             let nav = model(s, "navigator")?;
             let tabs = nav["tabs"].as_array()?;
             let names = entry_names(s, "acct:2")?;
-            (tabs.len() == 1
+            (tabs.len() == 2
                 && tabs[0]["ref"] == "tab:outside"
                 && tabs[0]["selected"] == true
                 && names.iter().any(|n| n == "planning"))
