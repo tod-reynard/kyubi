@@ -14,8 +14,15 @@ slow-timeout = { period = "60s", terminate-after = 20 }
 # with a JUnit report, target/nextest/e2e/junit.xml under the workspace
 # root (not under CARGO_TARGET_DIR), which the harness copies to
 # <target>/e2e/junit/<tier>.xml after each tier. A custom profile inherits
-# the rest, the slow timeout included, from `default`.
+# the rest from `default`, but kills a test that hangs after eight minutes
+# (the longest takes 1.5 on CI), as a landing waits for the whole tier. The
+# tor tier keeps the twenty its own timeouts need.
 [profile.e2e]
+slow-timeout = { period = "60s", terminate-after = 8 }
+
+[[profile.e2e.overrides]]
+filter = 'test(/^tor::/)'
+slow-timeout = { period = "60s", terminate-after = 20 }
 
 [profile.e2e.junit]
 path = "junit.xml"

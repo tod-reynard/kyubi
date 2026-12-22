@@ -70,6 +70,13 @@ const IN_ROOM_STEP: Duration = Duration::from_secs(150);
 /// sliding sync's long poll, as the in-room ones of Q125 do.
 const TO_DEVICE_STEP: Duration = Duration::from_secs(150);
 
+/// How long to wait before a device asks a second time to verify another.
+/// matrix-sdk drops a request whose sending device it has not stored yet
+/// (Q247), and a device that has just logged in may ask before kyubi's key
+/// query for it has returned: once in 120 runs of the peer's test on
+/// 2026-12-22. Longer than one long poll (Q125).
+const ASK_AGAIN: Duration = Duration::from_secs(40);
+
 fn fixture() -> Fixture {
     let path = std::env::var_os("KYUBI_E2E_FIXTURE")
         .map(PathBuf::from)
@@ -290,19 +297,35 @@ impl Account {
     }
 
     /// Applies events until `done` holds or `within` passes.
-    #[expect(
-        clippy::panic,
-        reason = "a test helper that fails the test with what it waited for"
-    )]
     async fn until_within(&mut self, what: &str, within: Duration, done: impl Fn(&Self) -> bool) {
+        assert!(
+            self.reaches(within, done).await,
+            "timed out waiting for {what}"
+        );
+    }
+
+    /// Applies events until `done` holds or `within` passes, and tells
+    /// whether it held.
+    async fn reaches(&mut self, within: Duration, done: impl Fn(&Self) -> bool) -> bool {
         let deadline = tokio::time::Instant::now() + within;
         while !done(self) {
-            let event = tokio::time::timeout_at(deadline, self.events.recv())
-                .await
-                .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-                .expect("the actor is running");
-            self.apply(event);
+            let Ok(event) = tokio::time::timeout_at(deadline, self.events.recv()).await else {
+                return false;
+            };
+            self.apply(event.expect("the actor is running"));
         }
+        true
+    }
+
+    /// Whether another device of the user has asked to verify this one,
+    /// waiting [`ASK_AGAIN`] for it.
+    async fn was_asked(&mut self) -> bool {
+        self.reaches(ASK_AGAIN, |a| {
+            a.steps
+                .iter()
+                .any(|(_, s)| matches!(s, VerificationStep::Requested { own_user: true }))
+        })
+        .await
     }
 
     /// Applies every event already queued.
@@ -657,10 +680,17 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
     )
     .await;
     let device = kyubi_device.into_inner().unwrap().expect("kyubi's device");
-    let request = device
+    let mut request = device
         .request_verification()
         .await
         .expect("the peer asks to verify kyubi's device");
+    if !kyubi.was_asked().await {
+        request.cancel().await.expect("the peer takes it back");
+        request = device
+            .request_verification()
+            .await
+            .expect("the peer asks again");
+    }
 
     let flow = kyubi
         .step_within("the incoming request", TO_DEVICE_STEP, |s| {
@@ -1343,7 +1373,7 @@ async fn a_second_device_verified_by_the_first_reads_old_messages() {
     let asked: FlowOutcome = second
         .ask(|done| Command::RequestOwnVerification { done })
         .await;
-    let at_second = asked.expect("the first device is asked");
+    let mut at_second = asked.expect("the first device is asked");
     let again: FlowOutcome = second
         .ask(|done| Command::RequestOwnVerification { done })
         .await;
@@ -1351,6 +1381,18 @@ async fn a_second_device_verified_by_the_first_reads_old_messages() {
         matches!(again, Err(CryptoError::AlreadyVerifying)),
         "a second request would have the SDK cancel both"
     );
+    if !first.was_asked().await {
+        second
+            .flow_command(|done| Command::CancelVerification {
+                flow: at_second,
+                done,
+            })
+            .await;
+        let asked: FlowOutcome = second
+            .ask(|done| Command::RequestOwnVerification { done })
+            .await;
+        at_second = asked.expect("the first device is asked again");
+    }
     let at_first = first
         .step_within("the request at the first device", TO_DEVICE_STEP, |s| {
             matches!(s, VerificationStep::Requested { own_user: true })
