@@ -5582,7 +5582,7 @@ impl fmt::Debug for crate::readers::Readers {
     }
 }
 
-// Timed mutes, quiet hours and reasons (QT-1 to QT-10). A mute's end is a
+// Timed mutes, quiet hours and reasons (QT-1 to QT-12). A mute's end is a
 // time the user chose: it names nothing.
 impl fmt::Debug for crate::quiet::Mute {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -5708,6 +5708,41 @@ debug_variants!(crate::quiet::PushRule {
     Other,
 });
 
+debug_variants!(crate::quiet::RuleKind {
+    Override,
+    Content,
+    PostContent,
+    Room,
+    Sender,
+    Underride,
+});
+
+debug_variants!(crate::quiet::KnownRule {
+    Master,
+    Notice,
+    Edit,
+    Reaction,
+    Membership,
+    Other,
+});
+
+impl fmt::Debug for crate::quiet::RuleFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RuleFacts")
+            .field("kind", &self.kind)
+            .field("known", &self.known)
+            .field("names_the_room", &self.names_the_room)
+            .field("notifies", &self.notifies)
+            .finish()
+    }
+}
+
+debug_variants!(crate::quiet::RoomMode {
+    Every,
+    Mentions,
+    Nothing,
+});
+
 impl fmt::Debug for crate::quiet::MessageFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MessageFacts")
@@ -5725,7 +5760,7 @@ impl fmt::Debug for crate::quiet::Why {
             Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
             Self::Own => f.write_str("Own"),
             Self::Rule(rule) => f.debug_tuple("Rule").field(rule).finish(),
-            Self::NotNew => f.write_str("NotNew"),
+            Self::NeverDecided => f.write_str("NeverDecided"),
             Self::Unknown => f.write_str("Unknown"),
         }
     }

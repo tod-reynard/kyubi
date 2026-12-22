@@ -5,7 +5,7 @@
 //! of the total, and why a message or a room does or does not notify.
 //!
 //! Component 101 of [verification.md](../../../docs/verification.md),
-//! properties QT-1 to QT-10 (D340 to D342). It wraps component 10
+//! properties QT-1 to QT-12 (D340 to D342). It wraps component 10
 //! ([`crate::notify`]) and changes nothing of it:
 //!
 //! - [`decide_with_quiet`] asks [`decide_notification`] first, and turns what
@@ -17,16 +17,23 @@
 //!   local day and minute;
 //! - [`counted_highlights`] and [`account_is_muted`] are what a mute does to
 //!   the total: they go into [`account_counts`];
-//! - [`why_message`] and [`room_outlook`] answer "Does this notify?".
+//! - [`why_message`] and [`room_outlook`] answer "Does this notify?", from
+//!   the outcome [`keep_outcome`] keeps of an event decided twice, and from
+//!   what [`classify_rule`] and [`classify_room`] say the push rules mean.
 //!
 //! Times are milliseconds since the Unix epoch by this machine's wall clock,
-//! which the user or the system can set back; every answer is about the time
-//! it is given. The local day and minute are the shell's, from the same clock.
+//! never by the executor clock of [`dnd_holds`]. The user or the system can
+//! set it back; every answer is about the time it is given. The local day and
+//! minute are the shell's, from the same clock.
 //!
 //! [`decide_notification`]: crate::notify::decide_notification
 //! [`account_counts`]: crate::notify::account_counts
+//! [`dnd_holds`]: crate::notify::dnd_holds
 #[cfg(verus_only)]
-use crate::notify::{AnswerModel, EventModel, spec_notify};
+use crate::notify::{
+    AccountCounts, AnswerModel, EventModel, spec_account_counts, spec_capped, spec_notify, spec_sum,
+    spec_unmuted_highlights,
+};
 use crate::notify::{EventFacts, Notification, NotificationModel, NotifySettings, Shown, Silence};
 use vstd::prelude::*;
 
@@ -147,21 +154,33 @@ pub closed spec fn spec_span_of_the_week(hours: QuietHours, begins: int, at: Loc
 }
 
 /// QT-5. What silences the (account, room) now, if anything: the account's
-/// timed mute, then the room's, then quiet hours.
+/// timed mute, then the room's, then quiet hours, which do not hold where the
+/// local time is not known.
 pub closed spec fn spec_quiet_reason(facts: QuietFacts) -> Option<Quiet> {
     if spec_mute_holds(facts.account, facts.now) {
         Some(Quiet::AccountMuted(facts.account->0))
     } else if spec_mute_holds(facts.room, facts.now) {
         Some(Quiet::RoomMuted(facts.room->0))
-    } else if spec_quiet_hours_hold(facts.hours, facts.at) {
+    } else if facts.at is Some && spec_quiet_hours_hold(facts.hours, facts.at->0) {
         Some(Quiet::QuietHours)
     } else {
         None
     }
 }
 
+/// QT-6. A reason of the notification decision as it is named here: disabled
+/// notifications are "do not disturb" while that is on, since it is what turns
+/// them off for the session (D342).
+pub closed spec fn spec_named_silence(reason: Silence, s: NotifySettings) -> Silence {
+    if reason is Disabled && s.do_not_disturb {
+        Silence::DoNotDisturb
+    } else {
+        reason
+    }
+}
+
 /// QT-6. The notification decision with quiet: what the decision silences
-/// keeps its reason, and what it would show is silent while something is
+/// keeps its reason, as [`spec_named_silence`] names it, and what it would show is silent while something is
 /// quiet.
 pub closed spec fn spec_decide_with_quiet(
     ev: EventModel,
@@ -171,7 +190,9 @@ pub closed spec fn spec_decide_with_quiet(
     quiet: QuietFacts,
 ) -> QuietAnswerModel {
     match spec_notify(ev, s, own, already) {
-        AnswerModel::Silent(reason) => QuietAnswerModel::Silent(Reason::Rule(reason)),
+        AnswerModel::Silent(reason) => QuietAnswerModel::Silent(
+            Reason::Rule(spec_named_silence(reason, s)),
+        ),
         AnswerModel::Show(notification) => match spec_quiet_reason(quiet) {
             Some(reason) => QuietAnswerModel::Silent(Reason::Quiet(reason)),
             None => QuietAnswerModel::Show(notification),
@@ -209,19 +230,85 @@ pub closed spec fn spec_why_message(facts: MessageFacts) -> Why {
         } else {
             match facts.rule {
                 PushRule::Unknown => Why::Unknown,
-                PushRule::Notifies => Why::NotNew,
+                PushRule::Notifies => Why::NeverDecided,
                 rule => Why::Rule(rule),
             }
         },
     }
 }
 
+/// QT-11. The outcome kept of an event that is decided again: that it was
+/// shown, once it was, and otherwise the first.
+pub closed spec fn spec_keep_outcome(kept: Option<Outcome>, new: Outcome) -> Outcome {
+    match (kept, new) {
+        (None, _) => new,
+        (_, Outcome::Shown) => Outcome::Shown,
+        (Some(first), _) => first,
+    }
+}
+
+/// QT-12. What the push rule that matches a message means.
+pub closed spec fn spec_classify_rule(rule: Option<RuleFacts>) -> PushRule {
+    match rule {
+        None => PushRule::NoRule,
+        Some(rule) => if rule.notifies {
+            PushRule::Notifies
+        } else {
+            match (rule.known, rule.kind) {
+                (KnownRule::Master, _) => PushRule::AllOff,
+                (_, RuleKind::Room) => PushRule::RoomMentionsOnly,
+                (_, RuleKind::Sender) => PushRule::SenderMuted,
+                (_, RuleKind::Override) if rule.names_the_room => PushRule::RoomMuted,
+                (KnownRule::Notice, _) => PushRule::Notice,
+                (KnownRule::Edit, _) => PushRule::Edit,
+                (KnownRule::Reaction, _) => PushRule::Reaction,
+                (KnownRule::Membership, _) => PushRule::Membership,
+                (KnownRule::Other, _) => PushRule::Other,
+            }
+        },
+    }
+}
+
+/// QT-12. What an account's push rules let through of a room.
+pub closed spec fn spec_classify_room(
+    all_off: Option<bool>,
+    room: Option<RoomMode>,
+    default: Option<RoomMode>,
+) -> RoomPush {
+    match (all_off, if room is Some { room } else { default }) {
+        (None, _) => RoomPush::Unknown,
+        (Some(true), _) => RoomPush::AllOff,
+        (_, None) => RoomPush::Unknown,
+        (_, Some(RoomMode::Every)) => RoomPush::Every,
+        (_, Some(RoomMode::Mentions)) => RoomPush::Mentions,
+        (_, Some(RoomMode::Nothing)) => RoomPush::Nothing,
+    }
+}
+
+/// QT-12. The mode one push rule sets for the room of the message it matches,
+/// as matrix-sdk 0.20.1 reads a room's own mode; for the lemma.
+pub closed spec fn spec_mode_set_by(rule: RuleFacts) -> Option<RoomMode> {
+    if rule.kind is Override && rule.names_the_room && !rule.notifies {
+        Some(RoomMode::Nothing)
+    } else if rule.kind is Room {
+        Some(
+            if rule.notifies {
+                RoomMode::Every
+            } else {
+                RoomMode::Mentions
+            },
+        )
+    } else {
+        None
+    }
+}
+
 /// QT-9. What of the settings and of quiet silences every event of a room
 /// that is no exception to them: the settings in the notification decision's
-/// order, then quiet.
+/// order and by QT-6's names, then quiet.
 pub closed spec fn spec_silences_all(s: NotifySettings, quiet: QuietFacts) -> Option<Reason> {
     if !s.enabled {
-        Some(Reason::Rule(Silence::Disabled))
+        Some(Reason::Rule(spec_named_silence(Silence::Disabled, s)))
     } else if s.muted {
         Some(Reason::Rule(Silence::Muted))
     } else if s.do_not_disturb {
@@ -235,17 +322,19 @@ pub closed spec fn spec_silences_all(s: NotifySettings, quiet: QuietFacts) -> Op
 }
 
 /// QT-9. What a new message in a room would do now: push rules that let
-/// nothing through come first, then what silences everything, then what the
-/// push rules let through.
+/// nothing through come first, then settings that are not known, then what
+/// silences everything, then what the push rules let through.
 pub closed spec fn spec_room_outlook(
     push: RoomPush,
-    s: NotifySettings,
+    s: Option<NotifySettings>,
     quiet: QuietFacts,
 ) -> Outlook {
     if push is Nothing || push is AllOff {
         Outlook::Off(push)
+    } else if s is None {
+        Outlook::Unknown
     } else {
-        match spec_silences_all(s, quiet) {
+        match spec_silences_all(s->0, quiet) {
             Some(reason) => Outlook::Silent(reason),
             None => match push {
                 RoomPush::Every => Outlook::Every,
@@ -305,10 +394,10 @@ pub struct QuietHours {
     pub from: u16,
     /// `notifications.quiet_to`, in minutes of the day.
     pub to: u16,
-    /// `notifications.quiet_days`: the days a span begins on.
+    /// `notifications.quiet_days`: the days a span begins on, Monday first.
     pub days: [bool; 7],
     /// `notifications.quiet_whole_days`: the days quiet from midnight to
-    /// midnight.
+    /// midnight, Monday first.
     pub whole_days: [bool; 7],
 }
 
@@ -331,10 +420,11 @@ pub struct QuietFacts {
     pub account: Option<Mute>,
     /// The quiet hours resolved for the (account, room).
     pub hours: QuietHours,
-    /// Now, in milliseconds since the Unix epoch.
+    /// Now, in milliseconds since the Unix epoch by the wall clock, never by
+    /// the executor clock of [`dnd_holds`](crate::notify::dnd_holds).
     pub now: u64,
-    /// Now, by local time.
-    pub at: LocalTime,
+    /// Now, by local time. `None` where the machine's time zone is not known.
+    pub at: Option<LocalTime>,
 }
 
 /// What makes an (account, room) quiet.
@@ -411,10 +501,11 @@ pub enum Outcome {
     Silent(Reason),
 }
 
-/// The push rule that matches a message now, as the account's actor names it.
+/// The push rule that matches a message now, by [`classify_rule`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PushRule {
-    /// The push rules, or the message, could not be read.
+    /// The push rules, or the message, could not be read. The shell says so;
+    /// [`classify_rule`] never does.
     Unknown,
     /// A rule that notifies.
     Notifies,
@@ -440,12 +531,72 @@ pub enum PushRule {
     Other,
 }
 
+/// The kind of a push rule, in the order the kinds are asked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RuleKind {
+    /// Asked before every other.
+    Override,
+    /// For the text of a message.
+    Content,
+    /// Asked after the rules for the text (MSC4306).
+    PostContent,
+    /// For a room.
+    Room,
+    /// For a sender.
+    Sender,
+    /// Asked last.
+    Underride,
+}
+
+/// The predefined push rules that have a reason of their own, by rule ID.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KnownRule {
+    /// `.m.rule.master`.
+    Master,
+    /// `.m.rule.suppress_notices`.
+    Notice,
+    /// `.m.rule.suppress_edits`.
+    Edit,
+    /// `.m.rule.reaction`.
+    Reaction,
+    /// `.m.rule.member_event`.
+    Membership,
+    /// Any other rule.
+    Other,
+}
+
+/// The push rule that matches a message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RuleFacts {
+    /// Its kind.
+    pub kind: RuleKind,
+    /// Which rule it is.
+    pub known: KnownRule,
+    /// Whether one of its conditions asks for the message's room by its ID.
+    /// Its rule ID does not say so.
+    pub names_the_room: bool,
+    /// Whether its actions notify.
+    pub notifies: bool,
+}
+
+/// What push rules let through of a room, as matrix-sdk reads a mode.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RoomMode {
+    /// Every message.
+    Every,
+    /// Mentions and keywords.
+    Mentions,
+    /// Nothing.
+    Nothing,
+}
+
 /// What is known of a message whose notification is asked about.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct MessageFacts {
     /// Whether the asked account sent it.
     pub own: bool,
-    /// What was decided for the account when it came, if anything was.
+    /// What was decided for the account, if anything was, as
+    /// [`keep_outcome`] keeps it.
     pub decided: Option<Outcome>,
     /// The push rule that matches it now.
     pub rule: PushRule,
@@ -463,9 +614,9 @@ pub enum Why {
     /// This push rule matches it and says nothing. Never `Unknown` or
     /// `Notifies`.
     Rule(PushRule),
-    /// A push rule would notify, and nothing was decided: it did not come as
-    /// a new message.
-    NotNew,
+    /// A push rule would notify, and kyubi did not decide about the message as
+    /// a new one. It claims no cause.
+    NeverDecided,
     /// It is not known.
     Unknown,
 }
@@ -473,7 +624,7 @@ pub enum Why {
 /// What an account's push rules let through of a room's ordinary messages.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RoomPush {
-    /// The push rules could not be read.
+    /// They are not known.
     Unknown,
     /// Every message.
     Every,
@@ -496,7 +647,8 @@ pub enum Outlook {
     Silent(Reason),
     /// None would, by the push rules. Only ever `Nothing` or `AllOff`.
     Off(RoomPush),
-    /// Nothing here silences the room, and its push rules are not known.
+    /// It is not known: a setting could not be read, or nothing here silences
+    /// the room and its push rules are not known.
     Unknown,
 }
 
@@ -505,7 +657,8 @@ pub enum Outlook {
 /// QT-2: the mute ends the given minutes after `now`, at the given time, or
 /// not at all. An end past the largest time is held there, never wrapped. A
 /// length that would not hold even now (0 minutes, a time that is not after
-/// `now`) gives `None`. The function has no precondition and never panics.
+/// `now`) gives `None`: then nothing is to be changed, and a mute that is
+/// there already stays. The function has no precondition and never panics.
 pub fn mute_for(length: Length, now: u64) -> (mute: Option<Mute>)
     ensures
         mute == spec_mute_for(length, now),
@@ -621,8 +774,9 @@ pub fn quiet_hours_hold(hours: &QuietHours, at: LocalTime) -> (holds: bool)
 /// What makes an (account, room) quiet now, or `None` where nothing does.
 ///
 /// QT-5: the first that holds of the account's timed mute, the room's and
-/// quiet hours. A mute is named with its end as it was given. The function has
-/// no precondition and never panics.
+/// quiet hours. A mute is named with its end as it was given. Quiet hours do
+/// not hold where the local time is not known. The function has no
+/// precondition and never panics.
 pub fn quiet_reason(facts: &QuietFacts) -> (reason: Option<Quiet>)
     ensures
         reason == spec_quiet_reason(*facts),
@@ -631,7 +785,7 @@ pub fn quiet_reason(facts: &QuietFacts) -> (reason: Option<Quiet>)
         mute matches Mute::Until(end) ==> facts.now < end),
         reason matches Some(Quiet::RoomMuted(mute)) ==> facts.room == Some(mute) && (
         mute matches Mute::Until(end) ==> facts.now < end),
-        reason == Some(Quiet::QuietHours) ==> facts.hours.on,
+        reason == Some(Quiet::QuietHours) ==> facts.hours.on && facts.at is Some,
         // What holds is named, the account's mute before the room's.
         facts.account == Some(Mute::Always) ==> reason == Some(Quiet::AccountMuted(Mute::Always)),
         facts.account matches Some(Mute::Until(end)) ==> (facts.now < end ==> reason == Some(
@@ -643,14 +797,13 @@ pub fn quiet_reason(facts: &QuietFacts) -> (reason: Option<Quiet>)
         facts.room matches Some(Mute::Until(end)) ==> (facts.account is None && facts.now < end
             ==> reason == Some(Quiet::RoomMuted(Mute::Until(end)))),
         // Without a mute, quiet hours alone decide.
-        facts.account is None && facts.room is None ==> reason == if spec_quiet_hours_hold(
-            facts.hours,
-            facts.at,
-        ) {
+        facts.account is None && facts.room is None && facts.at is None ==> reason is None,
+        facts.at matches Some(at) ==> (facts.account is None && facts.room is None ==> reason
+            == if spec_quiet_hours_hold(facts.hours, at) {
             Some(Quiet::QuietHours)
         } else {
             None
-        },
+        }),
 {
     // A stub (D71): the verus-prover writes the body. Nothing is quiet, which
     // QT-5 refuses for an account muted without an end.
@@ -662,10 +815,12 @@ pub fn quiet_reason(facts: &QuietFacts) -> (reason: Option<Quiet>)
 /// which, with quiet. The first four arguments are
 /// [`decide_notification`](crate::notify::decide_notification)'s, and `quiet`
 /// holds the mutes and quiet hours of the event's (account, room) and the time
-/// now.
+/// now. `s.muted` is `notifications.muted` alone, never [`account_is_muted`]'s
+/// answer, which would name a timed mute as the lasting one.
 ///
 /// - QT-6: what the notification decision silences stays silent for its
-///   reason. What it would show, new or merged, is shown exactly as it says
+///   reason, except that disabled notifications are named "do not disturb"
+///   while `s.do_not_disturb` is set. What it would show, new or merged, is shown exactly as it says
 ///   when nothing is quiet ([`quiet_reason`]), and is silent for the quiet
 ///   that holds otherwise.
 /// - QT-10: the function has no precondition and never panics.
@@ -684,22 +839,30 @@ pub fn decide_with_quiet<'a>(
             == AnswerModel::Show(shown),
         answer@ matches QuietAnswerModel::Merge(merged) ==> spec_notify(ev@, s, own@, already@)
             == AnswerModel::Merge(merged),
-        // A reason of the decision is the decision's, and it is kept.
-        spec_notify(ev@, s, own@, already@) matches AnswerModel::Silent(reason) ==> answer@
-            == QuietAnswerModel::Silent(Reason::Rule(reason)),
-        answer@ matches QuietAnswerModel::Silent(Reason::Rule(reason)) ==> spec_notify(
+        // A reason of the decision is the decision's, and it is kept, but that
+        // "do not disturb" is named as itself.
+        spec_notify(ev@, s, own@, already@) matches AnswerModel::Silent(reason) ==> (!(
+        reason is Disabled) || !s.do_not_disturb ==> answer@ == QuietAnswerModel::Silent(
+            Reason::Rule(reason),
+        )),
+        spec_notify(ev@, s, own@, already@) == AnswerModel::Silent(Silence::Disabled)
+            && s.do_not_disturb ==> answer@ == QuietAnswerModel::Silent(
+            Reason::Rule(Silence::DoNotDisturb),
+        ),
+        answer@ matches QuietAnswerModel::Silent(Reason::Rule(_)) ==> spec_notify(
             ev@,
             s,
             own@,
             already@,
-        ) == AnswerModel::Silent(reason),
+        ) is Silent,
         // Nothing is shown while a mute holds.
         quiet.account == Some(Mute::Always) || quiet.room == Some(Mute::Always)
             ==> answer is Silent,
         quiet.account matches Some(Mute::Until(end)) ==> (quiet.now < end ==> answer is Silent),
         quiet.room matches Some(Mute::Until(end)) ==> (quiet.now < end ==> answer is Silent),
-        // Without mutes and with quiet hours off, only the decision silences.
-        quiet.account is None && quiet.room is None && !quiet.hours.on ==> !(
+        // Without mutes, and with quiet hours off or the local time not known,
+        // only the decision silences.
+        quiet.account is None && quiet.room is None && (!quiet.hours.on || quiet.at is None) ==> !(
         answer@ matches QuietAnswerModel::Silent(Reason::Quiet(_))),
 {
     // A stub (D71): the verus-prover writes the body. It shows nothing, which
@@ -744,7 +907,9 @@ pub fn counted_highlights(rooms: &[RoomCount], now: u64) -> (counted: Vec<u64>)
 /// Whether an account counts as muted for the total: `setting` is
 /// `notifications.muted`, and `mute` its timed mute.
 ///
-/// QT-7: it is while either holds. The function has no precondition and never
+/// QT-7: it is while either holds. The answer is for
+/// [`account_counts`](crate::notify::account_counts) alone, never for the
+/// `muted` of the settings a decision takes. The function has no precondition and never
 /// panics.
 pub fn account_is_muted(setting: bool, mute: Option<Mute>, now: u64) -> (muted: bool)
     ensures
@@ -761,14 +926,108 @@ pub fn account_is_muted(setting: bool, mute: Option<Mute>, now: u64) -> (muted: 
     false
 }
 
+/// The outcome to keep of an event for an account, from the one kept so far
+/// and the one just decided.
+///
+/// QT-11: the first, except that an event that was shown stays shown. The
+/// function has no precondition and never panics.
+pub fn keep_outcome(kept: Option<Outcome>, new: Outcome) -> (outcome: Outcome)
+    ensures
+        outcome == spec_keep_outcome(kept, new),
+        kept is None ==> outcome == new,
+        outcome == Outcome::Shown <==> kept == Some(Outcome::Shown) || new == Outcome::Shown,
+        kept matches Some(Outcome::Silent(reason)) ==> (new is Silent ==> outcome
+            == Outcome::Silent(reason)),
+{
+    // A stub (D71): the verus-prover writes the body. The latest stays, which
+    // QT-11 refuses for an event that was shown.
+    let _ = kept;
+    new
+}
+
+/// What the push rule that matches a message means; `None` where none does.
+///
+/// QT-12: one that notifies, whichever it is, or else why it says nothing: the
+/// account's master rule, a rule of the room or of the sender, or one of four
+/// predefined rules. The answer is never `Unknown`. The function has no
+/// precondition and never panics.
+pub fn classify_rule(rule: Option<RuleFacts>) -> (meaning: PushRule)
+    ensures
+        meaning == spec_classify_rule(rule),
+        !(meaning is Unknown),
+        meaning is NoRule <==> rule is None,
+        meaning is Notifies <==> rule is Some && rule->0.notifies,
+        // The master rule, whatever else is said of it.
+        meaning is AllOff <==> rule is Some && !rule->0.notifies && rule->0.known is Master,
+        // The user's own rules: only an override mutes the room.
+        meaning is RoomMuted <==> rule is Some && !rule->0.notifies && !(rule->0.known is Master)
+            && rule->0.kind is Override && rule->0.names_the_room,
+        meaning is RoomMentionsOnly <==> rule is Some && !rule->0.notifies && !(
+        rule->0.known is Master) && rule->0.kind is Room,
+        meaning is SenderMuted <==> rule is Some && !rule->0.notifies && !(rule->0.known is Master)
+            && rule->0.kind is Sender,
+        // The predefined rules, each as itself.
+        meaning is Notice ==> rule->0.known is Notice,
+        meaning is Edit ==> rule->0.known is Edit,
+        meaning is Reaction ==> rule->0.known is Reaction,
+        meaning is Membership ==> rule->0.known is Membership,
+        meaning is Other ==> rule->0.known is Other,
+{
+    // A stub (D71): the verus-prover writes the body. It never knows, which
+    // QT-12 refuses for every rule.
+    let _ = rule;
+    PushRule::Unknown
+}
+
+/// What an account's push rules let through of a room's ordinary messages.
+/// `all_off` says whether the master rule turns every notification off, `room`
+/// is the mode the user set for the room, `None` for none, and `default` the
+/// mode of rooms like it. `all_off` is `None` where the push rules could not
+/// be read, and `default` where it is not known.
+///
+/// QT-12: the master rule comes first, then the room's own mode, then the
+/// default; where one of them is needed and not known, neither is the answer.
+/// The function has no precondition and never panics.
+pub fn classify_room(
+    all_off: Option<bool>,
+    room: Option<RoomMode>,
+    default: Option<RoomMode>,
+) -> (push: RoomPush)
+    ensures
+        push == spec_classify_room(all_off, room, default),
+        push is AllOff <==> all_off == Some(true),
+        // The room's own mode, whatever the default.
+        all_off == Some(false) && room == Some(RoomMode::Every) ==> push is Every,
+        all_off == Some(false) && room == Some(RoomMode::Mentions) ==> push is Mentions,
+        all_off == Some(false) && room == Some(RoomMode::Nothing) ==> push is Nothing,
+        // The default, where it has none.
+        push is Every ==> room == Some(RoomMode::Every) || (room is None && default == Some(
+            RoomMode::Every,
+        )),
+        push is Mentions ==> room == Some(RoomMode::Mentions) || (room is None && default == Some(
+            RoomMode::Mentions,
+        )),
+        push is Nothing ==> room == Some(RoomMode::Nothing) || (room is None && default == Some(
+            RoomMode::Nothing,
+        )),
+        // What is needed and not known.
+        push is Unknown <==> all_off is None || (all_off == Some(false) && room is None
+            && default is None),
+{
+    // A stub (D71): the verus-prover writes the body. It never knows, which
+    // QT-12 refuses for an account whose master rule is on.
+    let _ = (all_off, room, default);
+    RoomPush::Unknown
+}
+
 /// Says why a message did or did not notify the account it is asked for.
 ///
 /// QT-8: what was decided when it came is the answer, whatever else is true.
 /// Where nothing was, a message the account sent itself is its own, and for
 /// any other the push rule that matches it now is the answer: one that says
-/// nothing is the reason, one that would notify means the message did not come
-/// as a new one, and where the rule is not known neither is the reason. The
-/// function has no precondition and never panics.
+/// nothing is the reason, one that would notify means that kyubi did not
+/// decide about the message as a new one, without saying why, and where the
+/// rule is not known neither is the reason. The function has no precondition and never panics.
 pub fn why_message(facts: &MessageFacts) -> (why: Why)
     ensures
         why == spec_why_message(*facts),
@@ -780,7 +1039,7 @@ pub fn why_message(facts: &MessageFacts) -> (why: Why)
         why == Why::Own <==> facts.decided is None && facts.own,
         // Then the rule, each named as it is.
         why == Why::Unknown <==> facts.decided is None && !facts.own && facts.rule is Unknown,
-        why == Why::NotNew <==> facts.decided is None && !facts.own && facts.rule is Notifies,
+        why == Why::NeverDecided <==> facts.decided is None && !facts.own && facts.rule is Notifies,
         why matches Why::Rule(rule) ==> rule == facts.rule && !(rule is Unknown) && !(
         rule is Notifies),
 {
@@ -791,10 +1050,14 @@ pub fn why_message(facts: &MessageFacts) -> (why: Why)
 }
 
 /// Says whether a new message in a room would notify now. `push` is what the
-/// account's push rules let through of the room, `s` the settings resolved for
-/// the (account, room) and `quiet` its mutes and quiet hours.
+/// account's push rules let through of the room, by [`classify_room`], `s` the
+/// settings resolved for the (account, room), `None` where one of them or of
+/// quiet hours' could not be read, and `quiet` its mutes and quiet hours.
+/// `s.muted` is `notifications.muted` alone, never [`account_is_muted`]'s
+/// answer.
 ///
-/// QT-9: push rules that let nothing through come first. Then the first of the
+/// QT-9: push rules that let nothing through come first. Then settings that
+/// could not be read leave the answer unknown. Then the first of the
 /// settings and of quiet that silences everything there, whatever the push
 /// rules are, also where they are not known. Where nothing does, the answer is
 /// what the push rules let through. So it agrees with
@@ -802,33 +1065,38 @@ pub fn why_message(facts: &MessageFacts) -> (why: Why)
 /// thread reply, not from an own account and not named already, is shown
 /// exactly where the answer is not `Silent`, and is silent for the same reason
 /// where it is. The function has no precondition and never panics.
-pub fn room_outlook(push: RoomPush, s: NotifySettings, quiet: &QuietFacts) -> (outlook: Outlook)
+pub fn room_outlook(push: RoomPush, s: Option<NotifySettings>, quiet: &QuietFacts) -> (outlook:
+    Outlook)
     ensures
         outlook == spec_room_outlook(push, s, *quiet),
         // The push rules first.
         push is Nothing ==> outlook == Outlook::Off(RoomPush::Nothing),
         push is AllOff ==> outlook == Outlook::Off(RoomPush::AllOff),
         outlook is Off ==> push is Nothing || push is AllOff,
-        // Then the settings, in the decision's order.
-        !(outlook is Off) && !s.enabled ==> outlook == Outlook::Silent(
-            Reason::Rule(Silence::Disabled),
-        ),
-        !(outlook is Off) && s.enabled && s.muted ==> outlook == Outlook::Silent(
-            Reason::Rule(Silence::Muted),
-        ),
-        !(outlook is Off) && s.enabled && !s.muted && s.do_not_disturb ==> outlook
-            == Outlook::Silent(Reason::Rule(Silence::DoNotDisturb)),
+        // Then settings that are not known.
+        !(outlook is Off) && s is None ==> outlook is Unknown,
+        // Then the settings, in the decision's order, with "do not disturb"
+        // named as itself.
+        s matches Some(set) ==> (!(outlook is Off) && !set.enabled && !set.do_not_disturb
+            ==> outlook == Outlook::Silent(Reason::Rule(Silence::Disabled))),
+        s matches Some(set) ==> (!(outlook is Off) && !set.enabled && set.do_not_disturb ==> outlook
+            == Outlook::Silent(Reason::Rule(Silence::DoNotDisturb))),
+        s matches Some(set) ==> (!(outlook is Off) && set.enabled && set.muted ==> outlook
+            == Outlook::Silent(Reason::Rule(Silence::Muted))),
+        s matches Some(set) ==> (!(outlook is Off) && set.enabled && !set.muted
+            && set.do_not_disturb ==> outlook == Outlook::Silent(
+            Reason::Rule(Silence::DoNotDisturb),
+        )),
         // Then quiet, for its own reason.
-        !(outlook is Off) && s.enabled && !s.muted && !s.do_not_disturb ==> match spec_quiet_reason(
-            *quiet,
-        ) {
+        s matches Some(set) ==> (!(outlook is Off) && set.enabled && !set.muted
+            && !set.do_not_disturb ==> match spec_quiet_reason(*quiet) {
             Some(reason) => outlook == Outlook::Silent(Reason::Quiet(reason)),
             None => !(outlook is Silent),
-        },
+        }),
         // Then what the push rules let through, as it was given.
         outlook is Every ==> push is Every,
         outlook is Mentions ==> push is Mentions,
-        outlook is Unknown ==> push is Unknown,
+        outlook is Unknown ==> push is Unknown || s is None,
 {
     // A stub (D71): the verus-prover writes the body. It never knows, which
     // QT-9 refuses for push rules that let nothing through.
@@ -998,13 +1266,13 @@ pub proof fn lemma_qt4_a_day_and_no_span_in_values(noon: QuietHours, equal: Quie
 {
 }
 
-/// QT-4, in values, for D341's "quiet from 17:00 to 09:00 on workdays, and all
-/// weekend": spans begin on Monday to Friday, and Saturday and Sunday are
-/// whole days. Friday is quiet to before 09:00, by Thursday's span, and from
-/// 17:00 on, and the weekend throughout. Monday morning before 09:00 is not
-/// quiet, since its span would begin on Sunday. With Sunday among the days a
-/// span begins on, it is, to before 09:00.
-pub proof fn lemma_qt4_workdays_and_a_weekend_in_values(work: QuietHours, sunday: QuietHours)
+/// QT-4, in values, for D341's "quiet from 17:00 to 09:00 on workdays and all
+/// weekend", with Saturday and Sunday as whole days. With a span only on
+/// Monday to Friday (`work`), Friday is quiet to before 09:00 and from 17:00
+/// on, and the weekend throughout, and Monday before 09:00 is not quiet: that
+/// morning belongs to the span that begins on Sunday. With a span on every day
+/// (`every`), as D341 has it, it is.
+pub proof fn lemma_qt4_workdays_and_a_weekend_in_values(work: QuietHours, every: QuietHours)
     requires
         work.on,
         work.from == 1020,
@@ -1019,13 +1287,11 @@ pub proof fn lemma_qt4_workdays_and_a_weekend_in_values(work: QuietHours, sunday
         forall|i: int| 0 <= i < 5 ==> !(#[trigger] work.whole_days@[i]),
         work.whole_days@[5],
         work.whole_days@[6],
-        sunday.on,
-        sunday.from == 1020,
-        sunday.to == 540,
-        forall|i: int| 0 <= i < 5 ==> #[trigger] sunday.days@[i],
-        !sunday.days@[5],
-        sunday.days@[6],
-        sunday.whole_days == work.whole_days,
+        every.on,
+        every.from == 1020,
+        every.to == 540,
+        forall|i: int| 0 <= i < 7 ==> #[trigger] every.days@[i],
+        every.whole_days == work.whole_days,
     ensures
         spec_quiet_hours_hold(work, LocalTime { day: Weekday::Friday, minute: 539 }),
         !spec_quiet_hours_hold(work, LocalTime { day: Weekday::Friday, minute: 540 }),
@@ -1039,17 +1305,19 @@ pub proof fn lemma_qt4_workdays_and_a_weekend_in_values(work: QuietHours, sunday
         !spec_quiet_hours_hold(work, LocalTime { day: Weekday::Monday, minute: 0 }),
         !spec_quiet_hours_hold(work, LocalTime { day: Weekday::Monday, minute: 539 }),
         spec_quiet_hours_hold(work, LocalTime { day: Weekday::Monday, minute: 1020 }),
-        spec_quiet_hours_hold(sunday, LocalTime { day: Weekday::Sunday, minute: 1380 }),
-        spec_quiet_hours_hold(sunday, LocalTime { day: Weekday::Monday, minute: 0 }),
-        spec_quiet_hours_hold(sunday, LocalTime { day: Weekday::Monday, minute: 539 }),
-        !spec_quiet_hours_hold(sunday, LocalTime { day: Weekday::Monday, minute: 540 }),
+        spec_quiet_hours_hold(every, LocalTime { day: Weekday::Friday, minute: 1020 }),
+        spec_quiet_hours_hold(every, LocalTime { day: Weekday::Sunday, minute: 1380 }),
+        spec_quiet_hours_hold(every, LocalTime { day: Weekday::Monday, minute: 0 }),
+        spec_quiet_hours_hold(every, LocalTime { day: Weekday::Monday, minute: 539 }),
+        !spec_quiet_hours_hold(every, LocalTime { day: Weekday::Monday, minute: 540 }),
 {
 }
 
 /// QT-5. What is named is what has to go first. While the account's mute is
 /// named, the room's mute and the hours change nothing. Once it is off, the
 /// room's mute is named if it holds, and the hours then change nothing. An
-/// ended mute is as none.
+/// ended mute is as none. A local time that is not known takes away quiet
+/// hours alone.
 pub proof fn lemma_qt5_what_is_named_goes_first(
     facts: QuietFacts,
     room: Option<Mute>,
@@ -1073,6 +1341,13 @@ pub proof fn lemma_qt5_what_is_named_goes_first(
         facts.account matches Some(Mute::Until(end)) ==> (end <= facts.now ==> spec_quiet_reason(
             facts,
         ) == spec_quiet_reason(QuietFacts { account: None, ..facts })),
+        spec_quiet_reason(QuietFacts { at: None, ..facts }) == if spec_quiet_reason(facts) == Some(
+            Quiet::QuietHours,
+        ) {
+            None
+        } else {
+            spec_quiet_reason(facts)
+        },
         // In values: at the time 5 with a mute of both, until 6 and until 9.
         ({
             let both = QuietFacts {
@@ -1091,7 +1366,8 @@ pub proof fn lemma_qt5_what_is_named_goes_first(
 
 /// QT-6. Quiet only takes away. What is shown, new or merged, is what the
 /// notification decision shows, and nothing it silences is shown. With no mute
-/// and quiet hours off the answer is the decision's. The quiet named is
+/// and quiet hours off the answer is the decision's, but for the name of "do
+/// not disturb". The quiet named is
 /// [`quiet_reason`]'s, and it is named only where the decision would have
 /// shown something.
 pub proof fn lemma_qt6_quiet_only_takes_away(
@@ -1121,11 +1397,108 @@ pub proof fn lemma_qt6_quiet_only_takes_away(
             &&& decided matches AnswerModel::Merge(n) ==> loud == QuietAnswerModel::Merge(n)
             &&& decided matches AnswerModel::Silent(r) ==> loud == QuietAnswerModel::Silent(
                 Reason::Rule(r),
+            ) || (r is Disabled && loud == QuietAnswerModel::Silent(
+                Reason::Rule(Silence::DoNotDisturb),
+            ))
+            &&& s.do_not_disturb ==> loud != QuietAnswerModel::Silent(
+                Reason::Rule(Silence::Disabled),
+            )
+            &&& !s.do_not_disturb ==> loud != QuietAnswerModel::Silent(
+                Reason::Rule(Silence::DoNotDisturb),
             )
             &&& decided is Silent ==> answer == loud
             &&& answer == loud || (answer matches QuietAnswerModel::Silent(Reason::Quiet(_)))
             &&& answer matches QuietAnswerModel::Silent(Reason::Quiet(reason)) ==> !(
             decided is Silent) && spec_quiet_reason(quiet) == Some(reason)
+        }),
+{
+}
+
+/// QT-7. The total, composed with component 10's sums. Each room adds its own
+/// highlights to its account's sum, and nothing while its mute holds. Each
+/// account adds its sum, as the badge holds it, to the total, and nothing
+/// while its setting or its timed mute holds. `counted` is what
+/// [`counted_highlights`] answers, and `accounts` holds what
+/// [`account_counts`](crate::notify::account_counts) does.
+pub proof fn lemma_qt7_the_total_leaves_out_what_is_muted(
+    rooms: Seq<RoomCount>,
+    counted: Seq<u64>,
+    room: nat,
+    accounts: Seq<AccountCounts>,
+    account: nat,
+    setting: bool,
+    mute: Option<Mute>,
+    now: u64,
+)
+    requires
+        counted.len() == rooms.len(),
+        forall|i: int|
+            0 <= i < rooms.len() ==> #[trigger] counted[i] == spec_counted(rooms[i], now),
+        account < accounts.len(),
+        accounts[account as int] == spec_account_counts(
+            counted,
+            spec_account_is_muted(setting, mute, now),
+        ),
+    ensures
+        spec_sum(counted, 0) == 0,
+        room < rooms.len() ==> spec_sum(counted, room + 1) == spec_sum(counted, room) + (
+        if spec_mute_holds(rooms[room as int].mute, now) {
+            0
+        } else {
+            rooms[room as int].highlights as int
+        }),
+        spec_unmuted_highlights(accounts, account + 1) == spec_unmuted_highlights(accounts, account)
+            + (if setting || spec_mute_holds(mute, now) {
+            0
+        } else {
+            spec_capped(spec_sum(counted, rooms.len())) as int
+        }),
+{
+}
+
+/// QT-11. However often an event is decided, that it was shown is never lost,
+/// and without that the first reason stays.
+pub proof fn lemma_qt11_what_was_shown_stays(first: Outcome, second: Outcome, third: Outcome)
+    ensures
+        ({
+            let kept = spec_keep_outcome(
+                Some(spec_keep_outcome(Some(spec_keep_outcome(None, first)), second)),
+                third,
+            );
+            &&& kept is Shown <==> first is Shown || second is Shown || third is Shown
+            &&& kept is Shown || kept == first
+        }),
+{
+}
+
+/// QT-12. The two classifications agree. Where the rule that matches a message
+/// is the one that sets its room's mode, a muted room and one that lets only
+/// mentions through are named alike for the message and for the room, and so is
+/// a master rule that says nothing.
+pub proof fn lemma_qt12_a_rule_and_the_mode_it_sets_agree(
+    rule: RuleFacts,
+    room: Option<RoomMode>,
+    default: Option<RoomMode>,
+)
+    requires
+        !rule.notifies,
+    ensures
+        ({
+            let message = spec_classify_rule(Some(rule));
+            let its_room = spec_classify_room(Some(false), spec_mode_set_by(rule), default);
+            &&& rule.known is Master ==> message is AllOff && spec_classify_room(
+                Some(true),
+                room,
+                default,
+            ) is AllOff
+            &&& spec_mode_set_by(rule) is Some && !(rule.known is Master) ==> {
+                &&& message is RoomMuted <==> its_room is Nothing
+                &&& message is RoomMentionsOnly <==> its_room is Mentions
+                &&& message is RoomMuted || message is RoomMentionsOnly
+            }
+            &&& message is RoomMuted || message is RoomMentionsOnly ==> spec_mode_set_by(
+                rule,
+            ) is Some
         }),
 {
 }
@@ -1144,7 +1517,7 @@ pub proof fn lemma_qt8_what_was_decided_wins(outcome: Outcome, own: bool, rule: 
         spec_why_message(MessageFacts { own: true, decided: None, rule: PushRule::Unknown })
             == Why::Own,
         spec_why_message(MessageFacts { own: false, decided: None, rule: PushRule::Notifies })
-            == Why::NotNew,
+            == Why::NeverDecided,
         spec_why_message(MessageFacts { own: false, decided: None, rule: PushRule::Unknown })
             == Why::Unknown,
         spec_why_message(MessageFacts { own: false, decided: None, rule: PushRule::NoRule })
@@ -1178,7 +1551,7 @@ pub proof fn lemma_qt9_the_outlook_agrees_with_the_decision(
         forall|i: int| 0 <= i < already.len() ==> (#[trigger] already[i]).event != ev.event,
     ensures
         ({
-            let outlook = spec_room_outlook(push, s, quiet);
+            let outlook = spec_room_outlook(push, Some(s), quiet);
             let answer = spec_decide_with_quiet(ev, s, own, already, quiet);
             &&& answer is Show <==> outlook is Every || outlook is Mentions || outlook is Unknown
             &&& answer matches QuietAnswerModel::Silent(reason) ==> outlook == Outlook::Silent(
@@ -1193,18 +1566,19 @@ pub proof fn lemma_qt9_the_outlook_agrees_with_the_decision(
 }
 
 /// QT-9. Push rules that let nothing through: the answer for the room is the
-/// same whatever the settings and quiet are, and an event the push rules do
+/// same whatever the settings and quiet are, known or not, and an event the push rules do
 /// not let through is silent for them, whatever else would silence it.
 pub proof fn lemma_qt9_the_push_rules_come_first(
     ev: EventModel,
     s: NotifySettings,
+    read: Option<NotifySettings>,
     own: Seq<u64>,
     already: Seq<Shown>,
     quiet: QuietFacts,
 )
     ensures
-        spec_room_outlook(RoomPush::Nothing, s, quiet) == Outlook::Off(RoomPush::Nothing),
-        spec_room_outlook(RoomPush::AllOff, s, quiet) == Outlook::Off(RoomPush::AllOff),
+        spec_room_outlook(RoomPush::Nothing, read, quiet) == Outlook::Off(RoomPush::Nothing),
+        spec_room_outlook(RoomPush::AllOff, read, quiet) == Outlook::Off(RoomPush::AllOff),
         !ev.push_notify ==> spec_decide_with_quiet(ev, s, own, already, quiet)
             == QuietAnswerModel::Silent(Reason::Rule(Silence::PushRules)),
 {
@@ -1213,14 +1587,19 @@ pub proof fn lemma_qt9_the_push_rules_come_first(
 /// QT-9. Push rules that are not known hide no silence: what silences a room
 /// whose push rules let everything through is the answer for it with unknown
 /// ones too, and where nothing does the answer is that it is not known.
+/// Settings that are not known leave it unknown under any of these push rules,
+/// also while a mute holds.
 pub proof fn lemma_qt9_unknown_push_rules_hide_no_silence(s: NotifySettings, quiet: QuietFacts)
     ensures
         ({
-            let every = spec_room_outlook(RoomPush::Every, s, quiet);
-            let mentions = spec_room_outlook(RoomPush::Mentions, s, quiet);
-            let unknown = spec_room_outlook(RoomPush::Unknown, s, quiet);
+            let every = spec_room_outlook(RoomPush::Every, Some(s), quiet);
+            let mentions = spec_room_outlook(RoomPush::Mentions, Some(s), quiet);
+            let unknown = spec_room_outlook(RoomPush::Unknown, Some(s), quiet);
             &&& every is Silent || (every is Every && mentions is Mentions && unknown is Unknown)
             &&& every is Silent ==> unknown == every && mentions == every
+            &&& spec_room_outlook(RoomPush::Every, None, quiet) is Unknown
+            &&& spec_room_outlook(RoomPush::Mentions, None, quiet) is Unknown
+            &&& spec_room_outlook(RoomPush::Unknown, None, quiet) is Unknown
         }),
 {
 }
