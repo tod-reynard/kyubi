@@ -3,7 +3,7 @@
 //! The saved-file name: what the save dialog offers for a file someone sent.
 //!
 //! Component 17 of [verification.md](../../../../docs/verification.md),
-//! properties AT-18, AT-19, AT-26 to AT-29 and AT-33 to AT-39. The sender
+//! properties AT-18, AT-19, AT-26 to AT-29 and AT-33 to AT-41. The sender
 //! chooses an inbound file's name and extension, so "Save as" never takes
 //! them as given
 //! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#saved-files)).
@@ -24,7 +24,12 @@
 //! interprets. Since the owner's answer
 //! to Q162 the name is also cleaned: it holds no character Windows refuses,
 //! no control character and no bidirectional control, is no reserved device
-//! name of Windows, and has at most 255 bytes.
+//! name of Windows, and has at most 255 bytes. It never begins with a space:
+//! Windows' save dialog drops one there, so ` .bashrc` and ` NUL.txt` would
+//! come out as the names the other rules keep away. And it holds no percent
+//! sign: that dialog puts an environment variable's value in the place of its
+//! name between two, so `%APPDATA%.txt` would be saved outside the folder it
+//! shows.
 //!
 //! Extensions are compared ASCII case-insensitively, as the file systems
 //! kyubi runs on compare them, and kept as they were written.
@@ -173,14 +178,15 @@ pub closed spec fn spec_bidi(c: char) -> bool {
     (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069)
 }
 
-/// AT-27, AT-39. Whether a character is replaced in a saved name: a path
-/// separator (`/`, `\`), the colon, which separates a drive and a stream
+/// AT-27, AT-39, AT-41. Whether a character is replaced in a saved name: a
+/// path separator (`/`, `\`), the colon, which separates a drive and a stream
 /// from a name on Windows, the control characters, U+0000 to U+001F and
-/// U+007F to U+009F, and, since D300, the six other characters Windows
-/// refuses in a name (`spec_refused`).
+/// U+007F to U+009F, since D300 the six other characters Windows refuses in a
+/// name (`spec_refused`), and the percent sign, between two of which Windows'
+/// save dialog reads the name of an environment variable (AT-41).
 pub closed spec fn spec_replaced(c: char) -> bool {
-    c == '/' || c == '\\' || c == ':' || spec_refused(c) || (c as u32) < 0x20 || (0x7f <= c as u32
-        <= 0x9f)
+    c == '/' || c == '\\' || c == ':' || c == '%' || spec_refused(c) || (c as u32) < 0x20 || (0x7f
+        <= c as u32 <= 0x9f)
 }
 
 /// AT-39. Whether a character is one Windows refuses in a name besides the
@@ -191,15 +197,17 @@ pub closed spec fn spec_refused(c: char) -> bool {
 }
 
 /// AT-27. Whether a character stays in a saved name as it is: it is neither
-/// removed nor replaced.
+/// removed nor replaced. A space is such a character, though one that nothing
+/// stands before is left out (AT-40).
 pub closed spec fn spec_plain(c: char) -> bool {
     !spec_bidi(c) && !spec_replaced(c)
 }
 
-/// AT-27. A name cleaned, character by character and in order: a
-/// bidirectional control is left out, a separator, a control character or
-/// another character Windows refuses becomes `_`, and every other character
-/// stays.
+/// AT-27, AT-40, AT-41. A name cleaned, character by character and in order: a
+/// bidirectional control is left out, and so is a space (U+0020) with nothing
+/// before it in the cleaned name; a separator, a control character, another
+/// character Windows refuses or a percent sign (AT-41) becomes `_`, and every
+/// other character stays.
 pub closed spec fn spec_cleaned(name: Seq<char>) -> Seq<char>
     decreases name.len(),
 {
@@ -208,7 +216,7 @@ pub closed spec fn spec_cleaned(name: Seq<char>) -> Seq<char>
     } else {
         let before = spec_cleaned(name.drop_last());
         let c = name.last();
-        if spec_bidi(c) {
+        if spec_bidi(c) || (c == ' ' && before.len() == 0) {
             before
         } else if spec_replaced(c) {
             before.push('_')
@@ -615,12 +623,12 @@ pub closed spec fn spec_extended(sniffed: Sniffed, name: Seq<char>) -> Seq<char>
     }
 }
 
-/// AT-18, AT-26 to AT-29 and AT-33 to AT-39. The name the save dialog
-/// pre-fills, in this order. The offered name is cleaned (AT-27, AT-39) and
-/// cut (AT-29). A name that is then empty once its trailing dots and spaces
-/// are gone gives the neutral name of the sniffed type (AT-1). Any other is
-/// kept from being a reserved device name (AT-28), and keeps its extension
-/// or gets one after it (AT-36).
+/// AT-18, AT-26 to AT-29 and AT-33 to AT-41. The name the save dialog
+/// pre-fills, in this order. The offered name is cleaned (AT-27, AT-39 to
+/// AT-41) and cut (AT-29). A name that is then empty once its trailing dots
+/// and spaces are gone gives the neutral name of the sniffed type (AT-1). Any
+/// other is kept from being a reserved device name (AT-28), and keeps its
+/// extension or gets one after it (AT-36).
 pub closed spec fn spec_saved_name(sniffed: Sniffed, offered: Seq<char>) -> Seq<char> {
     let cut = spec_cut(spec_cleaned(offered));
     if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0 {
@@ -663,7 +671,7 @@ fn is_bidi(c: char) -> (r: bool)
     (0x202a <= u && u <= 0x202e) || (0x2066 <= u && u <= 0x2069)
 }
 
-/// Whether a character is replaced by `_` (AT-27, AT-39).
+/// Whether a character is replaced by `_` (AT-27, AT-39, AT-41).
 fn is_replaced(c: char) -> (r: bool)
     ensures
         r == spec_replaced(c),
@@ -673,7 +681,7 @@ fn is_replaced(c: char) -> (r: bool)
         || c == '*' || u < 0x20 || (0x7f <= u && u <= 0x9f)
 }
 
-/// The offered name cleaned, character by character (AT-27).
+/// The offered name cleaned, character by character (AT-27, AT-40, AT-41).
 fn cleaned(offered: &str) -> (chars: Vec<char>)
     ensures
         chars@ == spec_cleaned(offered@),
@@ -1229,6 +1237,13 @@ fn extended(sniffed: Sniffed, name: String) -> (extended: String)
 ///   `>`, `"`, `|`, `?` and `*`, no control character and no bidirectional
 ///   override, embedding or isolate: each of these characters in the offered
 ///   name is replaced by `_`, and each bidirectional control is left out.
+/// - AT-40: the name does not begin with a space (U+0020), which Windows'
+///   save dialog would drop: the spaces the offered name begins with, or that
+///   only bidirectional controls stand before, are left out, before the rules
+///   on a first full stop and on device names look at the name.
+/// - AT-41: the name holds no percent sign, with which Windows' save dialog
+///   would read an environment variable's name and put its value there: each
+///   `%` of the offered name is replaced by `_`.
 /// - AT-28: the name is no reserved device name of Windows (`CON`, `PRN`,
 ///   `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or without an
 ///   extension): such a name gets a `_` before it.
@@ -1272,6 +1287,10 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
                 &&& !(0x202a <= c as u32 <= 0x202e)
                 &&& !(0x2066 <= c as u32 <= 0x2069)
             },
+        // AT-40. No space at the beginning.
+        name@[0] != ' ',
+        // AT-41. No percent sign.
+        forall|k: int| 0 <= k < name@.len() ==> #[trigger] name@[k] != '%',
         // AT-28. No reserved device name.
         !spec_reserved(name@),
         // AT-29. Within the longest name the file systems allow.
@@ -1306,8 +1325,8 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
 /// name that is blank once cleaned and cut gives the neutral name. And
 /// nothing is taken away from an
 /// offered name that needs no cleaning: one whose every character is plain,
-/// that is no device name and has at most 240 bytes is the beginning of its
-/// saved name.
+/// that does not begin with a space (AT-40), is no device name and has at
+/// most 240 bytes is the beginning of its saved name.
 pub proof fn lemma_at36_the_name_stays_or_gets_one_extension(sniffed: Sniffed, offered: Seq<char>)
     ensures
         ({
@@ -1323,8 +1342,8 @@ pub proof fn lemma_at36_the_name_stays_or_gets_one_extension(sniffed: Sniffed, o
                 None => saved == kept + ".bin"@,
             }
         }),
-        (forall|k: int| 0 <= k < offered.len() ==> spec_plain(#[trigger] offered[k]))
-            && !spec_reserved(offered) && vstd::utf8::encode_utf8(offered).len() <= 240
+        (forall|k: int| 0 <= k < offered.len() ==> spec_plain(#[trigger] offered[k])) && offered[0]
+            != ' ' && !spec_reserved(offered) && vstd::utf8::encode_utf8(offered).len() <= 240
             && spec_trimmed(vstd::utf8::encode_utf8(offered)).len() > 0 ==> offered.is_prefix_of(
             spec_saved_name(sniffed, offered),
         ),
@@ -1339,10 +1358,9 @@ pub proof fn lemma_at36_the_name_stays_or_gets_one_extension(sniffed: Sniffed, o
         reveal_strlit("bin");
         assert((kept + seq!['.']) + "bin"@ =~= kept + ".bin"@);
     }
-    if (forall|k: int| 0 <= k < offered.len() ==> spec_plain(#[trigger] offered[k]))
-        && !spec_reserved(offered) && vstd::utf8::encode_utf8(offered).len() <= 240 && spec_trimmed(
-        vstd::utf8::encode_utf8(offered),
-    ).len() > 0 {
+    if (forall|k: int| 0 <= k < offered.len() ==> spec_plain(#[trigger] offered[k])) && offered[0]
+        != ' ' && !spec_reserved(offered) && vstd::utf8::encode_utf8(offered).len() <= 240
+        && spec_trimmed(vstd::utf8::encode_utf8(offered)).len() > 0 {
         lemma_cleaned(offered);
         lemma_extended(sniffed, offered);
     }
@@ -2128,12 +2146,19 @@ pub proof fn lemma_at19_never_a_name_the_shell_interprets(sniffed: Sniffed, offe
     }
 }
 
-/// AT-27, AT-39. Cleaning, said without `spec_cleaned`'s recursion. Which
-/// characters stay is a list of code points. A cleaned name holds only
+/// AT-27, AT-39 to AT-41. Cleaning, said without `spec_cleaned`'s recursion.
+/// Which characters stay is a list of code points. A cleaned name holds only
 /// characters that stay, is never longer than the name, and is the name
-/// when that held only such characters. Cleaning goes character by
-/// character: two names cleaned and joined are the joined names cleaned,
-/// and one character alone is left out, replaced by `_` or kept.
+/// when that held only such characters and does not begin with a space
+/// (AT-40). A bidirectional control changes nothing, wherever it stands: a
+/// name with one more, at its beginning, inside it or at its end, is cleaned
+/// to the same name. Cleaning goes character by character: a cleaned name is
+/// the beginning of what any longer name gives. Two names cleaned and joined
+/// are the joined names cleaned, unless the first one's cleaned form holds
+/// something and the second begins with a space, or has only bidirectional
+/// controls before its first one: that space goes when the second name is
+/// cleaned alone and stays behind the first (AT-40), so the joined names then
+/// give more. And one character alone is left out, replaced by `_` or kept.
 pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
     ensures
         spec_plain(c) <==> {
@@ -2146,6 +2171,7 @@ pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
             &&& c != '|'
             &&& c != '?'
             &&& c != '*'
+            &&& c != '%'
             &&& c as u32 >= 0x20
             &&& !(0x7f <= c as u32 <= 0x9f)
             &&& !(0x202a <= c as u32 <= 0x202e)
@@ -2153,16 +2179,32 @@ pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
         },
         forall|k: int| 0 <= k < spec_cleaned(a).len() ==> spec_plain(#[trigger] spec_cleaned(a)[k]),
         spec_cleaned(a).len() <= a.len(),
-        (forall|k: int| 0 <= k < a.len() ==> spec_plain(#[trigger] a[k])) ==> spec_cleaned(a) == a,
-        spec_cleaned(a + b) == spec_cleaned(a) + spec_cleaned(b),
+        (forall|k: int| 0 <= k < a.len() ==> spec_plain(#[trigger] a[k])) && (a.len() > 0 ==> a[0]
+            != ' ') ==> spec_cleaned(a) == a,
+        (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069) ==> spec_cleaned(
+            (a + seq![c]) + b,
+        ) == spec_cleaned(a + b),
+        spec_cleaned(a).is_prefix_of(spec_cleaned(a + b)),
+        ({
+            let space_first = exists|n: int|
+                0 <= n < b.len() && #[trigger] b[n] == ' ' && forall|k: int|
+                    0 <= k < n ==> {
+                        let one = #[trigger] b[k];
+                        (0x202a <= one as u32 <= 0x202e) || (0x2066 <= one as u32 <= 0x2069)
+                    };
+            &&& spec_cleaned(a).len() == 0 || !space_first ==> spec_cleaned(a + b) == spec_cleaned(
+                a,
+            ) + spec_cleaned(b)
+            &&& spec_cleaned(a).len() > 0 && space_first ==> spec_cleaned(a + b).len()
+                > spec_cleaned(a).len() + spec_cleaned(b).len()
+        }),
         (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069) ==> spec_cleaned(seq![c])
             == Seq::<char>::empty(),
         c == '/' || c == '\\' || c == ':' || (c as u32) < 0x20 || (0x7f <= c as u32 <= 0x9f)
             ==> spec_cleaned(seq![c]) == seq!['_'],
-        c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*' ==> spec_cleaned(
-            seq![c],
-        ) == seq!['_'],
-        spec_plain(c) ==> spec_cleaned(seq![c]) == seq![c],
+        c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*' || c == '%'
+            ==> spec_cleaned(seq![c]) == seq!['_'],
+        spec_plain(c) && c != ' ' ==> spec_cleaned(seq![c]) == seq![c],
 {
     lemma_cleaned(a);
     lemma_cleaned_concat(a, b);
@@ -2176,7 +2218,8 @@ pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
 /// colon, a line break, a delete character and the six other characters
 /// Windows refuses become `_`, a name written behind a
 /// right-to-left override is read in the order it is stored in, and a
-/// left-to-right mark, which reorders nothing by itself, stays.
+/// left-to-right mark, which reorders nothing by itself, stays. So does a
+/// space between two characters, or behind one.
 pub proof fn lemma_at27_cleaning_in_values()
     ensures
         spec_cleaned(seq!['.', '.', '/', 'a', '\\', 'b']) == seq!['.', '.', '_', 'a', '_', 'b'],
@@ -2204,8 +2247,142 @@ pub proof fn lemma_at27_cleaning_in_values()
             '_',
             '_',
         ],
+        spec_cleaned(seq!['a', ' ', ' ', 'b', ' ']) == seq!['a', ' ', ' ', 'b', ' '],
 {
     reveal_with_fuel(spec_cleaned, 8);
+}
+
+/// AT-40, of the cleaning. A cleaned name does not begin with a space. The
+/// spaces and the bidirectional controls before a name change nothing in what
+/// it is cleaned to, in any order and however many, and a name of nothing
+/// else is cleaned to the empty name. No other space goes: behind a character
+/// that gives one in the cleaned name a space stays, and a name of characters
+/// that stay loses exactly the `n` spaces it begins with.
+pub proof fn lemma_at40_no_space_at_the_beginning(name: Seq<char>, c: char, n: int)
+    ensures
+        spec_cleaned(name).len() > 0 ==> spec_cleaned(name)[0] != ' ',
+        c == ' ' || (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069)
+            ==> spec_cleaned(seq![c] + name) == spec_cleaned(name),
+        spec_cleaned(name).len() == 0 <==> forall|k: int|
+            0 <= k < name.len() ==> {
+                let one = #[trigger] name[k];
+                one == ' ' || (0x202a <= one as u32 <= 0x202e) || (0x2066 <= one as u32 <= 0x2069)
+            },
+        spec_cleaned(name).len() > 0 ==> spec_cleaned(name.push(' ')) == spec_cleaned(name).push(
+            ' ',
+        ),
+        0 <= n <= name.len() && (forall|k: int| 0 <= k < n ==> #[trigger] name[k] == ' ') && (n
+            < name.len() ==> name[n] != ' ') && (forall|k: int|
+            0 <= k < name.len() ==> spec_plain(#[trigger] name[k])) ==> spec_cleaned(name)
+            == name.subrange(n, name.len() as int),
+{
+}
+
+/// AT-40, of the whole rule. A space before an offered name, or a
+/// bidirectional control, changes nothing in the name that is saved. So a name
+/// behind spaces is judged as the save dialog will leave it: a dotfile behind
+/// one is a dotfile (AT-36) and a device name a device name (AT-28), and
+/// spaces do not count towards the cut (AT-29).
+pub proof fn lemma_at40_a_space_before_a_name_changes_nothing(
+    sniffed: Sniffed,
+    offered: Seq<char>,
+    c: char,
+)
+    ensures
+        spec_saved_name(sniffed, offered)[0] != ' ',
+        c == ' ' || (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069)
+            ==> spec_saved_name(sniffed, seq![c] + offered) == spec_saved_name(sniffed, offered),
+{
+}
+
+/// AT-40 in values. The three names the save dialog of Windows was tried
+/// with on 2026-12-22 first, each as it is saved now; then a name that loses
+/// its space alone, a space behind a bidirectional control and before one, a
+/// space behind a replaced character, which stays, as every other does, a
+/// name of spaces alone, and the characters like a space that the dialog
+/// keeps.
+pub proof fn lemma_at40_in_values(stem: super::Stem)
+    ensures
+        ({
+            let known = |mime: MimeKey| Sniffed { stem, mime: Some(mime) };
+            let unknown = Sniffed { stem, mime: None };
+            &&& spec_saved_name(known(MimeKey::Text), " .yarnrc.yml"@) == ".yarnrc.yml.txt"@
+            &&& spec_saved_name(known(MimeKey::Text), " NUL.txt"@) == "_NUL.txt"@
+            &&& spec_saved_name(known(MimeKey::Text), "   .e.txt"@) == ".e.txt.txt"@
+            &&& spec_saved_name(known(MimeKey::Jpeg), " photo.jpg"@) == "photo.jpg"@
+            &&& spec_saved_name(known(MimeKey::Jpeg), "my photo.jpg"@) == "my photo.jpg"@
+            &&& spec_saved_name(unknown, "   "@) == "file.bin"@
+        }),
+        spec_cleaned(seq!['\u{202e}', ' ', '.', 'a']) == seq!['.', 'a'],
+        spec_cleaned(seq![' ', '\u{2066}', ' ', '.', 'a']) == seq!['.', 'a'],
+        spec_cleaned(seq!['/', ' ', '.', 'a']) == seq!['_', ' ', '.', 'a'],
+        spec_cleaned(seq!['.', ' ', 'a']) == seq!['.', ' ', 'a'],
+        spec_cleaned(seq!['\t', ' ', 'a']) == seq!['_', ' ', 'a'],
+        spec_cleaned(seq!['\u{a0}', '.', 'a']) == seq!['\u{a0}', '.', 'a'],
+        spec_cleaned(seq!['\u{3000}', '.', 'a']) == seq!['\u{3000}', '.', 'a'],
+        spec_cleaned(seq!['\u{200b}', ' ', '.', 'a']) == seq!['\u{200b}', ' ', '.', 'a'],
+{
+}
+
+/// AT-41, of the cleaning and of the whole rule. A cleaned name holds no
+/// percent sign. A name is cleaned, and saved, as the name with `_` in the
+/// place of each of its percent signs is, so that one at a name's beginning or
+/// in its extension is judged as the `_` it becomes, and nothing beside a
+/// percent sign changes.
+pub proof fn lemma_at41_a_percent_sign_is_an_underscore(sniffed: Sniffed, offered: Seq<char>)
+    ensures
+        forall|k: int|
+            0 <= k < spec_cleaned(offered).len() ==> #[trigger] spec_cleaned(offered)[k] != '%',
+        ({
+            let without = Seq::new(
+                offered.len(),
+                |k: int|
+                    if offered[k] == '%' {
+                        '_'
+                    } else {
+                        offered[k]
+                    },
+            );
+            &&& spec_cleaned(offered) == spec_cleaned(without)
+            &&& spec_saved_name(sniffed, offered) == spec_saved_name(sniffed, without)
+        }),
+{
+}
+
+/// AT-41 in values. The seven names with a percent sign the save dialog of
+/// Windows was tried with on 2026-12-22: three it changed, one it refused and
+/// three it gave back; the four others of that test, which stay; and a percent
+/// sign before a full stop, in an extension, in a device's name and before a
+/// space, each judged as `_` is. Only U+0025 is replaced: the Arabic, the small and
+/// the full-width percent sign stay.
+pub proof fn lemma_at41_in_values(stem: super::Stem)
+    ensures
+        ({
+            let text = Sniffed { stem, mime: Some(MimeKey::Text) };
+            let jpeg = Sniffed { stem, mime: Some(MimeKey::Jpeg) };
+            &&& spec_saved_name(text, "%APPDATA%.txt"@) == "_APPDATA_.txt"@
+            &&& spec_saved_name(text, "%OS%.txt"@) == "_OS_.txt"@
+            &&& spec_saved_name(text, "a%OS%b.txt"@) == "a_OS_b.txt"@
+            &&& spec_saved_name(text, "%HOMEDRIVE%.yarnrc.yml"@) == "_HOMEDRIVE_.yarnrc.yml"@
+            &&& spec_saved_name(text, "100%.txt"@) == "100_.txt"@
+            &&& spec_saved_name(text, "%NOSUCH%.txt"@) == "_NOSUCH_.txt"@
+            &&& spec_saved_name(text, "%5cx.txt"@) == "_5cx.txt"@
+            &&& spec_saved_name(text, "~.txt"@) == "~.txt"@
+            &&& spec_saved_name(text, "$env.txt"@) == "$env.txt"@
+            &&& spec_saved_name(text, "a;b,c.txt"@) == "a;b,c.txt"@
+            &&& spec_saved_name(text, "a...b.txt"@) == "a...b.txt"@
+            &&& spec_saved_name(text, "%.tmux.conf"@) == "_.tmux.conf"@
+            &&& spec_saved_name(jpeg, "photo.%jpg"@) == "photo._jpg.jpg"@
+            &&& spec_saved_name(text, "NUL%.txt"@) == "NUL_.txt"@
+        }),
+        spec_cleaned(seq!['%', ' ', '.', 'a']) == seq!['_', ' ', '.', 'a'],
+        spec_cleaned(seq![' ', '%', '%', 'a']) == seq!['_', '_', 'a'],
+        spec_cleaned(seq!['\u{66a}', '\u{fe6a}', '\u{ff05}']) == seq![
+            '\u{66a}',
+            '\u{fe6a}',
+            '\u{ff05}',
+        ],
+{
 }
 
 /// AT-28 in values. The names Microsoft's "Naming Files, Paths, and
@@ -2583,15 +2760,14 @@ proof fn lemma_wes_front(name: Seq<char>)
 
 /// AT-27's clauses over one name: every character of a cleaned name stays,
 /// it is never longer, and a name of characters that stay is its own
-/// cleaned form.
+/// cleaned form when it does not begin with a space.
 proof fn lemma_cleaned(name: Seq<char>)
     ensures
         forall|k: int|
             0 <= k < spec_cleaned(name).len() ==> spec_plain(#[trigger] spec_cleaned(name)[k]),
         spec_cleaned(name).len() <= name.len(),
-        (forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k])) ==> spec_cleaned(
-            name,
-        ) == name,
+        (forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k])) && (name.len() > 0
+            ==> name[0] != ' ') ==> spec_cleaned(name) == name,
     decreases name.len(),
 {
     if name.len() > 0 {
@@ -2610,11 +2786,24 @@ proof fn lemma_cleaned(name: Seq<char>)
     }
 }
 
-/// Cleaning goes character by character: two names cleaned and joined are
-/// the joined names cleaned.
+/// Cleaning goes character by character: a cleaned name is the beginning of
+/// what any longer name gives, and two names cleaned and joined are the joined
+/// names cleaned, unless something stands in the first one's cleaned form and
+/// only bidirectional controls stand before a space in the second; the joined
+/// names then give more.
 proof fn lemma_cleaned_concat(a: Seq<char>, b: Seq<char>)
     ensures
-        spec_cleaned(a + b) == spec_cleaned(a) + spec_cleaned(b),
+        spec_cleaned(a).is_prefix_of(spec_cleaned(a + b)),
+        ({
+            let space_first = exists|n: int|
+                0 <= n < b.len() && #[trigger] b[n] == ' ' && forall|k: int|
+                    0 <= k < n ==> spec_bidi(#[trigger] b[k]);
+            &&& spec_cleaned(a).len() == 0 || !space_first ==> spec_cleaned(a + b) == spec_cleaned(
+                a,
+            ) + spec_cleaned(b)
+            &&& spec_cleaned(a).len() > 0 && space_first ==> spec_cleaned(a + b).len()
+                > spec_cleaned(a).len() + spec_cleaned(b).len()
+        }),
     decreases b.len(),
 {
     if b.len() == 0 {
@@ -3309,11 +3498,13 @@ proof fn lemma_not_blank(name: Seq<char>)
     lemma_first_byte(name);
 }
 
-/// A plain first character stays the first through the cleaning.
+/// A plain first character that is no space stays the first through the
+/// cleaning.
 proof fn lemma_cleaned_front(name: Seq<char>)
     requires
         name.len() > 0,
         spec_plain(name[0]),
+        name[0] != ' ',
     ensures
         spec_cleaned(name).len() > 0,
         spec_cleaned(name)[0] == name[0],
@@ -4142,10 +4333,12 @@ proof fn lemma_value_blank(stem: super::Stem)
     reveal_with_fuel(spec_trimmed, 4);
 }
 
-/// The cleaned form of a name in which every character stays or is replaced.
+/// The cleaned form of a name in which every character stays or is replaced,
+/// and the first is no space.
 proof fn lemma_cleaned_as(name: Seq<char>, cleaned: Seq<char>)
     requires
         name.len() == cleaned.len(),
+        name.len() > 0 ==> name[0] != ' ',
         forall|k: int|
             #![trigger name[k]]
             0 <= k < name.len() ==> !spec_bidi(name[k]) && cleaned[k] == if spec_replaced(name[k]) {
