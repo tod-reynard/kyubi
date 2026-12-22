@@ -5596,3 +5596,66 @@ impl fmt::Debug for crate::copied::Piece {
             .finish()
     }
 }
+
+debug_variants!(crate::inbox::Filter {
+    All,
+    Mentions,
+    Direct,
+    Threads,
+    Invites
+});
+
+// The inbox's messages, rooms, groups and rows (IB-1 to IB-13): interned
+// keys, counts, flags and times.
+impl fmt::Debug for crate::inbox::Note {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Note")
+            .field("event", &self.event)
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("mention", &self.mention)
+            .field("thread", &self.thread)
+            .field("at", &self.at)
+            .field("done", &self.done)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::InboxRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InboxRoom")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("direct", &self.direct)
+            .field("invited", &self.invited)
+            .field("muted", &self.muted)
+            .field("unread", &self.unread)
+            .field("mentions", &self.mentions)
+            .field("at", &self.at)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::Group {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Group")
+            .field("room", &self.room)
+            .field("unread", &self.unread)
+            .field("mention", &self.mention)
+            .field("notes", &self.notes)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::Row {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Room { account, room } => f
+                .debug_struct("Room")
+                .field("account", account)
+                .field("room", room)
+                .finish(),
+            Self::Note { event } => f.debug_struct("Note").field("event", event).finish(),
+        }
+    }
+}

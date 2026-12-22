@@ -51,6 +51,9 @@
 //! masked spoiler ([`copied`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]).
+//! For the inbox: which messages it lists and which count as read, its groups
+//! and their order, the next unread room, and where its selection goes
+//! ([`inbox`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -115,6 +118,8 @@ pub mod id_escape;
 pub mod identity;
 
 pub mod ids;
+
+pub mod inbox;
 
 pub mod invite;
 
