@@ -14,20 +14,27 @@
 #[cfg(verus_only)]
 use super::chain::ChainModel;
 #[cfg(verus_only)]
-use super::fold::{Placed, contribution, defines, spec_resolve, value_at};
+use super::fold::{
+    Placed, Step, VState, contribution, defines, effective_merge, lemma_steps_concat,
+    lemma_steps_push, lemma_vfold_push, spec_resolve, step_kind, steps, value_at, vfold, vstep,
+};
 #[cfg(verus_only)]
 use super::layer::{
-    CondSet, Facts, LayerModel, MetaModel, Permit, Scope, Source, applies, in_scopes, key_rank,
+    CondSet, Facts, LayerModel, MetaModel, Scope, Source, applies, cond_rank, in_scopes, key_rank,
     permitted, scope_rank, spec_permits,
 };
 use super::layer::{LayerKey, SettingMeta};
+use super::order::SafeOrder;
 #[cfg(verus_only)]
-use super::order::{SafeOrder, at_least_as_safe, fits};
+use super::order::{at_least_as_safe, fits, lemma_meet_is_lower_bound, lemma_meet_is_monotone};
 #[cfg(verus_only)]
-use super::stack::{is_stack_of, spec_trusted};
+use super::props::{lemma_same_layers_same_positions, lemma_steps_agree};
+use super::resolve::is_permitted;
+#[cfg(verus_only)]
+use super::stack::{holds, is_stack_of, spec_trusted, strictly_ordered};
 use super::value::Value;
 #[cfg(verus_only)]
-use super::value::{ValueModel, has_key, lookup};
+use super::value::{ValueModel, has_key, lemma_list_view, list_model, lookup};
 use vstd::prelude::*;
 
 verus! {
@@ -167,8 +174,24 @@ pub fn unread_value(meta: &SettingMeta, key: &LayerKey) -> (value: Option<Value>
         spec_permits(meta@, *key) is EmptyOnly && meta.order != Some(SafeOrder::Subset)
             ==> value is None,
 {
-    let _ = (meta, key);
-    None
+    let least = match meta.order {
+        Some(SafeOrder::Bool(safe)) => Value::Bool(safe),
+        Some(SafeOrder::Enum) => Value::Enum(0),
+        Some(SafeOrder::Subset) => {
+            let none: Vec<Value> = Vec::new();
+            proof {
+                lemma_list_view(none);
+                assert(list_model(none@) =~= Seq::empty());
+            }
+            Value::List(none)
+        },
+        Some(SafeOrder::Lower | SafeOrder::Higher | SafeOrder::Superset) | None => return None,
+    };
+    if is_permitted(meta, key, &least) {
+        Some(least)
+    } else {
+        None
+    }
 }
 
 /// SR-23. The value is the safest there is: at least as safe as every value
@@ -195,6 +218,271 @@ pub proof fn lemma_sr23_no_value_loses_nothing(meta: MetaModel, key: LayerKey, l
     ensures
         !permitted(meta, key, lost),
 {
+}
+
+/// What a fold that met a stand-in keeps over any other fold from there on:
+/// its result is at least as safe, and a `tighten-only` setting is anchored
+/// in it whenever it is in the other. The anchor of a `replace` setting is
+/// left out, since no step reads it and the other fold may alone have one.
+spec fn covers(meta: MetaModel, with: VState, without: VState) -> bool {
+    &&& at_least_as_safe(meta.order->0, with.acc, without.acc)
+    &&& effective_merge(meta) is TightenOnly && without.anchored ==> with.anchored
+}
+
+/// A step both folds take keeps [`covers`].
+proof fn lemma_shared_step_covers(meta: MetaModel, with: VState, without: VState, step: Step)
+    requires
+        meta.order is Some,
+        covers(meta, with, without),
+    ensures
+        covers(meta, vstep(meta, with, step), vstep(meta, without, step)),
+{
+    let order = meta.order->0;
+    let kind_with = step_kind(meta, with.anchored, step);
+    let kind_without = step_kind(meta, without.anchored, step);
+    if kind_with is Meet && kind_without is Meet {
+        lemma_meet_is_monotone(order, with.acc, without.acc, step.value);
+    } else if kind_with is Meet {
+        lemma_meet_is_lower_bound(order, with.acc, step.value);
+    }
+}
+
+/// The steps both folds take keep [`covers`].
+proof fn lemma_shared_steps_cover(meta: MetaModel, a: Seq<Step>, b: Seq<Step>, tail: Seq<Step>)
+    requires
+        meta.order is Some,
+        covers(meta, vfold(meta, a), vfold(meta, b)),
+    ensures
+        covers(meta, vfold(meta, a + tail), vfold(meta, b + tail)),
+    decreases tail.len(),
+{
+    if tail.len() == 0 {
+        assert(a + tail =~= a);
+        assert(b + tail =~= b);
+    } else {
+        let rest = tail.drop_last();
+        lemma_shared_steps_cover(meta, a, b, rest);
+        assert(a + tail =~= (a + rest).push(tail.last()));
+        assert(b + tail =~= (b + rest).push(tail.last()));
+        lemma_vfold_push(meta, a + rest, tail.last());
+        lemma_vfold_push(meta, b + rest, tail.last());
+        lemma_shared_step_covers(meta, vfold(meta, a + rest), vfold(meta, b + rest), tail.last());
+    }
+}
+
+/// The step of a layer that stands in and applies covers every other fold,
+/// whatever came before either.
+proof fn lemma_a_stand_in_covers(
+    before: Seq<Placed>,
+    stand: Placed,
+    other: VState,
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+)
+    requires
+        stands_in(stand, key, meta),
+        applies(stand.layer.key, facts),
+    ensures
+        meta.order is Some,
+        covers(meta, vfold(meta, steps(before.push(stand), key, meta, facts)), other),
+{
+    let order = meta.order->0;
+    let least = value_at(stand, key);
+    let st = steps(before, key, meta, facts);
+    let step = contribution(stand, key, meta, facts)->0;
+    let acc = vfold(meta, st).acc;
+    lemma_steps_push(before, stand, key, meta, facts);
+    lemma_vfold_push(meta, st, step);
+    lemma_meet_is_lower_bound(order, acc, least);
+}
+
+/// The steps of a stack around one of its layers.
+proof fn lemma_steps_around(
+    before: Seq<Placed>,
+    p: Placed,
+    after: Seq<Placed>,
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+)
+    ensures
+        steps(before.push(p) + after, key, meta, facts) == match contribution(p, key, meta, facts) {
+            Some(step) => steps(before, key, meta, facts).push(step) + steps(
+                after,
+                key,
+                meta,
+                facts,
+            ),
+            None => steps(before + after, key, meta, facts),
+        },
+{
+    lemma_steps_concat(before.push(p), after, key, meta, facts);
+    lemma_steps_push(before, p, key, meta, facts);
+    lemma_steps_concat(before, after, key, meta, facts);
+}
+
+/// The place in a sorted stack where the layers above a rank begin.
+proof fn lemma_split_at_rank(s: Seq<Placed>, rank: int) -> (n: int)
+    requires
+        strictly_ordered(s),
+    ensures
+        0 <= n <= s.len(),
+        forall|i: int| 0 <= i < n ==> key_rank((#[trigger] s[i]).layer.key) <= rank,
+        forall|i: int| n <= i < s.len() ==> rank < key_rank((#[trigger] s[i]).layer.key),
+    decreases s.len(),
+{
+    if s.len() == 0 {
+        0
+    } else {
+        let last = s.len() - 1;
+        if key_rank(s[last].layer.key) <= rank {
+            s.len() as int
+        } else {
+            let t = s.drop_last();
+            let n = lemma_split_at_rank(t, rank);
+            assert forall|i: int| 0 <= i < n implies key_rank((#[trigger] s[i]).layer.key)
+                <= rank by {
+                assert(t[i] == s[i]);
+            }
+            assert forall|i: int| n <= i < s.len() implies rank < key_rank(
+                (#[trigger] s[i]).layer.key,
+            ) by {
+                if i < last {
+                    assert(t[i] == s[i]);
+                }
+            }
+            n
+        }
+    }
+}
+
+/// The end of a sorted stack is sorted.
+proof fn lemma_skip_stays_ordered(s: Seq<Placed>, n: int)
+    requires
+        strictly_ordered(s),
+        0 <= n <= s.len(),
+    ensures
+        strictly_ordered(s.skip(n)),
+{
+}
+
+/// When every layer of one list above a rank is in another list too, the end
+/// of the other's stack above that rank holds every layer of the end of the
+/// first's.
+proof fn lemma_the_ends_hold_the_same(
+    a: Seq<LayerModel>,
+    sa: Seq<Placed>,
+    ca: ChainModel,
+    na: int,
+    b: Seq<LayerModel>,
+    sb: Seq<Placed>,
+    cb: ChainModel,
+    nb: int,
+    rank: int,
+)
+    requires
+        is_stack_of(sa, a, ca),
+        is_stack_of(sb, b, cb),
+        0 <= na <= sa.len(),
+        0 <= nb <= sb.len(),
+        forall|i: int| na <= i < sa.len() ==> rank < key_rank((#[trigger] sa[i]).layer.key),
+        forall|i: int| 0 <= i < nb ==> key_rank((#[trigger] sb[i]).layer.key) <= rank,
+        forall|layer: LayerModel| #[trigger]
+            a.contains(layer) && rank < key_rank(layer.key) ==> b.contains(layer),
+    ensures
+        forall|r: int|
+            0 <= r < sa.skip(na).len() ==> holds(sb.skip(nb), (#[trigger] sa.skip(na)[r]).layer),
+{
+    let x = sa.skip(na);
+    let y = sb.skip(nb);
+    assert forall|r: int| 0 <= r < x.len() implies holds(y, (#[trigger] x[r]).layer) by {
+        let layer = x[r].layer;
+        let q = choose|q: int| 0 <= q < sb.len() && (#[trigger] sb[q]).layer == layer;
+        assert(y[q - nb] == sb[q]);
+    }
+}
+
+/// Where a layer is in its stack, when the list holds no other layer
+/// between it and a rank: the layers after it are the ones above the rank.
+proof fn lemma_place_of_a_layer(
+    input: Seq<LayerModel>,
+    stack: Seq<Placed>,
+    chain: ChainModel,
+    layer: LayerModel,
+    rank: int,
+) -> (p: int)
+    requires
+        is_stack_of(stack, input, chain),
+        input.contains(layer),
+        key_rank(layer.key) <= rank,
+        forall|other: LayerModel| #[trigger]
+            input.contains(other) ==> key_rank(other.key) <= key_rank(layer.key) || rank < key_rank(
+                other.key,
+            ),
+    ensures
+        0 <= p < stack.len(),
+        stack[p] == (Placed { layer, trusted: spec_trusted(layer.key, chain) }),
+        forall|i: int| 0 <= i <= p ==> key_rank((#[trigger] stack[i]).layer.key) <= rank,
+        forall|i: int| p < i < stack.len() ==> rank < key_rank((#[trigger] stack[i]).layer.key),
+{
+    choose|r: int| 0 <= r < stack.len() && (#[trigger] stack[r]).layer == layer
+}
+
+/// [`lemma_split_at_rank`] for the stack of a list of layers.
+proof fn lemma_split_of_a_stack(
+    input: Seq<LayerModel>,
+    stack: Seq<Placed>,
+    chain: ChainModel,
+    rank: int,
+) -> (n: int)
+    requires
+        is_stack_of(stack, input, chain),
+    ensures
+        0 <= n <= stack.len(),
+        forall|i: int| 0 <= i < n ==> key_rank((#[trigger] stack[i]).layer.key) <= rank,
+        forall|i: int| n <= i < stack.len() ==> rank < key_rank((#[trigger] stack[i]).layer.key),
+{
+    lemma_split_at_rank(stack, rank)
+}
+
+/// Two stacks whose lists hold the same layers above a rank, with the same
+/// trust, are the same above that rank.
+proof fn lemma_the_ends_are_the_same(
+    a: Seq<LayerModel>,
+    sa: Seq<Placed>,
+    ca: ChainModel,
+    na: int,
+    b: Seq<LayerModel>,
+    sb: Seq<Placed>,
+    cb: ChainModel,
+    nb: int,
+    rank: int,
+)
+    requires
+        is_stack_of(sa, a, ca),
+        is_stack_of(sb, b, cb),
+        0 <= na <= sa.len(),
+        0 <= nb <= sb.len(),
+        forall|i: int| 0 <= i < na ==> key_rank((#[trigger] sa[i]).layer.key) <= rank,
+        forall|i: int| na <= i < sa.len() ==> rank < key_rank((#[trigger] sa[i]).layer.key),
+        forall|i: int| 0 <= i < nb ==> key_rank((#[trigger] sb[i]).layer.key) <= rank,
+        forall|i: int| nb <= i < sb.len() ==> rank < key_rank((#[trigger] sb[i]).layer.key),
+        forall|layer: LayerModel|
+            #![trigger a.contains(layer)]
+            #![trigger b.contains(layer)]
+            rank < key_rank(layer.key) ==> (a.contains(layer) <==> b.contains(layer)),
+        forall|layer: LayerModel| #[trigger]
+            a.contains(layer) && rank < key_rank(layer.key) ==> spec_trusted(layer.key, ca)
+                == spec_trusted(layer.key, cb),
+    ensures
+        sa.skip(na) == sb.skip(nb),
+{
+    let x = sa.skip(na);
+    let y = sb.skip(nb);
+    lemma_the_ends_hold_the_same(a, sa, ca, na, b, sb, cb, nb, rank);
+    lemma_the_ends_hold_the_same(b, sb, cb, nb, a, sa, ca, na, rank);
+    lemma_same_layers_same_positions(x, y);
 }
 
 /// SR-23. A lost value never loosens. Of two stacks that are the same but
@@ -228,6 +516,29 @@ pub proof fn lemma_sr23_a_lost_value_never_loosens(
             spec_resolve(before + after, key, meta, facts).value,
         ),
 {
+    if applies(stand.layer.key, facts) {
+        lemma_sr23_whatever_came_before_never_loosens(
+            before,
+            stand,
+            before.push(lost),
+            after,
+            key,
+            meta,
+            facts,
+        );
+        lemma_sr23_whatever_came_before_never_loosens(
+            before,
+            stand,
+            before,
+            after,
+            key,
+            meta,
+            facts,
+        );
+    } else {
+        lemma_steps_around(before, stand, after, key, meta, facts);
+        lemma_steps_around(before, lost, after, key, meta, facts);
+    }
 }
 
 /// SR-23. Whatever came before is covered too. When the layer that stands in
@@ -254,6 +565,12 @@ pub proof fn lemma_sr23_whatever_came_before_never_loosens(
             spec_resolve(lost + after, key, meta, facts).value,
         ),
 {
+    let with = steps(before.push(stand), key, meta, facts);
+    let without = steps(lost, key, meta, facts);
+    lemma_a_stand_in_covers(before, stand, vfold(meta, without), key, meta, facts);
+    lemma_shared_steps_cover(meta, with, without, steps(after, key, meta, facts));
+    lemma_steps_concat(before.push(stand), after, key, meta, facts);
+    lemma_steps_concat(lost, after, key, meta, facts);
 }
 
 /// SR-23, in the shell's terms: two lists of layers that
@@ -301,6 +618,31 @@ pub proof fn lemma_sr23_a_stack_is_never_less_safe(
             spec_resolve(whole_stack, key, meta, facts).value,
         ),
 {
+    let p = lemma_place_of_a_layer(input, stack, chain, stand, rank);
+    let m = lemma_split_of_a_stack(whole, whole_stack, whole_chain, rank);
+    lemma_the_ends_are_the_same(
+        input,
+        stack,
+        chain,
+        p + 1,
+        whole,
+        whole_stack,
+        whole_chain,
+        m,
+        rank,
+    );
+    let after = stack.skip(p + 1);
+    assert(stack =~= stack.take(p).push(stack[p]) + after);
+    assert(whole_stack =~= whole_stack.take(m) + after);
+    lemma_sr23_whatever_came_before_never_loosens(
+        stack.take(p),
+        stack[p],
+        whole_stack.take(m),
+        after,
+        key,
+        meta,
+        facts,
+    );
 }
 
 /// SR-23. Nothing else changes. What a layer holds for one key never changes
@@ -331,6 +673,8 @@ pub proof fn lemma_sr23_other_settings_stay(
         !has_key(p.layer.entries, key) ==> spec_resolve(before.push(p) + after, key, meta, facts)
             == spec_resolve(before + after, key, meta, facts),
 {
+    lemma_steps_around(before, p, after, key, meta, facts);
+    lemma_steps_around(before, q, after, key, meta, facts);
 }
 
 /// SR-23, in values: `network.require_tor`, a `tighten-only` boolean whose
@@ -372,6 +716,8 @@ pub proof fn lemma_sr23_require_tor_in_values(key: Seq<char>, meta: MetaModel, f
             &&& result(seq![app(false), policy(true)]).locked
         }),
 {
+    reveal_with_fuel(steps, 5);
+    reveal_with_fuel(vfold, 5);
 }
 
 /// SR-23, in values: `privacy.media.autoload`, a `replace` enumeration
@@ -412,6 +758,7 @@ pub proof fn lemma_sr23_autoload_in_values(key: Seq<char>, meta: MetaModel, fact
             &&& result(seq![app, block, at(Scope::Room, 2)]) == ValueModel::Enum(2)
         }),
 {
+    reveal_with_fuel(steps, 5);
 }
 
 /// SR-23, in values: an allow-list, `replace` with the order `subset`, whose
@@ -479,6 +826,18 @@ pub proof fn lemma_sr24_a_lost_base_never_loosens(
             spec_resolve(lost + after_lost, key, meta, facts).value,
         ),
 {
+    lemma_steps_agree(after, key, facts, after_lost, key, facts, meta);
+    lemma_sr23_whatever_came_before_never_loosens(
+        before,
+        stand,
+        lost,
+        after_lost,
+        key,
+        meta,
+        facts,
+    );
+    lemma_steps_concat(before.push(stand), after, key, meta, facts);
+    lemma_steps_concat(before.push(stand), after_lost, key, meta, facts);
 }
 
 /// SR-24, SR-7. The place of the layer that stands in for a lost base. Once
@@ -498,6 +857,9 @@ pub proof fn lemma_sr24_the_place_of_the_base(a: LayerKey, b: LayerKey)
         ),
         key_rank(a) < key_rank(b) ==> key_rank(moved_up(a)) < key_rank(moved_up(b)),
 {
+    reveal(key_rank);
+    assert(0 <= cond_rank(a.condition) <= 1024);
+    assert(0 <= cond_rank(b.condition) <= 1024);
 }
 
 } // verus!

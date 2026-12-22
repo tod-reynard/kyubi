@@ -95,6 +95,7 @@ pub(super) fn held_by(
         | Origin::Profile(_)
         | Origin::Account(_)
         | Origin::Space(_)
-        | Origin::Room(_) => None,
+        | Origin::Room(_)
+        | Origin::LostBase => None,
     }
 }

@@ -2277,7 +2277,7 @@ proof fn lemma_rest_is_held_by_the_rest(x: Seq<Placed>, y: Seq<Placed>)
 
 /// Two sorted stacks that hold the same layers hold them at the same
 /// positions.
-proof fn lemma_same_layers_same_positions(x: Seq<Placed>, y: Seq<Placed>)
+pub(super) proof fn lemma_same_layers_same_positions(x: Seq<Placed>, y: Seq<Placed>)
     requires
         strictly_ordered(x),
         strictly_ordered(y),

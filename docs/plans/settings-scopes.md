@@ -324,9 +324,10 @@ the sealed value.
    profile as the scope edited by default, and the "Applies to all
    profiles" note. Left: "Use for all profiles", which waits for the
    editor's row menu.
-4. The core's rule for an unreadable file, through the specifier,
-   auditor and prover (D89); then `rooms.enc`, the write path through
-   the account actor, and the move of old tables.
+4. Done 2026-12-22: the core's rule for what cannot be read, through the
+   specifier, auditor and prover (D89), and the store that applies it
+   ([D147](../architecture.md#decision-records)). Next: `rooms.enc`, the
+   write path through the account actor, and the move of old tables.
 5. The editor's space and room targets, and the menu entries.
 6. Presets: the core's new layer source and its properties, the reader,
    the editor and the menu.

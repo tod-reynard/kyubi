@@ -318,7 +318,10 @@ expression: s
       "x-kyubi-tags": [
         "network",
         "privacy"
-      ]
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
     },
     "notifications.content": {
       "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
@@ -1151,7 +1154,10 @@ expression: s
           "x-kyubi-tags": [
             "network",
             "privacy"
-          ]
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
         },
         "direct": {
           "type": "object",
@@ -1168,7 +1174,10 @@ expression: s
               "x-kyubi-tags": [
                 "network",
                 "privacy"
-              ]
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
             }
           },
           "additionalProperties": false

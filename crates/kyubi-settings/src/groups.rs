@@ -966,7 +966,7 @@ pub struct ScreenCapture {
     /// screen shares and screenshots you take on purpose too. Best effort:
     /// Windows 10 version 2004 and later honour it; it has no effect on
     /// current macOS or on Linux.
-    #[setting(max_scope = "profile", tags = ["privacy"], keywords = ["recall", "screenshot", "screen share"])]
+    #[setting(max_scope = "profile", safe = true, tags = ["privacy"], keywords = ["recall", "screenshot", "screen share"])]
     pub exclude: bool,
 }
 
@@ -1172,7 +1172,7 @@ pub struct NetworkDirect {
     /// tunnels only IPv4: otherwise a direct account can leave over IPv6
     /// from your real address, outside the VPN. Tor and proxy accounts only
     /// ever connect to their own endpoint and are unaffected.
-    #[setting(max_scope = "account", tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
+    #[setting(max_scope = "account", safe = true, tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
     pub ipv4_only: bool,
 }
 

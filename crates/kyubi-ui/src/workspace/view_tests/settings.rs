@@ -5,7 +5,7 @@
 //! seen, the search narrows them, and each widget writes through the same
 //! actions from the keyboard and by a press.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size};
 use kyubi_core::layout::PanelId;
@@ -21,6 +21,21 @@ use crate::settings_editor::{Select, Set, SetTarget, TargetArg};
 use crate::snapshot::{ModelSnap, SettingRowSnap};
 use crate::workspace::Workspace;
 
+fn load(dir: &Path) -> Settings {
+    Settings::load(Options {
+        config: dir.to_owned(),
+        machine_policy: None,
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Jsonc,
+    })
+    .expect("the settings load")
+}
+
 /// The window's settings editor over an empty configuration, with the
 /// configuration's directory.
 fn editor(
@@ -32,18 +47,7 @@ fn editor(
     let dir = std::env::temp_dir().join(format!("kyubi-{name}-{}", std::process::id()));
     let _clean = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the config directory");
-    let settings = Settings::load(Options {
-        config: dir.clone(),
-        machine_policy: None,
-        env: kyubi_core::network::EnvFindings {
-            whonix_workstation_file: false,
-            whonix_marker_file: false,
-            tails_version_file: false,
-            tor_socks_vars: false,
-        },
-        new_file_format: FileFormat::Jsonc,
-    })
-    .expect("the settings load");
+    let settings = load(&dir);
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let (workspace, cx) = workspace_in(cx, Vec::new(), preset);
     cx.simulate_resize(size(px(1100.), px(700.)));
@@ -127,7 +131,7 @@ fn select(cx: &mut VisualTestContext, key: &str) {
 }
 
 /// What the file `name` holds.
-fn file(dir: &std::path::Path, name: &str) -> String {
+fn file(dir: &Path, name: &str) -> String {
     std::fs::read_to_string(dir.join(name)).unwrap_or_default()
 }
 
@@ -403,4 +407,21 @@ fn the_window_bars_button_opens_the_settings(cx: &mut TestAppContext) {
     let key = shown(&workspace, cx).selected();
     assert!(in_view(cx, key));
     let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// A window that opens on settings that could not all be read says so in its
+/// status line (D147), beside what the screen-capture setting had to say.
+#[gpui::test]
+fn a_window_says_that_settings_could_not_be_read(cx: &mut TestAppContext) {
+    for (text, lost) in [("{", true), ("{}", false)] {
+        let dir = std::env::temp_dir().join(format!("kyubi-ui-unread-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the config directory");
+        std::fs::write(dir.join("settings.jsonc"), text).expect("the settings file");
+        let settings = load(&dir);
+        cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+        let (ws, cx) = workspace_in(cx, Vec::new(), KeymapPreset::Kyubi);
+        let said = cx.update(|_, cx| ws.read(cx).notice.clone().unwrap_or_default());
+        assert_eq!(said.contains("kyubi config check"), lost, "{said}");
+    }
 }

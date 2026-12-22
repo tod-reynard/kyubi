@@ -17,8 +17,13 @@
 //! What the core cannot state, the store keeps: an account resolves with
 //! the profile it belongs to (D37), which the store holds as data, and a
 //! command-line value lasts for the run, since the store never writes it.
+//!
+//! Where a file, or a part of one, could not be read, the store puts what the
+//! core's [`unread_value`](core::unread_value) names in its place, so that a
+//! lost value is never less safe than it was (D147), and marks it for
+//! [`ContextStack::inspect`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use kyubi_core::egress::NetworkPolicy;
@@ -27,7 +32,9 @@ use kyubi_core::settings as core;
 use serde_json::Value;
 
 use crate::convert::{self, ConvertError};
-use crate::read::{Diagnostic, FileKind, ReadContext, ReadFile, Section, Severity, Table, read};
+use crate::read::{
+    Diagnostic, FileKind, ReadContext, ReadFile, Section, Severity, Table, Unread, read,
+};
 use crate::schema::{FileFormat, Refusal, SchemaFile, SlotPermit, scope_schema};
 use crate::tree::{LineCol, line_col};
 use crate::{Registry, RegistryError, Setting, SettingMeta, ValueError};
@@ -99,12 +106,26 @@ pub struct ScopeFile {
     pub format: Option<FileFormat>,
     /// Its text as last read.
     pub text: String,
-    /// What the pipeline read. Empty when the file is missing or does not
-    /// parse.
+    /// What the pipeline read. Empty when the file is missing. When it does
+    /// not parse, its last good read in this run, or else no value and
+    /// `unread.file`.
     pub read: ReadFile,
     /// The file's problems: the pipeline's, and those of the file as a
-    /// whole (`syntax`, `two-files`).
+    /// whole (`syntax`, `two-files`, `not-a-file`, `extends-chain`).
     pub diagnostics: Vec<Diagnostic>,
+    /// Whether this is a profile's file at which some profile's chain lost a
+    /// base (SR-24).
+    pub base_lost: bool,
+}
+
+/// What stands where a scope's file may be.
+#[derive(Debug, Default)]
+pub(crate) struct Located {
+    /// The files, with their formats: one, or those that compete.
+    pub(crate) files: Vec<(PathBuf, FileFormat)>,
+    /// Whether a name that would be the file's, or its directory's, is taken
+    /// by something that cannot be read as one, such as a link to nothing.
+    pub(crate) blocked: bool,
 }
 
 /// Why the store could not do what it was asked. Messages name the step,
@@ -285,13 +306,15 @@ pub enum Origin {
     MachinePolicy,
     /// The derived policy values (SR-15).
     Derived,
+    /// The base an `extends` chain names and does not reach (SR-24).
+    LostBase,
 }
 
 impl Origin {
     /// The origin's name for the settings editor, its snapshot and
     /// `kyubi config get --explain`: `application`, `profile:<name>`,
     /// `account`, `space`, `room`, `session`, `command-line`, `policy`,
-    /// `machine-policy` or `derived-policy`. A profile name is the user's
+    /// `machine-policy`, `derived-policy` or `base-profile`. A profile name is the user's
     /// own word; an `acct-id` or a room or space ID is never shown, since
     /// the context already names them.
     pub fn name(&self) -> String {
@@ -306,6 +329,7 @@ impl Origin {
             Self::UserPolicy => "policy".to_owned(),
             Self::MachinePolicy => "machine-policy".to_owned(),
             Self::Derived => "derived-policy".to_owned(),
+            Self::LostBase => "base-profile".to_owned(),
         }
     }
 }
@@ -338,6 +362,8 @@ struct Built {
     key: core::LayerKey,
     origin: Origin,
     values: BTreeMap<String, Value>,
+    /// The keys whose value stands in for one that could not be read.
+    unread: BTreeSet<String>,
 }
 
 /// A resolved setting.
@@ -387,6 +413,9 @@ pub struct LayerReport {
     pub role: Role,
     /// Its value for the key.
     pub value: Option<Value>,
+    /// The layer, or its value for the key, could not be read, and `value`
+    /// is the safest one, standing in for it (D147).
+    pub unread: bool,
 }
 
 /// Where a value came from: `inspect`'s answer (configuration.md,
@@ -447,6 +476,7 @@ impl Settings {
     pub(crate) fn record_write(&mut self, id: &FileId, hash: u64) -> Result<(), SettingsError> {
         let file = self.read_file(id)?;
         self.files.insert(id.clone(), file);
+        self.check_chains();
         self.own_writes.insert(id.clone(), hash);
         Ok(())
     }
@@ -517,19 +547,34 @@ fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
     move |source| SettingsError::Io { step, source }
 }
 
+/// Whether `path` is a symlink whose target does not exist.
+fn dangling(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+        && std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// The names of the subdirectories of `dir`, sorted; none if it is missing.
+/// A symlink to a directory counts, as dotfile managers make them, and so
+/// does one whose target is gone, since a settings file may have been there.
 fn subdirectories(dir: &Path) -> Result<Vec<String>, SettingsError> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        // With its target gone, nobody can say which files there were.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !dangling(dir) => {
+            return Ok(Vec::new());
+        }
         Err(e) => return Err(io("directory listing")(e)),
     };
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(io("directory listing"))?;
-        if entry.file_type().map_err(io("directory listing"))?.is_dir()
-            && let Some(name) = entry.file_name().to_str()
-        {
+        let path = entry.path();
+        let directory = match std::fs::metadata(&path) {
+            Ok(m) => m.is_dir(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => dangling(&path),
+            Err(e) => return Err(io("directory listing")(e)),
+        };
+        if directory && let Some(name) = entry.file_name().to_str() {
             names.push(name.to_owned());
         }
     }
@@ -539,8 +584,8 @@ fn subdirectories(dir: &Path) -> Result<Vec<String>, SettingsError> {
 
 impl Settings {
     /// Reads every scope file under `options.config` and the machine policy
-    /// directory. A file that does not parse leaves its scope empty, with a
-    /// `syntax` diagnostic.
+    /// directory. A file that does not parse gives no value, with a `syntax`
+    /// diagnostic, and counts as holding the safest values (D147).
     ///
     /// # Errors
     ///
@@ -613,7 +658,46 @@ impl Settings {
             files.insert(id, file);
         }
         self.files = files;
+        self.check_chains();
         Ok(())
+    }
+
+    /// Puts an `extends-chain` diagnostic on each profile's `extends` at
+    /// which the chain of some profile is cut (configuration.md, *extends
+    /// chains*), and marks the files whose base is lost that way.
+    fn check_chains(&mut self) {
+        for file in self.files.values_mut() {
+            file.base_lost = false;
+            file.diagnostics.retain(|d| d.code != "extends-chain");
+        }
+        let decls = self.profile_decls();
+        for active in &decls {
+            let Some(cut) = core::profile_chain_cut(&decls, &active.name) else {
+                continue;
+            };
+            let Some(root) = core::profile_chain(&decls, &active.name).into_iter().next() else {
+                continue;
+            };
+            let Some(file) = self.files.get_mut(&FileId::Profile(root)) else {
+                continue;
+            };
+            let (message, lost) = match cut {
+                core::ProfileCut::DefaultExtends => {
+                    ("the profile `default` may not have a base", false)
+                }
+                core::ProfileCut::Repeated => ("the profile's bases form a circle", false),
+                core::ProfileCut::Missing => ("the base profile does not exist", true),
+                core::ProfileCut::TooLong => ("a profile chain holds at most 8 profiles", true),
+            };
+            file.base_lost |= lost;
+            let range = file.read.extends_span.clone().unwrap_or(0..0);
+            let found = file_diagnostic(&file.text, range, "extends-chain", message);
+            if !file.diagnostics.contains(&found) {
+                file.diagnostics.push(found);
+                file.diagnostics
+                    .sort_by_key(|d| (d.range.start, d.range.end));
+            }
+        }
     }
 
     /// The directory a file of `id` lives in.
@@ -627,18 +711,21 @@ impl Settings {
         }
     }
 
-    /// The scope file's path and format, or the paths that compete for it.
-    pub(crate) fn located(&self, id: &FileId) -> Result<Vec<(PathBuf, FileFormat)>, SettingsError> {
+    /// The scope file's path and format, or what competes for its place.
+    pub(crate) fn located(&self, id: &FileId) -> Result<Located, SettingsError> {
+        let mut found = Located::default();
         let Some(dir) = self.directory(id) else {
-            return Ok(Vec::new());
+            return Ok(found);
         };
-        let mut found = Vec::new();
+        found.blocked = dangling(&dir);
         for (ext, format) in EXTENSIONS {
             let path = dir.join(format!("{}.{ext}", id.stem()));
             match std::fs::metadata(&path) {
-                Ok(m) if m.is_file() => found.push((path, format)),
-                Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Ok(m) if m.is_file() => found.files.push((path, format)),
+                Ok(_) => found.blocked = true,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    found.blocked |= dangling(&path);
+                }
                 Err(e) => return Err(io("file lookup")(e)),
             }
         }
@@ -646,7 +733,22 @@ impl Settings {
     }
 
     fn read_file(&self, id: &FileId) -> Result<ScopeFile, SettingsError> {
-        let previous = self.files.get(id);
+        // The last good read in this run, if there was one.
+        let previous = self
+            .files
+            .get(id)
+            .filter(|f| f.path.is_some() && !f.read.unread.file)
+            .map(|f| f.read.clone());
+        // A half-saved file does not reset the scope.
+        let not_parsed = || {
+            previous.unwrap_or_else(|| ReadFile {
+                unread: Unread {
+                    file: true,
+                    ..Unread::default()
+                },
+                ..ReadFile::default()
+            })
+        };
         let mut file = ScopeFile {
             id: id.clone(),
             path: None,
@@ -654,12 +756,24 @@ impl Settings {
             text: String::new(),
             read: ReadFile::default(),
             diagnostics: Vec::new(),
+            base_lost: false,
         };
         let found = self.located(id)?;
-        let (path, format) = match found.as_slice() {
+        if found.blocked {
+            file.diagnostics.push(file_diagnostic(
+                "",
+                0..0,
+                "not-a-file",
+                "a settings file's name, or its directory's, leads to no file",
+            ));
+            file.read = not_parsed();
+            return Ok(file);
+        }
+        let (path, format) = match found.files.as_slice() {
             [] => return Ok(file),
             [one] => one.clone(),
             [..] => {
+                file.read.unread.file = true;
                 file.diagnostics.push(file_diagnostic(
                     "",
                     0..0,
@@ -679,6 +793,7 @@ impl Settings {
                 "syntax",
                 "the file is not UTF-8 text",
             ));
+            file.read = not_parsed();
             return Ok(file);
         };
         file.text = text;
@@ -691,10 +806,7 @@ impl Settings {
                     "syntax",
                     &e.message,
                 ));
-                // A half-saved file does not reset the scope.
-                if let Some(previous) = previous {
-                    file.read = previous.read.clone();
-                }
+                file.read = not_parsed();
                 return Ok(file);
             }
         };
@@ -710,6 +822,8 @@ impl Settings {
         file.read = read(&root, &file.text, id.kind(), &cx);
         file.diagnostics.clone_from(&file.read.diagnostics);
         if let Some(e) = further {
+            // What the other documents hold is not read.
+            file.read.unread.file = true;
             file.diagnostics
                 .push(file_diagnostic(&file.text, e.range, "syntax", &e.message));
         }
@@ -754,6 +868,16 @@ impl Settings {
     /// Every scope file the store read.
     pub fn files(&self) -> impl Iterator<Item = &ScopeFile> {
         self.files.values()
+    }
+
+    /// The scope files that could not be read, or not whole, and the profile
+    /// files whose base is lost: those for which the safest values stand in
+    /// somewhere (D147).
+    pub fn unread_files(&self) -> impl Iterator<Item = &FileId> {
+        self.files
+            .values()
+            .filter(|f| f.base_lost || !f.read.unread.is_empty())
+            .map(|f| &f.id)
     }
 
     /// One scope file.
@@ -877,10 +1001,17 @@ impl Settings {
         };
         let pin = file.read.settings_parents.get(table);
         let mut plain_seen = false;
-        for (section, values) in &file.read.sections {
-            if section.table != *table {
-                continue;
-            }
+        let nothing = BTreeMap::new();
+        let mut sections = file.read.unread.sections_of(table);
+        sections.extend(
+            file.read
+                .sections
+                .keys()
+                .filter(|s| s.table == *table)
+                .cloned(),
+        );
+        for section in &sections {
+            let values = file.read.sections.get(section).unwrap_or(&nothing);
             let condition = match &section.condition {
                 None => None,
                 Some(names) => match convert::conditions(names) {
@@ -888,12 +1019,19 @@ impl Settings {
                     None => continue,
                 },
             };
-            let mut entries = Vec::new();
-            for (key, value) in values {
-                let meta = self.meta_of(key)?;
-                entries.push(((*key).to_owned(), convert::to_core(meta, value)?));
-            }
             let key = core::LayerKey { condition, ..place };
+            let mut layer = Values::default();
+            for (name, value) in values {
+                layer.read(self.meta_of(name)?, value)?;
+            }
+            if file.read.unread.whole(section) {
+                for meta in self.registry.settings() {
+                    layer.lose(meta, &key)?;
+                }
+            }
+            for name in file.read.unread.keys_of(section) {
+                layer.lose(self.meta_of(name)?, &key)?;
+            }
             plain_seen |= condition.is_none();
             out.push((
                 core::Layer {
@@ -904,15 +1042,13 @@ impl Settings {
                     } else {
                         None
                     },
-                    entries,
+                    entries: layer.entries.into_iter().collect(),
                 },
                 Built {
                     key,
                     origin: origin.clone(),
-                    values: values
-                        .iter()
-                        .map(|(k, v)| ((*k).to_owned(), v.clone()))
-                        .collect(),
+                    values: layer.values,
+                    unread: layer.unread,
                 },
             ));
         }
@@ -933,6 +1069,7 @@ impl Settings {
                     key,
                     origin: origin.clone(),
                     values: BTreeMap::new(),
+                    unread: BTreeSet::new(),
                 },
             ));
         }
@@ -968,6 +1105,32 @@ impl Settings {
                     .iter()
                     .map(|(k, v)| ((*k).to_owned(), v.clone()))
                     .collect(),
+                unread: BTreeSet::new(),
+            },
+        ));
+        Ok(())
+    }
+
+    /// The layer of a base profile that an `extends` chain lost, below the
+    /// chain's root (SR-24).
+    fn lost_base(&self, out: &mut Vec<(core::Layer, Built)>) -> Result<(), SettingsError> {
+        let key = layer_at(core::Scope::Profile, 0, core::Source::File);
+        let mut layer = Values::default();
+        for meta in self.registry.settings() {
+            layer.lose(meta, &key)?;
+        }
+        out.push((
+            core::Layer {
+                key,
+                table: None,
+                settings_parent: None,
+                entries: layer.entries.into_iter().collect(),
+            },
+            Built {
+                key,
+                origin: Origin::LostBase,
+                values: layer.values,
+                unread: layer.unread,
             },
         ));
         Ok(())
@@ -1019,9 +1182,9 @@ impl Settings {
         }
     }
 
-    /// The profile chain of `active`, root first (SR-16): the core computes
-    /// it from each profile file's `extends`.
-    pub fn profile_chain(&self, active: &str) -> Vec<String> {
+    /// Each profile's name and base, as its file gives them. One whose
+    /// `extends` could not be read has no base here ([`Self::base_lost`]).
+    fn profile_decls(&self) -> Vec<core::ProfileDecl> {
         let mut decls: Vec<core::ProfileDecl> = self
             .files
             .values()
@@ -1039,7 +1202,29 @@ impl Settings {
                 extends: None,
             });
         }
-        core::profile_chain(&decls, active)
+        decls
+    }
+
+    /// The profile chain of `active`, root first (SR-16): the core computes
+    /// it from each profile file's `extends`.
+    pub fn profile_chain(&self, active: &str) -> Vec<String> {
+        core::profile_chain(&self.profile_decls(), active)
+    }
+
+    /// Whether the profile chain of `active` lost a base: its root's
+    /// `extends` could not be read, or names a profile the chain does not
+    /// reach (SR-24).
+    fn base_lost(&self, active: &str) -> bool {
+        let unread: Vec<String> = self
+            .files
+            .values()
+            .filter(|f| f.read.unread.extends)
+            .filter_map(|f| match &f.id {
+                FileId::Profile(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        core::base_unread(&self.profile_decls(), active, &unread)
     }
 
     /// The layer stack of a context, ready to resolve any key.
@@ -1068,7 +1253,12 @@ impl Settings {
                 (info.profile.clone(), Some((*account, info, *place)))
             }
         };
-        for (depth, name) in self.profile_chain(&profile).into_iter().enumerate() {
+        // A lost base takes the chain's first place, and moves the rest up.
+        let first = usize::from(self.base_lost(&profile));
+        if first > 0 {
+            self.lost_base(&mut layers)?;
+        }
+        for (depth, name) in (first..).zip(self.profile_chain(&profile)) {
             let depth = u8::try_from(depth).map_err(|_error| ConvertError::Unrepresentable)?;
             let origin = Origin::Profile(name.clone());
             self.table_layers(
@@ -1186,6 +1376,7 @@ impl Settings {
                 key,
                 origin: Origin::Derived,
                 values,
+                unread: BTreeSet::new(),
             },
         ));
         self.build(&layers, &chain, facts)
@@ -1206,6 +1397,39 @@ impl Settings {
             facts,
             built: layers.iter().map(|(_, b)| b.clone()).collect(),
         })
+    }
+}
+
+/// The values of one layer while the store builds it: each key once, as the
+/// core takes it and as the store shows it.
+#[derive(Default)]
+struct Values {
+    entries: BTreeMap<String, core::Value>,
+    values: BTreeMap<String, Value>,
+    unread: BTreeSet<String>,
+}
+
+impl Values {
+    /// Adds a value that was read.
+    fn read(&mut self, meta: &SettingMeta, value: &Value) -> Result<(), ConvertError> {
+        self.entries
+            .insert(meta.key.to_owned(), convert::to_core(meta, value)?);
+        self.values.insert(meta.key.to_owned(), value.clone());
+        Ok(())
+    }
+
+    /// Puts what the core names in the place of a value the layer at `key`
+    /// lost, instead of any value read beside it (SR-23). A setting for
+    /// which it names none keeps what was read.
+    fn lose(&mut self, meta: &SettingMeta, key: &core::LayerKey) -> Result<(), ConvertError> {
+        let Some(value) = core::unread_value(&convert::meta(meta)?, key) else {
+            return Ok(());
+        };
+        self.values
+            .insert(meta.key.to_owned(), convert::from_core(meta, &value)?);
+        self.entries.insert(meta.key.to_owned(), value);
+        self.unread.insert(meta.key.to_owned());
+        Ok(())
     }
 }
 
@@ -1259,6 +1483,7 @@ impl std::fmt::Debug for Origin {
             Self::UserPolicy => f.write_str("UserPolicy"),
             Self::MachinePolicy => f.write_str("MachinePolicy"),
             Self::Derived => f.write_str("Derived"),
+            Self::LostBase => f.write_str("LostBase"),
         }
     }
 }
@@ -1391,6 +1616,7 @@ impl ContextStack<'_> {
                 trusted: report.trust == core::Trust::Trusted,
                 role: role(report.role),
                 value: built.and_then(|b| b.values.get(meta.key).cloned()),
+                unread: built.is_some_and(|b| b.unread.contains(meta.key)),
             });
         }
         Ok(Inspection {
