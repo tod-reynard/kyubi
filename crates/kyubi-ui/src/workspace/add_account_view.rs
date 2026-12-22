@@ -66,7 +66,7 @@ fn page_words(step: PageStep) -> &'static str {
     match step {
         PageStep::Open => {
             "Log in on your server's page. It sees the address, cookies and other traits of the \
-             browser you open it in, so copy the link if you want another one than your usual."
+             browser you open it in: copy the link to use another one."
         }
         PageStep::AskFirst => {
             "Log in on your server's page. Your browser does not use this account's proxy: if \
@@ -339,6 +339,9 @@ impl Workspace {
                     .as_ref()
                     .map(|f| field("Homeserver address", f)),
             )
+            .when(sending.is_none(), |d| {
+                d.child(self.homeserver_toggle(p, base, form.homeserver.is_some()))
+            })
             .child(self.add_field("Password", "AddAccountPassword", &form.password))
             .child(self.connection_row(p, base, offer, policy))
             .children(form.endpoint(policy).map(|f| {
@@ -356,8 +359,38 @@ impl Workspace {
             .children(left)
             .child(match sending {
                 Some(sending) => self.running_buttons(p, base, policy, sending, cx),
-                None => self.login_buttons(p, base, form, asks),
+                None => self.login_buttons(p, base, asks),
             })
+    }
+
+    /// The quiet button that shows or hides the homeserver's address.
+    fn homeserver_toggle(&self, p: u64, base: &str, shown: bool) -> gpui::Div {
+        let t = &self.tokens;
+        let label = if shown {
+            "Find the server by the username"
+        } else {
+            "The server has another address"
+        };
+        let tip = self.key_tip_for(Words::OnButton(label.into()), Some(p), |_| {
+            vec![Box::new(actions::ToggleHomeserver) as Box<dyn Action>]
+        });
+        div().flex().flex_row().child(
+            div()
+                .id(SharedString::from(format!("add-toggle-homeserver-{p}")))
+                .role(Role::Button)
+                .aria_label(label)
+                .pressable(
+                    format!("{base}.toggle_homeserver"),
+                    click_all(p, vec![Box::new(actions::ToggleHomeserver)]),
+                )
+                .tooltip(tip)
+                .cursor_pointer()
+                .text_size(scaled(12.))
+                .text_color(t.text_muted)
+                .underline()
+                .hover(|d| d.text_color(t.text))
+                .child(label),
+        )
     }
 
     /// The connections the account may have, as buttons.
@@ -440,7 +473,7 @@ impl Workspace {
 
     /// The form's buttons while no login is out. `asks` says that the
     /// question about OAuth waits for an answer.
-    fn login_buttons(&self, p: u64, base: &str, form: &AddForm, asks: bool) -> gpui::Div {
+    fn login_buttons(&self, p: u64, base: &str, asks: bool) -> gpui::Div {
         let button = |name: &str, label, strong, action| {
             self.text_button(p, format!("{base}.{name}"), label, strong, action)
         };
@@ -459,20 +492,9 @@ impl Workspace {
                 Box::new(actions::SubmitBrowser),
             )
         };
-        let address = if form.homeserver.is_some() {
-            "Hide homeserver address"
-        } else {
-            "Set homeserver address"
-        };
         Self::button_row()
             .child(button("submit", "Log in", true, Box::new(actions::Submit)))
             .child(browser)
-            .child(button(
-                "toggle_homeserver",
-                address,
-                false,
-                Box::new(actions::ToggleHomeserver),
-            ))
             .child(button("cancel", "Cancel", false, Box::new(actions::Cancel)))
     }
 
@@ -557,7 +579,7 @@ impl Workspace {
                         .border_color(t.divider)
                         .bg(t.background)
                         .text_size(scaled(12.))
-                        .line_clamp(3)
+                        .truncate()
                         .child(crate::emoji::text(&page.address)),
                 )
                 .child(

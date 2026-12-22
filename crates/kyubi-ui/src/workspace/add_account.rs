@@ -580,6 +580,8 @@ fn server_of(user: &str) -> Option<String> {
 fn failed_status(failed: &AddFailed) -> StatusLine {
     match failed.failure() {
         AddFailure::Stopped => "Login stopped".into(),
+        AddFailure::NeedsOAuth => "The form asks about OAuth before it goes on".into(),
+        AddFailure::TorDown => "Login failed: Tor did not connect".into(),
         AddFailure::OtherUser => {
             "Login refused: the homeserver logged in another user than the one entered".into()
         }
@@ -1156,6 +1158,7 @@ impl Workspace {
             control,
         } = manager.add(login);
         self.pending_logins += 1;
+        self.status = None;
         cx.notify();
         if let Some(form) = form {
             cx.spawn_in(window, async move |this, cx| {
