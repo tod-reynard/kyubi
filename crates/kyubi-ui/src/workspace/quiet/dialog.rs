@@ -33,8 +33,8 @@ pub(super) enum Run {
     UnmuteAccount,
     /// Turn "do not disturb" off.
     EndDoNotDisturb,
-    /// Open the settings of the subject's account.
-    OpenSettings,
+    /// Open the settings at the one with this key.
+    OpenSetting(&'static str),
     /// Only close the dialog.
     Close,
 }
@@ -107,7 +107,7 @@ impl Dialog {
     }
 
     /// Where the focus was before the dialog.
-    pub(super) fn back(&self) -> Option<FocusHandle> {
+    pub(crate) fn back(&self) -> Option<FocusHandle> {
         self.back.clone()
     }
 

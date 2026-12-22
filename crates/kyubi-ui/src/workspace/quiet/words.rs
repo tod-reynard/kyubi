@@ -58,7 +58,7 @@ pub(super) const fn fix(fix: &Run) -> (&'static str, &'static str) {
         Run::Unmute => ("unmute", "Take the mute off"),
         Run::UnmuteAccount => ("unmute_account", "Take the account's mute off"),
         Run::EndDoNotDisturb => ("end_dnd", "Turn do not disturb off"),
-        Run::OpenSettings => ("settings", "Open settings"),
+        Run::OpenSetting(_) => ("settings", "Open the setting"),
         Run::Mute(_) | Run::Close => ("close", "Close"),
     }
 }
@@ -89,7 +89,7 @@ pub(super) fn message(why: Why, until: &dyn Fn(Mute) -> String) -> Answer {
             "Yes, through another notification: the one shown for it covers this account too.",
         ),
         Why::Silent(reason) => {
-            let (text, fix) = silence(reason, "was", until);
+            let (text, fix) = silence(reason, Tense::Then, until);
             (vec![format!("No. {text}")], fix)
         }
     }
@@ -108,7 +108,7 @@ pub(super) fn room(outlook: Outlook, until: &dyn Fn(Mute) -> String) -> Answer {
              other messages out.",
         ),
         Outlook::Silent(reason) => {
-            let (text, fix) = silence(reason, "is", until);
+            let (text, fix) = silence(reason, Tense::Now, until);
             (vec![format!("No. {text}")], fix)
         }
         Outlook::Off(RoomPush::AllOff) => {
@@ -126,55 +126,71 @@ pub(super) fn room(outlook: Outlook, until: &dyn Fn(Mute) -> String) -> Answer {
     }
 }
 
-/// Why kyubi itself is silent, with the verb `is` in its tense, and what
-/// changes that.
-fn silence(reason: Reason, is: &str, until: &dyn Fn(Mute) -> String) -> (String, Option<Run>) {
-    let set = Some(Run::OpenSettings);
-    match reason {
-        Reason::Quiet(Quiet::RoomMuted(mute)) => (
-            format!("The room {is} muted {}.", until(mute)),
-            Some(Run::Unmute),
-        ),
-        Reason::Quiet(Quiet::AccountMuted(mute)) => (
-            format!("The account {is} muted {}.", until(mute)),
-            Some(Run::UnmuteAccount),
-        ),
+/// Whether an answer is about a message that came or about one to come.
+#[derive(Clone, Copy)]
+enum Tense {
+    Then,
+    Now,
+}
+
+/// Why kyubi itself is silent, and what changes that.
+fn silence(reason: Reason, tense: Tense, until: &dyn Fn(Mute) -> String) -> (String, Option<Run>) {
+    let pick = |then: &'static str, now: &'static str| match tense {
+        Tense::Then => then,
+        Tense::Now => now,
+    };
+    let is = pick("was", "is");
+    let (text, fix) = match reason {
+        Reason::Quiet(Quiet::RoomMuted(mute)) => {
+            let text = format!("The room {is} muted {}.", until(mute));
+            return (text, Some(Run::Unmute));
+        }
+        Reason::Quiet(Quiet::AccountMuted(mute)) => {
+            let text = format!("The account {is} muted {}.", until(mute));
+            return (text, Some(Run::UnmuteAccount));
+        }
         Reason::Quiet(Quiet::QuietHours) => (
-            format!("It {is} in your quiet hours (notifications.quiet_hours)."),
-            set,
+            pick(
+                "It came during your quiet hours.",
+                "Your quiet hours hold now.",
+            ),
+            Run::OpenSetting("notifications.quiet_hours"),
         ),
         Reason::Rule(Silence::DoNotDisturb) => (
-            format!("Do not disturb {is} on."),
-            Some(Run::EndDoNotDisturb),
+            pick("Do not disturb was on.", "Do not disturb is on."),
+            Run::EndDoNotDisturb,
         ),
         Reason::Rule(Silence::Disabled) => (
-            format!("Desktop notifications {is} turned off here (notifications.enabled).")
-                .replace("notifications was", "notifications were")
-                .replace("notifications is", "notifications are"),
-            set,
+            pick(
+                "Desktop notifications were turned off here.",
+                "Desktop notifications are turned off here.",
+            ),
+            Run::OpenSetting("notifications.enabled"),
         ),
         Reason::Rule(Silence::Muted) => (
-            format!("The account {is} muted in its settings (notifications.muted)."),
-            set,
+            pick(
+                "The account was muted in its settings.",
+                "The account is muted in its settings.",
+            ),
+            Run::OpenSetting("notifications.muted"),
         ),
         Reason::Rule(Silence::Thread) => (
-            "It is a reply in a thread, and the room's setting for threads leaves it out \
-             (threads.notify)."
-                .to_owned(),
-            set,
+            "It is a reply in a thread, and the room's setting for threads leaves it out.",
+            Run::OpenSetting("threads.notify"),
         ),
         Reason::Rule(Silence::OwnAccount) => (
-            "Another of your accounts here sent it (notifications.from_own_accounts).".to_owned(),
-            set,
+            "Another of your accounts here sent it.",
+            Run::OpenSetting("notifications.from_own_accounts"),
         ),
-        Reason::Rule(Silence::PushRules) => (
-            "The account's notification rules leave it out.".to_owned(),
-            None,
-        ),
-        Reason::Rule(Silence::AlreadyNamed) => {
-            ("Its notification was shown already.".to_owned(), None)
+        Reason::Rule(Silence::PushRules) => {
+            let text = "The account's notification rules leave it out.";
+            return (text.to_owned(), None);
         }
-    }
+        Reason::Rule(Silence::AlreadyNamed) => {
+            return ("Its notification was shown already.".to_owned(), None);
+        }
+    };
+    (text.to_owned(), Some(fix))
 }
 
 /// What a push rule that says nothing means.
@@ -210,9 +226,11 @@ const fn rule_text(rule: PushRule) -> &'static str {
 mod tests {
     use jiff::civil::date;
     use jiff::tz::TimeZone;
-    use kyubi_core::quiet::Mute;
+    use kyubi_core::notify::Silence;
+    use kyubi_core::quiet::{Mute, Quiet, Reason};
 
-    use super::until;
+    use super::super::dialog::Run;
+    use super::{Tense, silence, until};
 
     /// The end is named by its minute, and by its day too where that is not
     /// today's.
@@ -228,5 +246,30 @@ mod tests {
         assert_eq!(at(Mute::Until(ms(6, 8))), "until 2026-01-06 08:00");
         assert_eq!(at(Mute::Always), "until you take it off");
         assert_eq!(at(Mute::Until(u64::MAX)), "until a time far away");
+    }
+
+    /// Each setting an answer leads to is one there is. The threads module
+    /// registers its own, which this crate's tests do not hold.
+    #[test]
+    fn an_answers_setting_exists() {
+        let registry = kyubi_settings::Registry::collect().expect("the registry");
+        let mut keys = Vec::new();
+        for reason in [
+            Reason::Quiet(Quiet::QuietHours),
+            Reason::Rule(Silence::Disabled),
+            Reason::Rule(Silence::Muted),
+            Reason::Rule(Silence::Thread),
+            Reason::Rule(Silence::OwnAccount),
+        ] {
+            let (_, fix) = silence(reason, Tense::Now, &|_| String::new());
+            let Some(Run::OpenSetting(key)) = fix else {
+                panic!("no setting for {reason:?}");
+            };
+            let module = key.starts_with("threads.");
+            assert!(module || registry.get(key).is_some(), "{key}");
+            keys.push(key);
+        }
+        keys.dedup();
+        assert_eq!(keys.len(), 5, "each its own");
     }
 }

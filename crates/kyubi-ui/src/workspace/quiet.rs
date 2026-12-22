@@ -45,6 +45,7 @@ use tokio::sync::oneshot::{self, error::RecvError};
 
 use self::dialog::{Choice, Dialog, Run};
 use super::{PanelKind, Workspace, labels, notifier};
+use crate::settings_editor::Select;
 use crate::snapshot::QuietSnap;
 use crate::views::ViewKind;
 
@@ -579,8 +580,8 @@ impl Workspace {
         self.open_dialog(subject, format!("Mute {name}"), text, choices, window, cx);
     }
 
-    /// Opens the dialog with `text` and `choices`, in place of one that is
-    /// open.
+    /// Opens the dialog with `text` and `choices`, in place of another
+    /// overlay that is open.
     fn open_dialog(
         &mut self,
         subject: Subject,
@@ -590,10 +591,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if let Some(back) = self.quiet.dialog.take().and_then(|d| d.read(cx).back()) {
-            window.focus(&back, cx);
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
         }
-        self.menu = None;
+        self.leave_overlay(window, cx);
         let workspace = cx.entity().downgrade();
         let tokens = self.tokens.clone();
         let dialog = cx.new(|cx| {
@@ -634,7 +635,11 @@ impl Workspace {
                     self.toggle_do_not_disturb(None, cx);
                 }
             }
-            Run::OpenSettings => self.open_settings(window, cx),
+            Run::OpenSetting(key) => {
+                self.open_settings(window, cx);
+                let key = key.to_owned();
+                window.dispatch_action(Box::new(Select { key }), cx);
+            }
             Run::Close => {}
         }
     }
@@ -711,7 +716,7 @@ impl Workspace {
         });
         let lasts = |mute| until(mute, cx);
         let (text, fix) = words::message(why, &lasts);
-        let title = "Does this message notify?".to_owned();
+        let title = "Did this message notify?".to_owned();
         self.open_answer(subject, title, text, fix, window, cx);
     }
 
@@ -787,7 +792,7 @@ impl Workspace {
             Run::Unmute => mute_holds(self.mute_of(subject), now),
             Run::UnmuteAccount => mute_holds(self.mute_of(account), now),
             Run::EndDoNotDisturb => notifier::do_not_disturb(cx),
-            Run::Mute(_) | Run::OpenSettings | Run::Close => true,
+            Run::Mute(_) | Run::OpenSetting(_) | Run::Close => true,
         };
         let mut choices = Vec::new();
         if let Some(fix) = fix.filter(stands) {

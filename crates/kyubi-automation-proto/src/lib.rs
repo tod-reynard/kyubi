@@ -1161,8 +1161,8 @@ pub struct SettingRowSnapshot {
     /// The name of the section it is listed under (protocol 34).
     #[serde(default)]
     pub section: String,
-    /// Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`
-    /// (protocol 34).
+    /// Its widget: `toggle`, `choice`, `number`, `text`, `words`,
+    /// `json` (protocol 34) or `set` (protocol 39).
     #[serde(default)]
     pub widget: String,
     /// Its value in the editor's context, as JSON, or a length marker.

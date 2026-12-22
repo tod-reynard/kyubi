@@ -438,7 +438,7 @@ fn a_room_says_whether_it_notifies(cx: &mut TestAppContext) {
         (
             RoomPush::Every,
             Some((settings(), always)),
-            "No. It is in your quiet",
+            "No. Your quiet hours hold now.",
         ),
     ] {
         told.lock().expect("the lock").room = Some(RoomNotifies { push, settings });
@@ -448,6 +448,15 @@ fn a_room_says_whether_it_notifies(cx: &mut TestAppContext) {
         press(cx, "escape");
         assert_eq!(dialog(&workspace, cx), None);
     }
+    // The button leads to the setting that decided.
+    press(cx, "space q r");
+    press(cx, "enter");
+    let focused = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.panel_kind(ws.layout.focused_panel())
+    });
+    assert_eq!(focused, PanelKind::Settings(Some(0)));
+    run(cx, crate::actions::OpenNavigator);
     tell(&workspace, room_muted(Mute::Always), cx);
     press(cx, "space q r");
     let open = dialog(&workspace, cx).expect("an answer");
@@ -469,6 +478,19 @@ fn the_dialog_gives_way(cx: &mut TestAppContext) {
         dialog(&workspace, cx).is_some(),
         "the navigator has the keys"
     );
+    // A menu and the dialog take each other's place, and the last to close
+    // gives the keys back to the navigator, not to the one before it (B280).
+    press(cx, "shift-f10");
+    assert_eq!(dialog(&workspace, cx), None);
+    run(cx, actions::Mute::default());
+    press(cx, "escape");
+    press(cx, "space q m");
+    assert!(dialog(&workspace, cx).is_some(), "after a menu");
+    run(cx, crate::actions::palette::Open);
+    run(cx, actions::Mute::default());
+    press(cx, "escape");
+    press(cx, "space q m");
+    assert!(dialog(&workspace, cx).is_some(), "after the palette");
     cx.simulate_click(
         gpui::point(gpui::px(3.), gpui::px(3.)),
         Modifiers::default(),

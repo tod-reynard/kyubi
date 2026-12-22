@@ -2681,7 +2681,7 @@ expression: schema
             "default": ""
           },
           "widget": {
-            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`\n(protocol 34).",
+            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words`,\n`json` (protocol 34) or `set` (protocol 39).",
             "type": "string",
             "default": ""
           },

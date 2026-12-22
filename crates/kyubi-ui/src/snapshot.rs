@@ -713,7 +713,8 @@ pub struct SettingRowSnap {
     pub title: &'static str,
     /// The name of the section it is listed under.
     pub section: &'static str,
-    /// Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`.
+    /// Its widget: `toggle`, `choice`, `number`, `text`, `words`,
+    /// `json` or `set`.
     pub widget: &'static str,
     /// Its effective value in the editor's context, as JSON.
     pub value: String,

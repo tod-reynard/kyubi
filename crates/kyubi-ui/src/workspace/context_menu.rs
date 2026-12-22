@@ -288,11 +288,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        // Opened over another menu, it takes that one's place: the focus is
-        // to come back to where it was before either.
-        if let Some(back) = self.menu.take().and_then(|m| m.read(cx).back.clone()) {
-            window.focus(&back, cx);
-        }
+        self.leave_overlay(window, cx);
         let subject = open.on.clone().unwrap_or_else(|| self.selected_subject());
         // A panel's tab, an account, a space's tab and a dock are shown by a
         // click, which the menu is not.
@@ -344,6 +340,17 @@ impl Workspace {
         window.focus(&focus, cx);
         self.menu = Some(menu);
         cx.notify();
+    }
+
+    /// Closes an open menu or quiet dialog for the one that takes its place:
+    /// the focus is to come back to where it was before either.
+    pub(super) fn leave_overlay(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let menu = self.menu.take().and_then(|m| m.read(cx).back.clone());
+        let dialog = self.quiet.dialog.take();
+        let dialog = dialog.and_then(|d| d.read(cx).back());
+        if let Some(back) = menu.or(dialog) {
+            window.focus(&back, cx);
+        }
     }
 
     /// What the focused panel has selected, or the panel.
