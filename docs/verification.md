@@ -184,7 +184,7 @@ attempt, successful or not, is recorded in
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
-| 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
+| 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -23804,9 +23804,12 @@ starts.
 [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar)). Five decisions
 over plain data, which under [D15](architecture.md#decision-records) are
 the core's, in `kyubi-core::status_bar`. Specified on 2026-12-22 by the
-verus-specifier (ledger entry "The status bar"); not audited and not
-proved yet. The timings, the count of accounts and what is said when are
-proposed values of D420.
+verus-specifier (ledger entry "The status bar"), audited the same day
+([D89](architecture.md#decision-records)) with no WRONG and no clause
+changed, and proved the same day by the verus-prover (the entry of that
+name with the outcome "verified"). The mutation pass
+([D84](architecture.md#decision-records)) has not run. The timings, the
+count of accounts and what is said when are proposed values of D420.
 
 *Sketch (as frozen):*
 
@@ -23920,9 +23923,11 @@ routes never said, no account drawn.
   account in trouble does not: whether one is, is not an input.
 
 **Not proved.** That the shell counts the time as said above, takes the
-message away when it is up, and draws what is answered; the words for a
-state, which name it in full; that `routes` and `states` speak of the
-same accounts.
+message away when it is up, and draws what is answered; that a failure
+is passed as one, since a failure put as plain text has a time limit;
+that what the bar announces is heard while the bar is hidden; the words
+for a state, which name it in full; that `routes` and `states` speak of
+the same accounts.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
