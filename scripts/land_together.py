@@ -6,8 +6,8 @@ scripts/land.py calls this and holds what the two ways to land share. After
 that day it lands features one at a time again, and this file can go.
 
 One CI run at a time checks landings, and here it checks every feature that
-waits. A landing starts by pushing a request, `land/<branch>`: a commit of
-HEAD's tree whose message is the landing's. Whoever finds `ci/landing` free
+waits. A landing starts by pushing a request, `land/<branch>`: a commit on HEAD
+whose message is the landing's. Whoever finds `ci/landing` free
 puts the requests there, one commit each, in the order they came, its own
 first, up to BATCH of them; one that conflicts with those before it waits for
 the next run. Each waiting script sees its request in the run and watches it
@@ -88,9 +88,10 @@ def made_as(source: str, tree: str, parent: str) -> str:
 
 @dataclass(frozen=True)
 class Request:
-    """A feature that waits to land: a commit of its branch's tree with the
-    message it is to land with, whose parents are the branch's head and, for a
-    spec that lands first, a commit of the spec's tree with its message."""
+    """A feature that waits to land: a commit with the message it is to land
+    with, whose parents are the branch's head and, for a spec that lands first,
+    a commit of the spec's tree with its message. The request holds no files,
+    so no workflow of the branch runs for the push."""
 
     ref: str
     sha: str
@@ -100,9 +101,18 @@ class Request:
         return one(self.sha)
 
     @cached_property
+    def parents(self) -> list[str]:
+        return land.out("rev-list", "--parents", "-1", self.sha).split()[1:]
+
+    @property
+    def head(self) -> str:
+        """The commit whose changes are to land."""
+        return self.parents[0]
+
+    @property
     def specs(self) -> list[str]:
         """The commit of a spec that lands first, or none."""
-        return land.out("rev-list", "--parents", "-1", self.sha).split()[2:]
+        return self.parents[1:]
 
 
 def request(args: argparse.Namespace, branch: str, head: str) -> Request:
@@ -129,7 +139,8 @@ def request(args: argparse.Namespace, branch: str, head: str) -> Request:
     if args.first:
         first, text = wanted[1]
         parents.append(commit_tree(f"{first}^{{tree}}", [first], text))
-    sha = commit_tree(f"{head}^{{tree}}", parents, message)
+    nothing = land.git("mktree", input="").stdout.strip()
+    sha = commit_tree(nothing, parents, message)
     done = land.git("push", f"--force-with-lease={ref}:{there or ''}", "origin", f"{sha}:{ref}", check=False)
     if done.returncode != 0:
         raise land.Stop(2, "origin refused the push. In a clone of a repository you cannot push to, fork it "
@@ -190,7 +201,7 @@ def requests() -> list[Request]:
 
 def put_on(tip: str, asked: Request) -> str:
     """The commit, or two with a spec, that land a request on `tip`."""
-    tree = land.merged_tree(tip, asked.sha)
+    tree = land.merged_tree(tip, asked.head)
     parent = tip
     for spec in asked.specs:
         parent = made_as(spec, land.merged_tree(tip, spec), tip)

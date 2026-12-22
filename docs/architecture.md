@@ -5590,11 +5590,12 @@ accepted that on 2026-12-22 for the days until 25 December alone.
   as it began. `scripts/land_together.py` holds what only shared runs
   need, and goes after that day ([TODO.md](../TODO.md)).
 - **A landing is a request.** `just land` pushes `land/<branch>`, a
-  commit of the branch's tree with the landing's message. Whoever finds
-  `ci/landing` free puts the waiting requests there as one commit each,
-  up to six, and CI checks the last. Nobody coordinates: every script
-  watches the run its feature is in, and the first to see it pass pushes
-  master, so a feature lands although the machine that asked is gone.
+  commit on the branch's head with the landing's message and no files,
+  so that no workflow runs for it. Whoever finds `ci/landing` free puts
+  the waiting requests there as one commit each, up to six, and CI
+  checks the last. Nobody coordinates: every script watches the run its
+  feature is in, and the first to see it pass pushes master, so a
+  feature lands although the machine that asked is gone.
 - **What is checked stays the same.** Every job runs, on the exact
   commit master moves to. What changes is what is known of the commits
   below it: they passed the full run together with what landed on top of

@@ -3843,7 +3843,8 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    ledgers are merged ([D221](architecture.md#decision-records)). Any
    other conflict, or a dirty or diverged local `master`, ends it here.
    The landing is announced as a request, the branch `land/<branch>`: a
-   commit of HEAD's tree with the landing's message.
+   commit on HEAD with the landing's message and no files, so that no
+   workflow runs for it.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
    request that waits and merges, the oldest first, six features at most
