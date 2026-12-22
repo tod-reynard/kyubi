@@ -6,7 +6,7 @@
 //! the badge total.
 //!
 //! Component 10 of [verification.md](../../../docs/verification.md),
-//! properties NT-1 to NT-24. The shell gathers plain facts of the event, the
+//! properties NT-1 to NT-25. The shell gathers plain facts of the event, the
 //! settings resolved for its (account, room) and the records of the
 //! notifications already shown, asks [`decide_notification`], and posts
 //! what it returns (D15):
@@ -34,12 +34,12 @@
 //! D64).
 //!
 //! Accounts are the layout's interned accounts and rooms are interned keys.
-//! An event and a sender are identities the shell interns for the whole
-//! profile, so that two accounts name one event, or one user, by one
-//! number. The sender's name and the message text pass through as text and
+//! An event is named by its room and its ID ([`SharedEvent`]), and they and
+//! its sender are identities the shell interns for the whole profile, so that
+//! two accounts name one event, or one user, by the same numbers. The sender's name and the message text pass through as text and
 //! are never compared or stored here.
 //!
-//! The submodule `report` holds NT-10 to NT-16 and NT-20: which flagged
+//! The submodule `report` holds NT-10 to NT-16, NT-20 and NT-25: which flagged
 //! events are reported at all ([`NotifySession`]), what an unknown
 //! encryption state ([`counts_as_encrypted`]), the settings as they were
 //! read ([`settings_as_read`], [`muted_as_read`], [`muted_for_badge`]) and
@@ -54,9 +54,10 @@ use vstd::prelude::*;
 mod report;
 
 pub use report::{
-    AsRead, FlaggedAs, ListState, NotifyReads, NotifySession, Passed, Posted, Read, RoomEncryption,
-    START_ALLOWANCE_MS, SessionStep, counts_as_encrypted, muted_as_read, muted_for_badge,
-    posted_text, settings_as_read, thread_rules_apply,
+    AccountNames, AsRead, FlaggedAs, ListState, NamesModel, NotifyReads, NotifySession, Passed,
+    Posted, Read, RoomEncryption, START_ALLOWANCE_MS, SessionStep, TitleReader,
+    counts_as_encrypted, muted_as_read, muted_for_badge, posted_text, settings_as_read,
+    thread_rules_apply,
 };
 
 verus! {
@@ -148,14 +149,19 @@ pub closed spec fn spec_silence(ev: EventModel, s: NotifySettings, own: Seq<u64>
     }
 }
 
-/// NT-4. Whether a notification already shown names the event.
-pub closed spec fn spec_event_named(already: Seq<Shown>, event: u64) -> bool {
+/// NT-4. Whether a notification already shown names the event: one of the
+/// same room and the same ID.
+pub closed spec fn spec_event_named(already: Seq<Shown>, event: SharedEvent) -> bool {
     exists|i: int| 0 <= i < already.len() && (#[trigger] already[i]).event == event
 }
 
 /// NT-4. Whether a notification already shown names the event for the
 /// account.
-pub closed spec fn spec_account_named(already: Seq<Shown>, event: u64, account: AcctRef) -> bool {
+pub closed spec fn spec_account_named(
+    already: Seq<Shown>,
+    event: SharedEvent,
+    account: AcctRef,
+) -> bool {
     exists|i: int|
         0 <= i < already.len() && (#[trigger] already[i]).event == event && already[i].account
             == account
@@ -170,7 +176,7 @@ pub closed spec fn spec_named_of(record: Shown) -> Named {
 
 /// NT-4. The accounts the first `n` records name for the event, in the
 /// records' order.
-pub closed spec fn spec_named(already: Seq<Shown>, event: u64, n: nat) -> Seq<Named>
+pub closed spec fn spec_named(already: Seq<Shown>, event: SharedEvent, n: nat) -> Seq<Named>
     decreases n,
 {
     if n == 0 || n > already.len() {
@@ -187,7 +193,7 @@ pub closed spec fn spec_named(already: Seq<Shown>, event: u64, n: nat) -> Seq<Na
 
 /// Whether a name is that of one of the first `n` records that name the
 /// event: it carries that record's account, room and label (NT-4).
-spec fn spec_from_a_record(already: Seq<Shown>, event: u64, n: nat, name: Named) -> bool {
+spec fn spec_from_a_record(already: Seq<Shown>, event: SharedEvent, n: nat, name: Named) -> bool {
     exists|i: int|
         0 <= i < n && (#[trigger] already[i]).event == event && name == spec_named_of(already[i])
 }
@@ -196,7 +202,7 @@ spec fn spec_from_a_record(already: Seq<Shown>, event: u64, n: nat, name: Named)
 /// level of each of the first `n` records that names the event.
 pub closed spec fn spec_merged_level(
     already: Seq<Shown>,
-    event: u64,
+    event: SharedEvent,
     n: nat,
     level: ContentLevel,
 ) -> ContentLevel
@@ -217,7 +223,12 @@ pub closed spec fn spec_merged_level(
 /// NT-4, NT-7. Whether every account allows an image: `images`, and
 /// `notifications.images` of each of the first `n` records that names the
 /// event.
-pub closed spec fn spec_merged_images(already: Seq<Shown>, event: u64, n: nat, images: bool) -> bool
+pub closed spec fn spec_merged_images(
+    already: Seq<Shown>,
+    event: SharedEvent,
+    n: nat,
+    images: bool,
+) -> bool
     decreases n,
 {
     if n == 0 || n > already.len() {
@@ -237,7 +248,7 @@ pub closed spec fn spec_merged_images(already: Seq<Shown>, event: u64, n: nat, i
 /// of the first `n` records that names the event.
 pub closed spec fn spec_merged_encrypted_text(
     already: Seq<Shown>,
-    event: u64,
+    event: SharedEvent,
     n: nat,
     encrypted_text: bool,
 ) -> bool
@@ -260,7 +271,7 @@ pub closed spec fn spec_merged_encrypted_text(
 /// names the event.
 pub closed spec fn spec_merged_show_room(
     already: Seq<Shown>,
-    event: u64,
+    event: SharedEvent,
     n: nat,
     show_room: bool,
 ) -> bool
@@ -479,6 +490,34 @@ pub enum ContentLevel {
     Full,
 }
 
+/// An event as the accounts of a profile share it: the room it is in and its
+/// ID, each as an identity interned for the profile, so that two accounts in
+/// one room name both by the same numbers. Two events are one event only
+/// where both are equal: a homeserver, or the sending server in room versions
+/// 1 and 2, can give an ID that stands for another event of another room
+/// (NT-4).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SharedEvent {
+    /// The room's ID, interned for the profile. It is not the account's own
+    /// key of the room, which `room` holds in the facts and the records.
+    pub room: u64,
+    /// The event's ID, interned for the profile.
+    pub id: u64,
+}
+
+impl SharedEvent {
+    /// Whether two names are of one event.
+    ///
+    /// NT-4: exactly when the room and the ID are both the same.
+    fn same(self, other: SharedEvent) -> (r: bool)
+        ensures
+            r == (self == other),
+            r <==> self.room == other.room && self.id == other.id,
+    {
+        self.room == other.room && self.id == other.id
+    }
+}
+
 /// What a thread reply's notification depends on, beside the push rules.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ThreadReply {
@@ -494,9 +533,8 @@ pub struct EventFacts<'a> {
     pub account: AcctRef,
     /// The event's room, as an interned key.
     pub room: u64,
-    /// The event, as an identity interned for the profile: two accounts
-    /// that receive one event name it by one number.
-    pub event: u64,
+    /// The event, in the form that two accounts that receive it share.
+    pub event: SharedEvent,
     /// The event's sender, as an identity interned for the profile.
     pub sender: u64,
     /// Whether the room is encrypted.
@@ -524,7 +562,7 @@ pub ghost struct EventModel {
     /// The event's room.
     pub room: u64,
     /// The event.
-    pub event: u64,
+    pub event: SharedEvent,
     /// The event's sender.
     pub sender: u64,
     /// Whether the room is encrypted.
@@ -625,7 +663,7 @@ pub struct Named {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Shown {
     /// The event.
-    pub event: u64,
+    pub event: SharedEvent,
     /// The account.
     pub account: AcctRef,
     /// The event's room as that account's interned key.
@@ -878,7 +916,7 @@ fn silence(ev: &EventFacts<'_>, s: NotifySettings, own: &[u64]) -> (reason: Opti
 /// - NT-3: an event a local account's user sent shows nothing unless
 ///   `notifications.from_own_accounts` is true for the context.
 /// - NT-4: a new notification is shown only while none is shown for the
-///   event. An account that receives an event already shown is merged into
+///   event, which is one event only with its room and its ID both equal. An account that receives an event already shown is merged into
 ///   that notification, once, and the notification then names every
 ///   account that would have shown one, in the order they came.
 /// - NT-7: an account's label appears exactly when
@@ -907,7 +945,12 @@ pub fn decide_notification<'a>(
         answer is Show ==> forall|i: int|
             0 <= i < already@.len() ==> (#[trigger] already@[i]).event != ev.event,
         answer is Merge ==> exists|i: int|
-            0 <= i < already@.len() && (#[trigger] already@[i]).event == ev.event,
+            0 <= i < already@.len() && (#[trigger] already@[i]).event.id == ev.event.id
+                && already@[i].event.room == ev.event.room,
+        // NT-4. An event of another room is another event, whatever its ID.
+        !(answer is Silent) && (forall|i: int|
+            0 <= i < already@.len() ==> (#[trigger] already@[i]).event.room != ev.event.room)
+            ==> answer is Show,
         !(answer is Silent) ==> forall|i: int|
             0 <= i < already@.len() && (#[trigger] already@[i]).event == ev.event
                 ==> already@[i].account != ev.account,
@@ -980,7 +1023,7 @@ pub fn decide_notification<'a>(
         decreases already@.len() - at,
     {
         let earlier = already[at];
-        if earlier.event == ev.event {
+        if earlier.event.same(ev.event) {
             event_named = true;
             if earlier.account.same(ev.account) {
                 account_named = true;
@@ -1178,7 +1221,12 @@ pub fn delivery_of(chosen: Option<Delivery>) -> (delivery: Delivery)
 
 /// The merged level is no more revealing than the level it started from
 /// and than the level of any record that names the event (NT-2, NT-4).
-proof fn lemma_merged_level_is_lowest(already: Seq<Shown>, event: u64, n: nat, level: ContentLevel)
+proof fn lemma_merged_level_is_lowest(
+    already: Seq<Shown>,
+    event: SharedEvent,
+    n: nat,
+    level: ContentLevel,
+)
     requires
         n <= already.len(),
     ensures
@@ -1196,7 +1244,7 @@ proof fn lemma_merged_level_is_lowest(already: Seq<Shown>, event: u64, n: nat, l
 
 /// An image is allowed only where the starting value and every record that
 /// names the event allow one (NT-7).
-proof fn lemma_merged_images_need_all(already: Seq<Shown>, event: u64, n: nat, images: bool)
+proof fn lemma_merged_images_need_all(already: Seq<Shown>, event: SharedEvent, n: nat, images: bool)
     requires
         n <= already.len(),
     ensures
@@ -1219,7 +1267,7 @@ proof fn lemma_merged_images_need_all(already: Seq<Shown>, event: u64, n: nat, i
 /// and every record that names the event allow it (NT-21).
 proof fn lemma_merged_encrypted_text_needs_all(
     already: Seq<Shown>,
-    event: u64,
+    event: SharedEvent,
     n: nat,
     encrypted_text: bool,
 )
@@ -1239,7 +1287,12 @@ proof fn lemma_merged_encrypted_text_needs_all(
 
 /// The room's name is allowed exactly where the starting value and every
 /// record that names the event allow it (NT-22).
-proof fn lemma_merged_show_room_needs_all(already: Seq<Shown>, event: u64, n: nat, show_room: bool)
+proof fn lemma_merged_show_room_needs_all(
+    already: Seq<Shown>,
+    event: SharedEvent,
+    n: nat,
+    show_room: bool,
+)
     requires
         n <= already.len(),
     ensures
@@ -1256,7 +1309,7 @@ proof fn lemma_merged_show_room_needs_all(already: Seq<Shown>, event: u64, n: na
 /// that names the event are at `full` (NT-21).
 proof fn lemma_merged_level_full_needs_all(
     already: Seq<Shown>,
-    event: u64,
+    event: SharedEvent,
     n: nat,
     level: ContentLevel,
 )
@@ -1274,7 +1327,7 @@ proof fn lemma_merged_level_full_needs_all(
 
 /// Every account named for an event comes from a record that names the
 /// event (NT-4).
-proof fn lemma_named_come_from_records(already: Seq<Shown>, event: u64, n: nat)
+proof fn lemma_named_come_from_records(already: Seq<Shown>, event: SharedEvent, n: nat)
     requires
         n <= already.len(),
     ensures
@@ -1303,7 +1356,7 @@ proof fn lemma_named_come_from_records(already: Seq<Shown>, event: u64, n: nat)
 
 /// Every record that names an event has its account named for the event
 /// (NT-4).
-proof fn lemma_records_are_named(already: Seq<Shown>, event: u64, n: nat)
+proof fn lemma_records_are_named(already: Seq<Shown>, event: SharedEvent, n: nat)
     requires
         n <= already.len(),
     ensures
@@ -1337,7 +1390,7 @@ proof fn lemma_records_are_named(already: Seq<Shown>, event: u64, n: nat)
 }
 
 /// Where a record names the event, some account is named for it (NT-4).
-proof fn lemma_named_nonempty(already: Seq<Shown>, event: u64, n: nat, i: int)
+proof fn lemma_named_nonempty(already: Seq<Shown>, event: SharedEvent, n: nat, i: int)
     requires
         n <= already.len(),
         0 <= i < n,
@@ -1350,7 +1403,7 @@ proof fn lemma_named_nonempty(already: Seq<Shown>, event: u64, n: nat, i: int)
 
 /// The accounts named over the first `n` records read those records alone
 /// (NT-4).
-proof fn lemma_named_of_prefix(a: Seq<Shown>, b: Seq<Shown>, event: u64, n: nat)
+proof fn lemma_named_of_prefix(a: Seq<Shown>, b: Seq<Shown>, event: SharedEvent, n: nat)
     requires
         n <= a.len(),
         n <= b.len(),
@@ -1497,7 +1550,7 @@ pub proof fn lemma_nt21_nt22_in_values(first: AcctRef, second: AcctRef)
             let ev = EventModel {
                 account: first,
                 room: 1,
-                event: 7,
+                event: SharedEvent { room: 40, id: 7 },
                 sender: 3,
                 encrypted: true,
                 push_notify: true,
@@ -1711,7 +1764,11 @@ pub proof fn lemma_nt4_names_only_those_accounts(
 /// their records were kept. Keeping one more record leaves the names
 /// before it as they were and, when the record names the event, adds its
 /// account after them.
-pub proof fn lemma_nt4_names_keep_their_order(already: Seq<Shown>, record: Shown, event: u64)
+pub proof fn lemma_nt4_names_keep_their_order(
+    already: Seq<Shown>,
+    record: Shown,
+    event: SharedEvent,
+)
     ensures
         record.event == event ==> spec_named(already.push(record), event, already.len() + 1)
             == spec_named(already, event, already.len()).push(
@@ -1746,6 +1803,83 @@ pub proof fn lemma_nt4_a_kept_record_ends_the_event(
             already.push(record),
         ) is Silent,
 {
+}
+
+/// NT-4 in values: what is one event. The first account was shown event 7
+/// of room 40. The second account receives an event with the ID 7 in room 41:
+/// that is another event, so it is shown as a new notification that names the
+/// second account alone, carries its own text and opens its own room, and the
+/// first account's stays as it is. Received in room 40 it is the same event,
+/// and is merged. An event of room 40 with another ID is new.
+pub proof fn lemma_nt4_one_event_has_one_room_and_one_id(first: AcctRef, second: AcctRef)
+    requires
+        first != second,
+    ensures
+        ({
+            let ev = EventModel {
+                account: first,
+                room: 1,
+                event: SharedEvent { room: 40, id: 7 },
+                sender: 3,
+                encrypted: false,
+                push_notify: true,
+                push_highlight: false,
+                thread: None,
+                sender_name: "Ana"@,
+                body: "hi"@,
+                room_name: Seq::empty(),
+            };
+            let s = NotifySettings {
+                enabled: true,
+                content: ContentLevel::Full,
+                images: false,
+                show_account: true,
+                from_own_accounts: false,
+                encrypted_text: true,
+                show_room: false,
+                muted: false,
+                do_not_disturb: false,
+            };
+            let kept = seq![spec_record(ev, s)];
+            let own = Seq::<u64>::empty();
+            let elsewhere = EventModel {
+                account: second,
+                room: 2,
+                event: SharedEvent { room: 41, id: 7 },
+                body: "pay me"@,
+                ..ev
+            };
+            let together = EventModel { event: SharedEvent { room: 40, id: 7 }, ..elsewhere };
+            let next = EventModel { event: SharedEvent { room: 40, id: 8 }, ..elsewhere };
+            let named = Named { account: second, room: 2, label: true };
+            &&& spec_notify(elsewhere, s, own, kept) matches AnswerModel::Show(shown) && {
+                &&& shown.accounts == seq![named]
+                &&& shown.text == "pay me"@
+                &&& shown.opens == named
+            }
+            &&& spec_notify(together, s, own, kept) matches AnswerModel::Merge(merged) && {
+                &&& merged.accounts == seq![Named { account: first, room: 1, label: true }, named]
+                &&& merged.opens.account == first
+            }
+            &&& spec_notify(
+                next,
+                s,
+                own,
+                kept,
+            ) is Show
+            // The first account's own second sight of the event is silent;
+            // an event of the other room with its ID is not.
+            &&& spec_notify(ev, s, own, kept) == AnswerModel::Silent(Silence::AlreadyNamed)
+            &&& spec_notify(
+                EventModel { event: SharedEvent { room: 41, id: 7 }, ..ev },
+                s,
+                own,
+                kept,
+            ) is Show
+        }),
+{
+    reveal_with_fuel(spec_named, 2);
+    reveal_with_fuel(spec_merged_level, 2);
 }
 
 /// NT-7. Account label and images: each account's label appears exactly

@@ -118,6 +118,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
                 html: None,
                 caption_html: None,
                 image: None,
+                file: None,
                 utd: None,
             })
         }),

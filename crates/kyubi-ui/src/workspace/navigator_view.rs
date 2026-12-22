@@ -428,7 +428,7 @@ impl Workspace {
 
     /// An unread count at the end of a row: in the accent where it counts
     /// mentions, a dot where nothing in the room notifies.
-    fn count_pill(&self, count: u64, mentions: bool) -> Div {
+    pub(super) fn count_pill(&self, count: u64, mentions: bool) -> Div {
         let t = &self.tokens;
         if count == 0 {
             return self.unread_dot(mentions);
@@ -456,7 +456,7 @@ impl Workspace {
     }
 
     /// A word at the end of a row, for a room the account is not in.
-    fn word_pill(&self, word: &'static str) -> Div {
+    pub(super) fn word_pill(&self, word: &'static str) -> Div {
         let t = &self.tokens;
         div()
             .flex_none()
@@ -472,7 +472,7 @@ impl Workspace {
             .child(word)
     }
 
-    fn unread_dot(&self, mentions: bool) -> Div {
+    pub(super) fn unread_dot(&self, mentions: bool) -> Div {
         let t = &self.tokens;
         div()
             .flex_none()

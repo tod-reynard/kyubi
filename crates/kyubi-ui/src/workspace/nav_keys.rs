@@ -4,7 +4,7 @@
 //! The navigator's actions that the `kyubi` preset's app chords run
 //! ([D119](../../../docs/architecture.md#decision-records);
 //! [ui-and-keyboard.md, The kyubi preset](../../../docs/ui-and-keyboard.md#the-kyubi-preset)):
-//! finding a room from anywhere (`navigator::FindRoom`, `secondary-k`),
+//! finding a room from anywhere (`navigator::FindRoom`, in the palette since D370),
 //! and the strip's tabs counted by space (`navigator::ShowNthSpace`,
 //! `ShowLastSpace`) or the tab of rooms outside any space
 //! (`navigator::ShowOutside`).

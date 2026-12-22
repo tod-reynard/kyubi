@@ -237,6 +237,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
+    const SWITCHER: &str = "Palette && mode == switcher > Input";
     const NAV: &str = "Navigator && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
     const SET: &str = "SettingsEditor && !Input";
@@ -256,6 +257,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-shift-p", actions::palette::Open, "Workspace"),
         all("f1", actions::palette::Open, "Workspace"),
         bare(":", actions::palette::Open, WS),
+        all("secondary-k", actions::switcher::Open, "Workspace"),
+        vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
         // The interface zoom (D170), in text too. `+` is a key of its own on
         // some layouts and the shifted `=` on others, so both are bound, as
@@ -456,6 +459,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("ctrl-n", actions::palette::SelectNext, PAL),
         all("enter", actions::palette::Confirm, PAL),
         all("escape", actions::palette::Close, PAL),
+        all("shift-enter", actions::switcher::OpenTab, SWITCHER),
+        all("secondary-enter", actions::switcher::OpenRight, SWITCHER),
+        all(
+            "secondary-shift-enter",
+            actions::switcher::OpenBelow,
+            SWITCHER,
+        ),
     ]);
     // The navigator (ui-and-keyboard.md, Default keymap: Navigator), the
     // timeline and the composer.
@@ -607,15 +617,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", menu::Close, MENU),
         ]);
     }
-    // The first Matrix link of the selected message, opened in the app
-    // (ui-and-keyboard.md, Mouse gestures and their keyboard equivalents).
-    // Not while a pooled row's confirmation is open, where `o` opens the
-    // row in the decrypting account.
-    rows.push(bare(
-        "o",
-        crate::workspace::rich_text_actions::OpenLink::default(),
-        "Timeline && !Input && !confirming",
-    ));
+    rows.extend(media_rows(ROW, EVENT));
     // The selected message's spoilers, revealed or masked again
     // (ui-and-keyboard.md, Rich text). `standard` reaches it from the
     // palette (D50).
@@ -1047,6 +1049,55 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     rows
 }
 
+/// What the selected message holds, opened and saved (D300, D301), in the
+/// panels that show messages, `timeline` and `event` being the contexts of two
+/// of them; and the media viewer. `enter` replies in the `kyubi` preset's
+/// timelines (D101), so it opens in the others.
+fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
+    use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
+    const THREAD: &str = "ThreadPanel && !Input && !send_confirming";
+    const VIEWER: &str = "MediaViewer";
+    let mut rows = vec![
+        all("left", viewer::Previous, VIEWER),
+        all("right", viewer::Next, VIEWER),
+        bare("h", viewer::Previous, VIEWER),
+        bare("l", viewer::Next, VIEWER),
+        all("up", viewer::ZoomIn, VIEWER),
+        all("down", viewer::ZoomOut, VIEWER),
+        bare("k", viewer::ZoomIn, VIEWER),
+        bare("j", viewer::ZoomOut, VIEWER),
+        bare("=", viewer::ZoomIn, VIEWER),
+        bare("+", viewer::ZoomIn, VIEWER),
+        bare("-", viewer::ZoomOut, VIEWER),
+        all("home", viewer::Fit, VIEWER),
+        all("end", viewer::ActualSize, VIEWER),
+        bare("0", viewer::Fit, VIEWER),
+        bare("1", viewer::ActualSize, VIEWER),
+        all("enter", viewer::ToggleSize, VIEWER),
+        all("shift-left", viewer::PanLeft, VIEWER),
+        all("shift-right", viewer::PanRight, VIEWER),
+        all("shift-up", viewer::PanUp, VIEWER),
+        all("shift-down", viewer::PanDown, VIEWER),
+        bare("shift-h", viewer::PanLeft, VIEWER),
+        bare("shift-l", viewer::PanRight, VIEWER),
+        bare("shift-k", viewer::PanUp, VIEWER),
+        bare("shift-j", viewer::PanDown, VIEWER),
+        all("secondary-s", viewer::Save, VIEWER),
+        bare("s", viewer::Save, VIEWER),
+        all("f5", viewer::Retry, VIEWER),
+        bare("r", viewer::Retry, VIEWER),
+        bare("q", viewer::Close, VIEWER),
+        all("escape", viewer::Close, VIEWER),
+    ];
+    for context in [timeline, THREAD, event] {
+        rows.push(classic("enter", media::Open::default(), context));
+        rows.push(bare("o", media::Open::default(), context));
+        rows.push(all("secondary-s", media::Save::default(), context));
+        rows.push(bare("s", media::Save::default(), context));
+    }
+    rows
+}
+
 /// The rows of the `kyubi` preset alone on `os` (D101, D119): bare keys
 /// that act on the selected message, the panel modifier's chords for
 /// panels and docks, and `secondary` chords that open things and act on
@@ -1239,7 +1290,6 @@ fn app_rows() -> Vec<Row> {
     const WS: &str = "Workspace";
     vec![
         kyubi("secondary-p", actions::palette::Open, WS),
-        kyubi("secondary-k", navigator::FindRoom, WS),
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi(

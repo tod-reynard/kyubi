@@ -704,32 +704,25 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       n-th room" of verification.md's *Property tests in the shell*
       names it.
 
-- [ ] A quick switcher behind `secondary-k`
-      ([D119](docs/architecture.md#decision-records),
+- [ ] What the quick switcher does not list yet
+      ([D370](docs/architecture.md#decision-records),
       [ui-and-keyboard.md, Quick switcher](docs/ui-and-keyboard.md#quick-switcher)).
-      *Problem:* D119 gives `secondary-k` a quick switcher (Element,
-      Slack, Discord), and until one is built the `kyubi` preset binds
-      it to `navigator::FindRoom` (built 2026-12-20), which shows the
-      navigator and puts focus in its room filter: it finds rooms of the
-      browsed account's shown tab only, and no thread, panel or view.
-      *Intended outcome:* `switcher::Open`, a palette mode that lists
-      the rooms of every account, open panels and views (sharing the
-      new-tab panel's entries, D112), ranked by the core's `rank` (KT-9
-      to KT-11), opening the chosen one where the focused panel's opens
-      land. *Done when* `secondary-k` is bound to it in the `kyubi`
-      preset, it is in the palette and `kyubi-ctl do`, and a view test
-      types `secondary-k` from the composer, filters and opens a room of
-      the second account.
+      Built 2026-12-22 (Done, "A quick switcher behind `secondary-k`").
+      Left: threads that no panel shows, once the window has a list of a
+      room's threads to offer; and a room open in another window, marked
+      "open in window N", whose `enter` focuses that window. Done when a
+      view test goes to a thread and to a room of a second window by
+      name.
 
 - [ ] What the new-tab panel does not list yet
       ([D112](docs/architecture.md#decision-records)). Built 2026-12-18
       (Done, "The new-tab panel"): rooms and the views no panel shows.
-      Left: threads, once the threads work gives the window a list of a
-      room's threads to offer; the start panel's recent contexts as the
-      list's first section, once the start panel draws them; and the
-      quick switcher (`switcher::Open`) sharing the same entries. Done
-      when a view test opens a thread from a new-tab panel and the start
-      panel and the switcher list what the new-tab panel lists.
+      Since 2026-12-22 (D370) its entries and their order are the quick
+      switcher's, the places focused last first. Left: threads, once the
+      threads work gives the window a list of a room's threads to offer;
+      and the start panel's recent contexts, once the start panel draws
+      them. Done when a view test opens a thread from a new-tab panel
+      and the start panel lists what the new-tab panel lists.
 
 - [ ] A profile switcher in the title bar
       ([Q347](docs/open-questions.md#for-the-user),
@@ -2007,35 +2000,10 @@ What M6 built is under Done. What is left of the rules in
   a rule stated once, an input the contract lacks, or a decision over
   plain data that the design gives the core and the shell holds (D15).
   Each needs the verus-specifier, then the verus-auditor and the
-  verus-prover (D89). Live today:
-  - HS10-1 (bug B63): two events are merged on the event number alone,
-    and the shell interns the event ID alone. "When two local accounts
-    receive the same event (same event ID in a shared room), kyubi shows
-    one notification with both markers" (accounts-and-crypto.md,
-    Deduplication).
-  - HS19-3 (bug B64): homeservers are compared as strings, where the
-    harness file holds "scheme, host and port of each harness
-    homeserver" (testing-and-automation.md); NP-1 compares URL parts.
-  - HS20-1 (bug B65): `state_key_action` reads "no key in the store
-    chosen for this run" as a lost key, and nothing ties AG-1's stored
-    accounts to the registry the root held when the run began. The
-    endpoint starts only when "every account already stored in the root
-    is on that file's allowlist" (testing-and-automation.md, Gating).
-    The shell's part is the item "A harness file in a root with real
-    accounts sets their registry aside".
-  - HS2-1 (bug B61): `homeserver_previews` and
-    `homeserver_invite_avatars` take `Option<&str>`, so "defined, but
-    not text" and "could not be read" cannot reach the core. "The spec's
-    resolution rule, the reading of unrecognised values as `off` ... are
-    `kyubi-core` decisions" (configuration.md,
-    `m.media_preview_config`). The shell's part is the item "A media
-    preview setting the homeserver sets to a value that is not text
-    counts as unset".
-  - HS19-1 (bug B58): `Reveal` has no kind for the status line's text,
-    and §19 has `do` put it in the reply with no permit, while "the
-    reveal decision still checks it on every request"
-    (testing-and-automation.md). The shell's part is the item "The
-    automation endpoint: what Fable's second look found".
+  verus-prover (D89). Done 2026-12-22: the five that were live (HS2-1,
+  HS10-1, HS19-1, HS19-3 and HS20-1; bugs B58, B61, B63, B64 and B65)
+  and with them HS10-2, HS10-3 and HS10-9; the entries "Five
+  specifications that hid live bugs" of the verification ledger.
 
   Not reached today:
   - HS2-2: `LayerStack::new` accepts a policy layer with a depth, and
@@ -2063,17 +2031,6 @@ What M6 built is under Done. What is left of the rules in
     compare with itself, so nothing checks that the actor that spends it
     is the account it names. "The rules below are layered, so that no
     single bug sends from the wrong account" (accounts-and-crypto.md).
-  - HS10-2: whether a title holds user IDs or labels is chosen in the
-    shell (`notifier.rs`), where D96 says "A notification that several
-    accounts share has their labels"; the doubt about the series of
-    titles is [Q384](docs/open-questions.md#for-the-user) (a). HS10-3:
-    which labels a title shows, where shown and hidden labels mix, is
-    stated once: "The account label appears exactly when
-    `notifications.show_account` is true for the context" (NT-7).
-    HS10-9: §10's "Not proved" leaves out the window's spoiler
-    replacement of the body, that one event number stands for one event
-    of one room, and that `own` holds every local account of the
-    profile.
   - HS13-1: a gate opening scheduled before `CloseGates` is void, a rule
     only the shell holds (`close_gates`, `open_due`), unproved and
     untested. "The decisions in these steps are `kyubi-core`'s, not the
@@ -2240,6 +2197,28 @@ What M6 built is under Done. What is left of the rules in
       Changing the protocol's doc moves its pinned schema snapshot and
       `PROTOCOL_VERSION`, so it waits for Q368's answer rather than
       changing twice.
+
+- [ ] A malformed media preview setting never reaches kyubi (bug B270).
+      matrix-sdk 0.20.1 drops an account-data event it cannot
+      deserialize, so `{"media_previews": false}` reads as absent and
+      media loads. A raw event handler may see the event at sync (not
+      checked), but the event is not sent again after a restart, so what
+      it saw would have to be kept. Done when a value of a wrong type
+      holds media back, also after a restart, or upstream stores the raw
+      event; with the test
+      `a_media_setting_is_read_from_the_room_then_the_account` covering
+      `false`.
+
+- [ ] Second checks for the five repaired specifications of 2026-12-22
+      (SR-19, NT-4 and NT-25, AG-1, AG-8, ST-18). The tests beside them
+      are examples by the author of the specifications, and D77 asks for
+      a check by neither Verus role. Done when each of the bug ledger's
+      checks for B58, B61, B63, B64 and B65 runs: random JSON types and
+      failed reads for the four media events; random events with IDs
+      repeated across rooms; random spellings of one homeserver, judged
+      by "NP-1's admission and the gate agree"; random data roots and
+      start flags; and a session with planted text driven outside a
+      fixture session.
 
 - [ ] A set setting declared `replace` without a set order compares by
       order in `inspect` and the sync merge
@@ -2959,22 +2938,17 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The automation endpoint: what Fable's second look found
       ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
-      HS19-1 (bug B58): a `Refused` or `Failed` reply carries the status
-      line's text in clear in a session that is not a fixture session;
-      the core's part is in "Specifications that Fable's second look
-      found weak". HS19-4 (bug B59): the screenshot path check,
-      `path.starts_with`, admits `..`, so a PNG can be written outside
-      the data root, and the check is a decision over plain data in an
-      `async fn` (D15, D18). HS19-5: `do` without `--panel` dispatches
-      with no availability check, so it answers `dispatched` for an
-      action nothing handled; the `do` row of testing-and-automation.md
-      (proposed) asks for the check, and the companion kyubi-ctl.md
-      claims it for `--panel` only. Done when the reply's text takes a
-      reveal permit, or the owner writes the exception into the
-      endpoint's inventory row; a path with `..`, or outside the
-      screenshot directory once resolved, is refused; and `do` without a
-      panel checks availability, or the design row is corrected; each
-      with a test.
+      HS19-1 (bug B58) is done (2026-12-22, AG-8). HS19-4 (bug B59): the
+      screenshot path check, `path.starts_with`, admits `..`, so a PNG
+      can be written outside the data root, and the check is a decision
+      over plain data in an `async fn` (D15, D18). HS19-5: `do` without
+      `--panel` dispatches with no availability check, so it answers
+      `dispatched` for an action nothing handled; the `do` row of
+      testing-and-automation.md (proposed) asks for the check, and the
+      companion kyubi-ctl.md claims it for `--panel` only. Done when a
+      path with `..`, or outside the screenshot directory once resolved,
+      is refused; and `do` without a panel checks availability, or the
+      design row is corrected; each with a test.
 
 - [ ] The screen-capture notices
       ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
@@ -2990,34 +2964,6 @@ What M6 built is under Done. What is left of the rules in
       privacy-and-security.md's Screen capture asks for, with a test of
       the notices; what a failed call does waits on
       [Q390](docs/open-questions.md#for-the-user) (b).
-
-- [ ] A media preview setting the homeserver sets to a value that is not
-      text counts as unset
-      ([HS-2-3-6](docs/audits/2026-12-19-fable-second-look/HS-2-3-6.md),
-      HS2-1, bug B61). `kyubi-matrix`'s `room_rules` reads each property
-      with `as_str()` and ends a failed read with `.ok().flatten()`, so
-      `{"media_previews": false}` and a failed read of the room's event
-      both pass as "not set" and media loads, where the Matrix
-      specification treats an unrecognised value as `off`. The core's
-      input changes with it ("Specifications that Fable's second look
-      found weak"). Done when a defined value that is no recognised
-      string reaches the core as such and resolves to `off`, a failed
-      read reaches it as failed, and a test covers both at room and
-      global level.
-
-- [ ] A harness file in a root with real accounts sets their registry
-      aside ([HS-20](docs/audits/2026-12-19-fable-second-look/HS-20.md),
-      HS20-1, bug B65). With `--data-root` naming a root whose registry
-      is sealed under the keyring's state key, a hand-placed
-      `harness.json` makes the run choose the fixture store, set the
-      real registry aside as if its key were lost, and open the endpoint
-      over an empty account list. testing-and-automation.md wants the
-      refusal "stored account outside the allowlist", with the root left
-      as it was. The core's part is in "Specifications that Fable's
-      second look found weak"; the shell's is to read what the root
-      holds before it changes anything. Related:
-      [Q336](docs/open-questions.md#for-the-user) (g). Done when such a
-      start refuses and changes nothing in the root, with a test.
 
 - [ ] Smaller findings of Fable's second look
   ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
@@ -4536,19 +4482,6 @@ What M6 built is under Done. What is left of the rules in
       a relay that is not over TLS or TCP left out of what libwebrtc is
       given.
 
-- [ ] The saved-file name in a "Save as" dialog (from "The
-      privacy-and-security batch", now under Done).
-      `kyubi_core::attachment::saved::saved_name` is verified
-      ([verification.md §17](docs/verification.md#17-attachment-decisions),
-      AT-18 and AT-19), and nothing calls it: no "Save as" exists, and
-      M6 builds none. When one exists, its dialog pre-fills what
-      `saved_name` answers for the type sniffed from the file's bytes
-      and the name the event carries, and the shell compares no
-      extension itself. Which further extensions the shell interprets,
-      and whether the rest of the name is cleaned, are
-      [Q162](docs/open-questions.md#for-the-user). Done when the dialog
-      exists and a view test shows it pre-filled with the core's answer.
-
 - [ ] Onboarding asks `env_in_force` (from "The privacy-and-security
       batch", now under Done). The core's `env_in_force` is verified
       (NP-9,
@@ -5763,16 +5696,14 @@ What M6 built is under Done. What is left of the rules in
       further extensions, and the eight lemmas; the private `safe_tail`
       that `lemma_tail_not_interpreted` reads now compares three bytes
       (ledger entry "Attachment decisions (the saved-file name
-      cleaned)"). Open for the shell:
-      nothing calls `saved_name`, since no "Save as" exists; a call
-      builds in the readings of
+      cleaned)"). Since
+      2026-12-22 saving calls `saved_name` (D300), and so builds in the
+      readings of
       [Q296](docs/open-questions.md#for-the-user), which the owner has
       not confirmed (`_` as the replacement, the colon, the embeddings,
       `_` before a device name, the cut at 240 bytes with an extension
       of at most 16), while the seven extensions and that the name is
-      cleaned at all rest on the owner's answer. `kyubi-media`'s
-      `tests/saved.rs` holds the old rule's cases, none of which has a
-      character the cleaning changes. Written by neither Verus role
+      cleaned at all rest on the owner's answer.  Written by neither Verus role
       (D77), 2026-12-13 (plan task 5T2), in `kyubi-media`'s
       `tests/cleaned.rs`, from the design, the owner's answer to Q162
       and Microsoft's page on naming files:
@@ -6296,12 +6227,24 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] Take out the shared CI runs once their days are over (D220,
+      [architecture.md](docs/architecture.md#decision-records)). The
+      owner allowed them until 2026-12-25, when `scripts/land.py` goes
+      back to one feature a run by itself. Intended outcome: nothing of
+      them is left. Done when `scripts/land_together.py`, its tests, the
+      `--withdraw` option, the `land/**` exceptions in `check.yml` and
+      `check-verus.yml`, and what AGENTS.md and
+      [testing-and-automation.md](docs/testing-and-automation.md) say of
+      them are gone, and no `land/*` branch is left on origin. If the
+      owner would rather keep them, a D-record says so instead.
+
 - [ ] The end-to-end test
       `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
       timed out once on Linux "waiting for the incoming request"
       (landing job 156837694474, 2026-12-21,
       [check-ledger.md](docs/check-ledger.md)) and passed when landed
-      again unchanged.
+      again unchanged. It failed the same way on 2026-12-22 (landing job
+      157849612959), as the only one of 38.
       `e2ee::a_second_device_verified_by_the_first_reads_old_messages`
       timed out the same way (landing job 157146473802, 2026-12-21),
       "waiting for the request at the first device". The cause is not
@@ -6467,6 +6410,15 @@ What M6 built is under Done. What is left of the rules in
       project's AI policy), or fixed in a patch under a D-record; then
       the workspace walk's `pointer_rests` workaround removed. Done when
       the walk passes without the workaround.
+
+- [ ] A button under the pointer's first move is drawn without its hover
+      style (B314 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-22).
+      The first move of a window, onto the left edge of the space rail's
+      create-or-join button, draws nothing, where a full redraw draws
+      the button hovered. `SEED=1 WALK_CASES=200` of the workspace walk
+      finds it in one step, and so does `SEED=3`. Intended outcome: the
+      cause found, in kyubi or in GPUI's hover listener. Done when both
+      seeds pass.
 
 - [ ] Random faults and peer orders in end-to-end runs (families N and P
       of
@@ -9510,9 +9462,12 @@ What is left:
       [plan](docs/plans/settings-scopes.md#work)). Built 2026-12-21: the
       max scopes, and every reader resolves for its window's or
       account's profile. Built 2026-12-22: the editor's "All profiles"
-      (D150). One room's values can still only be written by hand, under
-      its real ID, and a profile the account manager was not told of at
-      the start refuses every login without Tor, saying that
+      (D150). Built 2026-12-22: what cannot be read counts as its safest
+      value (D147), and a room's and a space's own values are sealed in
+      the account's `rooms.enc`, changed through its actor
+      (`Command::ChangeRoomSettings`), which nothing in the interface
+      sends yet. A profile the account manager was not told of at the
+      start refuses every login without Tor, saying that
       `network.require_tor` is on. It is told of `default`, the
       registry's profiles and those with a settings directory, so a
       profile made while kyubi runs, or an empty one without a
@@ -9522,13 +9477,22 @@ What is left:
       leaves before that profile's last frame is replaced: lift it only
       after the new profile's first frame, by a rule beside SC-1 to
       SC-3, with a test, before a switch is offered. To do, in the
-      plan's order: the core's rule for an unreadable file, then the
-      sealed room settings, their writes through the account actor and
-      the move of old tables; the editor's room and space targets;
-      presets; the two-window theme test (Q424). Q422 and Q423 are open.
-      Done when a view test sets a setting on two profiles and one room
-      and each context reads its own value, and a test shows that no
-      file under `<config>` holds a room ID after a room edit.
+      plan's order: the editor's room and space targets, the menu's
+      `room::OpenSettings` and `room::ResetSettings`, the move of old
+      plain tables into the sealed file, and dropping a room's values
+      when the user forgets it; presets; the two-window theme test
+      (Q424). Q422 and Q423 are open. Done when a view test sets a
+      setting on two profiles and one room and each context reads its
+      own value, and a test shows that no file under `<config>` holds a
+      room ID after a room edit.
+
+- [ ] A lint for settings read in too broad a place (B98,
+      [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is
+      `room` can be read for `Place::Account` alone, and a room's own
+      value is then ignored without a word. Wanted: a check, in the
+      registry's tests or `just lint`, that each such read outside the
+      account actors is on a list with its reason. Done when removing an
+      entry of the list fails the check.
 
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope
@@ -10662,7 +10626,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Tested: `on-ci.yml` runs 50653594426 (Linux, 1344 of 1344) and
       50653597934 (Windows, 1355 of 1355) on `99a3577fc`, with the
       keymap tests that walk each system's table for ctrl-alt and AltGr
-      chords. The quick switcher has its own item under Workspace.
+      chords. The quick switcher is built (D370).
 
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
@@ -10750,11 +10714,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       image message shows its thumbnail, or a tile that says why not,
       with `privacy.media.autoload` and Q160 asked through
       `media_loads`; tested by `kyubi-ui`'s `view_tests/previews.rs` and
-      `kyubi-matrix`'s `tests/previews.rs`. Left: opening an image in
-      the media viewer (`timeline::OpenPrimary`), images in rows only
-      the key pool could decrypt (their rows carry no source), a click
-      on the tile in thread and event panels, and animation. Done when
-      the viewer opens a test image and each of the others is built or
+      `kyubi-matrix`'s `tests/previews.rs`. The media viewer opens them
+      since the same day (D301). Left: images in rows only the key pool
+      could decrypt (their rows carry no source), a click on the tile in
+      thread and event panels, and animation. Done when each is built or
       ruled out.
 
 - [ ] Write the media design (the owner, 2026-12-18) as a design
@@ -10811,18 +10774,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the proof passes and a view test of five consecutive images finds
       one gallery row with five item IDs inside the panel's bounds.
 
-- [ ] The media viewer and saving media ([plan](docs/plans/media.md),
-      [Q353](docs/open-questions.md#for-the-user)). *Problem:* `enter`
-      on a media row is meant to open the media viewer, which does not
-      exist, and nothing saves an attachment. *Intended outcome:* the
-      viewer overlay with `media::Next`, `Previous`, `Zoom`, `Fit`,
-      `Save` and `Close` (keys, palette entries, `kyubi-ctl do`), the
-      full file fetched as a click under `media_loads`; saving through
-      the OS dialog with a file name the core cleans, shown as a
-      transfer in the background tasks view, and its inventory row.
-      *Done when:* a view test opens an image, steps to the next, and
-      saves it under a cleaned name, and the core's file-name cleaning
-      is proved.
+- [ ] A space before a saved name's first full stop (the audit of AT-36,
+      2026-12-22; [D300](docs/architecture.md#decision-records)).
+      *Problem:* `saved_name` keeps `.yarnrc.yml` and `NUL.txt`, whose
+      first character is a space, and Windows is documented to drop it,
+      which would leave a dotfile or a device's name.
+      *Intended outcome:* AT-27's cleaning drops spaces at a name's
+      start, or AT-28 and AT-36 look past them. A spec change, for the
+      verus-specifier. *Done when* it is proved, and a test on Windows
+      says what a file written with a leading space is called.
+
+- [ ] What the media viewer and saving leave out
+      ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
+      [plan](docs/plans/media.md)). *Problem:* a video, a sound and an
+      animation can be saved but not played; the viewer steps only
+      through the images its panel has loaded; the image or file of a
+      message that only the key pool could decrypt can be neither opened
+      nor saved; a save shows no progress; and on Windows a saved file
+      enters the recent documents, since GPUI's dialog has no switch for
+      `FOS_DONTADDTORECENT`. *Intended outcome:* each built, or ruled
+      out with a reason: progress in the
+      [background tasks view](docs/plans/background-tasks-view.md),
+      older images through the media browser's list (Q352), playback
+      with Q354. *Done when* each of the five is one or the other.
 
 - [ ] Video posters ([plan](docs/plans/media.md),
       [Q354](docs/open-questions.md#for-the-user)). *Problem:* a video
@@ -10944,6 +10918,24 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `view_tests/status_bar.rs`; looked at in the running app in light
       and dark, from 500 to 2400 pixels, and with the server gone.
 
+- [x] Saving received files, and the media viewer
+      ([D300, D301](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#files-in-messages)).
+      Done 2026-12-22: `media::Save` fetches a message's file, offers
+      the name `kyubi_core::attachment::saved_name` answers in the
+      system's save dialog, and writes it whole and marked as coming
+      from the internet; `media::Open` shows an image in an overlay that
+      steps, zooms, moves and saves, by keys and by the mouse. This
+      closes the items "The saved-file name in a 'Save as' dialog" and
+      "The media viewer and saving media", but for a save's progress in
+      the background tasks view, which has an item of its own ("What the
+      media viewer and saving leave out"). Proved: AT-33 to AT-39 and
+      RF-1 to RF-11. Tested: `kyubi-ui`'s `view_tests/media.rs` (a view
+      test opens an image, steps to the next, and saves one),
+      `view_place.rs` and `tests/core/received.rs`; `kyubi-matrix`'s
+      `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
+      `tests/saved.rs`.
+
 - [x] Invitations are answered, and rooms left, by mouse and by keyboard
       ([D280 and D281](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
@@ -10975,6 +10967,38 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       shows the same. Tested:
       `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line`
       at rem 16 and 20.
+
+- [x] A quick switcher behind `secondary-k`
+      ([D370](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md, Quick switcher](docs/ui-and-keyboard.md#quick-switcher)).
+      Done 2026-12-22: `switcher::Open` lists the rooms and spaces of
+      every account, the open panels and the views in the palette's
+      list, in the order the core gives
+      (`kyubi_core::switcher::switcher_order`, component 104), bound to
+      `secondary-k` in every preset, in the palette and in
+      `kyubi-ctl do`. The new-tab panel takes its entries from the same
+      source. Tested: `view_tests::switcher` types `secondary-k` in a
+      composer, filters and opens a room of the second account, and
+      covers the order, `#` and `@`, the modifiers by key and by click,
+      spaces, panels and views, and that no label or ID names a Matrix
+      identifier; `switcher_order_tests` checks the order against one
+      written apart.
+
+- [x] The five specifications that hid live bugs
+      ([second look](docs/audits/2026-12-19-fable-second-look.md)). Done
+      2026-12-22, specified, audited, proved and with their shell
+      callers: a media preview setting that is no text, or cannot be
+      read, is `off` (SR-19, B61;
+      [Q630](docs/open-questions.md#for-the-user) asks whether the
+      second is right); one event ID in two rooms is two notifications
+      (NT-4, B63), and the core picks the names a title takes (NT-25);
+      the automation gate compares homeservers by scheme, host and port
+      (AG-1, B64); the status line's text leaves under a reveal permit
+      (AG-8, B58); and a harness file in a root with another registry
+      refuses the start and changes nothing (ST-18, B65). Tested: the
+      regression tests the bug ledger names for each. The random checks
+      it asks for stand in the item after "The settings resolver's
+      second check".
 
 - [x] Markdown in the composer
       ([D180](docs/architecture.md#decision-records)). Done 2026-12-21:

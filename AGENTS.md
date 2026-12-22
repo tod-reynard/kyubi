@@ -251,8 +251,8 @@ unfinished code is an open `TODO.md` item and returns a real error. Any
 ## Committing
 
 Commit finished work without waiting to be asked. Work compiles on CI,
-and every commit on `origin/master` passed CI whole
-([D93](docs/architecture.md#decision-records)).
+and what `origin/master` holds passed CI whole
+([D93, D220](docs/architecture.md#decision-records)).
 
 **Where you work.** In the worktree and on the branch your session
 started with. Do not create another worktree for the same task. Other
@@ -300,22 +300,26 @@ its work upstream by pull request.
    ([D90](docs/architecture.md#decision-records)).
 2. Write the commit message to a file outside the tree: it sums up the
    feature and keeps every `Co-Authored-By` trailer. Run
-   `just land -F <file>` in the background. It waits its turn, makes one
-   commit of your branch on the latest `origin/master`, has CI check
-   that commit on `ci/landing`, updates local `master` first, and then
-   pushes local `master` to `origin/master`
-   ([D93, D103](docs/architecture.md#decision-records)). A Verus feature
-   lands its frozen spec first (D71): add
+   `just land -F <file>` in the background. It asks for a landing
+   (`land/<branch>`), makes one commit of your branch on the latest
+   `origin/master`, has CI check it on `ci/landing` (until 25 December
+   2026 in one run with the other features that wait), updates local
+   `master` first, and then pushes it to `origin/master`
+   ([D93, D103, D220](docs/architecture.md#decision-records)). A Verus
+   feature lands its frozen spec first (D71): add
    `--first <spec commit> <message file>`.
-3. If it names a conflict, merge `origin/master` into your branch,
-   resolve, commit and land again. If it stops because local `master`
-   has uncommitted changes or unpushed commits (when landing from
-   another branch), nothing was pushed to `origin/master`: report it to
-   the user or reconcile local `master`, then land again. If CI fails,
-   read the log it names, fix the cause in a new commit and land again.
-   A suspected flake in a test the change cannot reach may be landed
-   again once, unchanged, and reported; a second failure is a real
-   failure.
+3. If it names a conflict, merge `origin/master` into your branch, run
+   `just merge-records` (it settles additions to TODO.md and the
+   ledgers, D221), resolve the rest, commit and land again. If a run of
+   several features fails, it goes on by itself with half of them; if
+   the failure is yours, `just land --withdraw`, fix it and land again.
+   If it stops because local `master` has uncommitted changes or
+   unpushed commits (when landing from another branch), nothing was
+   pushed to `origin/master`: report it to the user or reconcile local
+   `master`, then land again. If CI fails, read the log it names, fix
+   the cause in a new commit and land again. A suspected flake in a test
+   the change cannot reach may be landed again once, unchanged, and
+   reported; a second failure is a real failure.
 4. Unless only documentation changed, run `just app-install --wait` in
    the background, which installs the landed build for the user, and
    tell them when it is in.
@@ -326,9 +330,9 @@ its work upstream by pull request.
    [this](docs/testing-and-automation.md#what-the-runs-after-a-landing-find).
 
 Never push to `origin/master` yourself, never force-push it, and never
-touch `ci/landing` (GitHub frees it, D142) or another agent's branch.
-Pushing any branch but your own or `ci/<task>`, or rewriting history
-already on `master`, requires the user's go-ahead.
+touch `ci/landing` or `land/*` (GitHub frees them, D142, D220) or
+another agent's branch. Pushing any branch but your own or `ci/<task>`,
+or rewriting history already on `master`, requires the user's go-ahead.
 
 **Which paths a commit holds.** Do not create, switch or delete local
 branches, or stash, reset or rewrite history unless asked, except to

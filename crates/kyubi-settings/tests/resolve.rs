@@ -28,6 +28,7 @@ use kyubi_core::network::EnvFindings;
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
 use kyubi_settings::Setting;
 use kyubi_settings::groups::{Media, MediaAutoload};
+use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::schema::{FileFormat, Refusal};
 use kyubi_settings::store::{
     AccountInfo, Context, FileId, Inspection, Options, Origin, Place, Role, Settings, SettingsError,
@@ -811,7 +812,7 @@ fn example_6_a_grant_counts_only_where_nonempty_scopes_allow() {
         .file(&FileId::Account("acct-a".to_owned()))
         .expect("read");
     let codes: Vec<&str> = file.diagnostics.iter().map(|d| d.code).collect();
-    assert_eq!(codes, ["nonempty-scope"]);
+    assert_eq!(codes, ["unsealed-rooms", "nonempty-scope"]);
     let g = graph();
     let at = |id| Context::Account {
         account: "acct-a",
@@ -1212,6 +1213,15 @@ fn room_values_take_the_rooms_own_table() {
         "privacy.receipts.public".to_owned(),
         "no.such.key".to_owned(),
     ];
+    let value = settings.room_values("acct-a", Y, facts(false, JoinRule::Invite), &g, &keys);
+    assert_eq!(
+        value,
+        [None, None],
+        "the sealed settings were not given yet"
+    );
+    settings
+        .set_rooms("acct-a", RoomsText::Missing)
+        .expect("no sealed file");
     let at = |room| settings.room_values("acct-a", room, facts(false, JoinRule::Invite), &g, &keys);
     assert_eq!(at(Y), [Some(json!(true)), None]);
     assert_eq!(at(X), [Some(json!(false)), None]);

@@ -47,6 +47,10 @@ impl Held {
 }
 
 impl SecretStore for Held {
+    fn kind(&self) -> kyubi_core::storage::SecretStore {
+        kyubi_core::storage::SecretStore::OsKeyring
+    }
+
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
         self.inner.get(name)
     }

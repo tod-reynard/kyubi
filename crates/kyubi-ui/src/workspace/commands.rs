@@ -21,6 +21,7 @@ use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use super::Workspace;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
+use super::switcher::Places;
 use super::zoom::held_by;
 use crate::accounts::Text;
 use crate::actions::{self, RegionArg, Towards, appearance};
@@ -86,6 +87,11 @@ impl Workspace {
             mode: self.mode,
             query: query.map(str::to_owned),
             listing,
+            places: if listing == Listing::Places {
+                self.places()
+            } else {
+                Places::default()
+            },
             accounts,
             browsed: self.nav.account + 1,
             account_known: known.is_some(),
@@ -180,6 +186,10 @@ impl Workspace {
 
         needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
         needs(self.has_message(), &["status_bar::Dismiss"]);
+        needs(
+            !super::room_settings::lost(cx).is_empty(),
+            &["workspace::DiscardUnreadRoomSettings"],
+        );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
         needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
         needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
@@ -252,6 +262,9 @@ impl Workspace {
         );
 
         needs(self.image_waits(), &["timeline::ShowImage"]);
+        let (file, opens) = self.media_offered();
+        needs(file, &["media::Save"]);
+        needs(opens, &["media::Open"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);
         // Refused in a dock (D160), which its own entry hides.

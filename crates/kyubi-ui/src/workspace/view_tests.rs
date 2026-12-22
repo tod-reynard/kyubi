@@ -1151,7 +1151,7 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
 fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppContext) {
     use std::time::Duration;
 
-    use kyubi_core::notify::{ContentLevel, NotifySettings};
+    use kyubi_core::notify::{AccountNames, ContentLevel, NotifySettings, SharedEvent};
     use kyubi_matrix::account::notify::NotifyFacts;
     use kyubi_settings::schema::FileFormat;
     use kyubi_settings::store::{Options, Settings};
@@ -1206,7 +1206,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
     // An event whose settings the actor read with notifications on.
     let facts = |event: u64| NotifyFacts {
         room: RoomKey(1),
-        event,
+        event: SharedEvent { room: 1, id: event },
         sender: 500,
         encrypted: false,
         push_notify: true,
@@ -1228,7 +1228,10 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         },
         own: vec![900],
     };
-    let label = |_: crate::accounts::Reader, _: usize| Some("Account 1".to_owned());
+    let label = |_: usize| AccountNames {
+        drawn: None,
+        label: Some("Account 1".to_owned()),
+    };
     let post = |cx: &mut VisualTestContext, event: u64| {
         workspace.update(cx, |ws, cx| {
             ws.notifier.post(1, 0, &facts(event), &label, cx).is_some()
@@ -1871,6 +1874,9 @@ pub(super) mod rich;
 /// The previews of images in messages (`view_tests/previews.rs`, D190).
 mod previews;
 
+/// Saving a message's file, and the media viewer (D300, D301).
+mod media;
+
 /// The source panel, and a fallback row's formatted text
 /// (`view_tests/source.rs`).
 mod source;
@@ -1906,6 +1912,9 @@ mod new_tab;
 mod settings;
 /// The status bar (`view_tests/status_bar.rs`, D420).
 mod status_bar;
+
+/// The quick switcher (`view_tests/switcher.rs`, D370).
+mod switcher;
 
 /// The absolute selects of pinned-events entries and event panel rows
 /// (`view_tests/selects.rs`).

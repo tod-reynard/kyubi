@@ -7,7 +7,8 @@
 #   run=all    every job
 #   run=docs   documentation alone changed: the `fmt` job alone
 #   run=none   `gate` already passed on this very commit, on the branch it
-#              landed through: nothing to repeat
+#              landed through, or the commit is master itself, to which
+#              `just land` moves a lock it may not delete: nothing to repeat
 #
 # Master's run also saves the build caches every other run reads, which no
 # other branch can do for them. So a commit that passed already still runs
@@ -41,8 +42,9 @@ if [ "$GITHUB_REF" = refs/heads/master ]; then
   passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=gate&filter=all" \
     --jq '[.check_runs[] | select(.conclusion == "success" and .app.slug == "github-actions")] | length') || passed=0
   if [ "$passed" -gt 0 ]; then
-    git diff --quiet "$base" HEAD -- Cargo.lock tor/Cargo.lock rust-toolchain.toml .cargo ||
-      answer all "the dependencies or the toolchain changed, so the caches are saved anew"
+    git diff --quiet "$base" HEAD -- Cargo.toml tor/Cargo.toml \
+      Cargo.lock tor/Cargo.lock rust-toolchain.toml .cargo ||
+      answer all "the dependencies, their profiles or the toolchain changed, so the caches are saved anew"
     saved=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/master&per_page=100" \
       --jq '.actions_caches[].key') || answer all "the caches could not be listed"
     for cache in "${caches[@]}"; do
@@ -50,6 +52,10 @@ if [ "$GITHUB_REF" = refs/heads/master ]; then
     done
     answer none "gate passed on $GITHUB_SHA already"
   fi
+fi
+
+if [ "$(git rev-parse HEAD)" = "$(git rev-parse "$base")" ]; then
+  answer none "this commit is on $base already"
 fi
 
 docs=$(KYUBI_CHECK_BASE=$base uv run --no-project python scripts/check-plan.py --docs-only)

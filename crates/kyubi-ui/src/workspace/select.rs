@@ -55,6 +55,8 @@ pub(super) struct FrameKeys {
     /// The window bar's palette field: `palette::Open`'s, where the focused
     /// panel is.
     palette: Option<SharedString>,
+    /// Its switcher field: `switcher::Open`'s, likewise.
+    switcher: Option<SharedString>,
     /// The buttons of a timeline's selected message, by name: the keys of
     /// each one's action (`timeline_view::RowButton`).
     row_buttons: HashMap<(u64, &'static str), SharedString>,
@@ -80,12 +82,8 @@ fn start_leads(
     [
         (one(&actions::palette::Open), "run a command"),
         (one(&actions::NewTab), "open a room or a view here"),
-        // The `kyubi` preset finds a room in the navigator's filter in
-        // place of a key of its own for opening the navigator (D119).
-        (
-            one(&actions::OpenNavigator).or_else(|| one(&nav_actions::FindRoom)),
-            "go to the rooms",
-        ),
+        (one(&actions::switcher::Open), "go to a room by name"),
+        (one(&actions::OpenNavigator), "go to the rooms"),
         (one(&actions::OpenAccountManager), "open the accounts"),
         (one(&actions::SplitRight), "split to the right"),
         (together(&around), "move between panels"),
@@ -170,6 +168,11 @@ impl FrameKeys {
         self.palette.clone()
     }
 
+    /// The shortcut of the window bar's switcher field.
+    pub(super) fn switcher(&self) -> Option<SharedString> {
+        self.switcher.clone()
+    }
+
     /// The keys the status bar names, each with what it leads to.
     pub(super) fn hints(&self) -> &[(SharedString, Lead)] {
         &self.hints
@@ -237,6 +240,7 @@ impl Workspace {
         }
         if let Some(handle) = self.focus_handles.get(&self.layout.focused_panel().raw()) {
             keys.palette = shortcut(&crate::actions::palette::Open, handle, window, cx);
+            keys.switcher = shortcut(&crate::actions::switcher::Open, handle, window, cx);
         }
         keys.hints = self.leads_now(window, cx);
         keys

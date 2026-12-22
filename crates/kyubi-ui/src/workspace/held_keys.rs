@@ -9,7 +9,9 @@
 //!   opened. GPUI runs a binding for a repeat as for a press and does not say
 //!   which it was, so the window remembers the key that is down until a key
 //!   is released, and drops its repeats where the binding sends, confirms or
-//!   starts a reply.
+//!   starts a reply. A named key, such as `enter`, that ran such a binding
+//!   does nothing more until it is released, whatever has the focus by then
+//!   and whether or not its modifiers were let go first (D370).
 //! - `escape` ends a drag, before any binding of `escape`.
 //!
 //! Keystrokes made by `kyubi-ctl` and by tests have no release, and count as
@@ -23,11 +25,12 @@ use gpui::{Action, App, InputPreference, Keystroke, Subscription, Window};
 use super::{
     account_removal_actions as removal, attachment_review_actions as review,
     context_menu_actions as menu, device_rename_actions as rename, invite_actions as invite,
-    link_actions as link, members_actions as members, poll_dialog_actions as poll,
-    report_dialog_actions as report, verification_actions as verification,
+    link_actions as link, media_actions as media, media_viewer_actions as viewer,
+    members_actions as members, poll_dialog_actions as poll, report_dialog_actions as report,
+    verification_actions as verification,
 };
 use crate::accounts::{self, composer, pooled_row, send_as};
-use crate::actions::palette;
+use crate::actions::{palette, switcher};
 
 /// The actions of the spaces module that answer a question, which this crate
 /// knows by name.
@@ -41,6 +44,9 @@ const SPACES: [&str; 3] = [
 #[derive(Default)]
 pub(super) struct HeldKeys {
     down: Option<Keystroke>,
+    /// The named key that ran an action of [`once_a_press`], until it is
+    /// released: its repeats do nothing, with modifiers or without.
+    spent: Option<Keystroke>,
     /// Whether the window has heard a key released, so that a key with no
     /// release since is known to be held.
     hears_releases: bool,
@@ -54,16 +60,49 @@ impl HeldKeys {
         repeat
     }
 
-    /// Notes a key released.
-    pub(super) fn released(&mut self) {
+    /// Whether `key` is a repeat of the key that is spent. Another key says
+    /// that the spent one repeats no more.
+    fn is_spent(&mut self, key: &Keystroke) -> bool {
+        let spent = self.spent.as_ref().is_some_and(|s| s.key == key.key);
+        if !spent {
+            self.spent = None;
+        }
+        spent
+    }
+
+    /// Notes that `key` ran an action that runs once for each press. A
+    /// character's key is left out, as `shift` changes its name and its
+    /// release could then not be told.
+    fn spend(&mut self, key: &Keystroke) {
+        if self.hears_releases && key.key.chars().count() > 1 {
+            self.spent = Some(key.clone());
+        }
+    }
+
+    /// Notes `key` released.
+    pub(super) fn released(&mut self, key: &Keystroke) {
         self.down = None;
+        if self.spent.as_ref().is_some_and(|s| s.key == key.key) {
+            self.spent = None;
+        }
         self.hears_releases = true;
     }
 
-    /// Forgets the key that is down: its release may go unheard, as when the
-    /// window loses the keyboard, or a key is let go with `cmd` held.
+    /// Notes the modifiers changed. The next stroke of the key that is down
+    /// is another one; and macOS tells no release of a key let go while
+    /// `cmd` is held.
+    pub(super) fn modifiers_changed(&mut self) {
+        self.down = None;
+        if self.spent.as_ref().is_some_and(|s| s.modifiers.platform) {
+            self.spent = None;
+        }
+    }
+
+    /// Forgets the keys that are down, as their releases go unheard once the
+    /// window has lost the keyboard.
     pub(super) fn forget(&mut self) {
         self.down = None;
+        self.spent = None;
     }
 }
 
@@ -82,12 +121,19 @@ fn once_a_press(action: &dyn Action) -> bool {
             pooled_row::Continue::name_for_type(),
             send_as::Confirm::name_for_type(),
             palette::Confirm::name_for_type(),
+            switcher::Open::name_for_type(),
+            switcher::OpenTab::name_for_type(),
+            switcher::OpenRight::name_for_type(),
+            switcher::OpenBelow::name_for_type(),
             menu::Confirm::name_for_type(),
             menu::Open::name_for_type(),
             link::Confirm::name_for_type(),
             report::Send::name_for_type(),
             invite::Send::name_for_type(),
             poll::Send::name_for_type(),
+            media::Save::name_for_type(),
+            media::Open::name_for_type(),
+            viewer::Save::name_for_type(),
             review::Send::name_for_type(),
             members::StartDm::name_for_type(),
             verification::Confirm::name_for_type(),
@@ -115,15 +161,23 @@ pub(super) fn listen(held: &Rc<RefCell<HeldKeys>>, window: &Window, cx: &mut App
             cx.stop_propagation();
             return;
         }
-        if !repeat || event.input_preference == InputPreference::CharacterInput {
+        if held.borrow_mut().is_spent(key) {
+            cx.stop_propagation();
+            return;
+        }
+        if event.input_preference == InputPreference::CharacterInput {
             return;
         }
         let keymap = cx.key_bindings();
         let (bindings, _) = keymap
             .borrow()
             .bindings_for_input(std::slice::from_ref(key), &event.context_stack);
-        if bindings.iter().any(|b| once_a_press(b.action())) {
-            cx.stop_propagation();
+        if repeat {
+            if bindings.iter().any(|b| once_a_press(b.action())) {
+                cx.stop_propagation();
+            }
+        } else if bindings.first().is_some_and(|b| once_a_press(b.action())) {
+            held.borrow_mut().spend(key);
         }
     })
 }

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 39,
+  "protocol_version": 40,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2423,6 +2423,14 @@ expression: schema
               "null"
             ],
             "default": null
+          },
+          "file": {
+            "description": "Where the save of the message's file is (D300, protocol 40): `here`\nwhile there is none, `fetching`, `asking` while the save dialog is\nopen, or `writing`; none for a row without a file.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
           }
         },
         "required": [
@@ -3685,6 +3693,56 @@ expression: schema
           "withheld"
         ]
       },
+      "ViewerSnapshot": {
+        "description": "The open media viewer (D301).",
+        "type": "object",
+        "properties": {
+          "panel": {
+            "description": "The panel whose image it shows.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "row": {
+            "description": "The row the image is in, as `msg:<k>`.",
+            "type": "string"
+          },
+          "image": {
+            "description": "`loading`, `shown`, `too_large`, `held` or `failed`.",
+            "type": "string"
+          },
+          "scale": {
+            "description": "The scale in thousandths of a device pixel for each image pixel; none\nwhile the image is fitted to the window.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "nth": {
+            "description": "The image's place among the panel's, from 1; none once its row has\nleft the loaded ones.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          },
+          "count": {
+            "description": "How many images the panel has loaded.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "panel",
+          "row",
+          "image",
+          "count"
+        ]
+      },
       "Snapshot": {
         "description": "The semantic snapshot of a window: what the core's layout says, plus\neach panel's view kind and label.",
         "type": "object",
@@ -3774,6 +3832,18 @@ expression: schema
               "latest_title": null,
               "latest_body": null
             }
+          },
+          "viewer": {
+            "description": "The media viewer, while it is open: `kyubi.media_viewer` (D301,\nprotocol 40).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ViewerSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
