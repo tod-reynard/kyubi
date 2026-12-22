@@ -825,6 +825,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       text element) and a view test shows the heart's run in the emoji
       face.
 
+- [ ] Decide on switchable icon themes
+      ([D210](docs/architecture.md#decision-records)). The owner raised
+      them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
+      `appearance.emoji` switches the emoji face; icons have one set.
+      [The research](docs/research/2026-12-21-emoji-and-icon-sets.md)
+      names the sets with a free licence, Phosphor (six weights) and
+      Tabler among them. Done when the owner has said whether kyubi gets
+      a second set and which, and either a setting chooses between them,
+      with every `Icon` drawn from each set in a test, or this item is
+      closed with that answer.
+
 - [ ] Every emoji sequence drawn as Unicode presents it (bug-ledger
       family U, [B89](docs/bug-ledger.md#entries),
       [D133](docs/architecture.md#decision-records)). A view test that
