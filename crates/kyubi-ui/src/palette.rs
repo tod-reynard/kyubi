@@ -4,7 +4,7 @@
 //! The command palette ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#command-palette)):
 //! one list of what can be done from here, each entry in plain words with
 //! its keys. Which of kyubi's own actions it offers, where and under which
-//! title is [`catalogue`]'s (D165); a feature module's action brings its own
+//! title is `catalogue`'s (D165); a feature module's action brings its own
 //! entry. The order for a query is the one `kyubi_core::keys::rank` gives
 //! (KT-9 to KT-11); the shell only case-folds the strings (EX-3) and
 //! dispatches the chosen action.
