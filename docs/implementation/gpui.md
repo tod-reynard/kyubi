@@ -828,7 +828,7 @@ Every piece below is proposed. The design references are in
 | `Theme`, `ActiveTheme`, `ThemeMode` | the palette every widget reads; kyubi's tokens are mapped onto it |
 | `Kbd` | shortcut hints in the palette, which-key and menus |
 | `TabBar`, `Tab` | tab-group chrome, fed from the core's layout tree |
-| `TitleBar` | the themed caption on Windows and macOS ([Forcing light or dark](../ui-and-keyboard.md#forcing-light-or-dark-and-the-windows-title-bar)) |
+| `TitleBar` | the themed caption on Windows and macOS, without its window buttons, whose width is fixed in pixels: kyubi's are `workspace/window_buttons.rs` ([Forcing light or dark](../ui-and-keyboard.md#forcing-light-or-dark-and-the-windows-title-bar)) |
 | `FocusTrapElement` | overlays |
 | reduce-motion | read through `App::reduce_motion` |
 

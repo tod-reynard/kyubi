@@ -3180,6 +3180,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the snapshot holds the field; the shrink now averages
   whole squares down to less than twice the target, and the test's photo
   is averaged over an even count of lines.
+
+### 2026-12-21, the spaces module's test of where its actions are meant for, on narrower predicates
+
+- **Check**: `cargo test -p kyubi-feature-spaces --test it`,
+  `app::only_the_opening_action_is_meant_for_the_navigator`, in a cloud
+  checkout.
+- **Change under test**: D165, which narrows the `when` of the nine
+  actions that answer a question of the space browser to the browser
+  while it asks.
+- **What failed**: the assertion that every action of the module is
+  meant for an idle browser.
+- **Cause**: the test stated the old rule. The browser installs its own
+  module's handlers whatever their `when` says (`browser_keeps`), so
+  only the palette changes.
+- **Bug**: none.
+- **Follow-up**: the test names the nine and checks that they are meant
+  for a browser that asks.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, clippy of the log table's sort, slip
@@ -3381,6 +3398,36 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; the shipped code has the one upload.
 - **Follow-up**: the test sends through `attachments::upload` under both
   permits, in the commit that adds this entry.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, every click handler a hint target, slip
+
+- **Check**: `a11y::tests::every_click_handler_is_a_hint_target`,
+  `cargo test -p kyubi-ui --lib` in a cloud session.
+- **Change under test**: kyubi's own window buttons (B123).
+- **What failed**: the buttons took their clicks through a raw
+  `on_click`.
+- **Cause**: carried over from gpui-component's title bar, whose buttons
+  hint mode never reached.
+- **Bug**: none on master.
+- **Follow-up**: on Linux they are `Pressable`, in the commit that adds
+  this entry; on Windows the system takes the press (`TODO.md`, "Named
+  actions for the window's own buttons").
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the format check at a landing, slip
+
+- **Check**: the `fmt` job of this change's first landing, whose commit
+  is on no branch.
+- **Change under test**: kyubi's own window buttons (B123).
+- **What failed**: `mod window_buttons;` stood after
+  `mod window_geometry;` in `workspace.rs`.
+- **Cause**: the session has no `just fmt`, and ran `rustfmt` on the
+  files it had written but not on `workspace.rs`, where it added one
+  line.
+- **Bug**: none.
+- **Follow-up**: `cargo fmt --all --check` before a landing from the
+  cloud, in the project's notes on it.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake

@@ -617,28 +617,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       dock is hidden, which group the start panel stands in, and
       whether the marked start panel stays are those readings.
 
-- [ ] The palette's preset entries for actions with arguments
-      ([Command palette](docs/ui-and-keyboard.md#command-palette)). The
-      palette lists only actions that build without arguments
-      (2026-12-07), so `workspace::ToggleDock`, `ToggleDockAutoHide`,
-      `MoveToRegion`, `MoveGroupToRegion` and `navigator::BrowseAccount`
-      have no palette route (`timeline::React` builds with its default
-      key, so the palette lists it, reacting with a thumbs-up); in the
-      `standard` preset they have no binding either. `kyubi-ui`'s
-      `workspace::preset_tests` names them. Done when each is offered
-      with its preset arguments ("Toggle the left dock") and that test's
-      list of unreachable actions is empty.
-
-      Built 2026-12-12 (M6 4B, `kyubi-ui`'s `palette.rs`): each is
-      offered with the arguments the vim-like preset binds (three docks,
-      four regions) and `BrowseAccount` once per account on the rail,
-      and `OpenLayout` once per preset, each entry with its title and
-      the accessibility ID `kyubi.palette.item.<action>.<j>`.
-      `preset_tests` asserts the list of unreachable actions empty,
-      counts each action's entries and runs "Toggle the right dock" from
-      its entry. Compiled under `just check`; done once CI's test job
-      passes those tests.
-
 - [ ] The feature-unification audits as a recipe and a CI job
       ([dependencies.md](docs/dependencies.md#feature-unification-audits)).
       M0 ran them by hand on 2026-11-29 (Q52). Done when `just audit`
@@ -1583,6 +1561,25 @@ What M6 built is under Done. What is left of the rules in
       [design-language.md](docs/design-language.md#timeline). Done when
       the row head's text geometry tests draw panels down to the
       narrowest a split allows and no two texts overlap.
+
+- [ ] Every drawn element follows the zoom (B123, family X of
+      [bug-ledger.md](docs/bug-ledger.md)). The zoom's tests measure
+      parts chosen by hand, and a widget of gpui-component's with a size
+      in pixels went unseen. Outcome: a test that draws the workspace at
+      two zooms, in windows with the same ratio, and finds each element
+      that kept its size, one-pixel lines aside. Done when it runs over
+      the fixture workspace's panels and fails on the window buttons as
+      they were before B123.
+
+- [ ] Named actions for the window's own buttons
+      ([D25](docs/architecture.md#decision-records)). Minimize and
+      maximize or restore have no action, so no key of kyubi's, palette
+      entry or `kyubi-ctl do` reaches them, and on Windows no hint does:
+      the system carries out their presses, and GPUI's
+      `Window::zoom_window` there maximizes and never restores
+      (gpui_platform_windows 0.3.0). The system's own keys work. Done
+      when both are actions that work on Windows and Linux, bound and in
+      the palette.
 
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
@@ -10815,6 +10812,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `view_tests::composer::markdown_is_coloured_as_it_is_typed`. Both
       composers grow with the draft up to ten lines
       (`a_composer_grows_with_its_draft`).
+
+- [x] A command palette of commands that do something
+      ([D165](docs/architecture.md#decision-records),
+      [B115](docs/bug-ledger.md)). Done 2026-12-21: `kyubi-ui`'s
+      `palette/catalogue.rs` gives each command a title, a group and the
+      place it works in; `workspace/commands.rs` leaves out what would
+      change nothing; the list scrolls; "Open settings", accounts,
+      spaces, tabs, docks, layouts and theme modes are offered by name.
+      It takes in the item on preset entries for actions with arguments,
+      built 2026-12-12, whose list of unreachable actions
+      `workspace::palette_tests` now holds for every preset. Tested:
+      `palette_tests` runs every entry offered from ten places in the
+      app. What it does not do is under
+      [Command palette](docs/ui-and-keyboard.md#command-palette).
 
 - [x] The log viewer as a table of unredacted records
       ([D155](docs/architecture.md#decision-records),

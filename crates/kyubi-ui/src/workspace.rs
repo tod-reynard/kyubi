@@ -65,6 +65,7 @@ mod announcer;
 mod attachment_review;
 mod avatars;
 mod chrome;
+mod commands;
 mod composer_marks;
 mod context_menu;
 #[cfg(test)]
@@ -115,6 +116,8 @@ mod navigator_view;
 mod new_tab;
 mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
+#[cfg(test)]
+mod palette_tests;
 mod people;
 mod pins;
 mod poll_dialog;
@@ -164,6 +167,7 @@ mod verification_tests;
 mod view_tests;
 #[cfg(test)]
 mod walk_tests;
+mod window_buttons;
 pub(crate) mod window_geometry;
 mod window_place;
 mod zoom;
@@ -1646,6 +1650,15 @@ impl Workspace {
         self.reconcile_composers(window, cx);
     }
 
+    /// Reads again what the window takes from the settings, after a write.
+    fn settings_written(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.refresh_markers(cx);
+        self.notifications_settings_changed(cx);
+        self.refresh_features(cx);
+        self.apply_appearance(window, cx);
+        self.apply_capture(window, cx);
+    }
+
     fn handle_for(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
         self.focus_handles
             .entry(panel.raw())
@@ -1976,21 +1989,8 @@ impl Workspace {
         }
         self.menu = None;
         let workspace = cx.entity().downgrade();
-        let offer = crate::palette::Offer {
-            mode: self.mode,
-            // The rail's accounts, by their position from 1, for
-            // `nav_actions::BrowseAccount`'s preset entries.
-            accounts: self
-                .accounts
-                .iter()
-                .enumerate()
-                .filter(|(_, a)| !a.removed)
-                .map(|(i, _)| i + 1)
-                .collect(),
-            query: query.map(str::to_owned),
-            listing,
-        };
-        let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
+        let offer = self.palette_offer(query, listing, cx);
+        let palette = cx.new(|cx| Palette::new(workspace, &offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
         cx.notify();
@@ -3410,6 +3410,7 @@ impl Render for Workspace {
                 this.toggle_fold(cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::RevealFocused, w, cx| {
+                this.show_navigator(w, cx);
                 this.reveal_focused(w, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::FocusFilter, w, cx| {
@@ -3547,54 +3548,73 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &nav_actions::SelectPrev, _, cx| {
                 this.move_room_selection(Step::Prev, cx);
             }))
-            .on_action(cx.listener(|this, _: &nav_actions::NextAccount, _, cx| {
+            .on_action(cx.listener(|this, _: &nav_actions::NextAccount, w, cx| {
+                this.show_navigator(w, cx);
                 this.step_account(Step::Next, cx);
             }))
-            .on_action(cx.listener(|this, _: &nav_actions::PrevAccount, _, cx| {
+            .on_action(cx.listener(|this, _: &nav_actions::PrevAccount, w, cx| {
+                this.show_navigator(w, cx);
                 this.step_account(Step::Prev, cx);
             }))
-            .on_action(cx.listener(|this, a: &nav_actions::BrowseAccount, _, cx| {
+            .on_action(cx.listener(|this, a: &nav_actions::BrowseAccount, w, cx| {
+                this.show_navigator(w, cx);
                 this.browse_account(a.account.checked_sub(1).unwrap_or(usize::MAX), cx);
             }))
-            .on_action(cx.listener(|this, _: &nav_actions::NextTab, _, cx| {
+            .on_action(cx.listener(|this, _: &nav_actions::NextTab, w, cx| {
+                this.show_navigator(w, cx);
                 this.step_tab(Step::Next, cx);
             }))
-            .on_action(cx.listener(|this, _: &nav_actions::PrevTab, _, cx| {
+            .on_action(cx.listener(|this, _: &nav_actions::PrevTab, w, cx| {
+                this.show_navigator(w, cx);
                 this.step_tab(Step::Prev, cx);
             }))
             .on_action(cx.listener(|this, a: &nav_actions::ShowTab, _, cx| {
                 this.show_tab(&a.tab, cx);
             }))
-            .on_action(cx.listener(|this, a: &nav_actions::ShowNthTab, _, cx| {
+            .on_action(cx.listener(|this, a: &nav_actions::ShowNthTab, w, cx| {
+                this.show_navigator(w, cx);
                 this.show_nth_tab(a.tab, cx);
             }))
             .on_action(cx.listener(|this, a: &nav_actions::OpenNthRoom, w, cx| {
                 this.open_nth_room(a.room, w, cx);
             }))
-            .on_action(cx.listener(|this, a: &nav_actions::ShowNthSpace, _, cx| {
+            .on_action(cx.listener(|this, a: &nav_actions::ShowNthSpace, w, cx| {
+                this.show_navigator(w, cx);
                 this.show_nth_space(a.space, cx);
             }))
-            .on_action(cx.listener(|this, _: &nav_actions::ShowLastSpace, _, cx| {
+            .on_action(cx.listener(|this, _: &nav_actions::ShowLastSpace, w, cx| {
+                this.show_navigator(w, cx);
                 this.show_last_space(cx);
             }))
-            .on_action(cx.listener(|this, _: &nav_actions::NextSort, _, cx| {
+            .on_action(cx.listener(|this, _: &nav_actions::NextSort, w, cx| {
+                this.show_navigator(w, cx);
                 this.next_nav_sort(cx);
             }))
-            .on_action(cx.listener(|this, a: &nav_actions::SetSort, _, cx| {
+            .on_action(cx.listener(|this, a: &nav_actions::SetSort, w, cx| {
+                this.show_navigator(w, cx);
                 this.set_nav_sort(a.sort, cx);
             }))
-            .on_action(cx.listener(|this, _: &nav_actions::ToggleRows, _, cx| {
+            .on_action(cx.listener(|this, _: &nav_actions::ToggleRows, w, cx| {
+                this.show_navigator(w, cx);
                 this.toggle_nav_rows(cx);
             }))
-            .on_action(cx.listener(|this, a: &nav_actions::SetRows, _, cx| {
+            .on_action(cx.listener(|this, a: &nav_actions::SetRows, w, cx| {
+                this.show_navigator(w, cx);
                 this.set_nav_row_style(a.rows, cx);
             }))
-            .on_action(cx.listener(|this, _: &nav_actions::ShowDirect, _, cx| {
+            .on_action(cx.listener(|this, _: &nav_actions::ShowDirect, w, cx| {
+                this.show_navigator(w, cx);
                 this.show_direct(cx);
             }))
-            .on_action(cx.listener(|this, _: &nav_actions::ShowOutside, _, cx| {
+            .on_action(cx.listener(|this, _: &nav_actions::ShowOutside, w, cx| {
+                this.show_navigator(w, cx);
                 this.show_outside(cx);
             }))
+            .on_action(
+                cx.listener(|this, a: &actions::appearance::SetMode, w, cx| {
+                    this.set_theme_mode(a.mode, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &nav_actions::FindRoom, w, cx| {
                 this.find_room(w, cx);
             }))
@@ -4139,7 +4159,7 @@ impl Render for Workspace {
                     this.review_step(attachment_review::ReviewStep::ConfirmFindings, w, cx);
                 },
             ))
-            .child(self.render_window_bar())
+            .child(self.render_window_bar(window, cx))
             .child(
                 div()
                     .flex()
