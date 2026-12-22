@@ -3354,3 +3354,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: none; run these tests through `nextest`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the inventory of sanctioned sites, slip
+
+- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site` and
+  `inventory::no_upload_path_lacks_the_attachment_permit`, tests of
+  `kyubi-e2e`; CI run 51038299955, job 157579896640, on the landing
+  commit `a6cf3951`.
+- **Change under test**: the image previews (D190).
+- **What failed**: `crates/kyubi-matrix/tests/previews.rs` sent an
+  attachment with the SDK's own method under a lint exception that is no
+  sanctioned site.
+- **Cause**: the test queued its image past the one upload that takes an
+  `AttachmentPermit`. The branch's test runs left `kyubi-e2e` out, so
+  the landing was the first to look.
+- **Bug**: none; the shipped code has the one upload.
+- **Follow-up**: the test sends through `attachments::upload` under both
+  permits, in the commit that adds this entry.
+- **Model**: `claude-opus-5-6`, in Claude Code.

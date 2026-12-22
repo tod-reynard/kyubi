@@ -15,14 +15,19 @@ use std::io::{Cursor, Read as _};
 use std::sync::Arc;
 use std::time::Duration;
 
+use kyubi_core::attachment::{Unstrippable, Upload, UploadDest, attachment_permit};
+use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::AccountEvent;
+use kyubi_matrix::account::attachments::{self, RoomAttachments};
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
 use kyubi_matrix::account::previews::{
     PreviewAnswer, PreviewFiles, PreviewKey, PreviewWant, Previews,
 };
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RowImage, row};
+use kyubi_matrix::account::send_as::{SendAs, SendChecks};
 use kyubi_matrix::storage::AcctId;
+use kyubi_media::Prepared;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::api::MatrixVersion;
@@ -35,7 +40,7 @@ use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
 use matrix_sdk_base::crypto::AttachmentEncryptor;
 use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
 use matrix_sdk_test::JoinedRoomBuilder;
-use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, Timeline, TimelineBuilder};
+use matrix_sdk_ui::timeline::{Timeline, TimelineBuilder};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -525,13 +530,43 @@ async fn images(account: &Account, timeline: &Timeline, count: usize) -> Vec<Row
     found
 }
 
+/// Queues the pixel in the joined room as kyubi sends any attachment: under
+/// both permits, through the one upload.
+async fn send_pixel(account: &Account, timeline: &Timeline) {
+    let acct = AcctId::new_random();
+    let room = account.keys.room(joined());
+    // Original quality: the re-encode of a picture is not built.
+    let step = attachments::settings(RoomAttachments::DEFAULTS, Some(true), NetworkPolicy::Direct);
+    let item = Prepared::new(PIXEL.to_vec(), &step).expect("a clean picture");
+    let wanted = Upload {
+        acct: kyubi_core::key_pool::AcctId::new(acct.as_u128()),
+        dest: UploadDest::Room(room.0),
+        item: item.item(),
+        sniffed: item.sniffed(),
+        caption: None,
+        keep_name: false,
+        original: "",
+    };
+    let permit = attachment_permit(&wanted, item.inventory(), &[], Unstrippable::Refuse)
+        .expect("a clean item gets the permit");
+    let send = SendChecks::new(acct, None)
+        .check(
+            &account.client,
+            &account.keys,
+            SendAs::new(acct),
+            room,
+            None,
+        )
+        .await
+        .expect("the account's own joined room");
+    attachments::upload(timeline, send, permit, item)
+        .await
+        .expect("it is queued");
+}
+
 /// A row says of its image what the event declares, and only the account's
 /// own message that is still being sent is read from the send queue's store:
 /// an event of another user that names a file there is not.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the SDK's own local echo is under test, not the sending, which needs a permit"
-)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_row_names_its_image() {
     let mut account = Account::new("never").await;
@@ -586,16 +621,7 @@ async fn a_row_names_its_image() {
     }
 
     // The homeserver takes no upload, so the message stays on its way.
-    let source = AttachmentSource::Data {
-        bytes: PIXEL.to_vec(),
-        filename: "image.png".to_owned(),
-    };
-    let mime = "image/png".parse().expect("a type");
-    timeline
-        .send_attachment(source, mime, AttachmentConfig::default())
-        .use_send_queue()
-        .await
-        .expect("it is queued");
+    send_pixel(&account, &timeline).await;
     let own = images(&account, &timeline, 3).await;
     let own = own.last().expect("the image being sent");
     assert!(!own.captioned);
