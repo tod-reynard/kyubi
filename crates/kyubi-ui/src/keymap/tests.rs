@@ -148,7 +148,7 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             assert!(has(&keys, "Workspace > Input", moves), "{os:?}: {keys}");
         }
         for (keys, action) in [
-            ("secondary-k", "navigator::FindRoom"),
+            ("secondary-k", "switcher::Open"),
             ("secondary-p", "palette::Open"),
             ("secondary-shift-p", "palette::Open"),
             ("f1", "palette::Open"),

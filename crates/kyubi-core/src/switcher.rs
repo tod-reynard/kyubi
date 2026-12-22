@@ -14,9 +14,14 @@
 //! [`rank`](crate::keys::rank).
 //!
 //! Names and words are a user's text: nothing here is written to a log.
+use crate::keys::best_total;
 #[cfg(verus_only)]
-use crate::keys::{is_subsequence, score};
+use crate::keys::{
+    is_subsequence, lemma_kt9_empty_query_matches_every_entry, lemma_strictly_ordered_lists_agree,
+    score,
+};
 use vstd::prelude::*;
+use vstd::slice::slice_subrange;
 
 verus! {
 
@@ -217,6 +222,151 @@ pub open spec fn spec_others_since(
     been.skip(k + 1).filter(|i: usize| i < places.len() && here != Some(i)).to_set().len()
 }
 
+/// What decides where a listed place stands, read once a place.
+#[derive(Clone, Copy)]
+struct Stand {
+    /// The place's index.
+    place: usize,
+    /// Whether what is matched is in its name.
+    named: bool,
+    /// The score it is found by.
+    total: u128,
+    /// Its part of the base order.
+    part: u8,
+    /// Its place within that part.
+    within: usize,
+}
+
+/// QS-4. Where place `i` stands within its part of the base order.
+spec fn spec_within(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    i: usize,
+) -> int {
+    if spec_part(query, places, been, here, i) == 0 {
+        spec_front(query, places, been, here).index_of(i)
+    } else {
+        i as int
+    }
+}
+
+/// Whether a stand is that of the place it names, which is listed.
+spec fn spec_is_stand(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    stand: Stand,
+) -> bool {
+    let place = places[stand.place as int];
+    &&& spec_listed(query, places, stand.place)
+    &&& stand.named == is_subsequence(spec_matched(query), place.name@)
+    &&& stand.total == spec_found_score(query, place)
+    &&& stand.part == spec_part(query, places, been, here, stand.place)
+    &&& stand.within == spec_within(query, places, been, here, stand.place)
+}
+
+/// Whether `stands` holds the stands of the listed places among the first
+/// `upto`, by index.
+spec fn spec_stands(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    stands: Seq<Stand>,
+    upto: int,
+) -> bool {
+    &&& forall|k: int|
+        0 <= k < stands.len() ==> (#[trigger] stands[k]).place < upto && spec_is_stand(
+            query,
+            places,
+            been,
+            here,
+            stands[k],
+        )
+    &&& forall|k: int, l: int|
+        0 <= k < l < stands.len() ==> (#[trigger] stands[k]).place < (#[trigger] stands[l]).place
+    &&& forall|i: usize|
+        i < upto && #[trigger] spec_listed(query, places, i) ==> exists|k: int|
+            0 <= k < stands.len() && (#[trigger] stands[k]).place == i
+}
+
+/// Whether the place of `a` stands before that of `b`, by their stands.
+spec fn spec_leads(a: Stand, b: Stand) -> bool {
+    if a.named != b.named {
+        a.named
+    } else if a.total != b.total {
+        a.total > b.total
+    } else if a.part != b.part {
+        a.part < b.part
+    } else {
+        a.within < b.within
+    }
+}
+
+/// Whether of every two stands one leads.
+spec fn spec_apart(stands: Seq<Stand>) -> bool {
+    forall|p: int, q: int|
+        0 <= p < q < stands.len() ==> spec_leads(#[trigger] stands[p], #[trigger] stands[q])
+            || spec_leads(stands[q], stands[p])
+}
+
+/// Each position leads those after it.
+spec fn spec_in_order(stands: Seq<Stand>, list: Seq<usize>) -> bool {
+    forall|j: int, k: int|
+        0 <= j < k < list.len() ==> spec_leads(
+            stands[#[trigger] list[j] as int],
+            stands[#[trigger] list[k] as int],
+        )
+}
+
+/// Each position of `first` leads every position of `list` from `from` on.
+spec fn spec_before_rest(
+    stands: Seq<Stand>,
+    first: Seq<usize>,
+    list: Seq<usize>,
+    from: int,
+) -> bool {
+    forall|j: int, k: int|
+        0 <= j < first.len() && from <= k < list.len() ==> spec_leads(
+            stands[#[trigger] first[j] as int],
+            stands[#[trigger] list[k] as int],
+        )
+}
+
+/// `list` holds the positions from `from` up to `to`, each once and no other,
+/// in order.
+spec fn spec_sorted(stands: Seq<Stand>, from: int, to: int, list: Seq<usize>) -> bool {
+    &&& list.len() == to - from
+    &&& forall|k: int| 0 <= k < list.len() ==> from <= (#[trigger] list[k]) < to
+    &&& forall|p: usize| from <= p < to ==> #[trigger] list.contains(p)
+    &&& spec_in_order(stands, list)
+}
+
+/// QS-4. Whether of two places behind the front `i` stands before `j`.
+spec fn spec_waits_before(places: Seq<Place>, here: Option<usize>, i: usize, j: usize) -> bool {
+    let one = places[i as int];
+    let other = places[j as int];
+    if here == Some(i) || here == Some(j) {
+        here != Some(i)
+    } else if one.mentions != other.mentions {
+        one.mentions
+    } else if !one.mentions && one.unread != other.unread {
+        one.unread
+    } else {
+        i < j
+    }
+}
+
+/// The places that [`spec_others_since`] counts, as a set.
+spec fn spec_others(places: Seq<Place>, been: Seq<usize>, here: Option<usize>, k: int) -> Set<
+    usize,
+> {
+    been.skip(k + 1).filter(|i: usize| i < places.len() && here != Some(i)).to_set()
+}
+
 /// How many places focused last stand in front (D370).
 pub const FRONT: usize = 5;
 
@@ -344,8 +494,843 @@ pub fn switcher_order(query: &[u32], places: &[Place], been: &[usize], here: Opt
                 }
         }),
 {
-    let _ = (query, places, been, here);
-    Vec::new()
+    let front = front_places(query, places, been, here);
+    let matched = what_is_matched(query);
+    let mut stands: Vec<Stand> = Vec::new();
+    let mut i: usize = 0;
+    proof {
+        lemma_front_after(query@, places@, been@, here, Seq::empty());
+    }
+    while i < places.len()
+        invariant
+            i <= places@.len(),
+            matched@ == spec_matched(query@),
+            front@ == spec_front(query@, places@, been@, here),
+            front@.no_duplicates(),
+            spec_stands(query@, places@, been@, here, stands@, i as int),
+        decreases places@.len() - i,
+    {
+        let ghost before = stands@;
+        let place = &places[i];
+        let found = if admits(query, place.kind) {
+            found_by(matched, place)
+        } else {
+            None
+        };
+        if let Some((named, total)) = found {
+            let (part, within) = base_place(place, front.as_slice(), here, i);
+            stands.push(Stand { place: i, named, total, part, within });
+        }
+        proof {
+            assert forall|p: usize|
+                p < i + 1 && #[trigger] spec_listed(query@, places@, p) implies exists|k: int|
+                0 <= k < stands@.len() && (#[trigger] stands@[k]).place == p by {
+                if p < i {
+                    let k = choose|k: int| 0 <= k < before.len() && before[k].place == p;
+                    assert(stands@[k].place == p);
+                } else {
+                    assert(stands@[before.len() as int].place == p);
+                }
+            }
+        }
+        i += 1;
+    }
+    let sorted = sorted_stands(stands.as_slice(), 0, stands.len());
+    let mut order: Vec<usize> = Vec::with_capacity(sorted.len());
+    let mut at: usize = 0;
+    while at < sorted.len()
+        invariant
+            at <= sorted@.len(),
+            order@.len() == at,
+            spec_sorted(stands@, 0, stands@.len() as int, sorted@),
+            forall|k: int| 0 <= k < at ==> #[trigger] order@[k] == stands@[sorted@[k] as int].place,
+        decreases sorted@.len() - at,
+    {
+        order.push(stands[sorted[at]].place);
+        at += 1;
+    }
+    proof {
+        lemma_sorted_stands_are_the_order(query@, places@, been@, here, stands@, sorted@, order@);
+        lemma_an_order_in_literal_terms(query@, places@, been@, here, order@);
+    }
+    order
+}
+
+/// Whether a query admits places of a kind (QS-1).
+fn admits(query: &[u32], kind: PlaceKind) -> (admitted: bool)
+    ensures
+        admitted == spec_admits(query@, kind),
+{
+    if !query.is_empty() && query[0] == 0x23 {
+        matches!(kind, PlaceKind::Room)
+    } else if !query.is_empty() && query[0] == 0x40 {
+        matches!(kind, PlaceKind::Direct)
+    } else {
+        true
+    }
+}
+
+/// Whether the focus is in place `i`.
+fn is_here(here: Option<usize>, i: usize) -> (yes: bool)
+    ensures
+        yes == (here == Some(i)),
+{
+    match here {
+        Some(h) => h == i,
+        None => false,
+    }
+}
+
+/// What of a query is matched (QS-1).
+fn what_is_matched(query: &[u32]) -> (matched: &[u32])
+    ensures
+        matched@ == spec_matched(query@),
+{
+    if !query.is_empty() && (query[0] == 0x23 || query[0] == 0x40) {
+        slice_subrange(query, 1, query.len())
+    } else {
+        query
+    }
+}
+
+/// Where a list has an index, if it does.
+fn position_of(list: &[usize], i: usize) -> (r: Option<usize>)
+    ensures
+        r is None <==> !list@.contains(i),
+        r matches Some(k) ==> k < list@.len() && list@[k as int] == i,
+{
+    let mut k: usize = 0;
+    while k < list.len()
+        invariant
+            k <= list@.len(),
+            forall|l: int| 0 <= l < k ==> #[trigger] list@[l] != i,
+        decreases list@.len() - k,
+    {
+        if list[k] == i {
+            return Some(k);
+        }
+        k += 1;
+    }
+    None
+}
+
+/// The places that stand in front, the one focused last first (QS-3).
+fn front_places(query: &[u32], places: &[Place], been: &[usize], here: Option<usize>) -> (front:
+    Vec<usize>)
+    ensures
+        front@ == spec_front(query@, places@, been@, here),
+{
+    let mut front: Vec<usize> = Vec::with_capacity(FRONT);
+    let mut left: usize = been.len();
+    assert(been@.take(left as int) =~= been@);
+    while left > 0 && front.len() < FRONT
+        invariant
+            left <= been@.len(),
+            spec_front(query@, places@, been@, here) == spec_front_after(
+                query@,
+                places@,
+                been@.take(left as int),
+                here,
+                front@,
+            ),
+        decreases left,
+    {
+        assert(been@.take(left as int).drop_last() =~= been@.take(left - 1));
+        left -= 1;
+        let i = been[left];
+        if i < places.len() && !is_here(here, i) && admits(query, places[i].kind) && position_of(
+            front.as_slice(),
+            i,
+        ).is_none() {
+            front.push(i);
+        }
+    }
+    front
+}
+
+/// How a place is found, if it is: whether by its name, and the score (QS-2
+/// and QS-5). The words are read only where the name has not what is matched.
+fn found_by(matched: &[u32], place: &Place) -> (r: Option<(bool, u128)>)
+    ensures
+        r is None <==> !is_subsequence(matched@, place.name@) && !is_subsequence(
+            matched@,
+            place.words@,
+        ),
+        r matches Some((named, total)) ==> {
+            &&& named == is_subsequence(matched@, place.name@)
+            &&& total == score(
+                matched@,
+                if named {
+                    place.name@
+                } else {
+                    place.words@
+                },
+            )
+        },
+{
+    if let Some(total) = best_total(matched, place.name.as_slice()) {
+        return Some((true, total));
+    }
+    if let Some(total) = best_total(matched, place.words.as_slice()) {
+        return Some((false, total));
+    }
+    None
+}
+
+/// Where place `i` stands in the base order (QS-4): its part, and its place
+/// within that.
+fn base_place(place: &Place, front: &[usize], here: Option<usize>, i: usize) -> (r: (u8, usize))
+    requires
+        front@.no_duplicates(),
+    ensures
+        r.0 == if here == Some(i) {
+            4int
+        } else if front@.contains(i) {
+            0
+        } else if place.mentions {
+            1
+        } else if place.unread {
+            2
+        } else {
+            3
+        },
+        r.1 == if r.0 == 0 {
+            front@.index_of(i)
+        } else {
+            i as int
+        },
+{
+    if is_here(here, i) {
+        (4, i)
+    } else if let Some(k) = position_of(front, i) {
+        (0, k)
+    } else if place.mentions {
+        (1, i)
+    } else if place.unread {
+        (2, i)
+    } else {
+        (3, i)
+    }
+}
+
+/// Whether the place of `a` stands before that of `b`.
+fn leads(a: &Stand, b: &Stand) -> (before: bool)
+    ensures
+        before == spec_leads(*a, *b),
+{
+    if a.named != b.named {
+        a.named
+    } else if a.total != b.total {
+        a.total > b.total
+    } else if a.part != b.part {
+        a.part < b.part
+    } else {
+        a.within < b.within
+    }
+}
+
+/// The positions in `stands` from `from` up to `to`, each before those after
+/// it: a merge sort, since a list may hold thousands of places.
+fn sorted_stands(stands: &[Stand], from: usize, to: usize) -> (sorted: Vec<usize>)
+    requires
+        from <= to <= stands@.len(),
+        spec_apart(stands@),
+    ensures
+        spec_sorted(stands@, from as int, to as int, sorted@),
+    decreases to - from,
+{
+    let count = to - from;
+    if count < 2 {
+        let mut sorted: Vec<usize> = Vec::new();
+        if count == 1 {
+            sorted.push(from);
+        }
+        proof {
+            if count == 1 {
+                assert(sorted@[0] == from);
+            }
+        }
+        return sorted;
+    }
+    let middle = from + count / 2;
+    let left = sorted_stands(stands, from, middle);
+    let right = sorted_stands(stands, middle, to);
+    merged(
+        stands,
+        left.as_slice(),
+        right.as_slice(),
+        Ghost(from as int),
+        Ghost(middle as int),
+        Ghost(to as int),
+    )
+}
+
+/// Two sorted lists of positions in one sorted list: the one of the two first
+/// positions that leads, over and over. `left` holds the positions from
+/// `from` up to `middle`, and `right` those from there up to `to`.
+fn merged(
+    stands: &[Stand],
+    left: &[usize],
+    right: &[usize],
+    Ghost(from): Ghost<int>,
+    Ghost(middle): Ghost<int>,
+    Ghost(to): Ghost<int>,
+) -> (sorted: Vec<usize>)
+    requires
+        0 <= from <= middle <= to <= stands@.len(),
+        to <= usize::MAX,
+        spec_apart(stands@),
+        spec_sorted(stands@, from, middle, left@),
+        spec_sorted(stands@, middle, to, right@),
+    ensures
+        spec_sorted(stands@, from, to, sorted@),
+{
+    let mut sorted: Vec<usize> = Vec::with_capacity(left.len() + right.len());
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i < left.len() || j < right.len()
+        invariant
+            0 <= from <= middle <= to <= stands@.len(),
+            spec_apart(stands@),
+            spec_sorted(stands@, from, middle, left@),
+            spec_sorted(stands@, middle, to, right@),
+            i <= left@.len(),
+            j <= right@.len(),
+            sorted@.len() == i + j,
+            forall|k: int| 0 <= k < sorted@.len() ==> from <= (#[trigger] sorted@[k]) < to,
+            forall|k: int| 0 <= k < i ==> sorted@.contains(#[trigger] left@[k]),
+            forall|k: int| 0 <= k < j ==> sorted@.contains(#[trigger] right@[k]),
+            spec_in_order(stands@, sorted@),
+            spec_before_rest(stands@, sorted@, left@, i as int),
+            spec_before_rest(stands@, sorted@, right@, j as int),
+        decreases left@.len() - i + right@.len() - j,
+    {
+        let from_right = if i == left.len() {
+            true
+        } else if j == right.len() {
+            false
+        } else {
+            leads(&stands[right[j]], &stands[left[i]])
+        };
+        if from_right {
+            proof {
+                lemma_take(stands@, sorted@, right@, j as int, left@, i as int);
+            }
+            sorted.push(right[j]);
+            j += 1;
+        } else {
+            proof {
+                lemma_take(stands@, sorted@, left@, i as int, right@, j as int);
+            }
+            sorted.push(left[i]);
+            i += 1;
+        }
+    }
+    proof {
+        assert forall|p: usize| from <= p < to implies #[trigger] sorted@.contains(p) by {
+            if p < middle {
+                assert(left@.contains(p));
+                let k = choose|k: int| 0 <= k < left@.len() && left@[k] == p;
+            } else {
+                assert(right@.contains(p));
+                let k = choose|k: int| 0 <= k < right@.len() && right@[k] == p;
+            }
+        }
+    }
+    sorted
+}
+
+/// What reading the places focused gives: `found` first and then more, never
+/// one twice, never more than [`FRONT`], and only places that count.
+proof fn lemma_front_after(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    found: Seq<usize>,
+)
+    requires
+        found.no_duplicates(),
+        found.len() <= FRONT,
+        forall|k: int|
+            0 <= k < found.len() ==> spec_counts(query, places, here, #[trigger] found[k]),
+    ensures
+        ({
+            let front = spec_front_after(query, places, been, here, found);
+            &&& front.no_duplicates()
+            &&& found.len() <= front.len() <= FRONT
+            &&& forall|k: int| 0 <= k < found.len() ==> #[trigger] front[k] == found[k]
+            &&& forall|k: int|
+                0 <= k < front.len() ==> spec_counts(query, places, here, #[trigger] front[k])
+        }),
+    decreases been.len(),
+{
+    if been.len() > 0 && found.len() < FRONT {
+        let last = been.last();
+        let rest = been.drop_last();
+        if spec_counts(query, places, here, last) && !found.contains(last) {
+            let more = found.push(last);
+            lemma_front_after(query, places, rest, here, more);
+        } else {
+            lemma_front_after(query, places, rest, here, found);
+        }
+    }
+}
+
+/// The front depends on the query by the kinds it admits alone.
+proof fn lemma_front_after_by_kinds(
+    query: Seq<u32>,
+    other: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    found: Seq<usize>,
+)
+    requires
+        forall|kind: PlaceKind| spec_admits(query, kind) == spec_admits(other, kind),
+    ensures
+        spec_front_after(query, places, been, here, found) == spec_front_after(
+            other,
+            places,
+            been,
+            here,
+            found,
+        ),
+    decreases been.len(),
+{
+    if been.len() > 0 && found.len() < FRONT {
+        lemma_front_after_by_kinds(query, other, places, been.drop_last(), here, found);
+        lemma_front_after_by_kinds(
+            query,
+            other,
+            places,
+            been.drop_last(),
+            here,
+            found.push(been.last()),
+        );
+    }
+}
+
+/// An empty text is found in every place, by its name, with the score 0.
+proof fn lemma_nothing_to_match(query: Seq<u32>, place: Place)
+    requires
+        spec_matched(query).len() == 0,
+    ensures
+        is_subsequence(spec_matched(query), place.name@),
+        spec_found_score(query, place) == 0,
+{
+    assert(spec_matched(query) =~= Seq::empty());
+    lemma_kt9_empty_query_matches_every_entry(place.name@);
+}
+
+/// Which of two stands leads is which of their places stands first (QS-4 to
+/// QS-6).
+proof fn lemma_leads_is_stands_before(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    a: Stand,
+    b: Stand,
+)
+    requires
+        spec_is_stand(query, places, been, here, a),
+        spec_is_stand(query, places, been, here, b),
+    ensures
+        spec_leads(a, b) == spec_stands_before(query, places, been, here, a.place, b.place),
+{
+    if spec_matched(query).len() == 0 {
+        lemma_nothing_to_match(query, places[a.place as int]);
+        lemma_nothing_to_match(query, places[b.place as int]);
+    }
+}
+
+/// The places of the sorted stands are the switcher's list.
+proof fn lemma_sorted_stands_are_the_order(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    stands: Seq<Stand>,
+    sorted: Seq<usize>,
+    order: Seq<usize>,
+)
+    requires
+        places.len() <= usize::MAX,
+        stands.len() <= usize::MAX,
+        spec_stands(query, places, been, here, stands, places.len() as int),
+        spec_sorted(stands, 0, stands.len() as int, sorted),
+        order.len() == sorted.len(),
+        forall|k: int|
+            0 <= k < order.len() ==> #[trigger] order[k] == stands[sorted[k] as int].place,
+    ensures
+        spec_order(query, places, been, here, order),
+{
+    assert forall|a: int, b: int| 0 <= a < b < order.len() implies spec_stands_before(
+        query,
+        places,
+        been,
+        here,
+        #[trigger] order[a],
+        #[trigger] order[b],
+    ) by {
+        lemma_leads_is_stands_before(
+            query,
+            places,
+            been,
+            here,
+            stands[sorted[a] as int],
+            stands[sorted[b] as int],
+        );
+    }
+    assert forall|i: usize| #[trigger] order.contains(i) <==> spec_listed(query, places, i) by {
+        if spec_listed(query, places, i) {
+            let k = choose|k: int| 0 <= k < stands.len() && stands[k].place == i;
+            assert(sorted.contains(k as usize));
+            let a = choose|a: int| 0 <= a < sorted.len() && sorted[a] == k as usize;
+            assert(order[a] == i);
+        }
+    }
+}
+
+/// What an order says of its places, for the clauses of [`switcher_order`].
+proof fn lemma_an_order_in_literal_terms(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    order: Seq<usize>,
+)
+    requires
+        places.len() <= usize::MAX,
+        spec_order(query, places, been, here, order),
+    ensures
+        forall|a: int| 0 <= a < order.len() ==> (#[trigger] order[a]) < places.len(),
+        spec_matched(query) == query.skip(
+            if query.len() > 0 && (query[0] == 0x23 || query[0] == 0x40) {
+                1
+            } else {
+                0
+            },
+        ),
+        query.len() == 0 ==> {
+            &&& order.len() == places.len()
+            &&& here matches Some(h) ==> h < places.len() ==> order.last() == h
+            &&& been.len() >= 2 && here == Some(been[been.len() - 1]) && been[been.len() - 2]
+                != been[been.len() - 1] && been[been.len() - 2] < places.len() ==> order[0]
+                == been[been.len() - 2]
+        },
+{
+    assert forall|a: int| 0 <= a < order.len() implies (#[trigger] order[a]) < places.len() by {
+        assert(order.contains(order[a]));
+    }
+    if query.len() == 0 {
+        assert forall|i: usize| i < places.len() implies order.contains(i) by {
+            lemma_nothing_to_match(query, places[i as int]);
+        }
+        lemma_as_many_as_below(order, places.len());
+        if let Some(h) = here {
+            if h < places.len() {
+                assert(order.contains(h));
+            }
+        }
+        if been.len() >= 2 && here == Some(been[been.len() - 1]) && been[been.len() - 2]
+            != been[been.len() - 1] && been[been.len() - 2] < places.len() {
+            let before = been[been.len() - 2];
+            let rest = been.drop_last();
+            assert(spec_front(query, places, been, here) == spec_front_after(
+                query,
+                places,
+                rest,
+                here,
+                Seq::empty(),
+            ));
+            lemma_front_after(query, places, rest.drop_last(), here, seq![before]);
+            lemma_the_front_stands_first(query, places, been, here, order);
+        }
+    }
+}
+
+/// A list of the indices below a number, each once, is as long as that.
+proof fn lemma_as_many_as_below(list: Seq<usize>, count: nat)
+    requires
+        count <= usize::MAX,
+        list.no_duplicates(),
+        forall|a: int| 0 <= a < list.len() ==> (#[trigger] list[a]) < count,
+        forall|i: usize| i < count ==> list.contains(i),
+    ensures
+        list.len() == count,
+{
+    let all = Seq::new(count, |i: int| i as usize);
+    assert forall|i: usize| list.to_set().contains(i) <==> all.to_set().contains(i) by {
+        if i < count {
+            assert(all[i as int] == i);
+        }
+    }
+    assert(list.to_set() =~= all.to_set());
+    list.unique_seq_to_set();
+    all.unique_seq_to_set();
+}
+
+/// QS-3 and QS-4. With nothing to match, the list starts with the front, in
+/// the front's order.
+proof fn lemma_the_front_stands_first(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    order: Seq<usize>,
+)
+    requires
+        spec_matched(query).len() == 0,
+        spec_order(query, places, been, here, order),
+    ensures
+        ({
+            let front = spec_front(query, places, been, here);
+            &&& front.no_duplicates()
+            &&& front.len() <= order.len()
+            &&& forall|k: int| 0 <= k < front.len() ==> #[trigger] order[k] == front[k]
+        }),
+{
+    lemma_front_after(query, places, been, here, Seq::empty());
+    let front = spec_front(query, places, been, here);
+    lemma_the_first_of_the_front(query, places, been, here, order, front.len() as int);
+}
+
+/// The first `count` of [`lemma_the_front_stands_first`].
+proof fn lemma_the_first_of_the_front(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    order: Seq<usize>,
+    count: int,
+)
+    requires
+        spec_matched(query).len() == 0,
+        spec_order(query, places, been, here, order),
+        0 <= count <= spec_front(query, places, been, here).len(),
+        spec_front(query, places, been, here).no_duplicates(),
+        forall|k: int|
+            0 <= k < spec_front(query, places, been, here).len() ==> spec_counts(
+                query,
+                places,
+                here,
+                #[trigger] spec_front(query, places, been, here)[k],
+            ),
+    ensures
+        count <= order.len(),
+        forall|k: int|
+            0 <= k < count ==> #[trigger] order[k] == spec_front(query, places, been, here)[k],
+    decreases count,
+{
+    if count > 0 {
+        let front = spec_front(query, places, been, here);
+        let k = count - 1;
+        lemma_the_first_of_the_front(query, places, been, here, order, k);
+        let next = front[k];
+        lemma_nothing_to_match(query, places[next as int]);
+        assert(order.contains(next));
+        let a = choose|a: int| 0 <= a < order.len() && order[a] == next;
+        if a > k {
+            let other = order[k];
+            let m = front.index_of(other);
+            assert(order[m] == order[k]);
+        }
+    }
+}
+
+/// The places that [`spec_others_since`] counts.
+proof fn lemma_others_since(places: Seq<Place>, been: Seq<usize>, here: Option<usize>, k: int)
+    requires
+        -1 <= k < been.len(),
+    ensures
+        forall|i: usize| #[trigger]
+            spec_others(places, been, here, k).contains(i) <==> i < places.len() && here != Some(i)
+                && exists|l: int| k < l < been.len() && #[trigger] been[l] == i,
+{
+    let since = been.skip(k + 1);
+    let other = |i: usize| i < places.len() && here != Some(i);
+    assert forall|i: usize| #[trigger]
+        spec_others(places, been, here, k).contains(i) <==> i < places.len() && here != Some(i)
+            && exists|l: int| k < l < been.len() && #[trigger] been[l] == i by {
+        if since.filter(other).contains(i) {
+            let m = choose|m: int|
+                0 <= m < since.filter(other).len() && since.filter(other)[m] == i;
+            since.lemma_filter_pred(other, m);
+            since.lemma_filter_contains_rev(other, i);
+        }
+        if other(i) && exists|l: int| k < l < been.len() && #[trigger] been[l] == i {
+            let l = choose|l: int| k < l < been.len() && #[trigger] been[l] == i;
+            since.lemma_filter_contains(other, l - k - 1);
+        }
+    }
+}
+
+/// QS-3. With nothing typed, reading back to the visit after `k` finds the
+/// places focused since `k`, while they are fewer than five.
+proof fn lemma_found_since(
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    k: int,
+) -> (found: Seq<usize>)
+    requires
+        -1 <= k < been.len(),
+        spec_others_since(places, been, here, k) < 5,
+    ensures
+        spec_front(Seq::empty(), places, been, here) == spec_front_after(
+            Seq::empty(),
+            places,
+            been.take(k + 1),
+            here,
+            found,
+        ),
+        found.no_duplicates(),
+        found.len() == spec_others_since(places, been, here, k),
+        forall|i: usize| #[trigger]
+            found.contains(i) <==> spec_others(places, been, here, k).contains(i),
+        forall|l: int|
+            0 <= l < found.len() ==> spec_counts(Seq::empty(), places, here, #[trigger] found[l]),
+    decreases been.len() - k,
+{
+    let others = spec_others(places, been, here, k);
+    lemma_others_since(places, been, here, k);
+    let found = if k == been.len() - 1 {
+        assert(been.take(k + 1) =~= been);
+        Seq::empty()
+    } else {
+        let later = spec_others(places, been, here, k + 1);
+        lemma_others_since(places, been, here, k + 1);
+        vstd::set_lib::lemma_len_subset(later, others);
+        let found = lemma_found_since(places, been, here, k + 1);
+        let visits = been.take(k + 2);
+        let last = been[k + 1];
+        assert(visits.drop_last() =~= been.take(k + 1));
+        if spec_counts(Seq::empty(), places, here, last) && !found.contains(last) {
+            let more = found.push(last);
+            assert(more[found.len() as int] == last);
+            assert forall|i: usize| #[trigger] more.contains(i) <==> others.contains(i) by {
+                if found.contains(i) {
+                    let l = choose|l: int| 0 <= l < found.len() && found[l] == i;
+                    assert(more[l] == i);
+                }
+            }
+            more
+        } else {
+            found
+        }
+    };
+    assert(found.to_set() =~= others);
+    found.unique_seq_to_set();
+    found
+}
+
+/// With nothing to match, a list is the switcher's if it holds what the query
+/// admits, each place once, first the front and then the others, each two
+/// of which stand by what waits in them.
+proof fn lemma_an_order_of_literals(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    front: Seq<usize>,
+    order: Seq<usize>,
+)
+    requires
+        spec_matched(query).len() == 0,
+        front == spec_front(query, places, been, here),
+        front.len() <= order.len(),
+        forall|k: int| 0 <= k < front.len() ==> #[trigger] order[k] == front[k],
+        forall|i: usize| #[trigger]
+            order.contains(i) <==> i < places.len() && spec_admits(query, places[i as int].kind),
+        order.no_duplicates(),
+        forall|a: int, b: int|
+            front.len() <= a < b < order.len() ==> spec_waits_before(
+                places,
+                here,
+                #[trigger] order[a],
+                #[trigger] order[b],
+            ),
+    ensures
+        spec_order(query, places, been, here, order),
+{
+    lemma_front_after(query, places, been, here, Seq::empty());
+    assert forall|i: usize| #[trigger] order.contains(i) <==> spec_listed(query, places, i) by {
+        if i < places.len() {
+            lemma_nothing_to_match(query, places[i as int]);
+        }
+    }
+    assert forall|k: int| front.len() <= k < order.len() implies !front.contains(
+        #[trigger] order[k],
+    ) by {
+        if front.contains(order[k]) {
+            let l = choose|l: int| 0 <= l < front.len() && front[l] == order[k];
+            assert(order[l] == order[k]);
+        }
+    }
+}
+
+/// The front of [`lemma_qs4_the_base_order_in_values`], read one visit at a
+/// time.
+proof fn lemma_the_front_in_values(places: Seq<Place>)
+    requires
+        places.len() == 10,
+    ensures
+        spec_front(Seq::empty(), places, seq![6usize, 0, 1, 2, 3, 4, 2, 5, 99], Some(5usize))
+            == seq![2usize, 4, 3, 1, 0],
+{
+    assert(seq![2usize].push(4) =~= seq![2usize, 4]);
+    assert(seq![2usize, 4].push(3) =~= seq![2usize, 4, 3]);
+    reveal_with_fuel(spec_front_after, 9);
+}
+
+/// Where a list without repeats has one of its items.
+proof fn lemma_index_of(list: Seq<usize>, k: int)
+    requires
+        list.no_duplicates(),
+        0 <= k < list.len(),
+    ensures
+        list.contains(list[k]),
+        list.index_of(list[k]) == k,
+{
+}
+
+/// A merge keeps its order when it takes the first position left of one list,
+/// which leads the first left of the other.
+proof fn lemma_take(
+    stands: Seq<Stand>,
+    sorted: Seq<usize>,
+    taken: Seq<usize>,
+    at: int,
+    other: Seq<usize>,
+    other_at: int,
+)
+    requires
+        0 <= at < taken.len(),
+        0 <= other_at <= other.len(),
+        spec_in_order(stands, sorted),
+        spec_in_order(stands, taken),
+        spec_in_order(stands, other),
+        spec_before_rest(stands, sorted, taken, at),
+        spec_before_rest(stands, sorted, other, other_at),
+        other_at < other.len() ==> spec_leads(
+            stands[taken[at] as int],
+            stands[other[other_at] as int],
+        ),
+    ensures
+        spec_in_order(stands, sorted.push(taken[at])),
+        spec_before_rest(stands, sorted.push(taken[at]), taken, at + 1),
+        spec_before_rest(stands, sorted.push(taken[at]), other, other_at),
+        sorted.push(taken[at]).contains(taken[at]),
+        forall|p: usize| #[trigger] sorted.contains(p) ==> sorted.push(taken[at]).contains(p),
+{
+    let longer = sorted.push(taken[at]);
+    assert(longer[sorted.len() as int] == taken[at]);
+    assert forall|p: usize| #[trigger] sorted.contains(p) implies longer.contains(p) by {
+        let k = choose|k: int| 0 <= k < sorted.len() && sorted[k] == p;
+        assert(longer[k] == p);
+    }
 }
 
 /// QS-3. The place whose last visit is `k` stands, with nothing typed, behind
@@ -369,6 +1354,12 @@ pub proof fn lemma_qs3_a_place_stands_behind_those_focused_since(
         spec_others_since(places, been, here, k) < order.len(),
         order[spec_others_since(places, been, here, k) as int] == been[k],
 {
+    let nothing = Seq::<u32>::empty();
+    let found = lemma_found_since(places, been, here, k);
+    let visits = been.take(k + 1);
+    lemma_others_since(places, been, here, k);
+    lemma_front_after(nothing, places, visits.drop_last(), here, found.push(been[k]));
+    lemma_the_front_stands_first(nothing, places, been, here, order);
 }
 
 /// QS-4. With nothing typed, of two places behind the front, neither the one
@@ -398,6 +1389,19 @@ pub proof fn lemma_qs4_the_rest_stand_by_what_waits_in_them(
             &&& !one.mentions && one.unread == other.unread ==> order[a] < order[b]
         }),
 {
+    let nothing = Seq::<u32>::empty();
+    let front = spec_front(nothing, places, been, here);
+    lemma_front_after(nothing, places, been, here, Seq::empty());
+    lemma_the_front_stands_first(nothing, places, been, here, order);
+    if spec_others_since(places, been, here, -1) < 5 {
+        let _ = lemma_found_since(places, been, here, -1);
+    }
+    assert forall|c: int| a <= c < order.len() implies !front.contains(#[trigger] order[c]) by {
+        if front.contains(order[c]) {
+            let k = choose|k: int| 0 <= k < front.len() && front[k] == order[c];
+            assert(order[k] == order[c]);
+        }
+    }
 }
 
 /// QS-3 and QS-4 in values, nothing typed. Ten places, 6 with something
@@ -423,6 +1427,11 @@ pub proof fn lemma_qs4_the_base_order_in_values(places: Seq<Place>)
             seq![2usize, 4, 3, 1, 0, 8, 6, 7, 9, 5],
         ),
 {
+    let been = seq![6usize, 0, 1, 2, 3, 4, 2, 5, 99];
+    let front = seq![2usize, 4, 3, 1, 0];
+    let order = seq![2usize, 4, 3, 1, 0, 8, 6, 7, 9, 5];
+    lemma_the_front_in_values(places);
+    lemma_an_order_of_literals(Seq::empty(), places, been, Some(5usize), front, order);
 }
 
 /// QS-1 and QS-3 in values. Eight places, all rooms but the direct messages 3
@@ -449,6 +1458,18 @@ pub proof fn lemma_qs1_a_sigil_in_values(places: Seq<Place>)
         ),
         spec_order(seq![0x40u32], places, seq![6usize, 1, 2, 4, 5, 3], None, seq![3usize, 7]),
 {
+    let been = seq![6usize, 1, 2, 4, 5, 3];
+    let rooms = seq![0x23u32];
+    let front = seq![5usize, 4, 2, 1, 6];
+    assert(spec_front(rooms, places, been, None) == front) by {
+        reveal_with_fuel(spec_front_after, 7);
+    }
+    lemma_an_order_of_literals(rooms, places, been, None, front, seq![5usize, 4, 2, 1, 6, 0]);
+    let directs = seq![0x40u32];
+    assert(spec_front(directs, places, been, None) == seq![3usize]) by {
+        reveal_with_fuel(spec_front_after, 7);
+    }
+    lemma_an_order_of_literals(directs, places, been, None, seq![3usize], seq![3usize, 7]);
 }
 
 /// QS-1. Only the first `#` or `@` is a sigil, and only at the start: `#` and
@@ -498,6 +1519,9 @@ pub proof fn lemma_qs5_typing_in_values(query: Seq<u32>, places: Seq<Place>)
     ensures
         spec_order(query, places, seq![2usize], Some(3usize), seq![3usize, 2, 1, 5, 0, 4]),
 {
+    assert(spec_front(query, places, seq![2usize], Some(3usize)) == seq![2usize]) by {
+        reveal_with_fuel(spec_front_after, 2);
+    }
 }
 
 /// QS-6. What is typed after a sigil never turns two places round that it
@@ -554,6 +1578,12 @@ pub proof fn lemma_qs6_ties_stand_as_with_nothing_typed(
     ensures
         c < d,
 {
+    let bare_query = if query.len() > 0 && (query[0] == 0x23 || query[0] == 0x40) {
+        seq![query[0]]
+    } else {
+        Seq::empty()
+    };
+    lemma_front_after_by_kinds(query, bare_query, places, been, here, Seq::empty());
 }
 
 /// QS-7. The arguments leave one answer.
@@ -571,6 +1601,8 @@ pub proof fn lemma_qs7_the_order_is_the_only_one(
     ensures
         one == other,
 {
+    let before = |i: usize, j: usize| spec_stands_before(query, places, been, here, i, j);
+    lemma_strictly_ordered_lists_agree(one, other, before);
 }
 
 } // verus!

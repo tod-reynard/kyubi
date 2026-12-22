@@ -704,32 +704,25 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       n-th room" of verification.md's *Property tests in the shell*
       names it.
 
-- [ ] A quick switcher behind `secondary-k`
-      ([D119](docs/architecture.md#decision-records),
+- [ ] What the quick switcher does not list yet
+      ([D370](docs/architecture.md#decision-records),
       [ui-and-keyboard.md, Quick switcher](docs/ui-and-keyboard.md#quick-switcher)).
-      *Problem:* D119 gives `secondary-k` a quick switcher (Element,
-      Slack, Discord), and until one is built the `kyubi` preset binds
-      it to `navigator::FindRoom` (built 2026-12-20), which shows the
-      navigator and puts focus in its room filter: it finds rooms of the
-      browsed account's shown tab only, and no thread, panel or view.
-      *Intended outcome:* `switcher::Open`, a palette mode that lists
-      the rooms of every account, open panels and views (sharing the
-      new-tab panel's entries, D112), ranked by the core's `rank` (KT-9
-      to KT-11), opening the chosen one where the focused panel's opens
-      land. *Done when* `secondary-k` is bound to it in the `kyubi`
-      preset, it is in the palette and `kyubi-ctl do`, and a view test
-      types `secondary-k` from the composer, filters and opens a room of
-      the second account.
+      Built 2026-12-22 (Done, "A quick switcher behind `secondary-k`").
+      Left: threads that no panel shows, once the window has a list of a
+      room's threads to offer; and a room open in another window, marked
+      "open in window N", whose `enter` focuses that window. Done when a
+      view test goes to a thread and to a room of a second window by
+      name.
 
 - [ ] What the new-tab panel does not list yet
       ([D112](docs/architecture.md#decision-records)). Built 2026-12-18
       (Done, "The new-tab panel"): rooms and the views no panel shows.
-      Left: threads, once the threads work gives the window a list of a
-      room's threads to offer; the start panel's recent contexts as the
-      list's first section, once the start panel draws them; and the
-      quick switcher (`switcher::Open`) sharing the same entries. Done
-      when a view test opens a thread from a new-tab panel and the start
-      panel and the switcher list what the new-tab panel lists.
+      Since 2026-12-22 (D370) its entries and their order are the quick
+      switcher's, the places focused last first. Left: threads, once the
+      threads work gives the window a list of a room's threads to offer;
+      and the start panel's recent contexts, once the start panel draws
+      them. Done when a view test opens a thread from a new-tab panel
+      and the start panel lists what the new-tab panel lists.
 
 - [ ] A profile switcher in the title bar
       ([Q347](docs/open-questions.md#for-the-user),
@@ -6458,6 +6451,15 @@ What M6 built is under Done. What is left of the rules in
       the workspace walk's `pointer_rests` workaround removed. Done when
       the walk passes without the workaround.
 
+- [ ] A button under the pointer's first move is drawn without its hover
+      style (B314 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-22).
+      The first move of a window, onto the left edge of the space rail's
+      create-or-join button, draws nothing, where a full redraw draws
+      the button hovered. `SEED=1 WALK_CASES=200` of the workspace walk
+      finds it in one step, and so does `SEED=3`. Intended outcome: the
+      cause found, in kyubi or in GPUI's hover listener. Done when both
+      seeds pass.
+
 - [ ] Random faults and peer orders in end-to-end runs (families N and P
       of
       [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
@@ -10652,7 +10654,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Tested: `on-ci.yml` runs 50653594426 (Linux, 1344 of 1344) and
       50653597934 (Windows, 1355 of 1355) on `99a3577fc`, with the
       keymap tests that walk each system's table for ctrl-alt and AltGr
-      chords. The quick switcher has its own item under Workspace.
+      chords. The quick switcher is built (D370).
 
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
@@ -10954,6 +10956,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       shows the same. Tested:
       `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line`
       at rem 16 and 20.
+
+- [x] A quick switcher behind `secondary-k`
+      ([D370](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md, Quick switcher](docs/ui-and-keyboard.md#quick-switcher)).
+      Done 2026-12-22: `switcher::Open` lists the rooms and spaces of
+      every account, the open panels and the views in the palette's
+      list, in the order the core gives
+      (`kyubi_core::switcher::switcher_order`, component 104), bound to
+      `secondary-k` in every preset, in the palette and in
+      `kyubi-ctl do`. The new-tab panel takes its entries from the same
+      source. Tested: `view_tests::switcher` types `secondary-k` in a
+      composer, filters and opens a room of the second account, and
+      covers the order, `#` and `@`, the modifiers by key and by click,
+      spaces, panels and views, and that no label or ID names a Matrix
+      identifier; `switcher_order_tests` checks the order against one
+      written apart.
 
 - [x] Markdown in the composer
       ([D180](docs/architecture.md#decision-records)). Done 2026-12-21:

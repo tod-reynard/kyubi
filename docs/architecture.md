@@ -5952,25 +5952,31 @@ made so that they can be changed after the owner has used it.
   (D38), then the open panels that are not a room's timeline (a thread,
   a member list, a settings editor), then the views no panel shows. The
   rooms and the views are the new-tab panel's (D112), from one source
-  and in one order; spaces and open panels are left out there, since
-  they can be gone to and not opened in a tab's place.
+  and in one order: it takes the whole order and leaves out the spaces
+  and the open panels, which can be gone to and not opened in a tab's
+  place. A room or a space an account is invited to is listed as a room,
+  marked "Invited" and ordered with what is unread; going there shows
+  the invitation (D280).
 - **Its order is the core's** (**proposed**; component 104 in
   [verification.md](verification.md)). With nothing typed: the five
-  places focused last in this window, the latest first, so that
-  `secondary-k` `enter` goes back and forth between two rooms; then
-  rooms with a mention; then rooms with something unread; then the rest
-  as given; and last the room the focus is in. The places focused last
-  are read from the layout's jump list, which is kept for the session
-  only, so nothing new is stored. With something typed, the places whose
-  *name* has the query stand before those found by other words (the
-  account's label, the alias without its server, what kind of place it
-  is), each part by the core's `rank` score (KT-11), and equal scores in
-  the order above.
+  places focused last in this window besides the one the focus is in,
+  the latest first, so that `secondary-k` `enter` goes back and forth
+  between two rooms; then rooms with a mention; then rooms with
+  something unread; then the rest as given; and last the room the focus
+  is in, which from the navigator is the room in view. The places
+  focused last are read from the layout's jump list, which is kept for
+  the session only, so nothing new is stored. After a jump back that
+  list still ends with the room jumped back from, so the order is the
+  list's and not always the order of leaving; a room opened then drops
+  the ones ahead of it. With something typed, the places whose *name*
+  has the query stand before those found by other words (the account's
+  label and the room's alias), each part by the core's `rank` score
+  (KT-11), and equal scores in the order above.
 - **`#` and `@` narrow it** (**proposed**). A query that starts with `#`
   lists only rooms that are not direct messages, and one that starts
   with `@` only direct messages, as Discord has it; what follows is the
-  query. The alias's name without its `#` is among a room's words, so an
-  alias typed as it is written finds its room.
+  query. A room's whole alias, without its `#`, is among its words, so
+  an alias typed as it is written finds its room.
 - **`enter` goes there, as a click in the navigator does** (D99, D200).
   An open room is focused where it is. Any other opens as the
   navigator's preview, in the most recently focused group of the centre,
@@ -5989,7 +5995,16 @@ made so that they can be changed after the owner has used it.
 - **In every preset,** in text too: `secondary-k`, and `space space` in
   the vim-like one. Pressed again it closes. From the command palette it
   changes to the switcher, and `palette::Open` changes back.
-  `navigator::FindRoom` loses its chord and stays in the palette.
+  `navigator::FindRoom` loses its chord and stays in the palette. For
+  the mouse the field in the window bar has two halves: "Go to a room"
+  opens the switcher and "Run a command" the palette.
+- **The list is a picture of the moment it opened** (**proposed**). A
+  room, a space or an account that is gone by the time it is chosen is
+  refused, and no account is asked for it. The new-tab panel ranks anew
+  with each frame, so a mention that arrives moves its rows.
+- **Closing it gives the keys back** to the composer or field it was
+  opened from, as closing the palette does (B310). `enter` held down
+  goes there once and does nothing in the room it reaches.
 - **One account acts.** Listing and typing read what the accounts
   already hold and ask no server anything; opening a room asks that
   room's account alone (D11). Entries name rooms by position and by

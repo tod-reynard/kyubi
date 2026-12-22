@@ -102,7 +102,7 @@ pub use membership::actions as membership_actions;
 pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
 mod invite_tests;
-mod key_tip;
+pub(crate) mod key_tip;
 mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
@@ -162,6 +162,7 @@ mod source;
 mod space_browser;
 mod space_edit;
 mod status;
+pub(crate) mod switcher;
 mod text_dialog;
 mod text_select;
 mod thread_rows;
@@ -327,6 +328,9 @@ pub struct Workspace {
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
+    /// What had the focus when the palette opened, which has it again once
+    /// the palette closes.
+    palette_back: Option<FocusHandle>,
     /// The open context menu (D161).
     menu: Option<Entity<context_menu::ContextMenu>>,
     which_key: Entity<WhichKey>,
@@ -516,6 +520,7 @@ impl Workspace {
             notice: None,
             revision: 0,
             palette: None,
+            palette_back: None,
             menu: None,
             which_key,
             accounts: Vec::new(),
@@ -1355,7 +1360,8 @@ impl Workspace {
         }
     }
 
-    /// Focuses the focused timeline panel's composer.
+    /// Focuses the focused timeline panel's composer, which a panel opened
+    /// since the last frame does not have yet.
     fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         // The page of an invitation has no composer to write in.
@@ -1365,6 +1371,9 @@ impl Workspace {
             return;
         }
         self.activate_sidebar(panel.raw(), false);
+        if !self.composers.contains_key(&panel.raw()) {
+            self.reconcile_composers(window, cx);
+        }
         if let Some(composer) = self.composers.get(&panel.raw()) {
             let handle = composer.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
@@ -2043,19 +2052,28 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.palette.is_some() {
-            return;
+        if let Some(open) = self.palette.as_ref().map(|p| p.read(cx).listing()) {
+            // The switcher's key closes it, and each of the two changes to
+            // the other (D370).
+            if open == listing && listing != Listing::Places {
+                return;
+            }
+            self.close_palette(window, cx);
+            if open == listing {
+                return;
+            }
         }
         self.menu = None;
         let workspace = cx.entity().downgrade();
+        self.palette_back = window.focused(cx);
         let offer = self.palette_offer(query, listing, cx);
-        let palette = cx.new(|cx| Palette::new(workspace, &offer, window, cx));
+        let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
         cx.notify();
     }
 
-    /// Closes the palette and gives focus back to the core's focused panel.
+    /// Closes the palette and gives focus back to where it was.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.picking = None;
         self.close_palette_to_run(window, cx);
@@ -2065,7 +2083,17 @@ impl Workspace {
     /// finds the message a reaction was picked for.
     pub(crate) fn close_palette_to_run(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.palette = None;
+        let back = self.palette_back.take();
         self.sync_focus(window, cx);
+        // The composer or another field the palette was opened from has the
+        // keys again, so that what is typed next is no bare key (B310); only
+        // in the focused panel, since the focus may have moved on.
+        let panel = self.layout.focused_panel();
+        if let (Some(back), Some(own)) = (back, self.focus_handles.get(&panel.raw()))
+            && own.contains(&back, window)
+        {
+            window.focus(&back, cx);
+        }
         cx.notify();
     }
 
@@ -3105,11 +3133,11 @@ impl Render for Workspace {
                 |text| Text::from(text.to_string()),
             );
         Self::drag_root(div().id("workspace"), cx)
-            .capture_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| {
-                this.held_keys.borrow_mut().released();
+            .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
+                this.held_keys.borrow_mut().released(&event.keystroke);
             }))
             .on_modifiers_changed(cx.listener(|this, _: &gpui::ModifiersChangedEvent, _, _| {
-                this.held_keys.borrow_mut().forget();
+                this.held_keys.borrow_mut().modifiers_changed();
             }))
             // A text field copies past `crate::clipboard`, so what is
             // withheld stops here (D156). With no focus an action misses
@@ -3610,6 +3638,9 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
+            .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
+                this.open_palette_with(None, Listing::Places, w, cx);
+            }))
             .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
             .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
                 this.zoom_by(ZoomStep::In, w, cx);

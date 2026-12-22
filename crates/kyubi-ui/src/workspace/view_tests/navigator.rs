@@ -498,11 +498,11 @@ fn the_digit_chords_choose_a_space_a_room_and_a_tab(cx: &mut TestAppContext) {
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(21)));
 }
 
-/// `secondary-k` in the `kyubi` preset finds a room from the composer
-/// (D119): it shows the navigator's hidden dock, focuses the navigator and
+/// `navigator::FindRoom` finds a room of the shown tab from the composer
+/// (D119; without a key of its own since D370): it shows the navigator's hidden dock, focuses the navigator and
 /// puts focus in its filter field, so the next keys filter the rooms.
 #[gpui::test]
-fn secondary_k_finds_a_room_from_anywhere(cx: &mut TestAppContext) {
+fn find_room_focuses_the_filter_from_anywhere(cx: &mut TestAppContext) {
     use kyubi_core::layout::{Region, Visibility};
     use kyubi_settings::groups::KeymapPreset;
 
@@ -531,7 +531,7 @@ fn secondary_k_finds_a_room_from_anywhere(cx: &mut TestAppContext) {
     workspace.update_in(cx, Workspace::focus_composer);
     cx.run_until_parked();
 
-    cx.simulate_keystrokes("secondary-k");
+    cx.dispatch_action(nav::FindRoom);
     cx.run_until_parked();
     assert_ne!(visibility(&workspace, cx), Visibility::Hidden);
     assert_eq!(

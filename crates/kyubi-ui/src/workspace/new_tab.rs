@@ -7,9 +7,8 @@
 //! in the panel's own place through the core's `open_in_place` (LT-57).
 //! `workspace::NewTab` and the split keys (D105) make one. Its filter
 //! answers the palette's keys (`Palette > Input`: `up` / `down`, `enter`,
-//! `escape`), and the order for a query is the core's
-//! `kyubi_core::keys::rank` over the case-folded names (KT-9 to KT-11), as
-//! the palette's is. No room ID or alias is shown, labelled or snapshotted.
+//! `escape`), and what it lists for a query, and in which order, is the
+//! quick switcher's (`switcher.rs`, D370). No room ID or alias is shown, labelled or snapshotted.
 //!
 //! Each new-tab panel is made with a context key of its own, so that an
 //! open never finds one by its key (LT-19) and `find` tells which views are
@@ -27,11 +26,11 @@ use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{ContextKey, NodeView, OpenKind, PanelFacts, PanelId, Region};
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::switcher::{Destination, room_title};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::actions;
-use crate::palette::fold;
 use crate::scroll::scrolled;
 use crate::snapshot::{ModelSnap, NewTabEntrySnap};
 use crate::theme::scaled;
@@ -177,69 +176,39 @@ impl Workspace {
         }
     }
 
-    /// What a new-tab panel offers before any filter: every room of every
-    /// live account, in the account's order, then each view no panel shows
-    /// (D112: a view opened again would be a second one of it).
-    fn offers(&self) -> Vec<Offer> {
-        let rooms = self.live_accounts().into_iter().flat_map(|account| {
-            self.accounts.get(account).map_or_default(|model| {
-                model
-                    .rooms
-                    .iter()
-                    .filter(|r| !r.space)
-                    .map(|r| Offer::Room(account, r.room))
-                    .collect::<Vec<_>>()
-            })
-        });
-        let views = ViewKind::OFFERED
-            .into_iter()
-            .filter(|kind| self.layout.find(kind.key()).is_none())
-            .map(Offer::View);
-        rooms.chain(views).collect()
-    }
-
     /// An offer's name: the room's name, which is no Matrix
     /// identifier, or the view's title.
     fn offer_name(&self, offer: Offer) -> String {
         match offer {
-            Offer::Room(account, room) => {
-                let name = self
+            Offer::Room(account, room) => room_title(
+                &self
                     .accounts
                     .get(account)
-                    .map_or_default(|a| a.room_name(room));
-                if name.is_empty() {
-                    "Unnamed room".to_owned()
-                } else {
-                    name
-                }
-            }
+                    .map_or_default(|a| a.room_name(room)),
+            ),
             Offer::View(kind) => kind.title().to_owned(),
         }
     }
 
-    /// What panel `panel` lists for its query, in the core's order.
+    /// What panel `panel` lists for its query: the quick switcher's list
+    /// for it, in its order, without the spaces and the open panels, which
+    /// do not open in a tab's place (D112, D370). A view opened again would
+    /// be a second one of it, so only those no panel shows are offered.
     fn ranked(&self, panel: u64, cx: &gpui::App) -> Vec<Offer> {
-        let offers = self.offers();
         let query = self
             .new_tabs
             .ui
             .get(&panel)
-            .map_or_default(|ui| fold(&ui.input.read(cx).value()));
-        // The account's label goes in too, so a filter can name the account.
-        let folded: Vec<Vec<u32>> = offers
-            .iter()
-            .map(|offer| {
-                let account = match offer {
-                    Offer::Room(a, _) => self.accounts.get(*a).map(|m| m.label.clone()),
-                    Offer::View(_) => None,
-                };
-                let name = self.offer_name(*offer);
-                fold(&account.map_or_else(|| name.clone(), |a| format!("{name} {a}")))
-            })
-            .collect();
-        kyubi_core::keys::rank(&query, &folded)
+            .map_or_default(|ui| ui.input.read(cx).value().to_string());
+        let places = self.places();
+        places
+            .order(&query)
             .into_iter()
-            .filter_map(|i| offers.get(i).copied())
+            .filter_map(|index| match places.get(index)? {
+                Destination::Room(account, room) => Some(Offer::Room(account, room)),
+                Destination::View(kind) => Some(Offer::View(kind)),
+                Destination::Space(..) | Destination::Panel(_) => None,
+            })
             .collect()
     }
 

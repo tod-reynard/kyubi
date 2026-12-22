@@ -317,8 +317,9 @@ fn the_selected_entry_opens_under_its_own_account(cx: &mut TestAppContext) {
     // Select "alpha", then let it leave the list: enter refuses.
     cx.dispatch_action(actions::NewTab);
     cx.run_until_parked();
+    let (_, entries, _) = listing(&workspace, cx);
+    assert_eq!(entries[0].name, "random", "the room left last is first");
     cx.dispatch_action(actions::palette::SelectNext);
-    cx.dispatch_action(actions::palette::SelectPrev);
     cx.run_until_parked();
     let (_, entries, selected) = listing(&workspace, cx);
     assert_eq!(selected.map(|i| entries[i].name.as_str()), Some("alpha"));
