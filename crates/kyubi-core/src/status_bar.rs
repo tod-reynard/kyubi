@@ -154,8 +154,15 @@ pub fn message_time(kind: TextKind, chars: u32, keep: bool) -> (time: Option<u32
         time is Some && 100 <= chars <= 333 ==> time->0 == 60 * chars,
         time is Some && chars >= 334 ==> time == Some(20_000u32),
 {
-    let _ = (kind, chars, keep);
-    None
+    if keep || matches!(kind, TextKind::Failed) {
+        None
+    } else if chars <= 100 {
+        Some(6_000)
+    } else if chars >= 334 {
+        Some(20_000)
+    } else {
+        Some(chars * 60)
+    }
 }
 
 /// Decides whether the bar is drawn. `shown` is the setting
@@ -174,8 +181,7 @@ pub fn bar_drawn(shown: bool, message: bool) -> (drawn: bool)
         !shown && message ==> drawn,
         !shown && !message ==> !drawn,
 {
-    let _ = (shown, message);
-    false
+    shown || message
 }
 
 /// Says how an account's state counts in the bar.
@@ -193,8 +199,19 @@ pub fn state_tone(state: AccountState) -> (tone: Tone)
             || state is Unsupported || state is SoftLoggedOut || state is SignedOut
             || state is Stopped,
 {
-    let _ = state;
-    Tone::Fine
+    match state {
+        AccountState::Syncing => Tone::Fine,
+        AccountState::Starting
+        | AccountState::WaitingForTor
+        | AccountState::Paused => Tone::Waiting,
+        AccountState::Offline
+        | AccountState::Error
+        | AccountState::Locked
+        | AccountState::Unsupported
+        | AccountState::SoftLoggedOut
+        | AccountState::SignedOut
+        | AccountState::Stopped => Tone::Trouble,
+    }
 }
 
 /// Decides whether the bar says how accounts reach their homeservers, for all
@@ -213,7 +230,15 @@ pub fn routes_said(routes: &[NetworkPolicy]) -> (said: bool)
             0 <= i < routes@.len() && ((#[trigger] routes@[i]) is Tor || routes@[i] is TorExternal
                 || routes@[i] is Proxy),
 {
-    let _ = routes;
+    let mut at = 0;
+    while at < routes.len()
+        decreases routes.len() - at,
+    {
+        if !matches!(routes[at], NetworkPolicy::Direct) {
+            return true;
+        }
+        at += 1;
+    }
     false
 }
 
@@ -262,8 +287,49 @@ pub fn drawn_accounts(states: &[AccountState]) -> (drawn: DrawnAccounts)
                 states@[(#[trigger] drawn.places@[k]) as int],
             ) ==> drawn.places@[k] < i,
 {
-    let _ = states;
-    DrawnAccounts { places: Vec::new(), more: 0 }
+    let mut trouble = 0usize;
+    let mut waiting = 0usize;
+    let mut at = 0;
+    while at < states.len()
+        decreases states.len() - at,
+    {
+        match state_tone(states[at]) {
+            Tone::Trouble => trouble += 1,
+            Tone::Waiting => waiting += 1,
+            Tone::Fine => {},
+        }
+        at += 1;
+    }
+    // How many accounts are drawn before the next one of each tone.
+    let mut before_trouble = 0usize;
+    let mut before_waiting = trouble;
+    let mut before_fine = trouble + waiting;
+    let mut places: Vec<usize> = Vec::new();
+    let mut at = 0;
+    while at < states.len()
+        decreases states.len() - at,
+    {
+        let before = match state_tone(states[at]) {
+            Tone::Trouble => {
+                before_trouble += 1;
+                before_trouble - 1
+            },
+            Tone::Waiting => {
+                before_waiting += 1;
+                before_waiting - 1
+            },
+            Tone::Fine => {
+                before_fine += 1;
+                before_fine - 1
+            },
+        };
+        if before < MAX_DRAWN {
+            places.push(at);
+        }
+        at += 1;
+    }
+    let more = states.len() - places.len();
+    DrawnAccounts { places, more }
 }
 
 /// BA-1 and BA-2, in values: an empty message, both ends of the two limits, a
