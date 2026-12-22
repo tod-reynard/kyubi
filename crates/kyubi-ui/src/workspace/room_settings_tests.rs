@@ -48,13 +48,14 @@ impl AccountHandle for Keeping {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if matches!(
+        let kept = matches!(
             command,
             Command::ReportRoomSettings { .. }
                 | Command::ChangeRoomSettings { .. }
                 | Command::ResetRoomSettings { .. }
-        ) {
-            self.inbox.lock().expect("the inbox").push(command);
+        );
+        if kept && let Ok(mut inbox) = self.inbox.lock() {
+            inbox.push(command);
         }
         Ok(())
     }
@@ -227,7 +228,7 @@ impl Window<'_> {
     }
 
     fn said(&mut self) -> String {
-        self.shown().1.map(|(text, _)| text).unwrap_or_default()
+        self.shown().1.map_or_default(|(text, _)| text)
     }
 
     fn kind(&mut self) -> PanelKind {
@@ -238,7 +239,7 @@ impl Window<'_> {
     }
 
     /// Opens entry `id` of the menu of room `room` in the navigator.
-    fn from_menu(&mut self, room: u64, id: &str) {
+    fn menu_entry(&mut self, room: u64, id: &str) {
         let entry = self
             .workspace
             .update(self.cx, |ws, _| ws.timeline_context(0, RoomKey(room)).raw());
@@ -270,7 +271,7 @@ fn is(value: &str, origin: &str, here: Option<&str>) -> (String, String, Option<
 #[gpui::test]
 fn a_rooms_settings_are_changed_from_its_menu(cx: &mut TestAppContext) {
     let mut w = window(cx);
-    w.from_menu(2, "settings");
+    w.menu_entry(2, "settings");
     assert_eq!(
         w.kind(),
         PanelKind::Settings(SettingsOf::Room(0, RoomKey(2)))
@@ -296,7 +297,7 @@ fn a_rooms_settings_are_changed_from_its_menu(cx: &mut TestAppContext) {
 
     // Another room has its own.
     run(w.cx, crate::actions::OpenNavigator);
-    w.from_menu(3, "settings");
+    w.menu_entry(3, "settings");
     w.serve();
     assert_eq!(w.row(RECEIPTS), is("false", "default", None));
     let (key, value) = (AUTOLOAD.to_owned(), "never".to_owned());
@@ -305,7 +306,7 @@ fn a_rooms_settings_are_changed_from_its_menu(cx: &mut TestAppContext) {
     assert_eq!(w.row(AUTOLOAD).0, "\"never\"");
 
     run(w.cx, crate::actions::OpenNavigator);
-    w.from_menu(2, "settings");
+    w.menu_entry(2, "settings");
     w.serve();
     assert_eq!(w.row(AUTOLOAD).1, "default");
     let key = RECEIPTS.to_owned();
@@ -333,7 +334,7 @@ fn a_rooms_settings_are_changed_from_its_menu(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_room_is_reset_once_that_is_confirmed(cx: &mut TestAppContext) {
     let mut w = window(cx);
-    w.from_menu(2, "settings");
+    w.menu_entry(2, "settings");
     w.serve();
     let (key, value) = (AUTOLOAD.to_owned(), "never".to_owned());
     run(w.cx, Set { key, value });
@@ -349,7 +350,7 @@ fn a_room_is_reset_once_that_is_confirmed(cx: &mut TestAppContext) {
     assert_eq!(w.row(AUTOLOAD), set);
 
     run(w.cx, crate::actions::OpenNavigator);
-    w.from_menu(2, "reset_settings");
+    w.menu_entry(2, "reset_settings");
     w.serve();
     assert!(w.shown().2, "it asks");
     assert_eq!(w.row(AUTOLOAD), set, "nothing went yet");
