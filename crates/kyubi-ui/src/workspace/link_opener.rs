@@ -466,7 +466,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(text)
+                .child(crate::emoji::text(text))
                 .child(div().text_sm().child(ask.href().to_owned()))
                 .child(
                     div()

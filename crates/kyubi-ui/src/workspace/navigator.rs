@@ -267,7 +267,7 @@ impl Workspace {
     }
 
     /// The selected row.
-    fn nav_selected(&self) -> Option<NavRow> {
+    pub(super) fn nav_selected(&self) -> Option<NavRow> {
         self.nav_rows().into_iter().nth(self.nav.selection)
     }
 

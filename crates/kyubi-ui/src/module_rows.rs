@@ -155,11 +155,11 @@ fn draw_fallback(row: &TimelineRow, lines: FallbackLines, tokens: &Tokens) -> Dr
     let first = if stub {
         div()
             .text_color(tokens.text_muted)
-            .child(text)
+            .child(crate::emoji::text(text))
             .into_any_element()
     } else {
         // The panel's row names the sender (`workspace::timeline_view`).
-        div().child(text).into_any_element()
+        div().child(crate::emoji::text(text)).into_any_element()
     };
     let mut marks = tag;
     if let Some(note) = fallback.note {

@@ -207,7 +207,7 @@ impl Workspace {
                                     .min_w_0()
                                     .truncate()
                                     .text_color(t.text_muted)
-                                    .child(format!("{sender}: {body}"))
+                                    .child(crate::emoji::text(format!("{sender}: {body}")))
                             }),
                     )
                     .into_any_element()
