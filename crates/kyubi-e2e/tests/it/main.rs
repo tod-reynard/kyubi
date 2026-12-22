@@ -21,6 +21,8 @@ mod inventory;
 mod keyring;
 #[path = "../leak.rs"]
 mod leak;
+#[path = "../membership.rs"]
+mod membership;
 #[path = "../mock.rs"]
 mod mock;
 #[path = "../outage.rs"]

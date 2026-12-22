@@ -95,6 +95,7 @@ fn take(heard: &Heard) -> Vec<Said> {
 
 fn entry(key: u64, name: &str, space: bool) -> RoomEntry {
     RoomEntry {
+        membership: kyubi_matrix::account::rows::Membership::Joined,
         messages: 0,
         notifications: 0,
         room: RoomKey(key),

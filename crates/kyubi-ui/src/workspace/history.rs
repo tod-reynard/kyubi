@@ -152,6 +152,10 @@ impl Workspace {
         room: RoomKey,
         cx: &mut Context<'_, Self>,
     ) {
+        // A room the account has yet to join shows its invitation.
+        if self.timeline_waits(account, room) {
+            return;
+        }
         if let Some(model) = self.accounts.get(account) {
             self.features
                 .open_timeline(account, &model.handle, room, cx);

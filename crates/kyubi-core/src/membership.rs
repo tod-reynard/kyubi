@@ -93,13 +93,8 @@ pub closed spec fn spec_step(
 /// way: what holds of every [`LeavePermit`] and the facts it was issued
 /// under.
 pub closed spec fn spec_leave_allowed(facts: LeaveFacts, leave: LeaveModel) -> bool {
-    spec_step(
-        leave.room,
-        facts.ask,
-        facts.membership,
-        facts.confirmed,
-        facts.may_name_predecessor,
-    ) == StepModel::Leave(leave)
+    spec_step(leave.room, facts.ask, facts.membership, facts.confirmed, facts.may_name_predecessor)
+        == StepModel::Leave(leave)
 }
 
 /// JL-5. The asks offered for a room: each that fits the membership.
@@ -428,14 +423,29 @@ pub fn step(
         answer == Step::Refuse(Refusal::NotKnocked) <==> ask is Withdraw && membership is Some
             && membership != Some(Membership::Knocked),
 {
-    // A stub (D71): the verus-prover writes the body. It refuses everything,
-    // which JL-1, JL-2 and JL-3 refuse.
-    let _ = room;
-    let _ = ask;
-    let _ = membership;
-    let _ = confirmed;
-    let _ = may_name_predecessor;
-    Step::Refuse(Refusal::UnknownRoom)
+    let Some(current) = membership else {
+        return Step::Refuse(Refusal::UnknownRoom);
+    };
+    match (ask, current) {
+        (Ask::Accept, Membership::Invited) => Step::Join,
+        (Ask::Leave, Membership::Joined) if !confirmed => Step::Confirm,
+        (Ask::Decline, Membership::Invited)
+        | (Ask::Leave, Membership::Joined)
+        | (Ask::Withdraw, Membership::Knocked) => Step::Leave(
+            LeavePermit {
+                room,
+                way: if may_name_predecessor {
+                    LeaveWay::ThisRoomOnly
+                } else {
+                    LeaveWay::WithTheSdk
+                },
+                _issued: Ghost(LeaveFacts { ask, membership, confirmed, may_name_predecessor }),
+            },
+        ),
+        (Ask::Accept | Ask::Decline, _) => Step::Refuse(Refusal::NotInvited),
+        (Ask::Leave, _) => Step::Refuse(Refusal::NotJoined),
+        (Ask::Withdraw, _) => Step::Refuse(Refusal::NotKnocked),
+    }
 }
 
 /// Decides which asks a window offers for a room, from the account's
@@ -454,10 +464,13 @@ pub fn offers(membership: Option<Membership>) -> (offered: Offers)
         offered.leave <==> membership == Some(Membership::Joined),
         offered.withdraw <==> membership == Some(Membership::Knocked),
 {
-    // A stub (D71): the verus-prover writes the body. It offers nothing,
-    // which JL-5 refuses for a room the account is in or invited to.
-    let _ = membership;
-    Offers { accept: false, decline: false, leave: false, withdraw: false }
+    let invited = matches!(membership, Some(Membership::Invited));
+    Offers {
+        accept: invited,
+        decline: invited,
+        leave: matches!(membership, Some(Membership::Joined)),
+        withdraw: matches!(membership, Some(Membership::Knocked)),
+    }
 }
 
 /// Decides what the question before leaving a joined room warns of, from the
@@ -482,11 +495,20 @@ pub fn leave_notice(rule: JoinRule, members: Option<Others>) -> (notice: LeaveNo
         notice.last_manager <==> (members matches Some(others) && others.joined > 0
             && others.own_manages && others.managers == 0),
 {
-    // A stub (D71): the verus-prover writes the body. It warns of a new
-    // invitation and nothing else, which JL-7 refuses for a public room.
-    let _ = rule;
-    let _ = members;
-    LeaveNotice { again: Return::ByInvitation, empties: false, last_manager: false }
+    let again = match rule {
+        JoinRule::Public => Return::Freely,
+        JoinRule::Restricted => Return::FromAnotherRoom,
+        JoinRule::Knock | JoinRule::KnockRestricted => Return::ByAsking,
+        JoinRule::Invite | JoinRule::Private | JoinRule::Other => Return::ByInvitation,
+    };
+    let (empties, last_manager) = match members {
+        None => (false, false),
+        Some(others) => (
+            others.joined == 0,
+            others.joined > 0 && others.own_manages && others.managers == 0,
+        ),
+    };
+    LeaveNotice { again, empties, last_manager }
 }
 
 /// JL-2, JL-4. What a permit stands for, in literal terms: an invitation

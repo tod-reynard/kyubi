@@ -127,6 +127,7 @@ fn press(cx: &mut VisualTestContext, keys: &str) {
 
 fn entry(key: u64, space: bool) -> RoomEntry {
     RoomEntry {
+        membership: kyubi_matrix::account::rows::Membership::Joined,
         messages: 0,
         notifications: 0,
         room: RoomKey(key),

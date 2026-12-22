@@ -118,6 +118,7 @@ fn a_room_entrys_badge_is_in_its_snapshot_and_label(cx: &mut TestAppContext) {
                 (3, "quiet", 2, 0, 0),
             ] {
                 model.tab_rooms.push_back(RoomEntry {
+                    membership: kyubi_matrix::account::rows::Membership::Joined,
                     room: RoomKey(key),
                     name: name.to_owned(),
                     direct: false,
@@ -151,7 +152,12 @@ fn a_room_entrys_badge_is_in_its_snapshot_and_label(cx: &mut TestAppContext) {
             .iter()
             .zip(1..)
             .map(|(name, key)| {
-                super::super::labels::entry_label(name, ws.nav_badge(RoomKey(key)), "Account 1")
+                super::super::labels::entry_label(
+                    name,
+                    ws.nav_badge(RoomKey(key)),
+                    None,
+                    "Account 1",
+                )
             })
             .collect::<Vec<_>>();
         (entries, labels)

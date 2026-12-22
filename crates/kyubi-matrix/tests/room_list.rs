@@ -437,6 +437,7 @@ fn rl20_the_strip_holds_through_a_replacement_in_two_batches() {
 /// RL-17: a room counts as left when the account left it or is banned
 /// from it, as matrix-sdk-ui's filter of rooms not left has it, and then no
 /// tab lists it; a room joined, invited to or knocked on is not left.
+/// RL-24: a space counts as one only while the account has joined it.
 #[test]
 fn rl17_a_left_or_banned_room_is_on_no_tab() {
     let memberships = [
@@ -449,12 +450,19 @@ fn rl17_a_left_or_banned_room_is_on_no_tab() {
     let lists = lists();
     for (membership, left) in memberships {
         for is_space in BOOLS {
+            let joined_space = match membership {
+                Membership::Joined => is_space,
+                Membership::Left
+                | Membership::Invited
+                | Membership::Knocked
+                | Membership::Banned => false,
+            };
             // Room 1 is a child of space 100, room 5 is in no space.
             for room in [1, 5] {
                 let facts = room_facts(room, membership, is_space, false);
                 assert_eq!(
                     (facts.room, facts.left, facts.is_space),
-                    (room, left, is_space),
+                    (room, left, joined_space),
                     "{membership:?}"
                 );
                 if left {

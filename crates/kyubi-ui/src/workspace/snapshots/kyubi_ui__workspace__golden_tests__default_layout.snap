@@ -68,6 +68,7 @@ expression: regions
                                 sort: "recent",
                                 rows: "compact",
                                 create: None,
+                                leaving: None,
                                 entries: [
                                     EntrySnap {
                                         account: 1,
@@ -80,6 +81,7 @@ expression: regions
                                         unread: false,
                                         count: 0,
                                         mentions: 0,
+                                        membership: "joined",
                                         latest: None,
                                     },
                                     EntrySnap {
@@ -93,6 +95,7 @@ expression: regions
                                         unread: true,
                                         count: 1,
                                         mentions: 1,
+                                        membership: "joined",
                                         latest: None,
                                     },
                                 ],

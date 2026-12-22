@@ -3560,6 +3560,20 @@ Backfilled on 2026-12-19 (issue 2).
   every text size, and D170 made that padding grow with the text.
 - **Bug**: none.
 - **Follow-up**: the test scales the padding too.
+
+### 2026-12-22, `verusfmt --check` on the frozen spec of joining and leaving a room, slip
+
+- **Check**: `verusfmt --check` (lint), in `check` run 51111061127, job
+  157831265724, on `e1f51077`; clippy and Verus passed the same commit.
+- **Change under test**: component 95's proof. The line is the frozen
+  spec's (`331300ee`), whose own `check` run was cancelled by the push.
+- **What failed**: the layout of one call in `spec_leave_allowed`
+  (`membership.rs`).
+- **Cause**: verusfmt is not in the cloud container, so the spec's
+  layout was made by hand.
+- **Bug**: none.
+- **Follow-up**: laid out as the tool prints it, in the commit that adds
+  this entry. No token of the specification changed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the tests of what cannot be read of the settings, slip

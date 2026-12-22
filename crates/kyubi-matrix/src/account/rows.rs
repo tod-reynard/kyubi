@@ -23,6 +23,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
+pub use kyubi_core::room_list::Membership;
+use kyubi_core::room_list::room_facts;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
@@ -77,7 +79,12 @@ pub struct RoomEntry {
     /// The room's unread notifying messages, counted the same way
     /// (`num_unread_notifications`).
     pub notifications: u64,
-    /// Whether the room is a space.
+    /// The account's membership of the room: joined, invited, or asking to
+    /// join.
+    pub membership: Membership,
+    /// Whether the room is a space the account has joined. One it is only
+    /// invited to is listed and drawn as a room (the core's `room_facts`,
+    /// RL-24).
     pub space: bool,
     /// Whether the room is encrypted, as the client holds its state; a room
     /// whose state is not known counts as not.
@@ -1062,16 +1069,21 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
     let avatar = item
         .avatar_url()
         .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
+    let room = keys.room(item.room_id());
+    let direct = item.direct_targets_length() != 0;
+    let membership = super::actor::membership(item.state());
+    let facts = room_facts(room.0, membership, item.is_space(), direct);
     RoomEntry {
-        room: keys.room(item.room_id()),
+        room,
         name: item
             .cached_display_name()
             .map_or_else(String::new, |name| name.to_string()),
-        direct: item.direct_targets_length() != 0,
+        direct,
         highlights: item.num_unread_mentions(),
         messages: item.num_unread_messages(),
         notifications: item.num_unread_notifications(),
-        space: item.is_space(),
+        membership,
+        space: facts.is_space,
         encrypted: item.encryption_state().is_encrypted(),
         topic: item.topic().filter(|topic| !topic.trim().is_empty()),
         face: keys.room_face(item.room_id(), avatar.as_deref()),

@@ -224,6 +224,10 @@ pub const ACCOUNT_LINK_CHAT_STARTED: &str = "account.link_chat_started";
 /// The user created a room or a space from the navigator (D177); `space`
 /// says which, `outcome` is `created` or why it is not.
 pub const ACCOUNT_ROOM_CREATED: &str = "account.room_created";
+/// The user answered an invitation, asked to leave a room or withdrew a
+/// request to join (D280); `ask` says which, `outcome` is `joined`, `left`,
+/// `asks` (the leave question) or why nothing changed.
+pub const ACCOUNT_MEMBERSHIP_CHANGED: &str = "account.membership_changed";
 /// A row's permalink was written for the UI to copy.
 pub const ACCOUNT_PERMALINK_WRITTEN: &str = "account.permalink_written";
 /// A row has no permalink; `reason` a written-out word.
@@ -681,6 +685,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_CREATED,
         level: "info",
         fields: &[("outcome", "string"), ("space", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_MEMBERSHIP_CHANGED,
+        level: "info",
+        fields: &[("ask", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_PERMALINK_WRITTEN,

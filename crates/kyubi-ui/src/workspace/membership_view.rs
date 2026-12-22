@@ -1,0 +1,462 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What `membership.rs` draws: the page an invited room's panel shows in
+//! the place of its timeline, and the question before a room is left
+//! ([D280](../../../../docs/architecture.md#decision-records)).
+//!
+//! The page's words about the room and the inviter are other people's, so
+//! they are drawn as plain text, and its pictures come through the media
+//! rules like any avatar. Its label names the inviter by their display name
+//! alone (D92).
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div,
+};
+use kyubi_core::membership::{LeaveNotice, Return};
+use kyubi_matrix::account::membership::{Invitation, MembershipAsk};
+use kyubi_matrix::account::rows::RoomKey;
+
+use super::identity::Element;
+use super::membership::{Question, actions};
+use super::{Workspace, id_draw};
+use crate::theme::{RADIUS_CONTROL, scaled};
+
+/// How wide the page's column gets, in pixels at 100 %.
+const PAGE: f32 = 420.;
+
+/// What the leave question says is lost, each with its name in a snapshot.
+/// The core chose which hold (JL-7); this only words them.
+pub(super) fn warnings(
+    notice: LeaveNotice,
+    members_known: bool,
+) -> Vec<(&'static str, &'static str)> {
+    let mut said = Vec::new();
+    if notice.empties {
+        said.push((
+            "empties",
+            "Nobody else is in this room. Once you leave, it is empty.",
+        ));
+    }
+    if notice.last_manager {
+        said.push((
+            "last_manager",
+            "You are its last administrator. Nobody will be left to manage it.",
+        ));
+    }
+    if !members_known {
+        said.push((
+            "members_unknown",
+            "Its members could not be loaded, so you may be its last administrator.",
+        ));
+    }
+    said.push(match notice.again {
+        Return::Freely => ("freely", "You can join it again at any time."),
+        Return::FromAnotherRoom => (
+            "from_another_room",
+            "You can join it again only while you are in a room or space that lets you in.",
+        ),
+        Return::ByAsking => (
+            "by_asking",
+            "To come back, you will have to ask to join and be let in.",
+        ),
+        Return::ByInvitation => (
+            "by_invitation",
+            "To come back, you will need a new invitation.",
+        ),
+    });
+    said
+}
+
+/// What an ask that is out says while it waits.
+const fn waiting_text(ask: MembershipAsk) -> &'static str {
+    match ask {
+        MembershipAsk::Accept => "Joining…",
+        MembershipAsk::Decline => "Declining…",
+        MembershipAsk::Leave => "Leaving…",
+        MembershipAsk::Withdraw => "Withdrawing…",
+    }
+}
+
+impl Workspace {
+    /// The page of a room the account is invited to, or has asked to join.
+    pub(super) fn render_invitation(&self, p: u64, account: usize, room: RoomKey) -> AnyElement {
+        let Some(model) = self.accounts.get(account) else {
+            return div().into_any_element();
+        };
+        let t = &self.tokens;
+        let base = format!("kyubi.panel.timeline.{p}.invitation");
+        let offered = self.offers_for(account, room);
+        if self.invitation_gone(account, room) {
+            return self.render_invitation_gone(p, account, room, base);
+        }
+        let entry = Self::timeline_entry(model, room);
+        let read = self.membership.invitation((account, room));
+        let name = model.room_name(room);
+        let heading = match (offered.accept, read.is_some_and(|i| i.space)) {
+            (true, false) => "Invitation to a room",
+            (true, true) => "Invitation to a space",
+            (false, _) => "You asked to join this room",
+        };
+        let inviter = read.and_then(|i| i.inviter.display_name());
+        let label = match inviter {
+            Some(who) => format!("{heading}: {name}, from {who}, for {}", model.label),
+            None => format!("{heading}: {name}, for {}", model.label),
+        };
+        let muted = |text: SharedString| {
+            div()
+                .text_size(scaled(12.5))
+                .text_color(t.text_muted)
+                .child(crate::emoji::text(text))
+        };
+        let topic = entry.and_then(|e| e.topic.clone()).map(|topic| {
+            muted(topic.into())
+                .max_h(scaled(90.))
+                .overflow_hidden()
+                .text_center()
+        });
+        let members = read.and_then(|i| i.members).map(|count| {
+            muted(
+                match count {
+                    1 => "1 member".to_owned(),
+                    n => format!("{n} members"),
+                }
+                .into(),
+            )
+        });
+        let column = div()
+            .id(SharedString::from(format!("invitation-{p}")))
+            .role(Role::Group)
+            .aria_label(label)
+            .accessibility_id(base.clone())
+            .w_full()
+            .max_w(scaled(PAGE))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(scaled(10.))
+            .child(muted(heading.into()))
+            .child(
+                self.room_avatar(
+                    account,
+                    room,
+                    entry.map_or_default(|e| e.face),
+                    &name,
+                    64.,
+                    Element::TitleBarAvatar,
+                )
+                .debug_selector(|| format!("invitation-{p}-avatar")),
+            )
+            .child(
+                div()
+                    .max_w_full()
+                    .text_center()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(scaled(18.))
+                    .child(crate::emoji::text(name)),
+            )
+            .children(entry.map(|e| {
+                div()
+                    .max_w_full()
+                    .text_size(scaled(11.5))
+                    .text_color(t.text_muted)
+                    .child(id_draw::name_or_id(&e.address, true))
+            }))
+            .children(topic)
+            .children(members)
+            .children(read.map(|read| self.render_inviter(account, room, read)))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap(scaled(6.))
+                    .text_size(scaled(12.5))
+                    .child(div().text_color(t.text_muted).child("For your account"))
+                    .child(self.account_avatar(account, 18., Element::TitleBarAvatar))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .child(id_draw::name_or_id(
+                                model.drawn_name(),
+                                model.drawn_id().is_some(),
+                            )),
+                    ),
+            )
+            .child(self.render_invitation_buttons(p, account, room, &base));
+        crate::scroll::scrolled(
+            format!("invitation-page-{p}"),
+            div().flex_1().min_h_0(),
+            div()
+                .id("page")
+                .p(scaled(20.))
+                .flex()
+                .flex_col()
+                .items_center()
+                // In the middle of a tall panel, from the top of a short one.
+                .child(div().flex_1())
+                .child(column)
+                .child(div().flex_1()),
+        )
+        .into_any_element()
+    }
+
+    /// The page once the invitation was taken back, or answered from
+    /// another device. The room's name went with it.
+    fn render_invitation_gone(
+        &self,
+        p: u64,
+        account: usize,
+        room: RoomKey,
+        base: String,
+    ) -> AnyElement {
+        const GONE: &str = "This invitation is no longer there";
+        const WHY: &str = "It was taken back, or answered from another device.";
+        let sending = self.membership.sent((account, room)).map(waiting_text);
+        div()
+            .id(SharedString::from(format!("invitation-{p}")))
+            .role(Role::Group)
+            .aria_label(format!("{GONE}. {WHY}"))
+            .accessibility_id(base)
+            .flex_1()
+            .min_h_0()
+            .p(scaled(20.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(scaled(6.))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(scaled(14.))
+                    .child(sending.unwrap_or(GONE)),
+            )
+            .when(sending.is_none(), |d| {
+                d.child(
+                    div()
+                        .text_size(scaled(12.5))
+                        .text_color(self.tokens.text_muted)
+                        .child(WHY),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// Who invited the account, and why.
+    fn render_inviter(&self, account: usize, room: RoomKey, read: &Invitation) -> gpui::Div {
+        let t = &self.tokens;
+        let person = &read.inviter;
+        let person = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_center()
+            .gap(scaled(6.))
+            .text_size(scaled(13.))
+            .child(self.person_avatar(account, room, person.face, &person.name, 22., None))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(id_draw::name_or_id(&person.name, person.id.is_none())),
+            )
+            .children(person.id.as_deref().map(|id| {
+                div()
+                    .text_size(scaled(11.5))
+                    .text_color(t.text_muted)
+                    .child(id_draw::name_or_id(id, true))
+            }))
+            .child(if read.direct {
+                "invited you to a direct chat"
+            } else {
+                "invited you"
+            });
+        let reason = read.reason.clone().map(|reason| {
+            div()
+                .max_w_full()
+                .max_h(scaled(120.))
+                .overflow_hidden()
+                .px(scaled(11.))
+                .py(scaled(7.))
+                .rounded(RADIUS_CONTROL)
+                .bg(t.surface_raised)
+                .text_size(scaled(13.))
+                .child(crate::emoji::text(reason))
+        });
+        div()
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(scaled(8.))
+            .child(person)
+            .children(reason)
+    }
+
+    /// The page's buttons: what the core offers, or what is out.
+    fn render_invitation_buttons(
+        &self,
+        p: u64,
+        account: usize,
+        room: RoomKey,
+        base: &str,
+    ) -> gpui::Div {
+        let row = div()
+            .pt(scaled(6.))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .justify_center()
+            .gap(scaled(8.));
+        if let Some(ask) = self.membership.sent((account, room)) {
+            return row.child(self.waiting(format!("{base}.sending"), waiting_text(ask)));
+        }
+        let offered = self.offers_for(account, room);
+        row.when(offered.accept, |d| {
+            d.child(self.text_button(
+                p,
+                format!("{base}.accept"),
+                "Accept",
+                true,
+                Box::new(actions::AcceptInvitation),
+            ))
+        })
+        .when(offered.decline, |d| {
+            d.child(self.text_button(
+                p,
+                format!("{base}.decline"),
+                "Decline",
+                false,
+                Box::new(actions::DeclineInvitation),
+            ))
+        })
+        .when(offered.withdraw, |d| {
+            d.child(self.text_button(
+                p,
+                format!("{base}.withdraw"),
+                "Withdraw request",
+                false,
+                Box::new(actions::WithdrawRequest),
+            ))
+        })
+    }
+
+    /// A line that says what a request is doing.
+    fn waiting(&self, id: String, text: &'static str) -> AnyElement {
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::Status)
+            .aria_label(text)
+            .accessibility_id(id)
+            .py(scaled(5.))
+            .text_size(scaled(12.5))
+            .text_color(self.tokens.text_muted)
+            .child(text)
+            .into_any_element()
+    }
+
+    /// The question before a room is left, in the panel `p` of view `view`
+    /// it was asked from.
+    pub(super) fn render_leaving(&self, p: u64, view: &str) -> Option<AnyElement> {
+        let question = self.membership.question(p)?;
+        let (account, room) = question.at;
+        let model = self.accounts.get(account)?;
+        let t = &self.tokens;
+        let base = format!("kyubi.panel.{view}.{p}.leaving");
+        let name = Self::timeline_entry(model, room).map_or_else(String::new, |e| e.name.clone());
+        let title = format!("Leave {name}?");
+        let lines: Vec<&'static str> = match question.state {
+            Question::Asked {
+                notice,
+                members_known,
+            } => warnings(notice, members_known)
+                .into_iter()
+                .map(|(_, text)| text)
+                .collect(),
+            Question::Reading | Question::Leaving => Vec::new(),
+        };
+        let buttons = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(scaled(8.));
+        let buttons = match question.state {
+            Question::Asked { .. } => buttons.child(self.text_button(
+                p,
+                format!("{base}.confirm"),
+                "Leave",
+                true,
+                Box::new(actions::leave_question::Confirm),
+            )),
+            Question::Reading => {
+                buttons.child(self.waiting(format!("{base}.sending"), "Checking the room…"))
+            }
+            Question::Leaving => buttons.child(self.waiting(
+                format!("{base}.sending"),
+                waiting_text(MembershipAsk::Leave),
+            )),
+        }
+        .child(self.text_button(
+            p,
+            format!("{base}.cancel"),
+            if matches!(question.state, Question::Leaving) {
+                "Close"
+            } else {
+                "Cancel"
+            },
+            false,
+            Box::new(actions::leave_question::Cancel),
+        ));
+        Some(
+            div()
+                .id(SharedString::from(format!("leaving-{p}")))
+                .role(Role::AlertDialog)
+                .aria_label(format!("{title} As {}. {}", model.label, lines.join(" ")))
+                .accessibility_id(base)
+                .flex_none()
+                .m(scaled(8.))
+                .px(scaled(12.))
+                .py(scaled(10.))
+                .rounded(RADIUS_CONTROL)
+                .border_1()
+                .border_color(t.border)
+                .bg(t.overlay)
+                .flex()
+                .flex_col()
+                .gap(scaled(7.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(scaled(14.))
+                        .child(crate::emoji::text(title)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(scaled(4.))
+                        .text_size(scaled(12.))
+                        .text_color(t.text_muted)
+                        .child("as")
+                        .child(id_draw::name_or_id(
+                            model.drawn_name(),
+                            model.drawn_id().is_some(),
+                        )),
+                )
+                .children(
+                    lines
+                        .into_iter()
+                        .map(|line| div().text_size(scaled(12.5)).child(line)),
+                )
+                .child(buttons)
+                .into_any_element(),
+        )
+    }
+}

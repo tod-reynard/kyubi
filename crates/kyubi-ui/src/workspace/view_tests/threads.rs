@@ -322,6 +322,7 @@ fn the_next_unread_move_is_carried_out_when_the_list_arrives(cx: &mut TestAppCon
     workspace.update(cx, |ws, _| {
         if let Some(model) = ws.accounts.get_mut(0) {
             model.rooms.push_back(RoomEntry {
+                membership: kyubi_matrix::account::rows::Membership::Joined,
                 messages: 0,
                 notifications: 0,
                 room: RoomKey(2),

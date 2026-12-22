@@ -53,6 +53,11 @@ enum Class {
     /// The one reader of the OS time zone: the display formatter of a
     /// timeline row's accessible label, which never leaves the machine.
     OsTimeZone,
+    /// The one call of `Room::leave`, under a `LeavePermit` that says the
+    /// room names no predecessor (D281, inventory row 51).
+    RoomLeave,
+    /// A scripted peer's call of it, on the test homeserver.
+    DevLeave,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -139,6 +144,12 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "system_zone",
         Class::OsTimeZone,
     ),
+    (
+        "crates/kyubi-matrix/src/account/membership.rs",
+        "leave",
+        Class::RoomLeave,
+    ),
+    ("crates/kyubi-e2e-peer/src/lib.rs", "leave", Class::DevLeave),
 ];
 
 /// Text that builds a client or opens an outgoing socket, and the only
@@ -318,6 +329,19 @@ fn constructors_appear_only_at_sanctioned_sites() {
         stray.is_empty(),
         "client constructors or sockets outside the sanctioned sites: {stray:#?}"
     );
+}
+
+/// The request that leaves a room is written in one shipping file only,
+/// which no lint can see (D281, inventory row 51).
+#[test]
+fn a_room_is_left_in_one_place() {
+    let token = concat!("leave_room", "::v3");
+    let sites: Vec<_> = sources()
+        .into_iter()
+        .filter(|(_, text)| text.contains(token))
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(sites, ["crates/kyubi-matrix/src/account/membership.rs"]);
 }
 
 /// The sanctioned sites in rust.md name every shipping constructor.
