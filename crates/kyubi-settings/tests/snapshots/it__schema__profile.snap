@@ -1084,7 +1084,10 @@ expression: s
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
         "privacy"
-      ]
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
     },
     "privacy.typing.send": {
       "type": "boolean",
@@ -2739,7 +2742,10 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
             "privacy"
-          ]
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
         },
         "typing.send": {
           "type": "boolean",
@@ -3054,7 +3060,10 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
                 "privacy"
-              ]
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
             }
           },
           "additionalProperties": false

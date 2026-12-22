@@ -3976,7 +3976,7 @@ document in brackets at the end of an entry is the one that raised it.
   in a profile directory with two settings files, of which neither is
   used, and one in a base profile that an `extends` chain no longer
   reaches. Recommended: for both, a layer that could not be read counts
-  as the safe value. Being built that way since 2026-12-22, for every
+  as the safe value. Built that way on 2026-12-22, for every
   security-ordered setting ([D147](architecture.md#decision-records),
   proposed); (a) stays open until the owner confirms it. (b) When
   `SetWindowDisplayAffinity` fails, or GPUI gives no Win32 handle, the

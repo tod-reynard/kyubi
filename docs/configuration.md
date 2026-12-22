@@ -2284,6 +2284,14 @@ resolved first without them.
   `settings.new_file_format` is registered.
 - **With no room** (an account-wide or window lookup) the store passes
   facts under which no condition holds.
+- **What cannot be read** (2026-12-22, D147). The reader records each
+  place it could not read (`read::Unread`), and the store adds what the
+  core's `unread_value` names for it as ordinary values of that layer,
+  or, where `base_unread` says that a base was lost, as a layer below
+  the chain's root. `LayerReport::unread` marks them in an inspection,
+  `Settings::unread_files` lists the files, and a window that opens on
+  such settings says so in its status line. A write starts from the
+  file's text, so it never saves one.
 - Not built yet: the watcher, the `extends-chain` diagnostic, built-in
   profiles and conditional defaults ([TODO.md](../TODO.md)).
 

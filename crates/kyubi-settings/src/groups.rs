@@ -845,7 +845,7 @@ pub struct ScreenCapture {
     /// screen shares and screenshots you take on purpose too. Best effort:
     /// Windows 10 version 2004 and later honour it; it has no effect on
     /// current macOS or on Linux.
-    #[setting(max_scope = "profile", tags = ["privacy"], keywords = ["recall", "screenshot", "screen share"])]
+    #[setting(max_scope = "profile", safe = true, tags = ["privacy"], keywords = ["recall", "screenshot", "screen share"])]
     pub exclude: bool,
 }
 

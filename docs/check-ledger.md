@@ -3048,3 +3048,34 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed before the commit; clippy clean.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the tests of what cannot be read of the settings, slip
+
+- **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud
+  container.
+- **Change under test**: the store's stand-ins for what cannot be read
+  (D147).
+- **What failed**: one of the change's own tests, which expected an
+  account's readable `privacy.media.autoload` to hold.
+- **Cause**: the test wrote `"always"`, which is not one of the
+  setting's values (`never`, `joined`, `all`), so the store rightly put
+  the safest value in its place.
+- **Bug**: none.
+- **Follow-up**: the test writes `"all"`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy and a registry test on the same change, slip
+
+- **Check**: `cargo clippy --all-targets --locked` over the changed
+  crates, and `kyubi-settings`' `tests/registry.rs`, in the cloud
+  container.
+- **Change under test**: as above.
+- **What failed**: `single_match_else` twice and
+  `semicolon_if_nothing_returned` once; and the new test that every
+  safety order has a least value, on `fixture.derive.speed`.
+- **Cause**: style slips; the derive tests register groups of their own
+  in the same binary, one for each order, and the test did not leave
+  them out.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit; clippy clean.
+- **Model**: `claude-opus-5-6`, in Claude Code.

@@ -1386,11 +1386,12 @@ What M6 built is under Done. What is left of the rules in
       "Settings resolver (what could not be read)"), audited
       ([D89](docs/architecture.md#decision-records)), and proved the
       same day by the verus-prover (the ledger entry of the same name,
-      "verified"). Left: the independent mutation pass
-      ([D84](docs/architecture.md#decision-records)), and the caller,
-      `kyubi-settings`' store, which keeps the six obligations
-      verification.md lists. Done when the store adds the stand-ins and
-      the mutation pass has run with each survivor fixed or explained.
+      "verified"). The caller, `kyubi-settings`' store, adds the
+      stand-ins since the same day (`tests/unread.rs`, and `kyubi`'s
+      `a_settings_file_that_cannot_be_read_requires_tor`). Left: the
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when it has
+      run with each survivor fixed or explained.
 
 - [ ] The test of what cannot be read (SR-23, SR-24;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
@@ -1402,13 +1403,13 @@ What M6 built is under Done. What is left of the rules in
       same store with the place made readable and holding each value of
       the setting in turn, the first never less safe than any of the
       second; the places the table says are not unreadable, which change
-      nothing; other keys and settings without an order unchanged; a
-      chain of eight profiles whose base would be the ninth; and a
-      registry test that no registered setting has the order `lower`,
-      `higher` or `superset`, for which a lost value stays lost, or the
-      max scope `space` (Q425). Done when the test exists, fails on the
-      frozen spec's stubs and passes on the proved bodies with the
-      store's caller.
+      nothing; other keys and settings without an order unchanged; and a
+      chain of eight profiles whose base would be the ninth. The
+      caller's own tests hold one fixed case for each row
+      (`tests/unread.rs`, 2026-12-22), and `tests/registry.rs` checks
+      that no setting has an order or a max scope the rule does not
+      cover. Done when the test exists, fails on the frozen spec's stubs
+      and passes on the proved bodies with the store's caller.
 
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),

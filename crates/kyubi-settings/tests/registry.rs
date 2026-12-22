@@ -577,3 +577,27 @@ fn typed_text_becomes_the_settings_type() {
     assert_eq!(refused.key, Some("timeline.show_membership_events"));
     let _refused = read("composer.send_key", "shift").unwrap_err();
 }
+
+/// The settings D147 can stand in for: a value that could not be read counts
+/// as the least of its setting's safety order, so no order may be without
+/// one; and a room table that lost its pin counts as its spaces' values too,
+/// so none may be settable by a space and not by a room (Q425).
+#[test]
+fn every_lost_value_has_one_that_stands_in_for_it() {
+    // The derive tests' groups, in the same binary, hold every order.
+    let registry = registry();
+    let settings = registry
+        .settings()
+        .filter(|m| !m.key.starts_with("fixture."));
+    for meta in settings {
+        assert!(
+            !matches!(
+                meta.safe_order,
+                Some(SafeOrderDecl::Lower | SafeOrderDecl::Higher | SafeOrderDecl::Superset)
+            ),
+            "{} has an order without a least value",
+            meta.key
+        );
+        assert_ne!(meta.max_scope, Scope::Space, "{}", meta.key);
+    }
+}

@@ -1147,7 +1147,10 @@ expression: s
       "x-kyubi-sync": "never",
       "x-kyubi-tags": [
         "privacy"
-      ]
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
     },
     "privacy.timing.startup_delay_max_secs": {
       "type": "integer",
@@ -2922,7 +2925,10 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
             "privacy"
-          ]
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
         },
         "timing.startup_delay_max_secs": {
           "type": "integer",
@@ -3266,7 +3272,10 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [
                 "privacy"
-              ]
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
             }
           },
           "additionalProperties": false

@@ -7,9 +7,11 @@
 //! ([configuration.md, Pipeline](../../../docs/configuration.md#pipeline)).
 //!
 //! Reading is fault tolerant per key: a bad value drops that key from its
-//! section and is reported; the rest of the file stays in effect.
+//! section and is reported; the rest of the file stays in effect. What was
+//! dropped that way may have been the stricter value, so the file also keeps
+//! a record of it ([`Unread`], D147).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use serde_json::{Map, Value};
@@ -132,6 +134,79 @@ pub struct Occurrence {
     pub value_span: Range<usize>,
 }
 
+/// What of a file could not be read, though it may have been in force
+/// ([configuration.md, What cannot be read](../../../docs/configuration.md#what-cannot-be-read),
+/// D147). The store asks the core what stands in its place.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unread {
+    /// The whole file.
+    pub file: bool,
+    /// A profile file's `extends`.
+    pub extends: bool,
+    /// Every room's table.
+    pub rooms: bool,
+    /// Every space's table.
+    pub spaces: bool,
+    /// Whole tables, their condition blocks included.
+    pub tables: BTreeSet<Table>,
+    /// Whole condition blocks.
+    pub blocks: BTreeSet<Section>,
+    /// Single settings of a section.
+    pub keys: BTreeSet<(Section, &'static str)>,
+}
+
+impl Unread {
+    /// Whether nothing was lost.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether every setting of a section was lost. The condition blocks of
+    /// a lost table are not known, so its plain section stands for them.
+    pub fn whole(&self, section: &Section) -> bool {
+        self.blocks.contains(section)
+            || section.condition.is_none()
+                && (self.file
+                    || self.tables.contains(&section.table)
+                    || match section.table {
+                        Table::Top => false,
+                        Table::Room(_) => self.rooms,
+                        Table::Space(_) => self.spaces,
+                    })
+    }
+
+    /// The settings of `section` that were lost one by one.
+    pub fn keys_of(&self, section: &Section) -> impl Iterator<Item = &'static str> + '_ {
+        self.keys
+            .iter()
+            .filter({
+                let section = section.clone();
+                move |(s, _)| *s == section
+            })
+            .map(|(_, key)| *key)
+    }
+
+    /// The sections of `table` something of which was lost, its plain one
+    /// included when the whole table was.
+    pub fn sections_of(&self, table: &Table) -> BTreeSet<Section> {
+        let plain = Section {
+            table: table.clone(),
+            condition: None,
+        };
+        let mut out: BTreeSet<Section> = self
+            .blocks
+            .iter()
+            .chain(self.keys.iter().map(|(section, _)| section))
+            .filter(|s| s.table == *table)
+            .cloned()
+            .collect();
+        if self.whole(&plain) {
+            out.insert(plain);
+        }
+        out
+    }
+}
+
 /// A file as the pipeline read it.
 #[derive(Debug, Clone, Default)]
 pub struct ReadFile {
@@ -145,6 +220,8 @@ pub struct ReadFile {
     pub extends: Option<String>,
     /// The `settings_parent` of each room and space table.
     pub settings_parents: BTreeMap<Table, String>,
+    /// What could not be read.
+    pub unread: Unread,
     /// Every problem, in file order.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -227,6 +304,7 @@ impl Reader<'_, '_> {
 
     fn file(&mut self, root: &Node, kind: FileKind) {
         let Some(entries) = root.entries() else {
+            self.out.unread.file = true;
             self.diag(
                 root.span.clone(),
                 Severity::Error,
@@ -252,20 +330,39 @@ impl Reader<'_, '_> {
                     None,
                     format!("`{}` is given more than once; none of them is used", e.key),
                 );
+                match (e.key.as_str(), kind) {
+                    ("extends", FileKind::Profile) => self.out.unread.extends = true,
+                    ("rooms", FileKind::Account) => self.out.unread.rooms = true,
+                    ("spaces", FileKind::Account) => self.out.unread.spaces = true,
+                    // A policy file may hold no condition block at all.
+                    (_, FileKind::Policy) => {}
+                    (key, _) => {
+                        if let Some(ids) = parse_condition_key(key) {
+                            self.out.unread.blocks.insert(Section {
+                                table: Table::Top,
+                                condition: Some(ids),
+                            });
+                        }
+                    }
+                }
                 continue;
             }
             match e.key.as_str() {
                 "$schema" => {}
-                "extends" if kind == FileKind::Profile => match &e.value.value {
-                    NodeValue::String(s) => self.out.extends = Some(s.clone()),
-                    _ => self.diag(
-                        e.value.span.clone(),
-                        Severity::Error,
-                        "type",
-                        None,
-                        "`extends` names a profile".to_owned(),
-                    ),
-                },
+                "extends" if kind == FileKind::Profile => {
+                    if let NodeValue::String(s) = &e.value.value {
+                        self.out.extends = Some(s.clone());
+                    } else {
+                        self.out.unread.extends = true;
+                        self.diag(
+                            e.value.span.clone(),
+                            Severity::Error,
+                            "type",
+                            None,
+                            "`extends` names a profile".to_owned(),
+                        );
+                    }
+                }
                 "rooms" | "spaces" if kind == FileKind::Account => self.tables(e),
                 "extends" | "rooms" | "spaces" | "settings_parent" => self.diag(
                     e.key_span.clone(),
@@ -294,6 +391,11 @@ impl Reader<'_, '_> {
             Table::Space
         };
         let Some(children) = e.value.entries() else {
+            if e.key == "rooms" {
+                self.out.unread.rooms = true;
+            } else {
+                self.out.unread.spaces = true;
+            }
             self.diag(
                 e.value.span.clone(),
                 Severity::Error,
@@ -306,6 +408,7 @@ impl Reader<'_, '_> {
         let counts = key_counts(children);
         for child in children {
             if counts.get(child.key.as_str()).copied().unwrap_or(0) > 1 {
+                self.out.unread.tables.insert(make(child.key.clone()));
                 self.diag(
                     child.key_span.clone(),
                     Severity::Error,
@@ -332,6 +435,7 @@ impl Reader<'_, '_> {
                 continue;
             }
             let Some(entries) = child.value.entries() else {
+                self.out.unread.tables.insert(make(child.key.clone()));
                 self.diag(
                     child.value.span.clone(),
                     Severity::Error,
@@ -344,19 +448,39 @@ impl Reader<'_, '_> {
             let table = make(child.key.clone());
             let path = vec![e.key.clone(), child.key.clone()];
             let mut plain = Vec::new();
+            let pins = key_counts(entries)
+                .get("settings_parent")
+                .copied()
+                .unwrap_or(0);
             for entry in entries {
                 if entry.key == "settings_parent" {
+                    // Without its pin the table's room is in other spaces, or
+                    // in none, and what those spaces hold is lost (Q425).
                     match &entry.value.value {
+                        _ if pins > 1 => {
+                            self.out.unread.tables.insert(table.clone());
+                            self.diag(
+                                entry.key_span.clone(),
+                                Severity::Error,
+                                "duplicate",
+                                None,
+                                "`settings_parent` is given more than once; none of them is used"
+                                    .to_owned(),
+                            );
+                        }
                         NodeValue::String(s) if s.starts_with('!') => {
                             self.out.settings_parents.insert(table.clone(), s.clone());
                         }
-                        _ => self.diag(
-                            entry.value.span.clone(),
-                            Severity::Error,
-                            "type",
-                            None,
-                            "`settings_parent` is a space's room ID".to_owned(),
-                        ),
+                        _ => {
+                            self.out.unread.tables.insert(table.clone());
+                            self.diag(
+                                entry.value.span.clone(),
+                                Severity::Error,
+                                "type",
+                                None,
+                                "`settings_parent` is a space's room ID".to_owned(),
+                            );
+                        }
                     }
                 } else if matches!(
                     entry.key.as_str(),
@@ -418,44 +542,45 @@ impl Reader<'_, '_> {
                     .entry(section.clone())
                     .or_default()
                     .push(block_path.clone());
-                match one.value.entries() {
-                    Some(inner) => {
-                        let inner: Vec<Entry> = inner
-                            .iter()
-                            .filter(|e| {
-                                let nested = looks_like_block(&e.key)
-                                    || matches!(
-                                        e.key.as_str(),
-                                        "rooms" | "spaces" | "extends" | "settings_parent"
-                                    );
-                                if nested {
-                                    self.out.diagnostics.push(Diagnostic {
-                                        range: e.key_span.clone(),
-                                        start: line_col(self.text, e.key_span.start),
-                                        severity: Severity::Error,
-                                        code: "reserved-key",
-                                        key: None,
-                                        message: format!(
-                                            "`{}` is not allowed inside a condition block",
-                                            e.key
-                                        ),
-                                    });
-                                }
-                                !nested
-                            })
-                            .cloned()
-                            .collect();
-                        self.section(&inner, &section, &block_path);
-                    }
-                    None => self.diag(
+                if let Some(inner) = one.value.entries() {
+                    let inner: Vec<Entry> = inner
+                        .iter()
+                        .filter(|e| {
+                            let nested = looks_like_block(&e.key)
+                                || matches!(
+                                    e.key.as_str(),
+                                    "rooms" | "spaces" | "extends" | "settings_parent"
+                                );
+                            if nested {
+                                self.out.diagnostics.push(Diagnostic {
+                                    range: e.key_span.clone(),
+                                    start: line_col(self.text, e.key_span.start),
+                                    severity: Severity::Error,
+                                    code: "reserved-key",
+                                    key: None,
+                                    message: format!(
+                                        "`{}` is not allowed inside a condition block",
+                                        e.key
+                                    ),
+                                });
+                            }
+                            !nested
+                        })
+                        .cloned()
+                        .collect();
+                    self.section(&inner, &section, &block_path);
+                } else {
+                    self.out.unread.blocks.insert(section);
+                    self.diag(
                         one.value.span.clone(),
                         Severity::Error,
                         "type",
                         None,
                         "a condition block is an object".to_owned(),
-                    ),
+                    );
                 }
             } else {
+                self.out.unread.blocks.insert(section);
                 for e in found {
                     self.diag(
                         e.key_span.clone(),
@@ -474,15 +599,19 @@ impl Reader<'_, '_> {
 
     /// Collects the settings one section writes, flat or nested.
     fn section(&mut self, entries: &[Entry], section: &Section, path: &[String]) {
-        let mut found: BTreeMap<&'static str, Vec<(Occurrence, Node)>> = BTreeMap::new();
+        let mut found = Found::default();
         self.walk(entries, &[], path, &mut found);
-        for (key, occurrences) in found {
+        for key in found.lost {
+            self.out.unread.keys.insert((section.clone(), key));
+        }
+        for (key, occurrences) in found.settings {
             self.out.occurrences.insert(
                 (section.clone(), key),
                 occurrences.iter().map(|(o, _)| o.clone()).collect(),
             );
             if let [(occurrence, node)] = occurrences.as_slice() {
                 if node.contains_null() {
+                    self.out.unread.keys.insert((section.clone(), key));
                     self.diag(
                         occurrence.value_span.clone(),
                         Severity::Error,
@@ -506,6 +635,7 @@ impl Reader<'_, '_> {
                 pointer.push_str(&pointer_escape(key));
                 self.pointers.insert(pointer, occurrence.value_span.clone());
             } else {
+                self.out.unread.keys.insert((section.clone(), key));
                 for (occurrence, _) in &occurrences {
                     self.diag(
                         occurrence.key_span.clone(),
@@ -519,13 +649,7 @@ impl Reader<'_, '_> {
         }
     }
 
-    fn walk(
-        &mut self,
-        entries: &[Entry],
-        prefix: &[&str],
-        path: &[String],
-        found: &mut BTreeMap<&'static str, Vec<(Occurrence, Node)>>,
-    ) {
+    fn walk(&mut self, entries: &[Entry], prefix: &[&str], path: &[String], found: &mut Found) {
         for e in entries {
             let mut segments: Vec<&str> = prefix.to_vec();
             segments.extend(e.key.split('.'));
@@ -545,7 +669,7 @@ impl Reader<'_, '_> {
             }
             match hit {
                 Some((meta, i)) if i == segments.len() => {
-                    found.entry(meta.key).or_default().push((
+                    found.settings.entry(meta.key).or_default().push((
                         Occurrence {
                             path: entry_path,
                             key_span: e.key_span.clone(),
@@ -554,21 +678,36 @@ impl Reader<'_, '_> {
                         e.value.clone(),
                     ));
                 }
-                Some((meta, _)) => self.diag(
-                    e.key_span.clone(),
-                    Severity::Error,
-                    "unknown-key",
-                    Some(meta.key),
-                    format!(
-                        "`{}` reaches into the entries of `{}`; write them inside its value",
-                        e.key, meta.key
-                    ),
-                ),
+                Some((meta, _)) => {
+                    found.lost.insert(meta.key);
+                    self.diag(
+                        e.key_span.clone(),
+                        Severity::Error,
+                        "unknown-key",
+                        Some(meta.key),
+                        format!(
+                            "`{}` reaches into the entries of `{}`; write them inside its value",
+                            e.key, meta.key
+                        ),
+                    );
+                }
                 None => {
                     let joined = segments.join(".");
                     match e.value.entries() {
                         Some(children) if self.registry.is_key_or_prefix(&joined) => {
                             self.walk(children, &segments, &entry_path, found);
+                        }
+                        // A group's name with a value that is no object: the
+                        // group's settings are lost.
+                        None if self.registry.is_key_or_prefix(&joined) => {
+                            let group = format!("{joined}.");
+                            found.lost.extend(
+                                self.registry
+                                    .settings()
+                                    .map(|m| m.key)
+                                    .filter(|key| key.starts_with(&group)),
+                            );
+                            self.unknown(e);
                         }
                         _ => self.unknown(e),
                     }
@@ -586,6 +725,15 @@ impl Reader<'_, '_> {
             format!("`{}` is not a setting", e.key),
         );
     }
+}
+
+/// What a section's entries write, before any check.
+#[derive(Default)]
+struct Found {
+    /// Each setting and where it is written.
+    settings: BTreeMap<&'static str, Vec<(Occurrence, Node)>>,
+    /// The settings whose place holds something that cannot be one.
+    lost: BTreeSet<&'static str>,
 }
 
 fn key_counts(entries: &[Entry]) -> BTreeMap<&str, usize> {
@@ -716,6 +864,7 @@ pub fn read(root: &Node, text: &str, kind: FileKind, cx: &ReadContext<'_>) -> Re
         );
         if let Some((section, meta)) = located {
             remove_value(&mut reader, &section, meta);
+            reader.out.unread.keys.insert((section, meta.key));
         }
     }
 
@@ -750,6 +899,7 @@ pub fn read(root: &Node, text: &str, kind: FileKind, cx: &ReadContext<'_>) -> Re
             format!("`{}`{at}: {}", meta.key, e.message),
         );
         remove_value(&mut reader, &section, meta);
+        reader.out.unread.keys.insert((section, meta.key));
     }
 
     reader

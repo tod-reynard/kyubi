@@ -232,6 +232,25 @@ fn target_origin(target: &Target) -> Option<Origin> {
     }
 }
 
+/// What stands before a layer's name when the layer, or its value for the
+/// setting, could not be read and the safest value stands in for it (D147).
+const UNREAD: &str = "unread:";
+
+/// A layer's name in a row, with its condition block's names if it is one.
+fn layer_name(layer: &kyubi_settings::store::LayerReport) -> String {
+    let origin = layer.origin.name();
+    let place = if layer.conditions.is_empty() {
+        origin
+    } else {
+        format!("[{}] in {origin}", layer.conditions.join("]["))
+    };
+    if layer.unread {
+        format!("{UNREAD}{place}")
+    } else {
+        place
+    }
+}
+
 /// A target as the editor names it to a reader.
 fn target_label(target: &Target) -> String {
     match target {
@@ -259,6 +278,9 @@ fn whom(target: &Target) -> String {
 /// A layer or file section's name, as [`Origin::name`] and
 /// [`section_name`] give it, as the editor says it to a reader.
 fn layer_label(name: &str) -> String {
+    if let Some(lost) = name.strip_prefix(UNREAD) {
+        return format!("{} (could not be read)", layer_label(lost));
+    }
     if let Some((condition, file)) = name.rsplit_once("] in ") {
         return format!("{condition}] for {}", layer_label(file));
     }
@@ -268,6 +290,7 @@ fn layer_label(name: &str) -> String {
         "policy" => "your policy file".to_owned(),
         "machine-policy" => "this computer's policy".to_owned(),
         "command-line" => "the command line".to_owned(),
+        "base-profile" => "a base profile".to_owned(),
         _ => match name.split_once(':') {
             Some(("profile", profile)) => format!("the profile {profile}"),
             _ => name.replace('-', " "),
@@ -478,7 +501,13 @@ impl RowView {
             self.reset_in.is_none() && self.managed_by.is_none() && *origin != "default"
         });
         if let Some(origin) = from {
-            notes.push(format!("Set for {}", layer_label(origin)));
+            notes.push(match origin.strip_prefix(UNREAD) {
+                Some(lost) => format!(
+                    "The settings for {} could not be read, so the safest value is used",
+                    layer_label(lost)
+                ),
+                None => format!("Set for {}", layer_label(origin)),
+            });
         }
         if !self.overridden_by.is_empty() {
             notes.push(format!("Overridden by {}", list(&self.overridden_by)));
@@ -809,7 +838,7 @@ fn row(
             inspection
                 .layers
                 .iter()
-                .position(|l| l.origin == origin && l.conditions.is_empty())
+                .position(|l| l.origin == origin && l.conditions.is_empty() && !l.unread)
         });
     let here = own
         .and_then(|i| inspection.layers.get(i))
@@ -822,13 +851,7 @@ fn row(
         range
             .iter()
             .filter(|l| keep(l.role))
-            .map(|l| {
-                if l.conditions.is_empty() {
-                    l.origin.name()
-                } else {
-                    format!("[{}] in {}", l.conditions.join("]["), l.origin.name())
-                }
-            })
+            .map(layer_name)
             .collect::<Vec<_>>()
     };
     let overridden_by = match own {
@@ -857,7 +880,7 @@ fn row(
         facts: Facts::of(meta, group),
         value: shown(&inspection.value),
         default: shown(&inspection.default),
-        origin: winner.map_or_else(|| "default".to_owned(), |l| l.origin.name()),
+        origin: winner.map_or_else(|| "default".to_owned(), layer_name),
         set_in,
         reset_in,
         here: here.as_ref().map(shown),
@@ -876,7 +899,7 @@ fn row(
         limited_by,
         managed_by: inspection
             .locked
-            .then(|| winner.map_or_else(|| "policy".to_owned(), |l| l.origin.name())),
+            .then(|| winner.map_or_else(|| "policy".to_owned(), layer_name)),
         also_set_in,
         module: group.and_then(|g| g.feature.map(|_| g.title)),
         module_id: group.and_then(|g| g.feature),
@@ -1433,8 +1456,45 @@ mod tests {
         view.rows.iter().map(|r| r.key).collect()
     }
 
+    /// A row whose value stands in for one that could not be read says so,
+    /// and does not offer it as the file's own (D147).
+    #[test]
+    fn rows_say_what_could_not_be_read() {
+        let dir = config(
+            "unread",
+            &[
+                ("settings.jsonc", "{"),
+                (
+                    "profiles/default/settings.jsonc",
+                    "{ \"privacy.screen_capture.exclude\": \"yes\" }",
+                ),
+            ],
+        );
+        let settings = load(&dir);
+        let subject = account();
+        // The profile's file is the edited scope.
+        let view = shown_in(&settings, &subject, 1, "");
+        let tor = row(&view, "network.require_tor");
+        assert_eq!(tor.value, "true");
+        assert_eq!(tor.origin, "unread:application");
+        assert_eq!(
+            tor.notes().first().map(String::as_str),
+            Some("The settings for all profiles could not be read, so the safest value is used")
+        );
+        // The value that stands in is not the file's: nothing to reset.
+        let capture = row(&view, "privacy.screen_capture.exclude");
+        assert_eq!(capture.value, "true");
+        assert_eq!(capture.origin, "unread:profile:default");
+        assert_eq!((capture.reset_in, capture.here.as_deref()), (None, None));
+        assert_eq!(
+            layer_label("unread:[dm] in account"),
+            "[dm] for this account (could not be read)"
+        );
+        assert_eq!(row(&view, "composer.send_key").origin, "default");
+    }
+
     /// The rows follow the registry; each shows its value, its origin, the
-    /// edited scope's own value and the scopes that override or pin it.
+    /// indicators and where a change goes.
     #[test]
     fn rows_show_values_origins_and_indicators() {
         let dir = config(
