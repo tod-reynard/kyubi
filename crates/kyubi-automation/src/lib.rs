@@ -1246,6 +1246,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             notice,
             editing,
             draft_chars,
+            choosing,
+            search,
+            total,
             message,
             rows,
         } => PanelModel::Settings {
@@ -1261,15 +1264,22 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             notice: notice.clone(),
             editing: *editing,
             draft_chars: *draft_chars,
+            choosing: choosing.clone(),
+            search: shown(search, clear),
+            total: *total,
             message: message.as_ref().map(|(text, _)| text.clone()),
             error: message.as_ref().is_some_and(|(_, error)| *error),
             rows: rows
                 .iter()
                 .map(|r| SettingRowSnapshot {
                     key: r.key.to_owned(),
+                    title: r.title.to_owned(),
+                    section: r.section.to_owned(),
+                    widget: r.widget.to_owned(),
                     value: shown(&r.value, clear),
                     origin: r.origin.clone(),
                     here: r.here.as_deref().map(|v| shown(v, clear)),
+                    set_in: r.set_in.clone(),
                     refusal: r.refusal.map(str::to_owned),
                     overridden_by: r.overridden_by.clone(),
                     limited_by: r.limited_by.clone(),

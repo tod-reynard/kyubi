@@ -1,0 +1,88 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The form the settings editor reads each registered setting's values in.
+
+use kyubi_settings::Registry;
+use kyubi_settings::shape::Shape;
+use serde_json::json;
+
+fn shape(key: &str) -> Shape {
+    let registry = Registry::collect().expect("registry");
+    Shape::of(registry.get(key).expect("registered"))
+}
+
+#[test]
+fn a_setting_has_the_form_of_its_type() {
+    assert_eq!(shape("timeline.show_membership_events"), Shape::Toggle);
+    assert_eq!(
+        shape("privacy.attachments.jpeg_quality"),
+        Shape::Number {
+            min: Some(1),
+            max: Some(100),
+        }
+    );
+    assert_eq!(shape("log.filter"), Shape::Text);
+    assert_eq!(shape("accounts.marker_tag"), Shape::Text);
+    assert_eq!(shape("composer.spellcheck.languages"), Shape::Words);
+    assert_eq!(shape("timeline.event_visibility"), Shape::Json);
+}
+
+#[test]
+fn a_choice_lists_every_value_with_what_it_does() {
+    let Shape::Choice(choices) = shape("composer.send_key") else {
+        panic!("a choice");
+    };
+    let found: Vec<_> = choices
+        .iter()
+        .map(|c| (c.value.as_str(), c.label.as_str(), c.description.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                "enter",
+                "Enter",
+                "Enter sends; Shift+Enter starts a new line."
+            ),
+            (
+                "ctrl-enter",
+                "Ctrl enter",
+                "Ctrl+Enter sends; Enter starts a new line."
+            ),
+        ]
+    );
+}
+
+/// Every setting's default can be shown in its widget and read back.
+#[test]
+fn every_default_reads_back_through_its_form() {
+    let registry = Registry::collect().expect("registry");
+    for meta in registry.settings() {
+        let shape = Shape::of(meta);
+        let value = (meta.default_value)().expect("a default");
+        if let Shape::Choice(choices) = &shape {
+            assert!(
+                choices
+                    .iter()
+                    .any(|c| Some(c.value.as_str()) == value.as_str()),
+                "{}: the default is a choice",
+                meta.key
+            );
+        }
+        let text = shape.typed(&shape.edit_text(&value));
+        assert_eq!(meta.value_from_text(&text), Ok(value), "{}", meta.key);
+    }
+}
+
+#[test]
+fn a_list_is_typed_as_words() {
+    let words = Shape::Words;
+    assert_eq!(words.edit_text(&json!(["en-GB", "de"])), "en-GB, de");
+    assert_eq!(words.typed(" en-GB,de , "), r#"["en-GB","de"]"#);
+    assert_eq!(words.typed(""), "[]");
+    // A word that commas cannot part is shown as JSON, which is read as it
+    // stands.
+    let odd = json!(["a,b"]);
+    assert_eq!(words.typed(&words.edit_text(&odd)), odd.to_string());
+}

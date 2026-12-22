@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 
-use gpui::{App, Context, FocusHandle, SharedString, Window};
+use gpui::{App, Context, FocusHandle, Focusable as _, SharedString, Window};
 use kyubi_core::layout::NodeView;
 use kyubi_matrix::account::actor::Tab;
 
@@ -48,6 +48,10 @@ pub(super) struct FrameKeys {
     start_leads: HashMap<u64, Vec<(SharedString, &'static str)>>,
     /// A navigator panel's filter field: `navigator::FocusFilter`'s.
     nav_filter: HashMap<u64, SharedString>,
+    /// A settings editor's search field: `settings_editor::FocusSearch`'s.
+    settings_search: HashMap<u64, SharedString>,
+    /// The settings editor whose search field has the keyboard focus.
+    settings_searching: Option<u64>,
     /// The window bar's palette field: `palette::Open`'s, where the focused
     /// panel is.
     palette: Option<SharedString>,
@@ -145,6 +149,16 @@ impl FrameKeys {
         self.nav_filter.get(&panel).cloned()
     }
 
+    /// The shortcut of settings editor `panel`'s search field.
+    pub(super) fn settings_search(&self, panel: u64) -> Option<SharedString> {
+        self.settings_search.get(&panel).cloned()
+    }
+
+    /// Whether settings editor `panel`'s search field has the focus.
+    pub(super) fn settings_searching(&self, panel: u64) -> bool {
+        self.settings_searching == Some(panel)
+    }
+
     /// The shortcut of button `name` of timeline panel `panel`'s selected
     /// message.
     pub(super) fn row_button(&self, panel: u64, name: &'static str) -> Option<SharedString> {
@@ -192,6 +206,18 @@ impl Workspace {
                         if let Some(text) = keys_of {
                             keys.row_buttons.insert((p, name), text);
                         }
+                    }
+                }
+                PanelKind::Settings(_) => {
+                    let action = crate::settings_editor::FocusSearch;
+                    if let Some(text) = shortcut(&action, handle, window, cx) {
+                        keys.settings_search.insert(p, text);
+                    }
+                    let focused = |e: &crate::settings_editor::EditorState| {
+                        e.search.read(cx).focus_handle(cx).is_focused(window)
+                    };
+                    if self.editors.get(&p).is_some_and(focused) {
+                        keys.settings_searching = Some(p);
                     }
                 }
                 PanelKind::Source(..) => {

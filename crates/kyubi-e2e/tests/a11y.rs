@@ -197,8 +197,8 @@ pub(super) fn name(node: &Value) -> &str {
 }
 
 /// The name of the GPUI element a node was drawn from, such as
-/// `setting-3-0`: the dump writes the element ID's `Debug` form
-/// (`Name("setting-3-0")`) in debug builds, which the automation build is.
+/// `setting-3-log.filter`: the dump writes the element ID's `Debug` form
+/// (`Name("setting-3-log.filter")`) in debug builds, which the automation build is.
 pub(super) fn element_name(node: &Value) -> Option<&str> {
     let id = node.get("element_id").and_then(Value::as_str)?;
     let start = id.find('"')?;
@@ -428,14 +428,15 @@ fn active_descendant_is_the_selected_setting(ctl: &Ctl) -> (Vec<String>, String)
     let p = panel_of(ctl, "settings");
     let snapshot = ctl.run(&["snapshot"]);
     let rows = find_settings_rows(&snapshot);
-    let Some(at) = rows
+    let Some(key) = rows
         .iter()
-        .position(|r| r.get("selected").and_then(Value::as_bool) == Some(true))
+        .find(|r| r.get("selected").and_then(Value::as_bool) == Some(true))
+        .and_then(|r| r.get("key").and_then(Value::as_str))
     else {
         let problem = "settings: the snapshot has no selected setting".to_owned();
         return (vec![problem], String::new());
     };
-    let wanted = format!("setting-{p}-{at}");
+    let wanted = format!("setting-{p}-{key}");
     let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
     let focus = dump
         .pointer("/tree/active_descendant_focus")

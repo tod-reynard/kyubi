@@ -146,9 +146,10 @@ opened from a room's timeline.
 
 In the interface:
 
-- The scope bar reads "This profile", "All profiles", then the account,
-  space or room where there is one. With a single profile the "All
-  profiles" tab is still there, but not selected.
+- The scope bar reads "All profiles", "Profile: " and the profile's
+  name, then the account, space or room where there is one, from the
+  broadest to the narrowest. With a single profile the "All profiles"
+  tab is still there, but not selected.
 - A setting that can only be shared is never shown as a refused row. It
   carries the note "Applies to all profiles", and editing it from the
   profile's tab writes the application file.
@@ -318,8 +319,11 @@ the sealed value.
    the schemas and the generated table. Each read of `DEFAULT_PROFILE`
    takes the real profile. The Tor and IPv4 reads change what leaves the
    machine, so the `shell-reviewer` reviews them (D90).
-3. The editor's scope bar, the "Applies to all profiles" note and "Use
-   for all profiles", in the rebuilt settings editor.
+3. Done 2026-12-22 in the rebuilt settings editor
+   ([D150](../architecture.md#decision-records)): the scope bar, the
+   profile as the scope edited by default, and the "Applies to all
+   profiles" note. Left: "Use for all profiles", which waits for the
+   editor's row menu.
 4. The core's rule for an unreadable file, through the specifier,
    auditor and prover (D89); then `rooms.enc`, the write path through
    the account actor, and the move of old tables.

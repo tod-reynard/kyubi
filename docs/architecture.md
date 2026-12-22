@@ -4890,18 +4890,19 @@ does not change here.
   setting. A choice and a checkbox write at once; a text field writes on
   `enter`.
 - **No setting is refused for its scope.** The scope tabs read "All
-  profiles" for the application's file, the profile's name and the
-  account, and an editor opens on the profile. A setting the edited file
-  may not hold is edited in the nearest scope that may hold it, broader
-  ones first and then narrower, from whichever tab is open, and says
-  whom the change applies to ("Applies to all profiles"). A set is
-  written there. A reset removes the setting from the edited file where
-  that file sets it, so that a stray value can be cleared, and otherwise
-  from the file a set would go to; it never touches a third file. The
-  modified bar and `@modified` follow the same file as the reset. Which
-  scope that is is decided in the core. A scope that may hold only the
-  empty set counts as one that may hold the setting, and the store
-  refuses a value that does not fit. Only policy makes a row read-only.
+  profiles" for the application's file, "Profile: " with the profile's
+  name, and the account, and an editor opens on the profile. A setting
+  the edited file may not hold is edited in the nearest scope that may
+  hold it, broader ones first and then narrower, from whichever tab is
+  open, and says whom the change applies to ("Applies to all profiles").
+  A set is written there. A reset removes the setting from the edited
+  file where that file sets it, so that a stray value can be cleared,
+  and otherwise from the file a set would go to; it never touches a
+  third file. The modified bar and `@modified` follow the same file as
+  the reset. Which scope that is is decided in the core. A scope that
+  may hold only the empty set counts as one that may hold the setting,
+  and the store refuses a value that does not fit. Only policy makes a
+  row read-only.
 - **Every mouse affordance is an action** (D25). `settings_editor::Set`
   writes a value named by its text, which is what a click on a checkbox
   or a choice dispatches and what automation uses.

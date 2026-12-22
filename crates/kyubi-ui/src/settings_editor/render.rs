@@ -1,0 +1,1004 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! How the settings editor is drawn (D150;
+//! [design-language.md](../../../docs/design-language.md#settings-editor)):
+//! the search field and the scope tabs over one scrolling list of the
+//! settings under their sections' headings, with the sections at the left
+//! where the panel has room. Every control dispatches the named actions
+//! that the keyboard has (D25).
+
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, ClickEvent, Entity, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement as _, ListOffset, MouseButton, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement, Styled as _, Toggled, Window, anchored,
+    container_query, deferred, div, list, point, px,
+};
+use gpui_base::input::{Input, InputState};
+use gpui_component::tooltip::Tooltip;
+use kyubi_settings::shape::{Choice, Shape};
+use serde_json::Value;
+
+use super::{
+    Apply, Cancel, Edit, EditorState, EditorView, Message, Mode, Reset, Reveal, RowView, Section,
+    Select, SelectSection, Set, SetTarget, TargetArg,
+};
+use crate::a11y::{self, Pressable as _};
+use crate::accounts::Text;
+use crate::actions::ActivatePanel;
+use crate::assets::{Icon, MONO, icon};
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+
+/// The narrowest panel whose sections are listed beside the settings.
+const WITH_SECTIONS: f32 = 640.;
+/// How wide the list of sections is.
+const SECTIONS: f32 = 176.;
+/// The widest a setting's text and fields grow.
+const LINE: f32 = 680.;
+/// How wide a drop-down list and a field are.
+const FIELD: f32 = 300.;
+/// The tallest an open list of values grows before it scrolls.
+const CHOICES: f32 = 320.;
+
+/// One item of the drawn list.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Item {
+    /// The heading of the section at this place.
+    Heading(usize),
+    /// The row at this place.
+    Row(usize),
+}
+
+/// What one frame draws the list's items from.
+pub struct Drawing {
+    panel: u64,
+    view: EditorView,
+    sections: Vec<Section>,
+    items: Vec<Item>,
+    /// The selected row's place.
+    place: Option<usize>,
+    mode: Mode,
+    message: Option<Message>,
+    input: Entity<InputState>,
+    t: Tokens,
+}
+
+/// A press that brings the editor forward and dispatches `actions` in
+/// turn, and that the row around the control does not see.
+fn press(
+    panel: u64,
+    actions: Vec<Box<dyn Action>>,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    move |_, window, cx| {
+        cx.stop_propagation();
+        window.dispatch_action(Box::new(ActivatePanel { panel }), cx);
+        for action in &actions {
+            window.dispatch_action(action.boxed_clone(), cx);
+        }
+    }
+}
+
+/// A value as a reader sees it, for the "Default" note.
+fn readable(shape: &Shape, value: &str) -> String {
+    let value: Value = serde_json::from_str(value).unwrap_or(Value::Null);
+    let text = match (shape, &value) {
+        (Shape::Toggle, Value::Bool(true)) => "on".to_owned(),
+        (Shape::Toggle, _) => "off".to_owned(),
+        (Shape::Choice(choices), Value::String(v)) => choices
+            .iter()
+            .find(|c| c.value == *v)
+            .map_or_else(|| v.clone(), |c| c.label.clone()),
+        _ => shape.edit_text(&value),
+    };
+    if text.is_empty() {
+        "empty".to_owned()
+    } else {
+        text
+    }
+}
+
+/// What the window says of the search field, which the editor's drawing
+/// has no window to ask.
+pub struct SearchField {
+    /// The key that reaches it.
+    pub key: Option<SharedString>,
+    /// Whether it has the keyboard focus.
+    pub focused: bool,
+}
+
+/// Draws the editor of `state`'s panel.
+pub fn render(
+    view: EditorView,
+    state: &EditorState,
+    panel: u64,
+    name: &Text,
+    search: SearchField,
+    t: &Tokens,
+    cx: &App,
+) -> AnyElement {
+    let p = panel;
+    let sections = view.sections();
+    let mut items = Vec::with_capacity(view.rows.len() + sections.len());
+    for (s, section) in sections.iter().enumerate() {
+        items.push(Item::Heading(s));
+        items.extend((section.first..section.first + section.count).map(Item::Row));
+    }
+    let header = header(&view, state, p, name, search, t, cx);
+    let empty = view.rows.is_empty().then(|| {
+        div()
+            .id(SharedString::from(format!("settings-empty-{p}")))
+            .role(Role::Status)
+            .aria_label("No setting matches the search")
+            .accessibility_id(format!("kyubi.panel.settings.{p}.empty"))
+            .p(px(16.))
+            .text_color(t.text_muted)
+            .child("No setting matches the search")
+    });
+    let drawing = Rc::new(Drawing {
+        panel: p,
+        place: view.place(state.selected),
+        mode: state.mode,
+        message: state.message.clone().filter(|m| m.error),
+        input: state.input.clone(),
+        t: t.clone(),
+        view,
+        sections,
+        items,
+    });
+    drawing.update_list(state, cx);
+    let nav = drawing.section_list(state);
+    let rows = {
+        let drawing = Rc::clone(&drawing);
+        list(state.list.clone(), move |ix, window, _| {
+            drawing.item(ix, window)
+        })
+        .size_full()
+    };
+    let divider = t.divider;
+    div()
+        .flex()
+        .flex_col()
+        .size_full()
+        .min_h_0()
+        .text_size(scaled(13.5))
+        .child(header)
+        .children(empty)
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .child(container_query(move |size, window, _| {
+                    let wide = size.width >= scaled(WITH_SECTIONS).to_pixels(window.rem_size());
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_row()
+                        .when(wide, |d| d.child(nav.border_r_1().border_color(divider)))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("settings-rows-{p}")))
+                                .role(Role::ListBox)
+                                .aria_label("Settings")
+                                .accessibility_id(format!("kyubi.panel.settings.{p}.rows"))
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .child(rows),
+                        )
+                })),
+        )
+        .into_any_element()
+}
+
+/// The heading, the search field, the scope tabs, the YAML notice and what
+/// the editor last said, unless a row says it.
+fn header(
+    view: &EditorView,
+    state: &EditorState,
+    p: u64,
+    name: &Text,
+    search: SearchField,
+    t: &Tokens,
+    cx: &App,
+) -> AnyElement {
+    let all = view.order.len();
+    let count = if view.rows.len() == all {
+        format!("{all} settings")
+    } else {
+        format!("{} of {all}", view.rows.len())
+    };
+    let heading = div()
+        .flex()
+        .flex_row()
+        .items_baseline()
+        .justify_between()
+        .gap(px(12.))
+        .child(
+            div()
+                .id(SharedString::from(format!("settings-heading-{p}")))
+                .role(Role::Heading)
+                .aria_label(format!("Settings for {}", name.label))
+                .min_w_0()
+                .truncate()
+                .text_size(scaled(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(format!("Settings for {}", name.drawn)),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("settings-count-{p}")))
+                .role(Role::Status)
+                .aria_label(count.clone())
+                .accessibility_id(format!("kyubi.panel.settings.{p}.count"))
+                .flex_none()
+                .text_size(scaled(11.5))
+                .text_color(t.text_muted)
+                .child(count),
+        );
+    let focus = state.search.read(cx).focus_handle(cx);
+    let field = div()
+        .key_context("SettingsSearch")
+        .relative()
+        .child(a11y::field_target(
+            format!("kyubi.panel.settings.{p}.search"),
+            focus,
+        ))
+        .h(scaled(29.))
+        .px(px(8.))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(7.))
+        .rounded(RADIUS_CONTROL)
+        .border_1()
+        .border_color(if search.focused { t.accent } else { t.border })
+        .bg(t.background)
+        .child(icon(Icon::Search, 13.).text_color(t.text_muted))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(Input::new(&state.search)),
+        )
+        .children(search.key.map(|keys| {
+            div()
+                .flex_none()
+                .px(px(5.))
+                .py(px(1.))
+                .rounded(px(3.))
+                .border_1()
+                .border_color(t.divider)
+                .bg(t.surface_raised)
+                .font_family(MONO)
+                .text_size(scaled(10.5))
+                .text_color(t.text_muted)
+                .child(keys)
+        }));
+    let notice = view.notice.map(|text| {
+        div()
+            .id(SharedString::from(format!("settings-notice-{p}")))
+            .role(Role::Status)
+            .aria_label(text)
+            .accessibility_id(format!("kyubi.panel.settings.{p}.notice"))
+            .text_size(scaled(12.))
+            .text_color(t.text_muted)
+            .child(text)
+    });
+    // A failure about a listed setting stands in its row.
+    let in_row = |m: &Message| m.error && view.rows.iter().any(|r| Some(r.key) == m.key);
+    let message = state
+        .message
+        .as_ref()
+        .filter(|m| !in_row(m))
+        .map(|m| message(m, p, t));
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(9.))
+        .px(px(16.))
+        .pt(px(12.))
+        .border_b_1()
+        .border_color(t.divider)
+        .child(heading)
+        .child(field)
+        .children(notice)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_x(px(12.))
+                .child(tabs(view, p, t))
+                .children(message),
+        )
+        .into_any_element()
+}
+
+/// What the editor last said.
+fn message(m: &Message, p: u64, t: &Tokens) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("settings-message-{p}")))
+        .role(if m.error { Role::Alert } else { Role::Status })
+        .aria_label(m.text.clone())
+        .accessibility_id(format!("kyubi.panel.settings.{p}.message"))
+        .text_size(scaled(12.))
+        .text_color(if m.error { t.danger } else { t.text_muted })
+        .child(m.text.clone())
+        .into_any_element()
+}
+
+/// The scope tabs.
+fn tabs(view: &EditorView, p: u64, t: &Tokens) -> AnyElement {
+    let tabs = view.targets.iter().map(|target| {
+        let word = target.name.split(':').next().unwrap_or_default().to_owned();
+        let scope = match word.as_str() {
+            "application" => Some(TargetArg::Application),
+            "profile" => Some(TargetArg::Profile),
+            "account" => Some(TargetArg::Account),
+            _ => None,
+        };
+        let id = format!("kyubi.panel.settings.{p}.target.{word}");
+        div()
+            .id(SharedString::from(format!("settings-target-{p}-{word}")))
+            .role(Role::Tab)
+            .aria_label(target.label.clone())
+            .aria_selected(target.selected)
+            .when_some(scope, |d, scope| {
+                d.selectable(id, Some(p), Box::new(SetTarget { scope }))
+            })
+            .cursor_pointer()
+            .px(px(9.))
+            .pt(px(3.))
+            .pb(px(6.))
+            .border_b_2()
+            .map(|d| {
+                if target.selected {
+                    d.border_color(t.link).text_color(t.text)
+                } else {
+                    d.border_color(gpui::transparent_black())
+                        .text_color(t.text_muted)
+                        .hover(|d| d.text_color(t.text))
+                }
+            })
+            .child(target.label.clone())
+    });
+    div()
+        .id(SharedString::from(format!("settings-targets-{p}")))
+        .role(Role::TabList)
+        .aria_label("Whom a change applies to")
+        .flex()
+        .flex_row()
+        .text_size(scaled(12.5))
+        .children(tabs)
+        .into_any_element()
+}
+
+impl Drawing {
+    /// An item's name and a digest of what sets its height.
+    fn digest(&self, item: Item) -> (&'static str, u64) {
+        let mut hasher = DefaultHasher::new();
+        match item {
+            Item::Heading(s) => (self.sections.get(s).map_or("", |s| s.name), 0),
+            Item::Row(i) => {
+                let Some(row) = self.view.rows.get(i) else {
+                    return ("", 0);
+                };
+                row.notes().hash(&mut hasher);
+                self.failure(row).map(|m| &m.text).hash(&mut hasher);
+                (row.reset_in.is_some(), self.open(i)).hash(&mut hasher);
+                (row.key, hasher.finish())
+            }
+        }
+    }
+
+    /// Whether the value field is open on the row at `i`.
+    fn open(&self, i: usize) -> bool {
+        self.mode == Mode::Field && self.place == Some(i)
+    }
+
+    /// The failure `row` shows.
+    fn failure(&self, row: &RowView) -> Option<&Message> {
+        self.message.as_ref().filter(|m| m.key == Some(row.key))
+    }
+
+    /// Tells the drawn list which of its items changed since the last
+    /// frame, and scrolls the selected row into view when it is asked to.
+    fn update_list(&self, state: &EditorState, cx: &App) {
+        let now: Vec<_> = self.items.iter().map(|i| self.digest(*i)).collect();
+        let mut then = state.items.borrow_mut();
+        if *then != now {
+            let same = |(a, b): &(&(&str, u64), &(&str, u64))| a == b;
+            let head = then.iter().zip(&now).take_while(same).count();
+            let tail = then[head..]
+                .iter()
+                .rev()
+                .zip(now[head..].iter().rev())
+                .take_while(same)
+                .count();
+            // The open field keeps the keys while its row is scrolled away.
+            let field = state.field_handle(cx);
+            let handles = self.items[head..now.len() - tail].iter().map(|item| {
+                let open = matches!(item, Item::Row(i) if self.open(*i));
+                open.then(|| field.clone()).flatten()
+            });
+            state
+                .list
+                .splice_focusable(head..then.len() - tail, handles);
+            *then = now;
+        }
+        let reveal = state.reveal.take();
+        if reveal != Reveal::Not {
+            self.reveal(state, reveal);
+        }
+    }
+
+    /// Scrolls the selected row into view, with its section's heading when
+    /// it is the section's first; [`Reveal::Section`] puts the heading at
+    /// the top, or as near it as the end of the list allows.
+    fn reveal(&self, state: &EditorState, reveal: Reveal) {
+        let Some(at) = self
+            .place
+            .and_then(|p| self.items.iter().position(|i| *i == Item::Row(p)))
+        else {
+            return;
+        };
+        let first = at > 0 && matches!(self.items.get(at - 1), Some(Item::Heading(_)));
+        if reveal == Reveal::Row && state.list.bounds_for_item(at).is_some() {
+            state.list.scroll_to_reveal_item(at);
+        } else {
+            // A jump, or a row not measured, so not near what is shown: its
+            // place alone says where to go.
+            state.list.scroll_to(ListOffset {
+                item_ix: at,
+                offset_in_item: px(0.),
+            });
+        }
+        if first && state.list.logical_scroll_top().item_ix == at {
+            state.list.scroll_to(ListOffset {
+                item_ix: at - 1,
+                offset_in_item: px(0.),
+            });
+        }
+        if let Some(section) = self.section_here() {
+            state.sections.scroll_to_item(section);
+        }
+    }
+
+    /// The place of the selected row's section.
+    fn section_here(&self) -> Option<usize> {
+        let place = self.place?;
+        self.sections.iter().rposition(|s| s.first <= place)
+    }
+
+    /// The list of sections: where the selected setting is, and a way to
+    /// any other.
+    fn section_list(&self, state: &EditorState) -> gpui::Stateful<gpui::Div> {
+        let (p, t) = (self.panel, &self.t);
+        let here = self.section_here();
+        let count = self.sections.len();
+        let entries = self.sections.iter().enumerate().map(|(i, section)| {
+            let selected = here == Some(i);
+            div()
+                .id(SharedString::from(format!(
+                    "settings-section-{p}-{}",
+                    section.name
+                )))
+                .role(Role::ListBoxOption)
+                .aria_label(section.title)
+                .aria_selected(selected)
+                .aria_position_in_set(i + 1)
+                .aria_size_of_set(count)
+                .selectable(
+                    format!("kyubi.panel.settings.{p}.section.{}", section.name),
+                    Some(p),
+                    Box::new(SelectSection {
+                        section: section.name.to_owned(),
+                    }),
+                )
+                .cursor_pointer()
+                .flex_none()
+                .px(px(9.))
+                .py(px(3.))
+                .rounded(RADIUS_CONTROL)
+                .map(|d| {
+                    if selected {
+                        d.bg(t.selection).text_color(t.text)
+                    } else {
+                        d.text_color(t.text_muted)
+                            .hover(|d| d.bg(t.hover).text_color(t.text))
+                    }
+                })
+                .child(div().truncate().child(section.title))
+        });
+        div()
+            .id(SharedString::from(format!("settings-sections-{p}")))
+            .role(Role::ListBox)
+            .aria_label("Sections")
+            .accessibility_id(format!("kyubi.panel.settings.{p}.sections"))
+            .flex_none()
+            .w(scaled(SECTIONS))
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&state.sections)
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p(px(8.))
+            .text_size(scaled(12.5))
+            .children(entries)
+    }
+
+    /// The list's item at `ix`.
+    fn item(&self, ix: usize, window: &Window) -> AnyElement {
+        match self.items.get(ix) {
+            Some(Item::Heading(s)) => self.heading(*s),
+            Some(Item::Row(i)) => self.row(*i, window),
+            None => div().into_any_element(),
+        }
+    }
+
+    fn heading(&self, s: usize) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        let Some(section) = self.sections.get(s) else {
+            return div().into_any_element();
+        };
+        div()
+            .id(SharedString::from(format!(
+                "settings-heading-{p}-{}",
+                section.name
+            )))
+            .role(Role::Heading)
+            .aria_label(section.title)
+            .accessibility_id(format!("kyubi.panel.settings.{p}.heading.{}", section.name))
+            .px(px(16.))
+            .pt(px(if s == 0 { 14. } else { 24. }))
+            .pb(px(4.))
+            .text_size(scaled(16.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(t.text)
+            .child(section.title)
+            .into_any_element()
+    }
+
+    fn row(&self, i: usize, window: &Window) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        let Some(row) = self.view.rows.get(i) else {
+            return div().into_any_element();
+        };
+        let selected = self.place == Some(i);
+        let id = format!("kyubi.panel.settings.{p}.setting.{}", row.key);
+        let mut notes = row.notes();
+        if row.reset_in.is_some() {
+            let default = readable(&row.facts.shape, &row.default);
+            notes.push(format!("Default: {default}"));
+        }
+        let label = format!(
+            "{}, {}, from {}",
+            row.title,
+            readable(&row.facts.shape, &row.value),
+            row.origin
+        );
+        let description = [
+            std::slice::from_ref(&row.facts.description),
+            notes.as_slice(),
+        ]
+        .concat()
+        .join(". ");
+        let reset = row.reset_in.is_some().then(|| {
+            div()
+                .id(SharedString::from(format!("setting-reset-{p}-{}", row.key)))
+                .role(Role::Button)
+                .aria_label(format!("Reset {}", row.title))
+                .pressable(
+                    format!("{id}.reset"),
+                    press(p, vec![self.select(row), Box::new(Reset)]),
+                )
+                .tooltip(|window, cx| Tooltip::new("Reset").build(window, cx))
+                .cursor_pointer()
+                .flex_none()
+                .p(px(3.))
+                .rounded(px(3.))
+                .hover(|d| d.bg(t.hover))
+                .child(icon(Icon::Reset, 13.).text_color(t.text_muted))
+        });
+        let failure = self.failure(row).map(|m| message(m, p, t));
+        div()
+            .id(SharedString::from(format!("setting-{p}-{}", row.key)))
+            .role(Role::ListBoxOption)
+            .aria_label(label)
+            .aria_description(description)
+            .aria_selected(selected)
+            .aria_position_in_set(i + 1)
+            .aria_size_of_set(self.view.rows.len())
+            .when(selected, StatefulInteractiveElement::aria_active_descendant)
+            .selectable(id, Some(p), self.select(row))
+            .border_l_2()
+            .border_color(if row.reset_in.is_some() {
+                t.link
+            } else {
+                gpui::transparent_black()
+            })
+            .pl(px(14.))
+            .pr(px(16.))
+            .py(px(9.))
+            .map(|d| {
+                if selected {
+                    d.bg(t.selection)
+                } else {
+                    d.hover(|d| d.bg(t.hover))
+                }
+            })
+            .child(
+                div()
+                    .max_w(scaled(LINE))
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .min_h(scaled(20.))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(t.text)
+                                    .child(row.title),
+                            )
+                            .children(reset),
+                    )
+                    .map(|d| self.control(d, i, row, window))
+                    .children(failure)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_x(px(10.))
+                            .text_size(scaled(11.5))
+                            .text_color(t.text_muted)
+                            .child(
+                                div()
+                                    .font_family(MONO)
+                                    .text_size(scaled(11.))
+                                    .child(row.key),
+                            )
+                            .children(notes.into_iter().map(|n| div().child(n))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The action that selects `row`.
+    #[expect(clippy::unused_self, reason = "it reads as the row's own")]
+    fn select(&self, row: &RowView) -> Box<dyn Action> {
+        Box::new(Select {
+            key: row.key.to_owned(),
+        })
+    }
+
+    /// Adds the description and the widget of the row's type.
+    fn control(&self, d: gpui::Div, i: usize, row: &RowView, window: &Window) -> gpui::Div {
+        let t = &self.t;
+        let description = div()
+            .min_w_0()
+            .text_size(scaled(13.))
+            .text_color(t.text_muted)
+            .child(row.facts.description.clone());
+        match &row.facts.shape {
+            Shape::Toggle => d.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(9.))
+                    .child(self.checkbox(row))
+                    .child(description.flex_1()),
+            ),
+            Shape::Choice(choices) => d
+                .child(description)
+                .child(self.drop_down(i, row, choices, window)),
+            shape => d.child(description).child(self.field(i, row, shape)),
+        }
+    }
+
+    fn checkbox(&self, row: &RowView) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        let on = row.current == Value::Bool(true);
+        let locked = row.locked().is_some();
+        div()
+            .id(SharedString::from(format!("setting-value-{p}-{}", row.key)))
+            .role(Role::CheckBox)
+            .aria_label(row.title)
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .pressable(
+                format!("kyubi.panel.settings.{p}.setting.{}.value", row.key),
+                press(
+                    p,
+                    vec![Box::new(Set {
+                        key: row.key.to_owned(),
+                        value: (!on).to_string(),
+                    })],
+                ),
+            )
+            .cursor_pointer()
+            .flex_none()
+            .mt(px(1.))
+            .size(scaled(17.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.))
+            .border_1()
+            .map(|d| match (on, locked) {
+                (true, false) => d.border_color(t.link).bg(t.link),
+                (true, true) => d.border_color(t.text_disabled).bg(t.text_disabled),
+                (false, _) => d.border_color(t.border).bg(t.background),
+            })
+            .children(on.then(|| icon(Icon::Check, 12.).text_color(t.background)))
+            .into_any_element()
+    }
+
+    /// The box that a drop-down list and a closed field share.
+    fn value_box(&self, row: &RowView, text: String, role: Role) -> gpui::Stateful<gpui::Div> {
+        let (p, t) = (self.panel, &self.t);
+        let locked = row.locked().is_some();
+        div()
+            .id(SharedString::from(format!("setting-value-{p}-{}", row.key)))
+            .role(role)
+            .aria_label(row.title)
+            .aria_value(text.clone())
+            .cursor_pointer()
+            .w(scaled(FIELD))
+            .max_w_full()
+            .h(scaled(27.))
+            .px(px(8.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.border)
+            .bg(t.background)
+            .text_size(scaled(13.))
+            .text_color(if locked { t.text_disabled } else { t.text })
+            .hover(|d| d.border_color(t.text_muted))
+            .child(div().flex_1().min_w_0().truncate().child(text))
+    }
+
+    fn drop_down(
+        &self,
+        i: usize,
+        row: &RowView,
+        choices: &[Choice],
+        window: &Window,
+    ) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        let current = row.current.as_str().unwrap_or_default();
+        let shown = choices
+            .iter()
+            .find(|c| c.value == current)
+            .map_or_else(|| current.to_owned(), |c| c.label.clone());
+        let open = match self.mode {
+            Mode::Choices(at) if self.place == Some(i) => Some(at),
+            _ => None,
+        };
+        div()
+            .relative()
+            .child(
+                self.value_box(row, shown, Role::ComboBox)
+                    .aria_expanded(open.is_some())
+                    .pressable(
+                        format!("kyubi.panel.settings.{p}.setting.{}.value", row.key),
+                        press(p, vec![self.select(row), Box::new(Edit)]),
+                    )
+                    .child(icon(Icon::ChevronDown, 12.).text_color(t.text_muted)),
+            )
+            .children(open.map(|at| self.choices(row, choices, at, window)))
+            .into_any_element()
+    }
+
+    /// The open list of a setting's values, over everything else. A press
+    /// outside it closes it and does nothing else.
+    fn choices(&self, row: &RowView, choices: &[Choice], at: usize, window: &Window) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        let current = row.current.as_str().unwrap_or_default();
+        let count = choices.len();
+        let entries = choices.iter().enumerate().map(|(i, choice)| {
+            let selected = i == at;
+            div()
+                .id(SharedString::from(format!(
+                    "setting-choice-{p}-{}",
+                    choice.value
+                )))
+                .role(Role::ListBoxOption)
+                .aria_label(choice.label.clone())
+                .aria_description(choice.description.clone())
+                .aria_selected(selected)
+                .aria_position_in_set(i + 1)
+                .aria_size_of_set(count)
+                .pressable(
+                    format!("kyubi.panel.settings.{p}.choice.{}", choice.value),
+                    press(
+                        p,
+                        vec![Box::new(Set {
+                            key: row.key.to_owned(),
+                            value: choice.value.clone(),
+                        })],
+                    ),
+                )
+                .cursor_pointer()
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(RADIUS_CONTROL)
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(px(7.))
+                .map(|d| {
+                    if selected {
+                        d.bg(t.selection)
+                    } else {
+                        d.hover(|d| d.bg(t.hover))
+                    }
+                })
+                .child(div().flex_none().w(scaled(13.)).pt(px(3.)).children(
+                    (choice.value == current).then(|| icon(Icon::Check, 12.).text_color(t.link)),
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(choice.label.clone())
+                        .when(!choice.description.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .text_size(scaled(11.5))
+                                    .text_color(t.text_muted)
+                                    .child(choice.description.clone()),
+                            )
+                        }),
+                )
+        });
+        let size = window.viewport_size();
+        let backdrop = div().w(size.width).h(size.height).occlude().on_mouse_down(
+            MouseButton::Left,
+            |_, window, cx| {
+                window.dispatch_action(Box::new(Cancel), cx);
+            },
+        );
+        let menu = div()
+            .id(SharedString::from(format!("setting-choices-{p}")))
+            .role(Role::ListBox)
+            .aria_label(format!("Values of {}", row.title))
+            .accessibility_id(format!("kyubi.panel.settings.{p}.choices"))
+            .occlude()
+            .relative()
+            .child(crate::paint::overlay_mark())
+            .w(scaled(FIELD + 60.))
+            .max_h(scaled(CHOICES))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .p(px(4.))
+            .rounded(RADIUS_OVERLAY)
+            .border_1()
+            .border_color(t.border)
+            .bg(t.overlay)
+            .shadow_lg()
+            .text_size(scaled(13.))
+            .text_color(t.text)
+            .children(entries);
+        div()
+            .absolute()
+            .top(scaled(30.))
+            .left_0()
+            .child(
+                deferred(anchored().position(point(px(0.), px(0.))).child(backdrop))
+                    .with_priority(1),
+            )
+            .child(
+                deferred(anchored().snap_to_window_with_margin(px(8.)).child(menu))
+                    .with_priority(2),
+            )
+            .into_any_element()
+    }
+
+    /// A field of text: a box that shows the value, and the input itself
+    /// while it is open.
+    fn field(&self, i: usize, row: &RowView, shape: &Shape) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        if !self.open(i) {
+            let text = shape.edit_text(&row.current);
+            let mono = matches!(shape, Shape::Json);
+            return self
+                .value_box(row, text, Role::Button)
+                .when(mono, |d| d.font_family(MONO))
+                .pressable(
+                    format!("kyubi.panel.settings.{p}.setting.{}.value", row.key),
+                    press(p, vec![self.select(row), Box::new(Edit)]),
+                )
+                .into_any_element();
+        }
+        let help = match shape {
+            Shape::Words => "Commas between the words; enter saves, escape cancels",
+            _ => "Enter saves, escape cancels",
+        };
+        let button = |name: &'static str, label: &'static str, action: Box<dyn Action>| {
+            div()
+                .id(SharedString::from(format!("setting-{name}-{p}")))
+                .role(Role::Button)
+                .aria_label(label)
+                .pressable(
+                    format!("kyubi.panel.settings.{p}.{name}"),
+                    press(p, vec![action]),
+                )
+                .cursor_pointer()
+                .flex_none()
+                .px(px(9.))
+                .py(px(3.))
+                .rounded(RADIUS_CONTROL)
+                .border_1()
+                .border_color(t.border)
+                .hover(|d| d.bg(t.hover))
+                .text_size(scaled(12.))
+                .child(label)
+        };
+        div()
+            .key_context("SettingsValue")
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("settings-value-{p}")))
+                            .role(Role::Group)
+                            .aria_label(format!("New value of {}", row.title))
+                            // The input inside carries
+                            // `kyubi.panel.settings.<p>.value`.
+                            .w(scaled(FIELD))
+                            .max_w_full()
+                            .h(scaled(27.))
+                            .px(px(8.))
+                            .flex()
+                            .items_center()
+                            .rounded(RADIUS_CONTROL)
+                            .border_1()
+                            .border_color(t.accent)
+                            .bg(t.background)
+                            .text_size(scaled(13.))
+                            .child(Input::new(&self.input)),
+                    )
+                    .child(button("apply", "Save", Box::new(Apply)))
+                    .child(button("cancel", "Cancel", Box::new(Cancel))),
+            )
+            .child(
+                div()
+                    .text_size(scaled(11.5))
+                    .text_color(t.text_muted)
+                    .child(help),
+            )
+            .into_any_element()
+    }
+}

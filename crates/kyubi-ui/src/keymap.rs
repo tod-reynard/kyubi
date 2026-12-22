@@ -238,7 +238,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const NAV: &str = "Navigator && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
     const SET: &str = "SettingsEditor && !Input";
-    const SET_INPUT: &str = "SettingsEditor > Input";
+    // Not while the list of a setting's values is open over the rows.
+    const SET_ROWS: &str = "SettingsEditor && !Input && !choosing";
+    const SET_CHOICES: &str = "SettingsEditor && choosing && !Input";
+    const SET_VALUE: &str = "SettingsValue > Input";
+    const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const EVENT: &str = "EventPanel && !Input";
     const CONFIRM: &str = "Timeline && confirming && !Input";
@@ -890,13 +894,30 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("down", settings_editor::SelectNext, SET),
         bare("k", settings_editor::SelectPrev, SET),
         all("up", settings_editor::SelectPrev, SET),
-        bare("]", settings_editor::NextTarget, SET),
-        bare("[", settings_editor::PrevTarget, SET),
-        all("enter", settings_editor::Edit, SET),
-        bare("e", settings_editor::Edit, SET),
-        bare("x", settings_editor::Reset, SET),
-        all("enter", settings_editor::Apply, SET_INPUT),
-        all("escape", settings_editor::Cancel, SET_INPUT),
+        bare("g g", settings_editor::SelectFirst, SET),
+        all("home", settings_editor::SelectFirst, SET),
+        bare("shift-g", settings_editor::SelectLast, SET),
+        all("end", settings_editor::SelectLast, SET),
+        bare("}", settings_editor::NextSection, SET_ROWS),
+        all("pagedown", settings_editor::NextSection, SET_ROWS),
+        bare("{", settings_editor::PrevSection, SET_ROWS),
+        all("pageup", settings_editor::PrevSection, SET_ROWS),
+        bare("]", settings_editor::NextTarget, SET_ROWS),
+        bare("[", settings_editor::PrevTarget, SET_ROWS),
+        all("enter", settings_editor::Edit, SET_ROWS),
+        bare("e", settings_editor::Edit, SET_ROWS),
+        bare("x", settings_editor::Reset, SET_ROWS),
+        all("delete", settings_editor::Reset, SET_ROWS),
+        bare("/", settings_editor::FocusSearch, SET_ROWS),
+        all("secondary-f", settings_editor::FocusSearch, SET_ROWS),
+        all("escape", settings_editor::ClearSearch, SET_ROWS),
+        all("enter", settings_editor::Apply, SET_CHOICES),
+        all("escape", settings_editor::Cancel, SET_CHOICES),
+        all("enter", settings_editor::Apply, SET_VALUE),
+        all("escape", settings_editor::Cancel, SET_VALUE),
+        all("enter", settings_editor::LeaveSearch, SET_SEARCH),
+        all("down", settings_editor::LeaveSearch, SET_SEARCH),
+        all("escape", settings_editor::ClearSearch, SET_SEARCH),
     ]);
     // The latest desktop notification's room (D62), as activating it does.
     rows.extend([

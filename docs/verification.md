@@ -168,7 +168,7 @@ attempt, successful or not, is recorded in
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
 | 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21 |
-| 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is offered at the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified 2026-12-21, not proved yet |
+| 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -474,7 +474,7 @@ existing one:
 | Which edit of a custom event applies, and whether any does; which reactions a reaction row counts, how it groups them, in which order, and which group holds the account's own | [39. Custom-event edits and reaction rows](#39-custom-event-edits-and-reaction-rows) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19 |
 | Which characters of an identifier the window draws escaped, and how an escape reads | [48. Identifier escapes](#48-identifier-escapes) | [D123, D124, D130](architecture.md#decision-records) |
 | Which grapheme clusters of a text are drawn as emoji, which face each takes from `appearance.emoji` and the platform, and the runs they are drawn in | [50. Emoji presentation](#50-emoji-presentation) | [D133](architecture.md#decision-records) |
-| Which settings the settings editor lists under a query, and which scope file it goes to for a setting the edited one may not hold | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
+| Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -22246,13 +22246,15 @@ calls a reaction key a `ReactionKey` and nothing else one.
 ### 55. Settings search
 
 **Purpose.** The settings editor lists every setting in one scrolling
-list, narrows it by a query typed in its search field, and offers a
-button that goes to a scope that may hold a setting the edited file may
-not ([D150](architecture.md#decision-records)). Which settings a query
-lists and which scope the button goes to are choices over plain data, so
+list, narrows it by a query typed in its search field, and sets a
+setting that the edited file may not hold in the nearest scope that may,
+whichever scope is being edited
+([D150](architecture.md#decision-records)). Which settings a query lists
+and which scope a set is written to are choices over plain data, so
 under D15 the core makes them: `kyubi-core::settings_search`, specified
 and frozen on 2026-12-21 by the verus-specifier (ledger entry "Settings
-search"), not proved yet.
+search"), audited by the verus-auditor and proved the same day by the
+verus-prover (ledger entry "Settings search, verified").
 
 *Sketch (as frozen):*
 
@@ -22273,13 +22275,20 @@ the same change as this component):
   each entry's `tags`: `@modified`, `@tag:<tag>`, `@id:<key>`,
   `@scope:<scope>` and `@feature:<module>` as D150 lists them, each with
   its `@`. All three with their case folded by one and the same folding
-  and passed as code points (EX-3); a tag left unfolded would not be
-  found by a folded query. The core assumes no range of a code point;
+  and passed as code points (EX-3), and with every other Unicode white
+  space turned into a space before the call (D150); a tag left unfolded
+  would not be found by a folded query. The core assumes no range of a
+  code point;
 - `entries` in the order the editor draws them without a query. The
   answer holds places into it, the first to list first;
 - `permitted`: for each scope file the editor offers, the broadest
   first, whether it may hold the setting, which component 2 answers for
-  each; `edited`: the place of the edited one.
+  each; `edited`: the place of the edited one. A scope that may hold
+  only the empty set counts as one that may (D150), and the store
+  refuses a value that does not fit. The answer is where a set is
+  written. A reset asks for it only where the edited file does not set
+  the key; otherwise it removes the key from the edited file, whether or
+  not that file may hold it (D150).
 
 A *word* is a longest run of the query's code points that holds neither
 a space (`U+0020`) nor a tab (`U+0009`).
@@ -22339,7 +22348,8 @@ SE-7.
 
 - A tab parts words as a space does. D150 names spaces only. No other
   white space does: a no-break space, a line feed and an ideographic
-  space (`U+3000`) belong to the word they stand in.
+  space (`U+3000`) belong to the word they stand in, so the shell turns
+  them into `U+0020` before the call.
 - `@` alone is a filter, since it starts with `@`: it finds every
   setting that has a tag, as every tag begins with it. The first
   keystroke of a filter so empties no list.
@@ -22369,12 +22379,14 @@ text and tags. The editor holds a few hundred settings.
 **Not proved.** That the shell folds the query, the texts and the tags
 alike (EX-3), puts all the parts D150 names into a text, and gives a
 setting the tags that are true of it (`@modified` of the edited scope,
-`@scope:` for each scope that may hold it); that it passes the settings
-in the editor's order and draws the places in the order answered; that
-it asks again when the query, the edited scope or a file changes; that
-`permitted` is component 2's answer for each scope, broadest first; and
-where the selection goes when the list changes, which is not part of
-this component.
+`@scope:` for each scope that may hold it, read from the core's
+`permits`); that it passes the settings in the editor's order and draws
+the places in the order answered; that it asks again when the query, the
+edited scope or a file changes; that `permitted` is component 2's answer
+for each scope, broadest first; that a reset removes the key from the
+edited file where that file sets it, and only otherwise from the scope
+answered here; and where the selection goes when the list changes, which
+is not part of this component.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -22560,7 +22572,7 @@ island lands.
 | Palette expansion | `kyubi-ui` | Built 2026-12-20 in `tests/core/identity_colours.rs`, by neither Verus role (D77): PX-2's cases, and the growth of `kyubi-light`'s anchors and of 12 random themes held to PX-3 to PX-6 in floating-point OKLab and WCAG's ratio (the anchors first, the grid, the least chroma, each surface's floor, the gap within 0.002); `theme.rs` holds every grown colour of both built-in themes to 4.5:1 on eight backgrounds. Open in [TODO.md](../TODO.md) ("Property tests of identity colours"): the fixed-point OKLab against the formula over the grid, and the expansion against a floating-point reimplementation of the mockup's `derivedPalette` |
 | Identifier escapes | `kyubi-ui` | Not built: `escape_identifier` is called by `workspace::id_draw`; its spec was restated for [D130](architecture.md#decision-records) and frozen again on 2026-12-21, and is not proved. Its test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identifier escapes' property test"), for neither Verus role ([D77](architecture.md#decision-records)): every code point at the edges (`0x00`, `0x1F`, `0x20`, `0x7E`, `0x7F`, `0x80`, `0xFF`, `0x7FF`, `0x800`, `0xFFFF`, `0x10000`, `0xFFFFF`, `0x100000`, `0x10FFFF`) alone and between printable ASCII, and random identifiers mixing ASCII, controls and other scripts, against a reference written with the standard library from the sentences of D124 and D130: runs split by `c == ' ' || c.is_ascii_graphic()`, each other character as `format!("U+{:04X}", c as u32)`; the drawn texts all printable ASCII, the originals joined back into the identifier, and each escape read back by `u32::from_str_radix` and `char::from_u32`; the design's `#rооm` example |
 | Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |
-| Settings search | `kyubi-ui` | Not built: `settings_listed` and `nearest_scope` are specified and frozen (2026-12-21) and not proved. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The settings search's property test"), for neither Verus role ([D77](architecture.md#decision-records)): random queries of plain words and `@` words, parted by spaces and tabs, over random settings with small alphabets, against a reference written from D150 with the standard library (`split`, `str::contains`, `str::starts_with`); D150's tags typed one character at a time; and every list of up to five scopes with every edited place, one past the end included, against D150's sentence on the button |
+| Settings search | `kyubi-ui` | Not built: `settings_listed` and `nearest_scope` are proved (2026-12-21). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The settings search's property test"), for neither Verus role ([D77](architecture.md#decision-records)): random queries of plain words and `@` words, parted by spaces and tabs, over random settings with small alphabets, against a reference written from D150 with the standard library (`split`, `str::contains`, `str::starts_with`); D150's tags typed one character at a time; and every list of up to five scopes with every edited place, one past the end included, against D150's sentence on the nearest scope that may hold a setting |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

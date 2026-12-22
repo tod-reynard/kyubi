@@ -595,10 +595,25 @@ fn setting<'a>(editor: &'a Value, key: &str) -> Option<&'a Value> {
     editor["rows"].as_array()?.iter().find(|r| r["key"] == key)
 }
 
-/// Selects `key` in the focused settings editor, types `text` as its new
-/// value and applies it, then waits until the editor reports the write.
+/// Gives `key` the value `text` in the focused settings editor, as a press
+/// on its checkbox or on a value of its list does, or typed where its widget
+/// is a field, then waits until the editor reports the write.
 fn set_in_editor(ctl: &Ctl, key: &str, text: &str) -> Value {
     ctl.act("settings_editor::Select", Some(json!({ "key": key })));
+    let widget = ctl.until("the setting's row", Duration::from_secs(10), |s| {
+        let row = setting(model(s, "settings")?, key)?;
+        (row["selected"] == true).then(|| row["widget"].clone())
+    });
+    if widget == "toggle" || widget == "choice" {
+        ctl.act(
+            "settings_editor::Set",
+            Some(json!({ "key": key, "value": text })),
+        );
+        return ctl.until("the write", Duration::from_secs(10), |s| {
+            let editor = model(s, "settings")?;
+            editor["message"].is_string().then(|| editor.clone())
+        });
+    }
     ctl.act("settings_editor::Edit", None);
     ctl.run(&["type", text]);
     let chars = text.chars().count() as u64;
@@ -623,7 +638,7 @@ fn edit_settings(ctl: &Ctl) {
         .expect("launch named the data root")
         .join(kyubi_core::dirs::CONFIG_DIR);
     // Account 1's timeline is focused: its editor is for account 1 (D11),
-    // editing in the account's own file to begin with.
+    // editing for the account's profile to begin with (D145).
     ctl.act("workspace::OpenSettings", None);
     let editor = ctl.until("the settings editor", Duration::from_secs(10), |s| {
         model(s, "settings").cloned()
@@ -636,7 +651,7 @@ fn edit_settings(ctl: &Ctl) {
         .filter_map(|t| t["name"].as_str())
         .collect();
     assert_eq!(targets, ["application", "profile:default", "account"]);
-    assert_eq!(editor["targets"][2]["selected"], true);
+    assert_eq!(editor["targets"][1]["selected"], true);
     assert_eq!(
         setting(&editor, "composer.send_key").expect("a row")["origin"],
         "default"
@@ -738,26 +753,46 @@ fn edit_settings(ctl: &Ctl) {
         setting(&editor, "accounts.marker_tag").expect("a row")["value"],
         "\"A1\""
     );
-    // A setting the account's file may not hold is refused, and the editor
-    // says so without opening the value field.
-    ctl.act(
-        "settings_editor::Select",
-        Some(json!({ "key": "log.filter" })),
+    // A setting that every profile shares is never refused: from the
+    // account's tab it is written in the application file, and says so
+    // (D145).
+    assert_eq!(
+        setting(&editor, "log.filter").expect("a row")["set_in"],
+        "application"
     );
-    ctl.act("settings_editor::Edit", None);
-    let editor = ctl.until("the refusal", Duration::from_secs(10), |s| {
-        model(s, "settings").cloned()
+    let editor = set_in_editor(ctl, "log.filter", "info");
+    assert_eq!(editor["error"], false, "{editor}");
+    assert_eq!(editor["message"], "Saved Log filter for all profiles");
+    let row = setting(&editor, "log.filter").expect("a row");
+    assert_eq!(row["here"], "\"info\"");
+    let text = std::fs::read_to_string(&file).expect("the application file");
+    assert!(text.contains("\"log.filter\": \"info\""), "{text}");
+    ctl.act("settings_editor::Reset", None);
+    let editor = ctl.until("the reset", Duration::from_secs(10), |s| {
+        let editor = model(s, "settings")?;
+        setting(editor, "log.filter")?["here"]
+            .is_null()
+            .then(|| editor.clone())
     });
-    assert_eq!(editor["editing"], false);
-    assert_eq!(editor["error"], true);
-    assert_eq!(
-        editor["message"],
-        "log.filter cannot be set in the account file"
-    );
-    assert_eq!(
-        setting(&editor, "log.filter").expect("a row")["refusal"],
-        "max-scope"
-    );
+    assert_eq!(editor["error"], false, "{editor}");
+    let text = std::fs::read_to_string(&file).expect("the application file");
+    assert!(!text.contains("log.filter"), "{text}");
+
+    // The search narrows the rows and keeps the selected one.
+    ctl.act("settings_editor::FocusSearch", None);
+    ctl.run(&["type", "@id:accounts.marker_tag"]);
+    ctl.until("the one setting found", Duration::from_secs(10), |s| {
+        let editor = model(s, "settings")?;
+        let rows = editor["rows"].as_array()?;
+        (rows.len() == 1 && rows[0]["key"] == "accounts.marker_tag").then_some(())
+    });
+    ctl.act("settings_editor::ClearSearch", None);
+    ctl.until("every setting", Duration::from_secs(10), |s| {
+        let editor = model(s, "settings")?;
+        let rows = editor["rows"].as_array()?;
+        (editor["total"] == rows.len() as u64 && setting(editor, "log.filter")?["selected"] == true)
+            .then_some(())
+    });
 
     // The rail's marker shows the tag, and only account 1's.
     ctl.act("workspace::OpenNavigator", None);
@@ -1019,16 +1054,9 @@ fn key_pool(ctl: &Ctl, fixture: &Fixture) {
         Some(json!({ "scope": "profile" })),
     );
     ctl.act(
-        "settings_editor::Select",
-        Some(json!({ "key": "key_pool.enabled" })),
+        "settings_editor::Set",
+        Some(json!({ "key": "key_pool.enabled", "value": "false" })),
     );
-    ctl.act("settings_editor::Edit", None);
-    ctl.run(&["type", "false"]);
-    ctl.until("the typed value", Duration::from_secs(10), |s| {
-        let editor = editor_of(s, "acct:2")?;
-        (editor["editing"] == true && editor["draft_chars"] == 5).then_some(())
-    });
-    ctl.act("settings_editor::Apply", None);
     let editor = ctl.until("the write", Duration::from_secs(10), |s| {
         let editor = editor_of(s, "acct:2")?;
         (editor["editing"] == false && editor["message"].is_string()).then(|| editor.clone())

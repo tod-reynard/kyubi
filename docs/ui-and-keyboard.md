@@ -2007,45 +2007,60 @@ the browser's key context (2026-12-13); none does yet. The earlier names
 
 Context `SettingsEditor`
 ([configuration.md](configuration.md#the-settings-ui)).
-*Built, 2026-12-01 (M3), minimal:* `workspace::OpenSettings`
-(`secondary-,`, `space o s`) opens the editor for the focused panel's
-context (D11): its account for a timeline or an account's editor, the
-browsed account for the navigator, and the window, with its profile,
-otherwise. Each context is a panel of its own, kept for life, and
-opening it again focuses it. A scope bar chooses the edited file: the
-application file, the profile's file (the window's, or the account's
-own, D37) and, for an account, its file. The rows are every registered
-setting, by group order, each with its value in the context, where it
-came from, the edited scope's own value (a bar), and "overridden by",
-"limited by", "managed by", "also set in" and "cannot be set here" from
-`inspect`, `occurrences` and the core's `permits`. A write goes through
-`Settings::write`, and a refusal shows the `WriteError`'s text, which
-names the step and never the value. A YAML file being edited shows D40's
-style notice. The value field reads its text as JSON where the setting's
-type takes that and as a string otherwise. Row and scope moves are the
-core's `move_selection`, and a move closes the value field, so text
-typed for one setting is never applied to another. *Built, 2026-12-13:*
-a feature module's settings name it ("from the Threads module"); an
-`Experimental` module's settings come last, in a group labelled
-"Experimental" (`kyubi.panel.settings.<p>.experimental`); a setting read
-when an account's client is built says "takes effect at the account's
-next start"; `network.require_tor`, which is read when kyubi starts,
-says "takes effect when kyubi is restarted" (2026-12-16); and in an
-account's editor a module whose gate is closed for the account marks its
-settings "inactive here"
+*Built, 2026-12-01 (M3); rebuilt 2026-12-21
+([D150](architecture.md#decision-records)):* `workspace::OpenSettings`
+(`secondary-,`, `space o s`, and the settings button in the window bar,
+`kyubi.bar.settings`) opens the editor for the focused panel's context
+(D11): its account for a timeline or an account's editor, the browsed
+account for the navigator, and the window, with its profile, otherwise.
+Each context is a panel of its own, kept for life, and opening it again
+focuses it.
+
+From the top: the heading and how many settings are listed, the search
+field, and the scope tabs ("All profiles", "Profile: <name>" and, for an
+account, the account). An editor opens on the profile. Below them is one
+scrolling list of every registered setting under a heading for each
+section, and at its left, where the panel is at least 640 px wide, the
+sections. The list keeps the selected setting in view. A row has the
+setting's title, description, widget and key, and notes in plain words:
+whom a change applies to where that is not the tab's scope, the default,
+and what overrides, limits or manages it, from `inspect`, `occurrences`
+and the core's `permits`. A bar at its left edge and a reset button mark
+a setting the edited file sets. The widget follows the value's type
+([configuration.md](configuration.md#the-settings-ui)). The search's
+words and filters are D150's, and the core decides which settings it
+lists (SE-1 to SE-8).
+
+A write goes through `Settings::write`, and a refusal shows the
+`WriteError`'s text, which names the step and never the value. A YAML
+file being edited shows D40's style notice. A move closes the value
+field and the list of choices, so what was typed for one setting is
+never applied to another. A feature module's settings name it; an
+`Experimental` module's come last, under "Experimental"
+(`kyubi.panel.settings.<p>.heading.experimental`); a setting read when
+an account's client is built says that it takes effect at the account's
+next start, and `network.require_tor` and `network.direct.ipv4_only`,
+read when kyubi starts, that they take effect when kyubi is restarted.
+In an account's editor a module whose gate is closed for the account
+marks its settings "inactive here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
 | Keys | Action | Not in text |
 |---|---|---|
-| `j` / `down`, `k` / `up` | next / previous setting (`settings_editor::SelectNext`, `SelectPrev`); `settings_editor::Select {key}` selects one by key | yes |
-| `]` / `[` | the next, narrower / previous, broader scope file (`settings_editor::NextTarget`, `PrevTarget`); `settings_editor::SetTarget {scope}` picks `application`, `profile` or `account` | yes |
-| `enter`, `e` | type a new value for the selected setting (`settings_editor::Edit`) | yes |
-| `x` | remove the setting from the edited file, so broader scopes show through (`settings_editor::Reset`) | yes |
-| `enter` / `escape` in the value field | write it (`settings_editor::Apply`) / close it (`settings_editor::Cancel`) | |
+| `j` / `down`, `k` / `up` | next / previous setting, or choice while a list of choices is open (`settings_editor::SelectNext`, `SelectPrev`); `settings_editor::Select {key}` selects one by key | letters only |
+| `g g` / `home`, `shift-g` / `end` | first / last (`settings_editor::SelectFirst`, `SelectLast`) | letters only |
+| `}` / `pagedown`, `{` / `pageup` | the first setting of the next / previous section (`settings_editor::NextSection`, `PrevSection`); `settings_editor::SelectSection {section}` goes to one by name, as a click in the list of sections does | brackets only |
+| `]` / `[` | the next, narrower / previous, broader scope tab (`settings_editor::NextTarget`, `PrevTarget`); `settings_editor::SetTarget {scope}` picks `application`, `profile` or `account` | yes |
+| `enter`, `e` | change the selected setting (`settings_editor::Edit`): turn a checkbox over, open a list of choices, or open the value field; `settings_editor::Set {key, value}` gives a setting a value by its text | `e` only |
+| `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
+| `/` / `secondary-f` | search (`settings_editor::FocusSearch`) | `/` only |
+| `escape` | empty the search (`settings_editor::ClearSearch`) | |
+| `enter` / `escape` in a list of choices or the value field | write it (`settings_editor::Apply`) / close it (`settings_editor::Cancel`) | |
+| `enter` / `down`, `escape` in the search field | go to the settings listed (`settings_editor::LeaveSearch`); empty the search and leave it | |
 
-Search and its filters, widgets by type, the row menu, space, room and
-condition-block targets, the lock file, fan-out and the confirmation for
-security-ordered settings are not built (TODO.md).
+The row menu, space, room and condition-block targets, the lock file,
+fan-out and the confirmation for security-ordered settings are not built
+(TODO.md).
 
 #### AccountManager
 
@@ -4348,8 +4363,9 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   and `<g>` the split's `NodeId` index and generation, as the snapshot
   names the split. The start panel's accounts button is
   `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
-  window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>`, a
-  tab's close button `kyubi.tab.<p>.close`, the navigator's filter
+  window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>` and,
+  since 2026-12-21, `kyubi.bar.settings`, a tab's close button
+  `kyubi.tab.<p>.close`, the navigator's filter
   `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
   `.reveal`, and a room that stands under a subspace
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may

@@ -1893,6 +1893,7 @@ mod features;
 mod log_view;
 /// The new-tab panel and what the split keys open (`view_tests/new_tab.rs`).
 mod new_tab;
+mod settings;
 
 /// The absolute selects of pinned-events entries and event panel rows
 /// (`view_tests/selects.rs`).

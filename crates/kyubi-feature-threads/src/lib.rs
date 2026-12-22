@@ -120,20 +120,24 @@ impl Notify {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "threads", order = 2100, feature = "threads")]
 pub struct ThreadSettings {
+    /// # Where threads open
     /// Where a thread opens: `split` in a tab group beside its timeline,
     /// reused by the timeline's next thread; `tab` as a tab in the
     /// timeline's own tab group.
     #[setting(max_scope = "profile", keywords = ["thread", "panel", "split", "tab"])]
     pub open_in: OpenIn,
+    /// # Reuse the thread tab
     /// With `open_in` set to `tab`: whether a thread takes the place of its
     /// timeline's earlier thread tab, or opens as another tab.
     #[setting(max_scope = "profile", keywords = ["thread", "tab", "replace"])]
     pub tab_replaces: bool,
+    /// # Use thread subscriptions
     /// Use thread subscriptions (MSC4306) where your homeserver offers
     /// them. Read when an account starts, so a change applies at its next
     /// start.
     #[setting(max_scope = "account", keywords = ["thread", "subscribe", "follow"])]
     pub subscriptions: bool,
+    /// # Thread notifications
     /// Which thread replies may notify: `subscribed` (threads you are
     /// subscribed to, and mentions), `all`, or `mentions`.
     #[setting(keywords = ["thread", "notification", "mention"])]

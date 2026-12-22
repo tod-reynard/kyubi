@@ -18,6 +18,7 @@ compare.
   - [Window](#window)
   - [Navigator](#navigator)
   - [Timeline](#timeline)
+  - [Settings editor](#settings-editor)
   - [What the spec shows and the app does not](#what-the-spec-shows-and-the-app-does-not)
 - [The proposals](#the-proposals)
 - [What a proposal covers](#what-a-proposal-covers)
@@ -69,8 +70,8 @@ dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 - The **window bar** holds the monochrome nine-tails mark
   ([design/brand/kyubi-icon-mono.svg](design/brand/kyubi-icon-mono.svg))
   and sentence-cased **Kyubi**, a field that opens the command palette
-  and names its key, the buttons of the docks that hold panels, and the
-  window's own buttons.
+  and names its key, the settings button, the buttons of the docks that
+  hold panels, and the window's own buttons.
 - A **tab bar** is drawn only over a group with more than one panel, so
   a single room, or two side by side, has no bar to read past. The
   active tab of the focused group carries the accent along its top.
@@ -155,6 +156,26 @@ dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
   [D92, D104](architecture.md#decision-records)).
 - The **members** stand at the panel's right, under their roles, each
   with their name and under it their user ID.
+
+### Settings editor
+
+Added 2026-12-21 ([D150](architecture.md#decision-records)); the spec
+does not draw it.
+
+- The search field and the scope tabs stand still over
+  **one scrolling list**. The search field takes the accent as its
+  border while it has the keyboard. The sections are listed at the left
+  where the panel is at least 640 px wide; a narrower panel leaves them
+  out.
+- A setting is read top to bottom: title, description, widget, then one
+  quiet line with its key in the monospaced face and its notes. A
+  checkbox stands before the description, which is its label.
+- The **selected** setting has the selection's ground across the whole
+  list. A setting the edited file sets has a bar down its left edge, in
+  the link colour, and a reset button after its title.
+- Widgets share one width and one border, so that a value is found in
+  the same place in every row. The value field has the accent's border
+  and its two buttons only while it is open.
 
 ### What the spec shows and the app does not
 

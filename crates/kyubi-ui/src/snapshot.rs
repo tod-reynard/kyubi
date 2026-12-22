@@ -225,9 +225,15 @@ pub enum ModelSnap {
         editing: bool,
         /// How many characters the value field holds.
         draft_chars: usize,
+        /// The value selected in the open list of a setting's values.
+        choosing: Option<String>,
+        /// What is searched for.
+        search: String,
+        /// How many settings there are, listed or not.
+        total: usize,
         /// The editor's last message, and whether it reports a failure.
         message: Option<(String, bool)>,
-        /// Every setting, in the editor's order.
+        /// The settings the search lists, in the editor's order.
         rows: Vec<SettingRowSnap>,
     },
     /// A space browser (features-and-mscs.md, Spaces): one space's
@@ -663,13 +669,23 @@ pub struct LeaveRoomSnap {
 pub struct SettingRowSnap {
     /// The setting's key.
     pub key: &'static str,
+    /// Its title.
+    pub title: &'static str,
+    /// The name of the section it is listed under.
+    pub section: &'static str,
+    /// Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`.
+    pub widget: &'static str,
     /// Its effective value in the editor's context, as JSON.
     pub value: String,
     /// Where the value came from: a layer origin's name, or `default`.
     pub origin: String,
-    /// The edited scope's own value, as JSON, when it sets one.
+    /// The value a reset would remove, as JSON: the edited scope's own, or
+    /// that of the scope in `set_in`.
     pub here: Option<String>,
-    /// Why the edited scope may not hold it, as the core's reason code.
+    /// The scope a change is written to: the edited one, or the nearest
+    /// that may hold the setting.
+    pub set_in: Option<String>,
+    /// Why no scope of the editor may hold it, as the core's reason code.
     pub refusal: Option<&'static str>,
     /// Later layers that win over the edited scope's value.
     pub overridden_by: Vec<String>,

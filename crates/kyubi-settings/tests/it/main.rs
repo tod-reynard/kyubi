@@ -25,5 +25,7 @@ mod registry;
 mod resolve;
 #[path = "../schema.rs"]
 mod schema;
+#[path = "../shape.rs"]
+mod shape;
 #[path = "../write.rs"]
 mod write;

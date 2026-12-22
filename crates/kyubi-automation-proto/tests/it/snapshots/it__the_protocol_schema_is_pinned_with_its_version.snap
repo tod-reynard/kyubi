@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 33,
+  "protocol_version": 34,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1025,6 +1025,26 @@ expression: schema
                 "format": "uint",
                 "minimum": 0
               },
+              "choosing": {
+                "description": "The value selected in the open list of a setting's values\n(protocol 34).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "search": {
+                "description": "What is searched for, or a length marker (protocol 34).",
+                "type": "string",
+                "default": ""
+              },
+              "total": {
+                "description": "How many settings there are, listed or not (protocol 34).",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0,
+                "default": 0
+              },
               "message": {
                 "description": "The editor's last message: a write's outcome or a refusal. It\nnames the step, never a value.",
                 "type": [
@@ -1037,7 +1057,7 @@ expression: schema
                 "type": "boolean"
               },
               "rows": {
-                "description": "Every registered setting, in the editor's order.",
+                "description": "The settings the search lists, in the editor's order.",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/SettingRowSnapshot"
@@ -2544,6 +2564,21 @@ expression: schema
             "description": "The setting's key, such as `composer.send_key`.",
             "type": "string"
           },
+          "title": {
+            "description": "Its title (protocol 34).",
+            "type": "string",
+            "default": ""
+          },
+          "section": {
+            "description": "The name of the section it is listed under (protocol 34).",
+            "type": "string",
+            "default": ""
+          },
+          "widget": {
+            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`\n(protocol 34).",
+            "type": "string",
+            "default": ""
+          },
           "value": {
             "description": "Its value in the editor's context, as JSON, or a length marker.",
             "type": "string"
@@ -2553,14 +2588,22 @@ expression: schema
             "type": "string"
           },
           "here": {
-            "description": "The edited scope's own value, as JSON, or a length marker; none when\nthe edited scope does not set it.",
+            "description": "The value a reset would remove, as JSON, or a length marker: the\nedited scope's own, or that of the scope in `set_in`. None when there\nis none.",
             "type": [
               "string",
               "null"
             ]
           },
+          "set_in": {
+            "description": "The scope a change is written to: the edited one, or the nearest\nthat may hold the setting (protocol 34).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
           "refusal": {
-            "description": "Why the edited scope may not hold it, as the core's reason code.",
+            "description": "Why no scope of the editor may hold it, as the core's reason code.",
             "type": [
               "string",
               "null"

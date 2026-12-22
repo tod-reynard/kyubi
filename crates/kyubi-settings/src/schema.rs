@@ -182,7 +182,7 @@ pub fn plain_text(markdown: &str) -> String {
 /// Rewrites a `oneOf` of described constants, which schemars emits for an
 /// enum with documented variants, into `enum` with VS Code's
 /// `enumDescriptions` and `markdownEnumDescriptions`.
-fn enum_descriptions(schema: &mut Value) {
+pub(crate) fn enum_descriptions(schema: &mut Value) {
     let Some(obj) = schema.as_object_mut() else {
         return;
     };

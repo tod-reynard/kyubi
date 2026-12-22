@@ -136,6 +136,12 @@ icons! {
     Pencil => "pencil",
     /// A clock face: a message being sent (D138).
     Clock => "clock",
+    /// A gear: the settings.
+    Settings => "settings",
+    /// A check mark: a ticked box.
+    Check => "check",
+    /// An arrow that turns back: put a setting back.
+    Reset => "reset",
     /// A crosshair: reveal the focused room.
     Crosshair => "crosshair",
     /// A plus sign.

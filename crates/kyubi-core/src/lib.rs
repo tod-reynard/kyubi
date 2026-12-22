@@ -42,8 +42,8 @@
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
 //! clusters are drawn as emoji, and in which face ([`emoji`]). For the
-//! settings editor: which settings it lists under a query, and which scope
-//! file it goes to for a setting ([`settings_search`]).
+//! settings editor: which settings it lists under a query, and which scope a
+//! setting is set in ([`settings_search`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
