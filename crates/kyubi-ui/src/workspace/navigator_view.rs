@@ -31,11 +31,12 @@ use super::id_draw;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator::{NavRow, OpenRoom};
-use super::{PanelKind, Workspace, labels, nav_style, notifier};
+use super::{PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
+use crate::live_region::{self, LiveRegion};
 use crate::scroll::{scroll_bar, scrolled};
 use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
@@ -200,6 +201,7 @@ impl Workspace {
                                     .child(self.render_tree_head(p))
                                     .children(self.render_verify_banner(p))
                                     .children(self.render_nav_filter(p, cx))
+                                    .children(self.nav_choice(cx))
                                     .child(self.render_tree(p, &label, cx))
                                     .children(self.render_on_screen(p, cx)),
                             })
@@ -217,10 +219,12 @@ impl Workspace {
     fn render_accounts(&self, p: u64) -> AnyElement {
         let t = &self.tokens;
         let panels = self.account_panels();
-        let chips: Vec<AnyElement> = self
-            .live_accounts()
+        let live = self.live_accounts();
+        let count = live.len();
+        let chips: Vec<AnyElement> = live
             .into_iter()
-            .map(|i| self.render_account_chip(p, i, &panels))
+            .enumerate()
+            .map(|(at, i)| self.render_account_chip(p, i, (at, count), &panels))
             .collect();
         div()
             .flex_none()
@@ -266,7 +270,13 @@ impl Workspace {
     }
 
     /// One account's avatar in the strip.
-    fn render_account_chip(&self, p: u64, i: usize, panels: &[(u64, bool)]) -> AnyElement {
+    fn render_account_chip(
+        &self,
+        p: u64,
+        i: usize,
+        (at, of): (usize, usize),
+        panels: &[(u64, bool)],
+    ) -> AnyElement {
         let t = &self.tokens;
         let Some(a) = self.accounts.get(i) else {
             return div().into_any_element();
@@ -279,13 +289,20 @@ impl Workspace {
         let presence = self.account_colour(Element::AccountRailPresence, i);
         let syncing = a.state == AccountState::Syncing;
         let marks = self.crypto_marks_label(i);
-        let label = format!("{}, {}{marks}", a.label, accounts::state_name(a.state));
-        let mentions = badge_total(&[notifier::account_counts(
-            a.rooms.iter().map(|r| r.highlights),
-            a.muted,
-        )]);
+        let mentions = badge_total(&[self.quiet_counts(i)]);
+        // An account muted for a while says so beside its state.
+        let muted = if self.account_mute_holds(i) {
+            ", muted"
+        } else {
+            ""
+        };
+        let label = format!(
+            "{}, {}{muted}{marks}",
+            a.label,
+            accounts::state_name(a.state)
+        );
         let said = format!(
-            "{}, {}{marks}",
+            "{}, {}{muted}{marks}",
             a.drawn_name(),
             accounts::state_name(a.state)
         );
@@ -329,6 +346,8 @@ impl Workspace {
             .role(Role::Tab)
             .aria_label(label)
             .aria_selected(selected)
+            .aria_position_in_set(at + 1)
+            .aria_size_of_set(of)
             .when_some(
                 self.frame_keys.rail(p, i + 1),
                 gpui::StatefulInteractiveElement::aria_keyshortcuts,
@@ -490,6 +509,9 @@ impl Workspace {
     fn render_space_rail(&self, p: u64, label: &str) -> AnyElement {
         let t = &self.tokens;
         let account = self.nav.account;
+        // The rail's tabs in the order they are drawn: the pinned two first.
+        let of = 2 + self.accounts.get(account).map_or(0, |m| m.strip.len());
+        let mut at = 0;
         let pinned = [(Tab::Outside, Icon::Home), (Tab::Direct, Icon::Chat)].map(|(tab, which)| {
             let face = div()
                 .size(scaled(26.))
@@ -503,7 +525,8 @@ impl Workspace {
                 }));
             let title = super::navigator::pinned_title(tab).unwrap_or_default();
             let mark = self.pinned_mark(account, tab);
-            self.render_space_tab(p, (tab, None), title, face, mark)
+            at += 1;
+            self.render_space_tab(p, (tab, None), (at, of), title, face, mark)
         });
         let spaces: Vec<AnyElement> = self.accounts.get(account).map_or_else(Vec::new, |m| {
             m.strip
@@ -522,7 +545,7 @@ impl Workspace {
                         .debug_selector(|| format!("navigator-{p}-space-{at}"));
                     let mark = self.space_mark(account, s.space);
                     let tab = (Tab::Space(s.space), Some(s.face.seed));
-                    self.render_space_tab(p, tab, &s.name, face, mark)
+                    self.render_space_tab(p, tab, (at + 3, of), &s.name, face, mark)
                 })
                 .collect()
         });
@@ -581,6 +604,7 @@ impl Workspace {
         &self,
         p: u64,
         (tab, seed): (Tab, Option<u64>),
+        (at, of): (usize, usize),
         name: &str,
         face: Div,
         mark: (bool, bool),
@@ -627,6 +651,8 @@ impl Workspace {
             .role(Role::Tab)
             .aria_label(name.to_owned())
             .aria_selected(selected)
+            .aria_position_in_set(at)
+            .aria_size_of_set(of)
             .on_a11y_action(
                 gpui::AccessibleAction::Click,
                 a11y::select_handler(Some(p), Box::new(show.clone())),
@@ -848,6 +874,25 @@ impl Workspace {
         )
     }
 
+    /// What the arrow keys chose, spoken while they are pressed in the filter
+    /// field: with the focus in the tree, its entry is the focused one.
+    fn nav_choice(&self, cx: &App) -> Option<LiveRegion> {
+        let filter = self.navigator.filter.as_ref()?;
+        let rows = self.nav_rows();
+        let at = self.nav.selection;
+        let name = rows.get(at).map(|row| {
+            let badge = super::threads::room_badge_text(self.nav_badge(row.room));
+            format!("{}, {badge}", row.name)
+        });
+        live_region::selection(
+            "kyubi.panel.navigator.selection",
+            name.as_deref(),
+            at,
+            rows.len(),
+        )
+        .map(|region| region.typing_in(filter.input.read(cx).focus_handle(cx)))
+    }
+
     /// The room tree, of which only the rows on screen are drawn.
     fn render_tree(&self, p: u64, label: &str, cx: &Context<'_, Self>) -> AnyElement {
         let rows = Rc::new(self.nav_rows());
@@ -991,6 +1036,9 @@ impl Workspace {
         // The exception is marked: most rooms are encrypted.
         let unencrypted = (!space && invited.is_none() && !room.is_some_and(|e| e.encrypted))
             .then(|| icon(Icon::Unlock, 11.).text_color(t.text_muted));
+        // Muted on this computer for a while (D340).
+        let muted = !space && self.room_is_muted(account, row.room);
+        let bell = muted.then(|| icon(Icon::BellOff, 11.).text_color(t.text_muted));
         // What a folded space hides says so on the space.
         let hidden = if space && !row.open {
             self.space_mark(account, row.room)
@@ -1035,7 +1083,10 @@ impl Workspace {
         let entry = div()
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)
-            .aria_label(labels::entry_label(&row.name, badge, invited, label))
+            .aria_label(Self::label_with_mute(
+                labels::entry_label(&row.name, badge, invited, label),
+                muted,
+            ))
             .when_some(
                 latest.clone(),
                 gpui::StatefulInteractiveElement::aria_description,
@@ -1131,7 +1182,8 @@ impl Workspace {
                             .items_center()
                             .gap(scaled(7.))
                             .child(name)
-                            .children(unencrypted),
+                            .children(unencrypted)
+                            .children(bell),
                     )
                     .children(under_name),
             )

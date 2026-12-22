@@ -105,7 +105,7 @@ pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
 mod invite_tests;
 pub(crate) mod key_tip;
-mod labels;
+pub(crate) mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
@@ -143,6 +143,7 @@ pub use poll_dialog::PollDraftSnap;
 mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
+mod quiet;
 #[cfg(test)]
 mod removal_tests;
 mod reporting;
@@ -183,6 +184,8 @@ mod typing;
 mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
 #[cfg(test)]
+mod contract_tests;
+#[cfg(test)]
 mod verification_tests;
 mod view_place;
 #[cfg(test)]
@@ -217,6 +220,7 @@ use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use previews::actions as preview_actions;
+pub use quiet::actions as quiet_actions;
 pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
@@ -348,6 +352,8 @@ pub struct Workspace {
     palette_back: Option<FocusHandle>,
     /// The open context menu (D161).
     menu: Option<Entity<context_menu::ContextMenu>>,
+    /// Timed mutes, and why something notified (`quiet.rs`).
+    quiet: quiet::QuietUi,
     which_key: Entity<WhichKey>,
     /// Every account, in the order they were added; a panel's account is
     /// its index here plus one, as an `AcctRef`.
@@ -549,6 +555,7 @@ impl Workspace {
             palette: None,
             palette_back: None,
             menu: None,
+            quiet: quiet::QuietUi::default(),
             which_key,
             accounts: Vec::new(),
             timeline_contexts: HashMap::new(),
@@ -1741,6 +1748,17 @@ impl Workspace {
             }
             _ => None,
         };
+        self.open_settings_of(account, window, cx);
+    }
+
+    /// Opens the settings editor of `account`, or the window's for none, or
+    /// focuses the one that is open.
+    fn open_settings_of(
+        &mut self,
+        account: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let facts = match account {
             None => ViewKind::Settings.facts(),
             Some(a) => {
@@ -1780,7 +1798,11 @@ impl Workspace {
         // A new-tab panel that an edit made or brought back (undo, redo,
         // `ReopenClosed`, a layout) gets its filter before focus is given.
         self.reconcile_new_tabs(window, cx);
-        if self.palette.is_some() || self.menu.is_some() || self.viewer_stays(cx) {
+        if self.palette.is_some()
+            || self.menu.is_some()
+            || self.quiet.dialog.is_some()
+            || self.viewer_stays(cx)
+        {
             return;
         }
         // An edit moved the focus to another panel than the viewer's.
@@ -2130,6 +2152,7 @@ impl Workspace {
             }
         }
         self.menu = None;
+        self.quiet.dialog = None;
         self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
         self.palette_back = window.focused(cx);
@@ -2234,6 +2257,7 @@ impl Workspace {
                     withheld,
                     do_not_disturb: notifier::do_not_disturb(cx),
                     badge: self.badge(),
+                    quiet: self.quiet_snap(cx),
                     latest: self.notifier.latest_text(),
                 }
             },
@@ -2567,6 +2591,18 @@ impl Workspace {
         }
     }
 
+    /// A tab group's name to a reader: its place among the window's groups,
+    /// in the layout's order, where there are several.
+    fn group_label(&self, id: NodeId) -> String {
+        let panels = self.layout.panels().into_iter();
+        let mut groups: Vec<NodeId> = panels.filter_map(|p| self.layout.group_of(p)).collect();
+        groups.dedup();
+        match groups.iter().position(|group| *group == id) {
+            Some(at) if groups.len() > 1 => format!("Tab group {} of {}", at + 1, groups.len()),
+            _ => "Tab group".to_owned(),
+        }
+    }
+
     fn render_group(
         &mut self,
         id: NodeId,
@@ -2585,7 +2621,7 @@ impl Workspace {
         let mut group = div()
             .id(SharedString::from(format!("group-{group_name}")))
             .role(Role::Group)
-            .aria_label(format!("Tab group {group_name}"))
+            .aria_label(self.group_label(id))
             .accessibility_id(format!("kyubi.group.{group_name}"))
             .key_context("TabGroup")
             .relative()
@@ -2951,7 +2987,7 @@ impl Workspace {
                         .id(SharedString::from(format!("account-{p}-{i}")))
                         .role(Role::ListItem)
                         .aria_label(format!("{}, {state}{marks}", a.label))
-                        .aria_selected(chosen)
+                        .keys_on(chosen)
                         .aria_position_in_set(place + 1)
                         .aria_size_of_set(live.len())
                         .flex()
@@ -3611,6 +3647,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &log_actions::SelectTo, _, cx| {
                 this.select_log_to(a.seq, cx);
             }))
+            .on_action(cx.listener(|this, a: &log_actions::SelectField, _, cx| {
+                this.select_log_field(a.field, cx);
+            }))
             .on_action(cx.listener(|this, _: &log_actions::ToggleFollow, _, cx| {
                 this.toggle_log_follow(cx);
             }))
@@ -3904,6 +3943,15 @@ impl Render for Workspace {
                     this.toggle_do_not_disturb(a.minutes, cx);
                 }),
             )
+            .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
+                this.mute(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &quiet::actions::Unmute, _, cx| {
+                this.unmute(a, cx);
+            }))
+            .on_action(cx.listener(|this, a: &quiet::actions::Why, w, cx| {
+                this.why(a, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))
@@ -4388,6 +4436,7 @@ impl Render for Workspace {
             .children(self.palette.clone())
             .children(self.viewer.clone())
             .children(self.menu.clone())
+            .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
     }
 }
@@ -4438,6 +4487,13 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let this = self;
+        // The announcer hears what failed to send, read against the rows
+        // held before the event, and a lost Tor connection (`announcer.rs`).
+        let failed = this.failed_sends(index, &event);
+        let state = match &event {
+            kyubi_matrix::account::actor::AccountEvent::State(state) => Some(*state),
+            _ => None,
+        };
         // A space browser's hierarchy belongs to the browser,
         // not to the account's mirror.
         let event = match event {
@@ -4475,6 +4531,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
                 this.notified(index, &facts, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Mutes(mutes) => {
+                this.mutes_told(index, mutes, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::TorRequired => {
@@ -4571,6 +4631,10 @@ impl Workspace {
             if let Some((room, rows)) = heard {
                 this.heard_rows(index, room, &rows, cx);
             }
+        }
+        this.heard_failed(index, failed, cx);
+        if let Some(state) = state {
+            this.hear_tor(index, state, cx);
         }
         this.data_revision += 1;
         cx.notify();

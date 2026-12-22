@@ -138,6 +138,8 @@ pub enum FocusEvent {
 /// An open focused timeline.
 struct Open {
     timeline: Arc<Timeline>,
+    /// What its rows' keys are made with.
+    generation: u64,
     forward: JoinHandle<()>,
 }
 
@@ -229,6 +231,7 @@ impl Focused {
             focus,
             Open {
                 timeline,
+                generation,
                 forward: task,
             },
         );
@@ -262,6 +265,13 @@ impl Focused {
             }
             .in_current_span(),
         );
+    }
+
+    /// Focused timeline `focus`, if it is open, and what its rows' keys are
+    /// made with.
+    pub fn open_timeline(&self, focus: u64) -> Option<(Arc<Timeline>, u64)> {
+        let open = self.open.get(&focus)?;
+        Some((Arc::clone(&open.timeline), open.generation))
     }
 
     /// Closes focused timeline `focus`, if it is open.

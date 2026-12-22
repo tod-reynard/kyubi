@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
-use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit};
+use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use matrix_sdk::config::RequestConfig;
@@ -77,6 +77,7 @@ use super::own_users::ProfileUsers;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
+use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
@@ -645,6 +646,9 @@ pub enum Command {
     Receipts(ReceiptCommand),
     /// Find what a Matrix link in a message names (`super::links`).
     Links(LinkCommand),
+    /// Mute a room or the account for a while, or ask what notifies
+    /// (`super::quiet`, D340, D342).
+    Quiet(QuietCommand),
     /// Create a room or a space the user named (`super::new_room`, D177).
     CreateRoom(CreateRoom),
     /// Accept or decline an invitation, leave a room or withdraw a request
@@ -914,6 +918,9 @@ pub enum AccountEvent {
     /// The account's push rules flagged an event, with the facts the
     /// desktop notification is decided on (D62, `super::notify`).
     Notification(Box<NotifyFacts>),
+    /// The account's timed mutes, when it starts with any and when one
+    /// changes (D340).
+    Mutes(Mutes),
     /// A room's pinned-events list changed (features-and-mscs.md, Pinned
     /// events).
     Pins(PinEvent),
@@ -1582,6 +1589,18 @@ pub async fn start_prepared(
         }),
     ];
 
+    // The mutes are read before any event is reported (D340).
+    let quiet = Quiet::start(quiet::Parts {
+        client: client.clone(),
+        acct,
+        keys: keys.clone(),
+        ids: options.notify.clone(),
+        lookups: options.room_settings.clone(),
+        events: events.clone(),
+        key: Arc::clone(&thread_key),
+    })
+    .await;
+
     // Desktop notifications: the handler is registered before sync starts,
     // so every flagged event reaches the core's session, which reports none
     // that arrives before the session's first completed sync (NT-10).
@@ -1710,6 +1729,7 @@ pub async fn start_prepared(
             threads,
             polls,
             receipts,
+            quiet,
             send_checks,
             avatars,
             previews,
@@ -1800,6 +1820,8 @@ struct Actor {
     polls: Polls,
     /// Automatic read receipts and typing notices.
     receipts: Receipts,
+    /// The mutes, and what "Does this notify?" is answered from.
+    quiet: Quiet,
     /// The send-as check's state.
     send_checks: SendChecks,
     /// The avatars the UI asks for.
@@ -1819,11 +1841,20 @@ struct Actor {
     list_loaded: mpsc::UnboundedReceiver<()>,
 }
 
-/// The user a request permit names, as the SDK's calls take it: the bytes
-/// the permit was asked about, which are a user ID's. Never fails for a
-/// permit asked about a `UserId`.
-fn permitted_user<'u>(permit: &RequestPermit<'u>) -> Result<&'u UserId, CryptoError> {
-    std::str::from_utf8(permit.other())
+/// Spends a request permit for `step`, taken by the account `acct`, and
+/// gives the user it names, as the SDK's calls take it: the bytes the permit
+/// was asked about, which are a user ID's. Fails for a permit another
+/// account asked for, or one for another step (KV-17), and never for a user
+/// the permit was asked about as a `UserId`.
+fn permitted_user(
+    permit: RequestPermit<'_>,
+    acct: AcctId,
+    step: RequestStep,
+) -> Result<&UserId, CryptoError> {
+    let user = permit
+        .spend(kyubi_core::key_pool::AcctId::new(acct.as_u128()), step)
+        .ok_or(CryptoError::NotAllowed)?;
+    std::str::from_utf8(user)
         .ok()
         .and_then(|text| <&UserId>::try_from(text).ok())
         .ok_or(CryptoError::UnknownUser)
@@ -2549,6 +2580,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     actor.refresh_server_facts().await;
                 }
             }
+            Command::Quiet(command) => actor.quiet(command).await,
             Command::Receipts(command) => {
                 let timelines = &actor.timelines;
                 let threads = &actor.threads;
@@ -2956,7 +2988,12 @@ impl Actor {
     async fn request_verification(&mut self, user: &UserId) -> FlowOutcome {
         self.none_going_with(user)?;
         let own = self.own_users();
-        let to = permitted_user(&self.request_permit(user, &own)?)?;
+        let step = RequestStep::KeyQuery;
+        let to = permitted_user(
+            self.request_permit(user, &own, step)?,
+            self.own_acct(),
+            step,
+        )?;
         let identity = self
             .client
             .encryption()
@@ -2977,7 +3014,9 @@ impl Actor {
         }
         // Asked again with the list read now, for the identity's user.
         let own = self.own_users();
-        let _permit = self.request_permit(identity.user_id(), &own)?;
+        let step = RequestStep::Request;
+        let permit = self.request_permit(identity.user_id(), &own, step)?;
+        permitted_user(permit, self.own_acct(), step)?;
         let request = identity.request_verification().await.map_err(|e| match e {
             RequestVerificationError::Sdk(e) => CryptoError::at("verification request")(e),
             // Its message names the user.
@@ -2997,7 +3036,12 @@ impl Actor {
             .to_owned();
         self.none_going_with(&user)?;
         let own = self.own_users();
-        let to = permitted_user(&self.request_permit(&user, &own)?)?;
+        let step = RequestStep::KeyQuery;
+        let to = permitted_user(
+            self.request_permit(&user, &own, step)?,
+            self.own_acct(),
+            step,
+        )?;
         let encryption = self.client.encryption();
         let identity = encryption
             .request_user_identity(to)
@@ -3018,6 +3062,11 @@ impl Actor {
         {
             return Err(CryptoError::NoOtherDevice);
         }
+        // Asked again with the list read now, for the request itself.
+        let own = self.own_users();
+        let step = RequestStep::Request;
+        let permit = self.request_permit(identity.user_id(), &own, step)?;
+        permitted_user(permit, self.own_acct(), step)?;
         let request = identity.request_verification().await.map_err(|e| match e {
             RequestVerificationError::Sdk(e) => CryptoError::at("verification request")(e),
             // Not reached: the account's own devices are asked directly.
@@ -3109,15 +3158,28 @@ impl Actor {
 
     /// The core's permit for this account to take a step of a request to
     /// `user` (KV-14), with `own`, the profile's accounts read just before.
+    /// It is spent for that step alone (KV-17).
     fn request_permit<'u>(
         &self,
         user: &'u UserId,
         own: &[OwnedUserId],
+        step: RequestStep,
     ) -> Result<RequestPermit<'u>, CryptoError> {
         let account = self.client.user_id().ok_or(CryptoError::NoSession)?;
         let list: Vec<&[u8]> = own.iter().map(|u| u.as_bytes()).collect();
-        key_verification::request_permit(account.as_bytes(), user.as_bytes(), Some(&list))
-            .ok_or(CryptoError::OwnAccount)
+        key_verification::request_permit(
+            kyubi_core::key_pool::AcctId::new(self.own_acct().as_u128()),
+            account.as_bytes(),
+            user.as_bytes(),
+            Some(&list),
+            step,
+        )
+        .ok_or(CryptoError::OwnAccount)
+    }
+
+    /// The account this actor runs.
+    const fn own_acct(&self) -> AcctId {
+        self.send_checks.acct()
     }
 
     /// Feeds one input to the core's pending invites and keeps the state it
@@ -3471,6 +3533,60 @@ impl Actor {
             }
             .in_current_span(),
         ));
+    }
+
+    /// A command about mutes, or a question of what notifies. A question
+    /// waits for the settings the UI thread serves, so it is answered on a
+    /// task of its own.
+    async fn quiet(&mut self, command: QuietCommand) {
+        let quiet = self.quiet.clone();
+        let busy = self.busy.raise();
+        let task = match command {
+            QuietCommand::Mute { room, mute, done } => {
+                let _answered = done.send(quiet.mute(room, mute).await);
+                return;
+            }
+            QuietCommand::Message {
+                room,
+                shown,
+                row,
+                done,
+            } => {
+                let open = match shown {
+                    Shown::Room => self
+                        .timelines
+                        .get(&room)
+                        .map(|open| (Arc::clone(&open.timeline), open.generation)),
+                    Shown::Thread(thread) => self
+                        .threads
+                        .open_timeline(room, thread)
+                        .map(|timeline| (timeline, threads::row_generation(thread))),
+                    Shown::Event(focus) => self.focused.open_timeline(focus),
+                };
+                let Some((timeline, generation)) = open else {
+                    let _answered = done.send(None);
+                    return;
+                };
+                tokio::spawn(
+                    async move {
+                        let facts = quiet.message(room, row, &timeline, generation).await;
+                        drop(busy);
+                        let _answered = done.send(facts);
+                    }
+                    .in_current_span(),
+                )
+            }
+            QuietCommand::Room { room, done } => tokio::spawn(
+                async move {
+                    let facts = quiet.room(room).await;
+                    drop(busy);
+                    let _answered = done.send(facts);
+                }
+                .in_current_span(),
+            ),
+        };
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(task);
     }
 
     /// The message `text` goes to `room`, or to a thread of it, as ([`SendChecks::outgoing`]).

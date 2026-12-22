@@ -12,15 +12,17 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use eyeball_im::Vector;
+use eyeball_im::{Vector, VectorDiff};
 use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
+use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, PageAnswer,
     SessionWriter, page_reply, resets_list,
 };
 use kyubi_matrix::account::filter::TimelineClaims;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, TimelineRow};
+use kyubi_matrix::account::quiet::{Parts, Quiet};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::ThreadCommand;
 use kyubi_matrix::account::{
@@ -845,4 +847,71 @@ async fn every_send_goes_out_as_markdown() {
     );
     assert_eq!(sent[2]["m.relates_to"]["rel_type"], "m.thread");
     account.stop().await;
+}
+
+/// D340: the mutes are told before the account reports anything a sync
+/// brought. A mute is kept in the account's store, and then its actor
+/// starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mutes_come_before_what_a_sync_brings() {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    server
+        .mock_sliding_sync()
+        .respond_with(Syncs {
+            first: std::sync::Mutex::new(Some(first_sync(20, 20))),
+        })
+        .mount()
+        .await;
+    let (client, dir, writer) = client_and_writer(&server, "mutes").await;
+    let (kept, _told) = tokio::sync::mpsc::unbounded_channel();
+    let before = Quiet::start(Parts {
+        client: client.clone(),
+        acct: writer.acct,
+        keys: Keys::default(),
+        ids: None,
+        lookups: None,
+        events: kept,
+        key: Arc::clone(&writer.key),
+    })
+    .await;
+    assert!(before.mute(None, Some(Mute::Always)).await);
+    drop(before);
+
+    let (handle, mut events) = actor::start_with(writer.acct, client, writer, Options::default())
+        .await
+        .expect("the actor starts");
+    let mut told = None;
+    tokio::time::timeout(STEP, async {
+        loop {
+            match events.recv().await.expect("the actor runs") {
+                AccountEvent::Mutes(mutes) => told = Some(mutes),
+                AccountEvent::Rooms(diffs) if bring_a_room(&diffs) => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the room is listed");
+    assert_eq!(told.and_then(|mutes| mutes.account), Some(Mute::Always));
+    let (done, stopped) = oneshot::channel();
+    handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    stopped.await.expect("the actor stopped");
+    let _removed = std::fs::remove_dir_all(dir);
+}
+
+/// Whether `diffs` fill an empty list.
+fn bring_a_room(diffs: &[VectorDiff<RoomEntry>]) -> bool {
+    let mut rooms = Vector::new();
+    for diff in diffs.iter().cloned() {
+        diff.apply(&mut rooms);
+    }
+    !rooms.is_empty()
 }

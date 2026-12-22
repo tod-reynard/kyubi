@@ -52,6 +52,7 @@ use kyubi_core::notify::{
     Read as SettingRead, RoomEncryption, SharedEvent, ThreadReply, counts_as_encrypted,
     muted_as_read, settings_as_read, thread_rules_apply,
 };
+use kyubi_core::quiet::QuietHours;
 use kyubi_core::thread_rules::ThreadNotify;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
@@ -69,6 +70,7 @@ use tokio::sync::mpsc;
 
 use super::actor::AccountEvent;
 use super::own_users::ProfileUsers;
+use super::quiet;
 use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use super::threads;
@@ -233,6 +235,8 @@ pub struct NotifyFacts {
     /// `false` here: the window's notifier, which keeps it, passes the
     /// core's `dnd_holds` in its place (NT-17).
     pub settings: NotifySettings,
+    /// The quiet hours of the event's (account, room) (D341).
+    pub hours: QuietHours,
     /// The users of the profile's local accounts.
     pub own: Vec<u64>,
 }
@@ -643,8 +647,62 @@ enum Reads<'a> {
     NoRoute,
     /// Nothing serves the lookups any more.
     Gone,
-    /// The lookup's answer, in [`KEYS`]' order.
+    /// The lookup's answer, in [`KEYS`]' order, then the quiet hours'.
     Answered(&'a [Option<Value>]),
+}
+
+/// The settings of an (account, room), as read.
+pub(super) struct SettingsRead {
+    /// The notification settings and `threads.notify` (NT-12).
+    pub(super) as_read: AsRead,
+    /// The quiet hours (D341).
+    pub(super) hours: QuietHours,
+}
+
+/// The settings that notifications of `room` are decided with, or the
+/// written-out reason why there are none. What reading each gave counts as
+/// is the core's answer (NT-12): none where a read failed. The account's
+/// mute is `notifications.muted` (D66), and what reading it gave counts as
+/// is the core's too (NT-20). The quiet hours are read with them, and one
+/// that cannot be read gives none as well (D341). The actor has no state
+/// of "do not disturb" and passes `false`: the window's notifier asks the
+/// core's `dnd_holds` (NT-17).
+pub(super) async fn settings_of(
+    client: &Client,
+    acct: AcctId,
+    lookups: Option<&RoomSettingsLookups>,
+    room: &Room,
+) -> Result<SettingsRead, &'static str> {
+    let inputs = room_settings::read_inputs(client, room).await;
+    let answered = match lookups {
+        Some(lookups) => {
+            let keys: Vec<String> = KEYS
+                .iter()
+                .chain(&quiet::KEYS)
+                .map(|k| (*k).to_owned())
+                .collect();
+            Some(lookups.ask(&acct.to_string(), &inputs, &keys).await)
+        }
+        None => None,
+    };
+    let answer = match &answered {
+        None => Reads::NoRoute,
+        Some(None) => Reads::Gone,
+        Some(Some(values)) => Reads::Answered(values),
+    };
+    let hours = match &answer {
+        Reads::NoRoute => Some(quiet::OFF),
+        Reads::Gone => None,
+        Reads::Answered(values) => values.get(KEYS.len()..).and_then(quiet::hours),
+    };
+    muted_as_read(muted_read(&answer))
+        .and_then(|muted| settings_as_read(reads(&answer), muted, false))
+        .zip(hours)
+        .map(|(as_read, hours)| SettingsRead { as_read, hours })
+        .ok_or(match answer {
+            Reads::Gone => "settings_gone",
+            Reads::NoRoute | Reads::Answered(_) => "setting_unread",
+        })
 }
 
 /// The facts of one notification, or `None` when it is not reported: an
@@ -661,39 +719,18 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
     } else {
         RoomEncryption::NotEncrypted
     });
-    let inputs = room_settings::read_inputs(&watch.client, room).await;
-    let answered = match &watch.lookups {
-        Some(lookups) => {
-            let keys: Vec<String> = KEYS.iter().map(|k| (*k).to_owned()).collect();
-            Some(lookups.ask(&watch.acct.to_string(), &inputs, &keys).await)
+    let SettingsRead {
+        as_read: AsRead {
+            settings,
+            threads_notify: mode,
+        },
+        hours,
+    } = match settings_of(&watch.client, watch.acct, watch.lookups.as_ref(), room).await {
+        Ok(read) => read,
+        Err(reason) => {
+            tracing::warn!(name: log_events::ACCOUNT_NOTIFICATION_SKIPPED, reason);
+            return None;
         }
-        None => None,
-    };
-    let answer = match &answered {
-        None => Reads::NoRoute,
-        Some(None) => Reads::Gone,
-        Some(Some(values)) => Reads::Answered(values),
-    };
-    // The settings, from what reading each gave, are the core's answer
-    // (NT-12): none where a read failed, and then nothing is reported. The
-    // account's mute is `notifications.muted` (D66), and what reading it
-    // gave counts as is the core's too (NT-20). The actor has no state of
-    // "do not disturb" and passes `false`: the window's notifier asks the
-    // core's `dnd_holds` (NT-17).
-    let Some(AsRead {
-        settings,
-        threads_notify: mode,
-    }) = muted_as_read(muted_read(&answer))
-        .and_then(|muted| settings_as_read(reads(&answer), muted, false))
-    else {
-        tracing::warn!(
-            name: log_events::ACCOUNT_NOTIFICATION_SKIPPED,
-            reason = match answer {
-                Reads::Gone => "settings_gone",
-                Reads::NoRoute | Reads::Answered(_) => "setting_unread",
-            }
-        );
-        return None;
     };
     let key = watch.keys.room(room.room_id());
     // Whether the event is put to the thread rules is the core's answer
@@ -727,6 +764,7 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
         body: read.body,
         html: read.html,
         settings,
+        hours,
         own: watch.own_users.as_ref().map_or_else(
             || watch.ids.own(),
             |own| own.read().iter().map(|u| watch.ids.user(u)).collect(),

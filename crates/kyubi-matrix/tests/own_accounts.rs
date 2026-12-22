@@ -20,8 +20,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_core::egress::Stage;
+use kyubi_core::key_pool::AcctId as CoreAcct;
 use kyubi_core::key_verification::{
-    FlowAction, FlowStep, Party, allowed_with, party, permits_with, request_permit,
+    FlowAction, FlowStep, Party, PartyKind, RequestStep, allowed_with, party, permits_with,
+    request_permit,
 };
 use kyubi_core::network::Environment;
 use kyubi_matrix::account::actor::{self, AccountHandle as _, Command, Options, SessionWriter};
@@ -80,21 +82,38 @@ fn expected(account: &str, other: &str, own: Option<&[&str]>) -> &'static str {
     }
 }
 
-fn name(who: Party) -> &'static str {
+fn name(who: PartyKind) -> &'static str {
     match who {
-        Party::SameUser => "same_user",
-        Party::OwnAccount => "own_account",
-        Party::Unread => "unread",
-        Party::Other => "other",
+        PartyKind::SameUser => "same_user",
+        PartyKind::OwnAccount => "own_account",
+        PartyKind::Unread => "unread",
+        PartyKind::Other => "other",
     }
 }
 
-/// KV-13, KV-14: every account and other user of [`USERS`] against every
+/// Every step a permit is asked for, with every step it could be spent on.
+const STEP_PAIRS: [(RequestStep, RequestStep); 9] = {
+    use RequestStep::{DirectRoom, KeyQuery, Request};
+    [
+        (KeyQuery, KeyQuery),
+        (KeyQuery, DirectRoom),
+        (KeyQuery, Request),
+        (DirectRoom, KeyQuery),
+        (DirectRoom, DirectRoom),
+        (DirectRoom, Request),
+        (Request, KeyQuery),
+        (Request, DirectRoom),
+        (Request, Request),
+    ]
+};
+
+/// KV-13, KV-14, KV-17: every account and other user of [`USERS`] against every
 /// list and a list that was not read. The party is the expected one, and a
 /// request is permitted exactly for the account's own user and for anyone
 /// else, the permit naming the user asked about.
 #[test]
 fn every_pair_against_every_list() {
+    let (asking, another) = (CoreAcct::new(1), CoreAcct::new(2));
     let mut lists: Vec<Option<Vec<&str>>> = lists().into_iter().map(Some).collect();
     lists.push(None);
     let mut checked = 0;
@@ -106,17 +125,30 @@ fn every_pair_against_every_list() {
                     .map(|l| l.iter().map(|u| u.as_bytes()).collect());
                 let own = bytes.as_deref();
                 let want = expected(account, other, list.as_deref());
-                let got = name(party(account.as_bytes(), other.as_bytes(), own));
+                let got = name(party(account.as_bytes(), other.as_bytes(), own).kind());
                 assert_eq!(got, want, "{account} and {other} with {list:?}");
-                let permit = request_permit(account.as_bytes(), other.as_bytes(), own);
                 let permitted = matches!(want, "same_user" | "other");
-                assert_eq!(
-                    permit.is_some(),
-                    permitted,
-                    "{account} asks {other}, {list:?}"
-                );
-                if let Some(permit) = permit {
-                    assert_eq!(permit.other(), other.as_bytes(), "the permit's user");
+                for (asked, taken) in STEP_PAIRS {
+                    for actor in [asking, another] {
+                        let permit = request_permit(
+                            asking,
+                            account.as_bytes(),
+                            other.as_bytes(),
+                            own,
+                            asked,
+                        );
+                        assert_eq!(
+                            permit.is_some(),
+                            permitted,
+                            "{account} asks {other}, {list:?}"
+                        );
+                        let Some(permit) = permit else { continue };
+                        // KV-17: good for the account that asked and the
+                        // step it asked for, and for nothing else.
+                        let good = actor == asking && asked == taken;
+                        let user = permit.spend(actor, taken);
+                        assert_eq!(user, good.then_some(other.as_bytes()), "the permit's user");
+                    }
                 }
                 checked += 1;
             }
@@ -131,9 +163,24 @@ fn every_pair_against_every_list() {
 fn a_user_id_is_compared_byte_for_byte() {
     let list: [&[u8]; 2] = [b"@ann:hs.test", b"@bob:hs.test"];
     let who = party(b"@bob:hs.test", b"@Ann:hs.test", Some(&list));
-    assert_eq!(name(who), "other");
+    assert_eq!(name(who.kind()), "other");
     let who = party(b"@bob:hs.test", b"@ann:hs.test", Some(&list));
-    assert_eq!(name(who), "own_account");
+    assert_eq!(name(who.kind()), "own_account");
+}
+
+/// A party of this kind, as `party` answers one: `Party` is made nowhere
+/// else.
+fn a_party(kind: PartyKind) -> Party {
+    let (ann, bob): (&[u8], &[u8]) = (b"@ann:hs.test", b"@bob:hs.test");
+    let own: [&[u8]; 1] = [bob];
+    let who = match kind {
+        PartyKind::SameUser => party(ann, ann, None),
+        PartyKind::OwnAccount => party(ann, bob, Some(&own)),
+        PartyKind::Unread => party(ann, bob, None),
+        PartyKind::Other => party(ann, bob, Some(&[])),
+    };
+    assert_eq!(name(who.kind()), name(kind));
+    who
 }
 
 /// Every step of a flow, as KV-1's table in verification.md gives its
@@ -195,24 +242,24 @@ const ACTIONS: [FlowAction; 5] = [
 #[test]
 fn every_step_action_and_party_against_the_table() {
     for step in STEPS {
-        for who in [
-            Party::SameUser,
-            Party::OwnAccount,
-            Party::Unread,
-            Party::Other,
+        for kind in [
+            PartyKind::SameUser,
+            PartyKind::OwnAccount,
+            PartyKind::Unread,
+            PartyKind::Other,
         ] {
-            let own = matches!(who, Party::OwnAccount | Party::Unread);
+            let own = matches!(kind, PartyKind::OwnAccount | PartyKind::Unread);
             let row = table(step, own);
-            let set = allowed_with(step, who);
+            let set = allowed_with(step, &a_party(kind));
             for action in ACTIONS {
                 let want = row.contains(&action);
                 assert_eq!(
-                    permits_with(step, action, who),
+                    permits_with(step, action, a_party(kind)),
                     want,
                     "{} {} {}",
                     step_name(step),
                     action_name(action),
-                    name(who)
+                    name(kind)
                 );
                 assert_eq!(set.has(action), want, "the panel's set agrees");
             }

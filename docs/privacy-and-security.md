@@ -1440,10 +1440,13 @@ user of this"
   specified and proved since 2026-12-12 and not asked yet
   ([verification.md §5](verification.md#5-device-name-generator), DN-9
   to DN-13): never an empty name (D23), and a flagged name only when the
-  user confirmed that very name. Two rules more are **proposed** there
-  and wait for the owner ([Q261](open-questions.md#for-the-user)): a
-  name of white space alone is never sent, nor one of more than 64
-  bytes.
+  user confirmed that very name. That the user went on past the warning,
+  and that the confirmation is for the text the dialog showed flagged,
+  is the core's too: the dialog's stage is specified there since
+  2026-12-22 (DN-14 to DN-16, not proved or used yet). Two rules more
+  are **proposed** there and wait for the owner
+  ([Q261](open-questions.md#for-the-user)): a name of white space alone
+  is never sent, nor one of more than 64 bytes.
 - The specifications are in [verification.md](verification.md).
 - Q69 chose this over naming kyubi; the comparison is in
   [User-Agent and device display names](#user-agent-and-device-display-names).

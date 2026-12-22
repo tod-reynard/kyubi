@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
 use kyubi_core::layout::{OpenKind, PanelId};
-use kyubi_core::send::ReceiptKind;
+use kyubi_core::send::{ReceiptKind, TypingEnd, receipt_check, typing_end};
 use kyubi_core::thread_rules::{Subscription, UnreadCounts};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
@@ -116,15 +116,27 @@ impl AccountHandle for Recording {
                 };
                 let _answered = done.send(answer);
             }
-            Command::Receipts(ReceiptCommand::Permitted(permit)) => match permit.kind() {
-                ReceiptKind::Read => self.note(format!(
-                    "read {} {}",
-                    permit.room(),
-                    permit.thread().unwrap_or(0)
-                )),
-                ReceiptKind::Typing => self.note(format!("typing {}", permit.room())),
-            },
-            Command::Receipts(ReceiptCommand::StopTyping) => self.note("stop_typing".to_owned()),
+            Command::Receipts(ReceiptCommand::Permitted(permit)) => {
+                let acct = kyubi_core::key_pool::AcctId::new(self.acct.as_u128());
+                match receipt_check(permit, acct) {
+                    None => {
+                        self.note("another account's permit".to_owned());
+                    }
+                    Some(own) if own.kind() == ReceiptKind::Read => {
+                        self.note(format!("read {} {}", own.room(), own.thread().unwrap_or(0)));
+                    }
+                    Some(own) => {
+                        self.note(format!("typing {}", own.room()));
+                    }
+                }
+            }
+            Command::Receipts(ReceiptCommand::StopTyping(stop)) => {
+                let acct = kyubi_core::key_pool::AcctId::new(self.acct.as_u128());
+                match typing_end(Some(1), stop, acct) {
+                    TypingEnd::End => self.note("stop_typing".to_owned()),
+                    _ => self.note("another account's stop".to_owned()),
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -1158,4 +1170,37 @@ fn a_long_thread_list_shows_the_selected_entry(cx: &mut TestAppContext) {
             "thread {thread} is at {entry:?} in a window {window:?}"
         );
     }
+}
+
+/// Typing in a room asks for a typing notice through the focused panel's
+/// account, and the end of the notice goes to that same account when focus
+/// moves to the room through another one, whose draft was not touched.
+#[gpui::test]
+fn a_typing_notice_ends_in_the_account_that_started_it(cx: &mut TestAppContext) {
+    let (first, first_heard, _) = Recording::start(false, false);
+    let (second, second_heard, _) = Recording::start(false, false);
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let open = |cx: &mut VisualTestContext, account| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(account, RoomKey(1), OpenKind::Target, window, cx);
+        });
+        cx.run_until_parked();
+    };
+    open(cx, 1);
+    workspace.update_in(cx, Workspace::focus_composer);
+    cx.run_until_parked();
+    cx.simulate_input("a");
+    cx.run_until_parked();
+    assert_eq!(heard(&second_heard, "typing"), ["typing 1"]);
+    assert!(heard(&second_heard, "stop_typing").is_empty(), "still on");
+
+    open(cx, 0);
+    assert_eq!(heard(&second_heard, "stop_typing"), ["stop_typing"]);
+    for heard_by in [&first_heard, &second_heard] {
+        assert_eq!(heard(heard_by, "another account's"), [""; 0]);
+    }
+    assert!(heard(&first_heard, "typing").is_empty(), "nothing typed");
+    assert_eq!(heard(&first_heard, "stop_typing"), [""; 0]);
 }

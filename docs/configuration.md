@@ -1140,6 +1140,11 @@ security-ordered, with the safe end first.
 | `notifications.show_account` | **`true`**, `false` | account | replace | |
 | `notifications.from_own_accounts` | **`false`**, `true` | room | replace | |
 | `notifications.muted` | **`false`**, `true` | account | replace | [D66](architecture.md#decision-records): the account's mute, no desktop notification and nothing in the badge total; its push rules stay as they are |
+| `notifications.quiet_hours` | **`false`**, `true` | room | replace | [D341](architecture.md#decision-records): no desktop notification during the quiet hours that the four settings below give |
+| `notifications.quiet_from` | time of day, default `22:00` | room | replace | when a quiet span begins, by this machine's local time |
+| `notifications.quiet_to` | time of day, default `08:00` | room | replace | when it ends; not after `quiet_from`, it ends the next day; equal to it, there is no span |
+| `notifications.quiet_days` | set of weekdays, default all | room | replace | the days on which a span begins |
+| `notifications.quiet_whole_days` | set of weekdays, default none | room | replace | days that are quiet from midnight to midnight |
 | `notifications.sound` | sound name or `none` | room | replace | |
 | `notifications.level` | `all`, `mentions`, `mute` | room | (homeserver) | stored as `m.push_rules` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
@@ -1909,8 +1914,9 @@ it applies to.
 The widget comes from the value type's own schema
 (`kyubi_settings::shape`): a checkbox for a boolean, a drop-down list
 with each choice's description for an enum, a text field for text, a
-number with its bounds, and a list of words, and a field of JSON for a
-map or anything else. There is no table editor for a map yet.
+number with its bounds, and a list of words, a toggle per value for a
+set of an enum's values, which can be typed as words too, and a field of
+JSON for a map or anything else. There is no table editor for a map yet.
 
 A row's notes name an origin by its layer or `default`, without an
 `acct-id` or room ID; a value from `kyubi --set` shows the command line

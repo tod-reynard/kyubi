@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 41,
+  "protocol_version": 42,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2165,6 +2165,11 @@ expression: schema
             "minimum": 0,
             "default": 0
           },
+          "muted": {
+            "description": "Whether the room is muted for a while (protocol 42, D340).",
+            "type": "boolean",
+            "default": false
+          },
           "membership": {
             "description": "The account's membership where it is not joined: `invited`, or\n`asked` for its request to join (protocol 39).",
             "type": [
@@ -2814,7 +2819,7 @@ expression: schema
             "default": ""
           },
           "widget": {
-            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words` or `json`\n(protocol 34).",
+            "description": "Its widget: `toggle`, `choice`, `number`, `text`, `words`,\n`json` (protocol 34) or `set` (protocol 42).",
             "type": "string",
             "default": ""
           },
@@ -3716,12 +3721,70 @@ expression: schema
               "null"
             ],
             "default": null
+          },
+          "muted_accounts": {
+            "description": "How many accounts are muted for a while (protocol 42, D340).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "default": 0
+          },
+          "muted_rooms": {
+            "description": "How many rooms are, over all accounts (protocol 42, D340).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "default": 0
+          },
+          "dialog": {
+            "description": "The dialog of mutes and of \"Does this notify?\", while it is open\n(protocol 42, D340, D342).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QuietDialogSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "delivery",
           "posted",
           "withheld"
+        ]
+      },
+      "QuietDialogSnapshot": {
+        "description": "The dialog of mutes and of \"Does this notify?\".",
+        "type": "object",
+        "properties": {
+          "title": {
+            "description": "Its title, or a length marker: it may name a room or an account.",
+            "type": "string"
+          },
+          "text": {
+            "description": "What it says, a line for each paragraph.",
+            "type": "string"
+          },
+          "choices": {
+            "description": "Its buttons, by the last part of their IDs, `kyubi.quiet.choice.<id>`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selected": {
+            "description": "Which button is selected, from 0.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "choices",
+          "selected"
         ]
       },
       "ViewerSnapshot": {
@@ -3861,7 +3924,9 @@ expression: schema
               "do_not_disturb": false,
               "badge": 0,
               "latest_title": null,
-              "latest_body": null
+              "latest_body": null,
+              "muted_accounts": 0,
+              "muted_rooms": 0
             }
           },
           "viewer": {

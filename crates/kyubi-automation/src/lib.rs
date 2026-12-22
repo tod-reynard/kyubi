@@ -32,11 +32,11 @@ use kyubi_automation_proto::{
     InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
     LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
     PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
-    ViewerSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
+    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot,
+    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
+    ThreadEntrySnapshot, ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1158,6 +1158,19 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 .latest
                 .as_ref()
                 .map(|(_, body)| shown(body, clear)),
+            muted_accounts: snap.notifications.quiet.accounts,
+            muted_rooms: snap.notifications.quiet.rooms,
+            dialog: snap
+                .notifications
+                .quiet
+                .dialog
+                .as_ref()
+                .map(|d| QuietDialogSnapshot {
+                    title: shown(&d.title, clear),
+                    text: d.text.clone(),
+                    choices: d.choices.iter().map(|&id| id.to_owned()).collect(),
+                    selected: d.selected,
+                }),
         },
         viewer: snap.viewer.as_ref().map(|v| ViewerSnapshot {
             panel: v.panel,
@@ -1243,6 +1256,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     unread: e.unread,
                     count: e.count,
                     mentions: e.mentions,
+                    muted: e.muted,
                     membership: (e.membership != "joined").then(|| e.membership.to_owned()),
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
@@ -2691,6 +2705,7 @@ mod reveal {
                 unread: false,
                 count: 0,
                 mentions: 0,
+                muted: false,
                 membership: "joined",
                 latest: Some("hello".to_owned()),
             }],

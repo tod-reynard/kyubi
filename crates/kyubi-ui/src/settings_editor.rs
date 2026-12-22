@@ -1151,6 +1151,13 @@ fn expected(shape: &Shape) -> String {
         }
         Shape::Number { .. } => "Expected a whole number".to_owned(),
         Shape::Text => "The text does not fit this setting".to_owned(),
+        Shape::Set(choices) => {
+            let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
+            format!(
+                "Expected any of {}, with commas between them",
+                values.join(", ")
+            )
+        }
         Shape::Words => "Expected words with commas between them".to_owned(),
         Shape::Json => "Expected JSON that fits this setting".to_owned(),
     }

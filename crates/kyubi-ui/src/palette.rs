@@ -30,6 +30,7 @@ use crate::accounts::{self, Text};
 use crate::actions::{self, RegionArg, Side};
 use crate::assets::{Icon, icon};
 use crate::features::{self, PaletteOffer};
+use crate::live_region;
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::workspace::Workspace;
 use crate::workspace::key_tip::key_cap;
@@ -276,6 +277,13 @@ pub struct Offer {
     pub room: bool,
     /// Whether a message is selected in the focused timeline.
     pub message: bool,
+    /// Whether the focused panel or the navigator's selection is of a room,
+    /// which can be muted (D340).
+    pub mutable: bool,
+    /// Whether that room is muted for a while.
+    pub muted: bool,
+    /// The accounts that are muted for a while, by their position from 1.
+    pub muted_accounts: Vec<usize>,
     /// The reactions the focused timeline's selected message has.
     pub reactions: Vec<String>,
     /// Whether an invite of the focused timeline's room failed and waits
@@ -663,6 +671,17 @@ impl Palette {
         Some(drawn.into_any_element())
     }
 
+    /// What the entry the keys chose is called, for a screen reader.
+    fn chosen_name(&self, cx: &App) -> Option<String> {
+        let index = *self.order.get(self.selected)?;
+        if self.listing != Listing::Places {
+            return Some(self.entries.get(index)?.title.label.clone());
+        }
+        let (to, title) = (self.places.get(index)?, self.places.title(index)?);
+        let workspace = self.workspace.upgrade()?;
+        Some(workspace.read(cx).place_label(to, title))
+    }
+
     /// The keys of the ways to open a place, as the keymap in force has them
     /// where the field was drawn last.
     fn ways(&self, window: &Window, cx: &App) -> Vec<(SharedString, &'static str)> {
@@ -822,6 +841,14 @@ impl Render for Palette {
                 .text_color(t.text_muted)
                 .child(NOTHING)
         });
+        // The keys stay in the field, so what they chose is spoken here.
+        let chosen = self.chosen_name(cx);
+        let chosen = live_region::selection(
+            "kyubi.palette.selection",
+            chosen.as_deref(),
+            self.selected,
+            listed,
+        );
         // The space around it grows with the zoom (D170), and yet leaves the
         // palette most of a window that is small beside the zoom.
         let (rem, view) = (window.rem_size(), window.viewport_size());
@@ -907,6 +934,7 @@ impl Render for Palette {
                     .child(rows),
             )
             .children(nothing)
+            .children(chosen)
             .when(self.listing == Listing::Places, |d| {
                 d.child(self.render_ways(window, cx))
             })

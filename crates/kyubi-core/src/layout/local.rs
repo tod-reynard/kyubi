@@ -6,6 +6,8 @@
 //! LT-15, LT-21, LT-22, LT-23, LT-33).
 use super::arena::Arena;
 #[cfg(verus_only)]
+use super::edit::collapse_refused;
+#[cfg(verus_only)]
 use super::geometry::*;
 #[cfg(verus_only)]
 use super::model::*;
@@ -386,9 +388,13 @@ impl Arena {
             final(self).aged(*old(self)),
             match r {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(self)@.is_group(g)
-                    && collapse_post(old(self)@, final(self)@, g),
+                    && !collapse_refused(old(self)@, g) && collapse_post(
+                    old(self)@,
+                    final(self)@,
+                    g,
+                ),
                 Err(e) => if old(self)@.is_group(g) {
-                    e is LastExpanded && !old(self)@.is_collapsed(g)
+                    e is LastExpanded && collapse_refused(old(self)@, g)
                 } else {
                     group_err(old(self)@, g, e)
                 },
@@ -419,6 +425,8 @@ impl Arena {
                     ch@ == m.children(s),
                     found ==> exists|i: int|
                         0 <= i < ch@.len() && #[trigger] ch@[i] != g && !m.is_collapsed(ch@[i]),
+                    !found ==> forall|i: int|
+                        0 <= i < k && #[trigger] ch@[i] != g ==> m.is_collapsed(ch@[i]),
                 decreases ch@.len() - k,
             {
                 let c = get(&ch, k);
@@ -668,17 +676,19 @@ impl Arena {
     }
 
     /// `equalize`: gives every split of region `r` equal weights (LT-15).
-    /// It fails with `EmptyDock` when the region has no tree.
-    pub(crate) fn equalize_op(&mut self, r: Region) -> (res: Result<(), EditError>)
+    /// It fails with `EmptyDock` when the region has no tree. It answers
+    /// whether some split of the region had other weights.
+    pub(crate) fn equalize_op(&mut self, r: Region) -> (res: Result<bool, EditError>)
         requires
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
             final(self).aged(*old(self)),
             match res {
-                Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(
+                Ok(changed) => final(self).repr_ok() && final(self)@.wf() && old(
                     self,
-                )@.roots.contains_key(r) && equalize_post(old(self)@, final(self)@, r),
+                )@.roots.contains_key(r) && equalize_post(old(self)@, final(self)@, r) && changed
+                    == (final(self)@ != old(self)@),
                 Err(e) => e is EmptyDock && !old(self)@.roots.contains_key(r),
             },
     {
@@ -688,9 +698,15 @@ impl Arena {
         }
         let all = self.node_ids();
         let mut k: usize = 0;
+        let mut changed = false;
         let ghost aged_from_641 = *self;
+        let ghost mut uneven = m.focus;
         while k < all.len()
             invariant
+                changed ==> m.nodes.contains_key(uneven) && self@.nodes[uneven] != m.nodes[uneven],
+                changed ==> all@.take(k as int).contains(uneven),
+                !changed ==> forall|n: NodeId| #[trigger]
+                    m.nodes.contains_key(n) ==> self@.nodes[n] == m.nodes[n],
                 self.aged(aged_from_641),
                 k <= all@.len(),
                 self.repr_ok(),
@@ -761,6 +777,12 @@ impl Arena {
                     assert(e.take(count as int) =~= e);
                     lemma_equal_weights(count as nat);
                 }
+                if !same_weights(&self.weights(n), &ws) {
+                    changed = true;
+                    proof {
+                        uneven = n;
+                    }
+                }
                 self.set_weights(n, ws);
             }
             k += 1;
@@ -768,8 +790,11 @@ impl Arena {
         proof {
             assert(all@.take(all@.len() as int) =~= all@);
             lemma_wf_local(m, self@);
+            if !changed {
+                assert(self@.nodes =~= m.nodes);
+            }
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// `rotate`: rotates the children of `group`'s parent split by one
@@ -982,7 +1007,7 @@ impl Arena {
                             == (LayoutModel { nodes: swap_nodes(m, g, swap_partner(s, g)), ..m })
                 },
                 Err(e) => if old(self)@.is_group(g) {
-                    e is Alone
+                    e is Alone && old(self)@.nodes[g].parent is None
                 } else {
                     group_err(old(self)@, g, e)
                 },
@@ -996,6 +1021,13 @@ impl Arena {
             },
         }
         let order = self.reading_order(self.region(g));
+        proof {
+            assert(order@.contains(g));
+            if m.nodes[g].parent is Some {
+                let other = lemma_other_group(m, g);
+                assert(order@.contains(other));
+            }
+        }
         let Some(i) = super::util::index_of_node(&order, g) else {
             return Err(EditError::Alone);
         };
@@ -1220,6 +1252,7 @@ impl Arena {
                     &&& final(self).repr_ok()
                     &&& final(self)@.wf()
                     &&& d !is Centre
+                    &&& final(self)@.dock_visibility[d] == v
                     &&& if v is Hidden && m.nodes[m.focus].region == d {
                         region_target(m, Region::Centre, final(self)@.focus) && focused_post(
                             m1,
@@ -1388,8 +1421,72 @@ pub(crate) proof fn lemma_links_kept(m: LayoutModel, m2: LayoutModel, drop_threa
     lemma_repair_identity(m, m2, drop_thread);
 }
 
-/// The weights `equalize` gives are at least `MIN_WEIGHT` each and sum to
-/// `WEIGHT_TOTAL` (WF-5).
+/// Whether two lists of weights are the same.
+pub(crate) fn same_weights(a: &Vec<u32>, b: &Vec<u32>) -> (r: bool)
+    ensures
+        r == (a@ == b@),
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.len()
+        invariant
+            i <= a@.len(),
+            a@.len() == b@.len(),
+            forall|j: int| 0 <= j < i ==> a@[j] == b@[j],
+        decreases a@.len() - i,
+    {
+        if get(a, i) != get(b, i) {
+            return false;
+        }
+        i += 1;
+    }
+    proof {
+        assert(a@ =~= b@);
+    }
+    true
+}
+
+/// A node given the kind it has leaves every node as it was.
+pub(crate) proof fn lemma_with_kind_same(m: LayoutModel, n: NodeId)
+    requires
+        m.nodes.contains_key(n),
+    ensures
+        with_kind(m, n, m.nodes[n].kind) == m.nodes,
+{
+    assert(with_kind(m, n, m.nodes[n].kind) =~= m.nodes);
+}
+
+/// WF-3, WF-14: a tab group with a parent split is not its region's only
+/// group.
+pub(crate) proof fn lemma_other_group(m: LayoutModel, g: NodeId) -> (h: NodeId)
+    requires
+        m.core(),
+        m.is_group(g),
+        m.nodes[g].parent is Some,
+    ensures
+        m.is_group(h),
+        h != g,
+        m.nodes[h].region == m.nodes[g].region,
+{
+    let s = m.nodes[g].parent.unwrap();
+    m.lemma_node(g);
+    m.lemma_node(s);
+    let i = if m.children(s)[0] == g {
+        1int
+    } else {
+        0int
+    };
+    let c = m.children(s)[i];
+    m.lemma_child(s, i);
+    if m.is_collapsed(c) {
+        c
+    } else {
+        lemma_expanded_below(m, c)
+    }
+}
+
 /// WF-14: under a node that is not a collapsed group there is an expanded
 /// tab group, in the node's region. It is the node itself or deeper.
 pub(crate) proof fn lemma_expanded_below(m: LayoutModel, n: NodeId) -> (e: NodeId)
@@ -1417,6 +1514,8 @@ pub(crate) proof fn lemma_expanded_below(m: LayoutModel, n: NodeId) -> (e: NodeI
     }
 }
 
+/// The weights `equalize` gives are at least `MIN_WEIGHT` each and sum to
+/// `WEIGHT_TOTAL` (WF-5).
 pub(crate) proof fn lemma_equal_weights(n: nat)
     requires
         2 <= n <= 20,
