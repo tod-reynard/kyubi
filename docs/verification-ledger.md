@@ -42835,3 +42835,104 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with those later than or as late as it, so receipts given oldest first
   take one comparison each, and a list given newest first a quadratic
   number.
+
+### 2026-12-22, Settings resolver (what could not be read), not verified
+
+- **Component and properties**:
+  [2. Settings resolver](verification.md#2-settings-resolver), two new
+  properties, SR-23 and SR-24, from
+  [D147](architecture.md#decision-records) (proposed): `unread_value` in
+  a new submodule, `kyubi-core::settings::unread`, and `base_unread` in
+  `settings::profile`. Specified and frozen; not audited, not proved. No
+  earlier statement of the component changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D147 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started.
+
+- **Size**: `settings/unread.rs` 503 lines, 377 without blank and
+  comment lines: seven specification functions (one for the examples),
+  10 lemmas with empty bodies and one exec function; in
+  `settings/profile.rs` one specification function, one exec function
+  and one lemma, 91 lines. The stubs name no value and no lost base.
+
+- **Effort**: one session. Verus ran on CI only; the result is under
+  *Notes*. Clippy and rustdoc of `kyubi-core` are clean with warnings
+  denied, verusfmt 0.7.4 is clean on the three files, and the API scan
+  has 0 findings.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named in verification.md. SR-23: the clauses of
+  `unread_value` in values, `lemma_sr23_the_value_is_the_safest`,
+  `lemma_sr23_no_value_loses_nothing`, four relational lemmas over the
+  fold and three lemmas in values. SR-24: `base_unread`'s second clause,
+  `lemma_sr24_lost_bases_in_values`,
+  `lemma_sr24_a_lost_base_never_loosens` and
+  `lemma_sr24_the_place_of_the_base`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) the unsafe boolean: the clause for a boolean,
+  `lemma_sr23_the_value_is_the_safest` and the `require_tor` values; (2)
+  the last variant of an enumeration: the clause for an enumeration and
+  the `autoload` values; (3) the setting's default for the least value:
+  the same, and `require_tor`; (4) nothing for an allow-list: its clause
+  and `lemma_sr23_an_allow_list_in_values`; (5) nothing where only the
+  empty set may be set: the same; (6) `permits` not asked: the clauses
+  on `Never` and `EmptyOnly`; (7) `i64::MIN` for `lower`: the clause on
+  the three orders; (8) a value for `tighten-only` settings alone, for
+  trusted layers alone, or for all but policy layers: the clauses in
+  values, which name no merge kind, condition or scope; (9) a base
+  already in the chain counts as lost: `base_unread`'s second clause and
+  the cycle in values; (10) `default`'s `extends` counts as lost: the
+  same clause, and `default` and `work` in values; (11) the ninth
+  profile does not count, or a missing one does not: the same clause,
+  and `c` for the missing one; (12) any name in `unread` counts, in the
+  chain or not: the same clause and `private` with `work` unread; (13)
+  the active profile taken for the root: the same clause and `d`; (14)
+  an unreadable `extends` of `default` counts: the same clause and the
+  two cases with `default`; (15) the lost base put above the chain, or
+  at the application scope, in `base_key`:
+  `lemma_sr24_the_place_of_the_base`. Slips, the body alone: (16)
+  `Enum(1)`; (17) the test of `permits` accepting `Any` alone for an
+  allow-list; (18) `unread` compared with the active profile's name;
+  (19) the cut's `TooLong` left out; (20) the `default` test left out.
+
+- **Second check**: none yet. The component's row in verification.md's
+  *Property tests in the shell* asks for it, and it is a `TODO.md` item,
+  "The test of what cannot be read".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D147 and
+  configuration.md. A transcription of the fold in Python, not kept,
+  held to `lemma_sr23_whatever_came_before_never_loosens` in 400,000
+  random runs over the three orders with a least value, both merge
+  kinds, trusted, untrusted and policy steps, and values of the wrong
+  shape. The caller, `kyubi-settings`' store, was read as it stands; it
+  is written after this. Two findings on the design: a lost account file
+  needs stand-ins in the context's room and space tables too, once a
+  layer from elsewhere can stand between them (D146), and a
+  `settings_parent` that cannot be read is not in D147's table
+  ([Q425](open-questions.md#for-the-user)). On the high-stakes list: the
+  owner has not read the top-level statements. Not yet audited (D89).
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the bodies of the two functions and the 11
+  lemmas, the verus-prover's; which layers, keys and `extends` names
+  could not be read, and that each gets its stand-in, the shell's.
+
+- **Notes**: until the proof lands the stubs name nothing, so a store
+  that called them would behave as before D147.

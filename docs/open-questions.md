@@ -4003,12 +4003,14 @@ document in brackets at the end of an entry is the one that raised it.
   in a profile directory with two settings files, of which neither is
   used, and one in a base profile that an `extends` chain no longer
   reaches. Recommended: for both, a layer that could not be read counts
-  as the safe value. (b) When `SetWindowDisplayAffinity` fails, or GPUI
-  gives no Win32 handle, the window stays open to capture behind a
-  status-line notice that the next notice replaces, and nothing tries
-  again. A notice that stays, another try, or no message content drawn
-  until the call succeeds? [verification.md, privacy-and-security.md,
-  configuration.md]
+  as the safe value. Being built that way since 2026-12-22, for every
+  security-ordered setting ([D147](architecture.md#decision-records),
+  proposed); (a) stays open until the owner confirms it. (b) When
+  `SetWindowDisplayAffinity` fails, or GPUI gives no Win32 handle, the
+  window stays open to capture behind a status-line notice that the next
+  notice replaces, and nothing tries again. A notice that stays, another
+  try, or no message content drawn until the call succeeds?
+  [verification.md, privacy-and-security.md, configuration.md]
 
 - **Q391. Pending invites: dropping a failed one, a retry that shares
   again, and the cause.** (Raised 2026-12-19 by Fable's second look,
@@ -4326,6 +4328,21 @@ document in brackets at the end of an entry is the one that raised it.
   ones, such as public receipts, are offered in one prompt and never
   carried over silently.
   [plans/settings-scopes.md](plans/settings-scopes.md)
+
+- **Q425. A room's or space's pinned parent that cannot be read.**
+  (Raised 2026-12-22 by the specification of SR-23,
+  [D147](architecture.md#decision-records).) A table's `settings_parent`
+  brings in the layers of the space it names. When the key is given
+  twice or is not a string, the pin is lost, and the spaces it would
+  have brought may have held the stricter values, as a lost `extends`
+  loses a base profile;
+  [configuration.md's table](configuration.md#what-cannot-be-read) names
+  only the latter. A space layer cannot stand in, because the core
+  refuses one whose space is not in the chain. Recommended: the table
+  that holds the pin counts as unreadable, so it holds the safest value
+  of every security-ordered setting it may set. It applies after every
+  space the pin could have brought, so nothing lost there can have been
+  safer. [configuration.md, verification.md]
 
 - **Q440. An agent and the unredacted log copy.** Since
   [D155](architecture.md#decision-records) the ring holds the log's

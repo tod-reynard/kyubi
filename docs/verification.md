@@ -126,7 +126,7 @@ attempt, successful or not, is recorded in
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-57 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18) |
-| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
+| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-24 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)); a security-ordered setting that could not be read in a layer, or in a lost base profile, never resolves to a less safe value than it would have, whatever was lost (SR-23, SR-24, [D147](architecture.md#decision-records), specified 2026-12-22, not proved yet) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-13 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell, which waits on [Q261](open-questions.md#for-the-user); `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role) |
@@ -444,7 +444,7 @@ existing one:
 | What a save of a workspace keeps and leaves out, and the description it is written as | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-53 to LT-55 | [ui-and-keyboard.md](ui-and-keyboard.md#persistence), [D8, D15, D17](architecture.md#decision-records) |
 | Where a panel lands that the app opens without the user's action, and that focus stays where it is | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-47 and LT-52 | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
-| The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
+| The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes`; what stands in for a layer, a key or a base profile that could not be read | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-24 | [configuration.md](configuration.md#properties-verificationmd-proves) |
 | Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption or refusal and the pool's, which of an account's own rows its own client is asked about again when it receives keys, which answer of the account's own client a row keeps, when the account's own client may be read again, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses; whether the room's `key_pool.confirm` leaves the asking on; which sight of an undecryptable row fetches its key from the account's backup, and again after a fetch that found nothing | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-45 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
 | Whether a feature module's gate is open for a context, at which server tier, for which reason, and which identifiers the module then uses | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice, and when the window asks for one; whether a read receipt is public and which typing notice is ended and turned on, from what reading their settings gave | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
@@ -3686,12 +3686,12 @@ functions encode rules that configuration.md owns:
 - `locked(stack, key)`: some policy layer defines the key with a value
   `permitted` accepts.
 
-**Properties to prove.** The IDs map onto the sixteen properties
+**Properties to prove.** The IDs map onto the eighteen properties
 [configuration.md](configuration.md#properties-verificationmd-proves)
 lists. SR-1 to SR-7 are its 1 to 7, SR-8 is its 11, SR-9 its 9, SR-11
 its 8, SR-12 its 10, SR-13 its 16, SR-15 to SR-17 its 12 to 14, and
-SR-21 its 15. SR-14 and SR-18 to SR-20 cover the other decisions that
-document places in `kyubi-core`.
+SR-21 its 15, and SR-23 and SR-24 its 17 and 18. SR-14 and SR-18 to
+SR-20 cover the other decisions that document places in `kyubi-core`.
 
 - SR-0. `LayerStack::new` returns `Ok` exactly when no two layers share
   `(scope, depth, condition, source)`, no layer defines a key twice, and
@@ -3917,6 +3917,36 @@ document places in `kyubi-core`.
   `meta.session` says. Being session scope, it outranks every file scope
   and never a policy layer, so SR-4 holds unchanged: a policy lock beats
   the command line.
+- SR-23. What could not be read is never less safe
+  ([D147](architecture.md#decision-records), configuration.md's 17;
+  specified 2026-12-22, not proved yet). `unread_value(meta, key)` is
+  the value the layer at `key` counts as holding for a setting that
+  could not be read there: the safe value of a boolean order, the first
+  variant of an enumeration, the empty set of a `subset` order. It is
+  `None` exactly when the setting has no safety order, its order is
+  `lower`, `higher` or `superset`, or the layer may not set the setting
+  to that value (SR-14), and in the last case it may set it to no value
+  of its shape, so nothing was lost. A stack in which the layer holds
+  that value resolves the setting to a value at least as safe as the
+  same stack with any other value in that layer, or none; and, when the
+  layer applies in the context, as the same stack with any other layers
+  up to that place. This holds for `replace` and `tighten-only`, trusted
+  and untrusted layers, and policy layers at the place or after it. No
+  other key's result changes, nor that of a setting without a safety
+  order.
+- SR-24. A lost base profile ([D147](architecture.md#decision-records),
+  configuration.md's 18; specified 2026-12-22, not proved yet).
+  `base_unread(profiles, active, unread)` says whether a layer below the
+  root of the active profile's chain could not be read: exactly when the
+  root is not `default` and either its `extends` could not be read (its
+  name is in `unread`) or it names a base that is not in the chain,
+  because that base does not exist or would be the ninth profile. A
+  stand-in at the root (SR-23) with every profile of the chain one place
+  up resolves each setting it holds to a value at least as safe as the
+  chain with the base, and any bases of its own, in place of it. The
+  stand-in applies after every `default` and `application` layer and
+  before every profile of the chain, and moving the chain up keeps the
+  order of every two layers (SR-7).
 
 Readings fixed by proof (2026-12-01, ledger entry "Settings resolver",
 which proves SR-0 to SR-9 and SR-11 to SR-22 in `kyubi-core::settings`;
@@ -4079,6 +4109,92 @@ setting whose values are not sets, as the earlier plain-equality rule in
 `lemma_sr17_conflict_exactly_when_both_sides_changed`
 (`settings/sync.rs`).
 
+**What could not be read (SR-23, SR-24).** Specified on 2026-12-22 by
+the verus-specifier (ledger entry "Settings resolver (what could not be
+read)"), in `settings/unread.rs` and `settings/profile.rs`; neither
+audited nor proved yet. *Sketch (as frozen):*
+
+```rust
+pub fn unread_value(meta: &SettingMeta, key: &LayerKey) -> (value: Option<Value>)
+    ensures /* value's model == spec_unread_value(meta@, *key), and by type in values */;
+pub fn base_unread(profiles: &[ProfileDecl], active: &str, unread: &[String]) -> (lost: bool)
+    ensures lost == spec_base_unread(profiles_model(profiles@), active@, names_model(unread@)), /* and in literal terms */;
+```
+
+*Second statements.* SR-23's value: `unread_value`'s clauses for each
+order and each answer of `permits`, and as a relation
+`lemma_sr23_the_value_is_the_safest` (at least as safe as every value)
+and `lemma_sr23_no_value_loses_nothing`. Its effect on the result is
+relational and names no rule of its own:
+`lemma_sr23_a_lost_value_never_loosens` (one layer differs),
+`lemma_sr23_whatever_came_before_never_loosens` (everything up to the
+layer differs), `lemma_sr23_a_stack_is_never_less_safe` (the same for
+two lists of layers given to `LayerStack::new`) and
+`lemma_sr23_other_settings_stay`, with the worked cases
+`lemma_sr23_require_tor_in_values`, `lemma_sr23_autoload_in_values` and
+`lemma_sr23_an_allow_list_in_values`. SR-24: `base_unread`'s second
+clause, which does not name the reasons for a cut,
+`lemma_sr24_lost_bases_in_values`,
+`lemma_sr24_a_lost_base_never_loosens` and
+`lemma_sr24_the_place_of_the_base`.
+
+*What the caller must do* (`kyubi-settings`' store, `table_layers`,
+`profile_chain` and `stack`; written after the proof). No contract can
+check these:
+
+- It adds the value as the layer's one entry for the key. A key given
+  twice has neither of its values beside it, or `LayerStack::new`
+  answers `RepeatedKey`.
+- It gives a stand-in to every lost layer, or to one with no layer that
+  was read between it and a lost layer that applies later. A lost
+  account file therefore needs stand-ins in the context's room and space
+  tables as well as at its top level as soon as a layer from elsewhere
+  can stand between them, which D146's sealed room and space values will
+  do: a sealed `true` of a space, read above the account's stand-in,
+  would otherwise win over the lost room table's `false`. With today's
+  sources (files, the command line, session toggles) nothing stands
+  between them, and the top level alone is enough.
+- When `base_unread` answers yes, it adds one layer with the key
+  `profile`, depth 0, plain, source `File`, and gives the profiles of
+  `profile_chain` the depths 1 to 8 in place of 0 to 7. Without the move
+  the stack is refused (`DuplicateLayer`) wherever the root holds plain
+  values, not resolved wrongly. SR-16's bound of 8 is on the chain,
+  which does not change; the order of layers (SR-7) takes every `u8`
+  depth and a profile's trust does not read it (SR-13), so a ninth place
+  breaks nothing.
+- It declares a profile whose `extends` could not be read without a
+  base, and names it in `unread`. A base declared for it would be
+  followed, the profile would not be the root, and `unread` would not be
+  read for it.
+- An edit (SR-20) starts from the values that were read, never from
+  stand-ins, or a write would save them.
+
+*Readings chosen*, where D147 and configuration.md are silent:
+
+- An `extends` of `default` that could not be read counts for nothing.
+  It is never followed (S-3), so nothing it names could have been in
+  force; the core decides it, so the shell passes the names it could not
+  read and never asks which profile is the root.
+- A profile file that could not be read at all need not be named in
+  `unread`. Its own stand-in comes after any base and holds every value
+  the base's would, so naming it changes no result, only what `inspect`
+  lists.
+- "No least value" for a bounded integer means none the core can name:
+  the bound is not in `SettingMeta`. For such an order, and for
+  `superset`, a lost value stays lost, and D147's guarantee does not
+  hold. No registered setting has one (read 2026-12-22); a registry test
+  should keep it so (`TODO.md`).
+- An order's least value that the layer may not set is not added, so
+  `inspect` never shows an ignored stand-in.
+- The guarantee is about the value. A policy stand-in also locks the
+  setting (SR-4), which the lost file might not have done.
+- `unread_value` answers for every scope, the session's and the
+  defaults' included, though only file and policy layers can be lost.
+- A `settings_parent` that could not be read is not in D147's table. It
+  loses the space layers the pin would have brought, which SR-23 covers
+  only where the table that held the pin has stand-ins:
+  [Q425](open-questions.md#for-the-user).
+
 *Unchecked sketch* of the non-interference lemma:
 
 ```rust
@@ -4098,10 +4214,11 @@ merge kind, safety order, flags) is the right choice, which is a review
 question for each `#[derive(Setting)]` and, for the tag rule, a registry
 test; that the space graph `kyubi-matrix` observed matches the
 homeserver's; that a pin in a file is what the user meant; file
-watching; display in the settings editor; reading the Tails and Whonix
-markers; the account-data I/O, AEAD encryption and key storage of
-settings sync (EX-3); and that the format adapter's re-read is compared
-with SR-20's answer.
+watching; which layers, keys and `extends` names could not be read, and
+that each gets its stand-in (SR-23, SR-24); display in the settings
+editor; reading the Tails and Whonix markers; the account-data I/O, AEAD
+encryption and key storage of settings sync (EX-3); and that the format
+adapter's re-read is compared with SR-20's answer.
 
 **Effort.** 650 to 1,050 exec lines; 2,500 to 4,800 proof lines; 5 to 7
 weeks. SR-2, SR-9, SR-11 and SR-12 are relational (two runs compared)
@@ -23508,7 +23625,7 @@ flowchart LR
     p0["0. Plumbing<br/>pins, CI, empty trusted.rs,<br/>erasure job (Q13)"]
     lt["1. Workspace and layout tree<br/>LT-0 to LT-57"]
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
-    sr["3. Settings resolver<br/>SR-0 to SR-21"]
+    sr["3. Settings resolver<br/>SR-0 to SR-24"]
     id["4. Identifier parsers<br/>ID-1 to ID-12"]
     ks["5. Key-pool policy<br/>KS-17 to KS-40"]
     dn["6. Device names<br/>DN-1 to DN-13"]
@@ -23606,7 +23723,7 @@ island lands.
 
 | Component | Test crate | What the tests check, written independently of the spec |
 |---|---|---|
-| Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
+| Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check. For SR-23 and SR-24, not built ([TODO.md](../TODO.md)): each row of configuration.md's table of what cannot be read, against the same files made readable with every value the lost place could have held |
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`). Since 2026-12-12 (D79) the tests of `transfer_within` and the transfers of the random runs are gone with the edit, each window is made with its profile, and `open_within` is handed none. For LT-48 to LT-51 (2026-12-14, by neither Verus role): each of the four other checked edits against the table and against the plain edit on a twin, with the plain edit's refusals passed on; random runs of all five checked edits with closes, the histories and `close_account`, after each of which every window holds only its profile's accounts and keeps its profile; each checked loader over descriptions built by hand as the plain loader, and no window a checked loader gives holding a panel of another profile's account; they fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q267](open-questions.md#for-the-user) is answered: what a loader answers for a description holding such a panel, whether pruned panels, replaced regions and unused fallbacks are asked about, and the four edits' order of refusals and their answer for a context open already ([TODO.md](../TODO.md)) |
 | A background open (LT-47, LT-52) | `kyubi-ui` | Built 2026-12-13 by neither Verus role ([D77](architecture.md#decision-records)), from ui-and-keyboard.md, accounts-and-crypto.md and the answer to Q251, in `tests/layout/background.rs`: hand-drawn workspaces with the expected arrangement written out for each case of LT-47 (a tab after the active one, the centre's most recent group with focus in a dock, a zoom, a start panel out of focus replaced and a focused one refusing, an open context left as it is, one undo step); for LT-52 a workspace of each profile with rows the test writes itself; and sixty random runs of edits with a background open after each, after which focus, the focused panel, the zoom and every group's `previous_group` are what they were and the panel is where the test's own record of focus puts it. Not tested, as nothing designs it: which refusal wins when two apply, a start panel's facts, a spent counter |
 | A workspace as its description (LT-53 to LT-55) | `kyubi-ui` | Not built: `describe` is specified and proved, the shell does not call it, and its test that does not come from the specification is an open item of [TODO.md](../TODO.md), by neither Verus role |

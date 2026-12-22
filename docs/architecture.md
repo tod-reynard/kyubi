@@ -4859,6 +4859,45 @@ Reason: the owner's choice. One room and a group of rooms are separate
 jobs: a sealed value keeps the first simple, and a preset does the
 second without a generated group for every customised room.
 
+### D147. What cannot be read of a settings layer counts as its safest value (proposed)
+
+Until 2026-12-22 a settings file that did not parse at the start left
+its scope empty, and a key whose value had the wrong type was dropped,
+so the broader layers showed through. A `network.require_tor` or a
+`privacy.screen_capture.exclude` in it was then silently not in force
+([Q390](open-questions.md#for-the-user), part a). This record follows
+the recommendation made there and extends it to every security-ordered
+setting, which D146 needs for a room's sealed values.
+
+- **The rule.** Where a layer, or one key of it, cannot be read, the
+  layer holds the safest value of each security-ordered setting it may
+  set and that could not be read. It takes part in the resolution as any
+  other layer does: a narrower layer that was read still overrides it
+  where the setting's merge kind lets it, and policy still wins. The
+  result is never less safe than it would have been had the layer been
+  read, whatever it held.
+- **What counts as unreadable**: a file that does not parse or is not
+  text, a scope with two files, a table, condition block or key that is
+  given twice or has the wrong type, and the profiles an `extends` chain
+  names and cannot reach (a missing base, a ninth profile, an `extends`
+  that is no name). A file that does not exist is empty, not unreadable,
+  and a key that no setting has, or that its layer may not set, was
+  never in force.
+- **While kyubi runs**, a file that stops parsing keeps the values of
+  its last good read, as before, so a half-saved file changes nothing.
+- **Said, not silent.** `inspect` names the layer as one that could not
+  be read, and the settings editor shows it.
+- **Which value is safest** is decided in the core, from the setting's
+  safety order. A setting without an order keeps the old behaviour.
+
+The price is that a typing slip in the application's file keeps every
+`direct` account offline at the next start, until the file is repaired,
+because the file may have required Tor.
+
+Reason: the lost value may have been the strict one, and only the user
+can say. Failing towards the safe value is what D6 does for Tor and what
+the screen-capture rule already did for a failed read.
+
 ### D150. The settings editor scrolls, searches and gives each setting a widget of its type (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-21 for an editor closer to VS Code's that
