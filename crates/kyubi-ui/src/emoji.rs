@@ -29,6 +29,16 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::assets::{OPENMOJI, TWEMOJI};
 
+/// The text size of a reaction under a message, in design pixels.
+pub(crate) const REACTION_TEXT: f32 = 11.;
+/// The line height of a reaction, in its text size. The box that cuts a
+/// long key cuts whatever is drawn outside it too, so it is as high as the
+/// tallest emoji (B168; `assets::tests::no_emoji_is_cut_in_a_reaction`).
+pub(crate) const REACTION_LINE: f32 = 1.6;
+/// What stands beside a reaction's key inside that box, in design pixels,
+/// for an emoji a little wider than its advance.
+pub(crate) const REACTION_PAD: f32 = 1.;
+
 /// The family name of the platform's own emoji face.
 const SYSTEM: &str = if cfg!(windows) {
     "Segoe UI Emoji"
@@ -232,6 +242,56 @@ pub(crate) fn partition(
         .collect()
 }
 
+/// Whether the platform's text system drops tag characters before it looks
+/// for a sequence's glyph, as DirectWrite does (B166).
+const DROPS_TAGS: bool = cfg!(windows);
+
+/// The flags spelled as a black flag and tag characters, England's,
+/// Scotland's and Wales's, each with the private code point the bundled
+/// faces draw it from too (`scripts/fit-emoji-font.py`).
+pub(crate) const TAG_FLAGS: [(&str, char); 3] = [
+    (
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+        '\u{f0001}',
+    ),
+    (
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
+        '\u{f0002}',
+    ),
+    (
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f}",
+        '\u{f0003}',
+    ),
+];
+
+/// `text` with each flag spelled in tags, where one of `emoji` draws it in
+/// a bundled face, replaced by its private code point and zero-width
+/// joiners up to the length it had, so that every byte offset into the text
+/// still holds. `None` where there is no such flag.
+fn without_tags(text: &str, emoji: &[(Range<usize>, SharedString)]) -> Option<String> {
+    let mut out: Option<String> = None;
+    for (range, family) in emoji {
+        if family.as_str() != TWEMOJI && family.as_str() != OPENMOJI {
+            continue;
+        }
+        for (flag, private) in TAG_FLAGS {
+            let Some(part) = text.get(range.clone()) else {
+                continue;
+            };
+            for (at, _) in part.match_indices(flag) {
+                let at = range.start + at;
+                let mut drawn = String::from(private);
+                while drawn.len() < flag.len() {
+                    drawn.push('\u{200d}');
+                }
+                out.get_or_insert_with(|| text.to_owned())
+                    .replace_range(at..at + flag.len(), &drawn);
+            }
+        }
+    }
+    out
+}
+
 /// `text` with `highlights` and face `overrides`, its emoji drawn in the
 /// emoji face the setting chooses (D133). Without emoji it is the text as
 /// GPUI would draw it from the highlights and overrides alone.
@@ -250,6 +310,8 @@ fn styled_as(
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     overrides: Vec<(Range<usize>, SharedString)>,
 ) -> StyledText {
+    #[cfg(test)]
+    drawn::note(&text);
     let emoji = self::overrides(&text, kind);
     if emoji.is_empty() {
         let styled = StyledText::new(text).with_highlights(highlights);
@@ -259,6 +321,10 @@ fn styled_as(
             styled.with_font_family_overrides(overrides)
         };
     }
+    let text = DROPS_TAGS
+        .then(|| without_tags(&text, &emoji))
+        .flatten()
+        .map_or(text, SharedString::from);
     let overrides = merge(&overrides, &emoji);
     let highlights = partition(text.len(), &highlights, &overrides);
     StyledText::new(text)
@@ -278,13 +344,35 @@ pub(crate) fn reaction_key(key: impl Into<SharedString>) -> StyledText {
     styled_as(key.into(), TextKind::ReactionKey, Vec::new(), Vec::new())
 }
 
+/// The texts drawn through this module, for the view tests that check a
+/// text is: one that is not has its emoji in whatever face the system
+/// falls back to, which only a look at the screen would show (B94).
+#[cfg(test)]
+pub(crate) mod drawn {
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
+
+    thread_local! {
+        static DRAWN: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+    }
+
+    pub(super) fn note(text: &str) {
+        DRAWN.with_borrow_mut(|drawn| drawn.insert(text.to_owned()));
+    }
+
+    /// The texts drawn on this thread since the last call.
+    pub(crate) fn take() -> BTreeSet<String> {
+        DRAWN.take()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::{FontWeight, HighlightStyle, SharedString};
     use kyubi_core::emoji::{EmojiPlatform, TextKind};
     use kyubi_settings::groups::EmojiStyle;
 
-    use super::{chars, merge, overrides_with, partition};
+    use super::{TAG_FLAGS, chars, merge, overrides_with, partition, without_tags};
 
     const WINDOWS: EmojiPlatform = EmojiPlatform {
         bundled_colour: true,
@@ -294,6 +382,26 @@ mod tests {
         bundled_colour: false,
         system_flags: true,
     };
+
+    /// B166: a flag spelled in tags is drawn from its private code point in
+    /// a bundled face, with every other byte of the text where it was, and
+    /// is left alone in the platform's face.
+    #[test]
+    fn a_flag_spelled_in_tags_keeps_its_place() {
+        for (flag, private) in TAG_FLAGS {
+            let text = format!("a {flag}\u{1f389} b");
+            let emoji = overrides_with(&text, TextKind::Prose, EmojiStyle::OpenMoji, WINDOWS);
+            let drawn = without_tags(&text, &emoji).expect("a flag in a bundled face");
+            assert_eq!(drawn.len(), text.len());
+            assert_eq!(drawn.find(private), Some(2));
+            assert_eq!(drawn.find('\u{1f389}'), text.find('\u{1f389}'));
+            let system = overrides_with(&text, TextKind::Prose, EmojiStyle::System, ELSEWHERE);
+            assert_eq!(without_tags(&text, &system), None);
+        }
+        let plain = "a \u{1f3f4} b";
+        let emoji = overrides_with(plain, TextKind::Prose, EmojiStyle::Twemoji, WINDOWS);
+        assert_eq!(without_tags(plain, &emoji), None, "a black flag stays one");
+    }
 
     fn ranges(
         text: &str,

@@ -468,7 +468,7 @@ impl Workspace {
                             .min_w_0()
                             .truncate()
                             .text_color(t.text)
-                            .child(name),
+                            .child(crate::emoji::text(name)),
                     )
                     .children(marker.map(gpui::Styled::flex_none))
                     .into_any_element()

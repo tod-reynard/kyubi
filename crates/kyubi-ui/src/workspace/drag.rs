@@ -81,7 +81,7 @@ impl Render for Ghost {
                     .text_color(t.text)
                     .text_size(scaled(12.5))
                     .font_family(crate::assets::SANS)
-                    .child(self.title.clone()),
+                    .child(crate::emoji::text(self.title.clone())),
             )
     }
 }
@@ -452,7 +452,10 @@ impl Workspace {
             .font_weight(FontWeight::SEMIBOLD)
             .max_w_full()
             .truncate()
-            .child(format!("{what} \u{2014} {}", self.drag.title));
+            .child(crate::emoji::text(format!(
+                "{what} \u{2014} {}",
+                self.drag.title
+            )));
         let frame = div()
             .size_full()
             .flex()

@@ -282,7 +282,7 @@ impl Workspace {
                 .role(Role::ListItem)
                 .aria_label(SharedString::from(format!("Answer {}: {answer}", at + 1)))
                 .accessibility_id(format!("kyubi.panel.timeline.{p}.poll.answer_{at}"))
-                .child(format!("{}. {answer}", at + 1))
+                .child(crate::emoji::text(format!("{}. {answer}", at + 1)))
         });
         Some(
             div()

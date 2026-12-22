@@ -798,7 +798,7 @@ impl Workspace {
         let body = if matches!(row.content, RowContent::Message { .. }) {
             self.render_read_only_body(p, (focused.account, focused.room), row, text, cx)
         } else {
-            div().child(text).into_any_element()
+            div().child(crate::emoji::text(text)).into_any_element()
         };
         self.row_frame(frame, vec![body]).into_any_element()
     }

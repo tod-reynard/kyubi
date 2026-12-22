@@ -45,8 +45,8 @@ use std::ops::Range;
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window,
-    div, point, px,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point,
+    px,
 };
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_matrix::account::actor::{Command, SentEvent};
@@ -655,10 +655,11 @@ impl Workspace {
                                         .text_sm()
                                         .when(!plain, |d| d.font_family(crate::assets::MONO))
                                         .when(plain, |d| d.text_color(t.text_muted))
-                                        .child(
-                                            StyledText::new(SharedString::from(section.text))
-                                                .with_highlights(highlights),
-                                        ),
+                                        .child(crate::emoji::styled(
+                                            SharedString::from(section.text),
+                                            highlights,
+                                            Vec::new(),
+                                        )),
                                 )
                         })),
                 )

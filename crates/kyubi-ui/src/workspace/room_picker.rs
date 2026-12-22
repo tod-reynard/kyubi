@@ -197,7 +197,7 @@ impl Render for RoomPicker {
                         .px_2()
                         .when(selected, |d| d.bg(t.selection))
                         .child(div().text_color(t.text_muted).child(kind))
-                        .child(div().text_color(t.text).child(name)),
+                        .child(div().text_color(t.text).child(crate::emoji::text(name))),
                 )
             })
             .collect();

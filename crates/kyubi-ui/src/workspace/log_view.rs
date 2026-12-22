@@ -1687,7 +1687,7 @@ impl Workspace {
             .child(account.text_color(t.accent).child(text.account))
             .child(event.child(text.name))
             .child(source.text_color(t.text_muted).child(text.target))
-            .child(details.child(text.details))
+            .child(details.child(crate::emoji::text(text.details)))
             .into_any_element()
     }
 
@@ -1717,7 +1717,7 @@ impl Workspace {
                         .accessibility_id(format!("{id}.field.{name}"))
                         .px(scaled(6.))
                         .when(under, |d| d.bg(t.selection))
-                        .child(text)
+                        .child(crate::emoji::text(text))
                         .into_any_element()
                 })
                 .collect()

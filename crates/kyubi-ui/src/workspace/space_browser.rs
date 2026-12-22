@@ -2131,7 +2131,7 @@ impl Workspace {
                     .when(selected, |d| d.bg(t.selection))
                     .child(div().text_color(t.text_muted).child(twisty))
                     .child(div().text_color(t.text_muted).child(kind))
-                    .child(c.name.clone())
+                    .child(crate::emoji::text(c.name.clone()))
                     .child(div().flex_1().min_w_0().text_color(t.text_muted).child(
                         super::navigator_view::id_wrap(
                             &format!("{} members, {state}{}", c.members, joined.drawn),
@@ -2191,9 +2191,9 @@ impl Workspace {
                 .flex_col()
                 .border_t_1()
                 .border_color(t.divider)
-                .child(title)
+                .child(crate::emoji::text(title))
                 .child(div().text_color(t.text_muted).child(text))
-                .children(s.topic.clone())
+                .children(s.topic.clone().map(crate::emoji::text))
                 .child(
                     div()
                         .text_color(t.text_muted)
@@ -2236,7 +2236,7 @@ impl Workspace {
                         )
                         .px_1()
                         .when(selected, |d| d.bg(t.selection))
-                        .child(format!("{mark} {}{note}", r.name))
+                        .child(crate::emoji::text(format!("{mark} {}{note}", r.name)))
                         .into_any_element()
                 })
                 .collect();
@@ -2321,7 +2321,7 @@ impl Workspace {
                     .border_b_1()
                     .border_color(t.divider)
                     .child(self.marker(account, &short, true, own_id.as_deref().as_slice()))
-                    .child(space_name.clone()),
+                    .child(crate::emoji::text(space_name.clone())),
             )
             .child(
                 div()

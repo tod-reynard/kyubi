@@ -31,7 +31,8 @@ SPDX-FileCopyrightText = "2010-2023 Adobe (http://www.adobe.com/), with Reserved
 SPDX-License-Identifier = "OFL-1.1"
 
 # The bundled emoji faces (D133; docs/dependencies.md, Bundled fonts).
-# Twemoji's graphics, built into a COLRv0 font by scripts/build-twemoji-font.sh.
+# Twemoji's graphics, built into a COLRv0 font by scripts/build-twemoji-font.sh
+# and spaced by scripts/fit-emoji-font.py.
 [[annotations]]
 path = "crates/kyubi-ui/assets/fonts/Twemoji.ttf"
 precedence = "override"
@@ -39,7 +40,8 @@ SPDX-FileCopyrightText = ["2014-2021 Twitter, Inc and other contributors", "2022
 SPDX-License-Identifier = "CC-BY-4.0"
 
 # OpenMoji's COLRv0 font from its 17.0.0 release, its name table changed
-# by scripts/rename-openmoji-font.py (family "OpenMoji", style "Regular").
+# by scripts/rename-openmoji-font.py (family "OpenMoji", style "Regular") and
+# ligatures and code points added by scripts/fit-emoji-font.py.
 [[annotations]]
 path = "crates/kyubi-ui/assets/fonts/OpenMoji.ttf"
 precedence = "override"

@@ -77,6 +77,11 @@ for table in font["cmap"].tables:
 font.save(path)
 PY
 
+# Space the glyphs as an emoji face does, and reach the flags DirectWrite
+# cannot shape (D211, B166, B167).
+python3 -I "$root/scripts/fit-emoji-font.py" "$work/build/Twemoji.ttf" \
+    "$work/build/Twemoji.ttf" --em 1120 --advance 1540
+
 # Each of these must shape to one visible glyph, the selector drawing as
 # nothing: the heart with its selector, a family, a country flag, a
 # subdivision flag and the rainbow flag.

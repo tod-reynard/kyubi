@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The bundled faces through the platform's own text system (B93).
+//! The bundled faces through the platform's own text system (B93, B166).
 //!
 //! GPUI finds a face by its family name, and a name the system does not
 //! know is not an error where the face is drawn: the text falls back to
@@ -86,4 +86,48 @@ fn an_emoji_run_is_drawn_from_the_face_asked_for() {
         );
         assert!(!heart.is_empty(), "{family}: no glyph for the heart");
     }
+}
+
+/// Every kind of emoji sequence is drawn from the emoji face asked for as
+/// one glyph in colour, with nothing beside it but zero-width glyphs (B166).
+/// The flag is spelled as kyubi hands it to DirectWrite, which drops tag
+/// characters.
+#[test]
+fn an_emoji_sequence_is_drawn_as_one_glyph() {
+    let system = text_system();
+    let mut wrong = Vec::new();
+    for family in [TWEMOJI, OPENMOJI] {
+        let emoji = system.font_id(&gpui::font(family)).expect(family);
+        for (name, text) in [
+            ("a country's flag", "\u{1f1ee}\u{1f1f9}"),
+            (
+                "England's flag",
+                "\u{f0001}\u{200d}\u{200d}\u{200d}\u{200d}\u{200d}\u{200d}\u{200d}\u{200d}",
+            ),
+            ("the rainbow flag", "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}"),
+            ("the pirate flag", "\u{1f3f4}\u{200d}\u{2620}\u{fe0f}"),
+            ("a keycap", "1\u{fe0f}\u{20e3}"),
+            ("a family", "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"),
+            ("a skin tone", "\u{1f919}\u{1f3fd}"),
+        ] {
+            let runs = [FontRun {
+                len: text.len(),
+                font_id: emoji,
+            }];
+            let layout = system.layout_line(text, px(15.), &runs);
+            let drawn = layout
+                .runs
+                .iter()
+                .flat_map(|run| run.glyphs.iter().map(move |glyph| (run.font_id, glyph)))
+                .filter(|(_, glyph)| glyph.is_emoji)
+                .collect::<Vec<_>>();
+            let one = matches!(drawn.as_slice(), [(id, _)] if *id == emoji);
+            // One emoji wide, so nothing else takes room beside it.
+            let wide = f32::from(layout.width);
+            if !one || !(15. ..=22.).contains(&wide) {
+                wrong.push(format!("{family}, {name}: {wide} px, {:?}", layout.runs));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
