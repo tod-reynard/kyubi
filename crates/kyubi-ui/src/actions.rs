@@ -193,7 +193,8 @@ pub struct FocusGroup {
     pub group: usize,
 }
 
-/// The actions on one panel: keeping a preview (D99) and dropping a
+/// The actions on one panel: keeping a preview (D99), closing a panel by
+/// its number (D160) and dropping a
 /// dragged panel, room (D100) or group (D102).
 pub mod panel {
     use gpui::Action;
@@ -210,6 +211,16 @@ pub mod panel {
         /// navigator has focus.
         #[serde(default)]
         pub panel: Option<u64>,
+    }
+
+    /// Close a panel by its number, wherever it is, a dock's too (D160).
+    /// What a middle click on its tab, its X and its context menu do;
+    /// `tab_group::Close` closes the centre's focused one.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = panel)]
+    pub struct Close {
+        /// The panel's number, as in its `kyubi.panel.<view>.<p>` ID.
+        pub panel: u64,
     }
 
     /// What was dragged.

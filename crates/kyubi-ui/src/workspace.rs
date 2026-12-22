@@ -23,8 +23,8 @@ use kyubi_core::composer::{
 };
 use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::layout::{
-    AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
-    OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef, Region, Side,
+    AcctRef, Axis, CentreAnswer, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId,
+    NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef, Region, Side,
     SidebarAnswer, SidebarEdit, Visibility,
 };
 use kyubi_core::navigator::Step;
@@ -65,6 +65,9 @@ mod announcer;
 mod attachment_review;
 mod avatars;
 mod chrome;
+mod context_menu;
+#[cfg(test)]
+mod context_menu_tests;
 pub(crate) mod create_join;
 #[cfg(test)]
 mod create_join_tests;
@@ -166,6 +169,7 @@ pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
 pub use add_account::actions as add_account_actions;
 pub use attachment_review::actions as attachment_review_actions;
+pub use context_menu::actions as context_menu_actions;
 pub use create_join::actions as create_join_actions;
 pub use create_join::{CreateJoinSnap, Page as CreateJoinPage};
 pub use focused::actions as event_panel_actions;
@@ -296,6 +300,8 @@ pub struct Workspace {
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
+    /// The open context menu (D161).
+    menu: Option<Entity<context_menu::ContextMenu>>,
     which_key: Entity<WhichKey>,
     /// Every account, in the order they were added; a panel's account is
     /// its index here plus one, as an `AcctRef`.
@@ -471,6 +477,7 @@ impl Workspace {
             notice: None,
             revision: 0,
             palette: None,
+            menu: None,
             which_key,
             accounts: Vec::new(),
             timeline_contexts: HashMap::new(),
@@ -1638,7 +1645,7 @@ impl Workspace {
         // A new-tab panel that an edit made or brought back (undo, redo,
         // `ReopenClosed`, a layout) gets its filter before focus is given.
         self.reconcile_new_tabs(window, cx);
-        if self.palette.is_some() {
+        if self.palette.is_some() || self.menu.is_some() {
             return;
         }
         let panel = self.layout.focused_panel();
@@ -1844,6 +1851,58 @@ impl Workspace {
         }
     }
 
+    /// Runs `act` on the focused group where the core says that an edit
+    /// meant for the centre's groups may run on it (D160). In a dock nothing
+    /// is done, and the status line names the dock and the key that hides
+    /// it. Every action that closes, splits or collapses what has focus
+    /// comes through here, before it asks about the navigator's sidebar:
+    /// asked first, that would hide the dock.
+    fn in_the_centre(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+        act: impl FnOnce(&mut Self, NodeId, &mut Window, &mut Context<'_, Self>),
+    ) {
+        let group = self.layout.focus();
+        match self.layout.centre_answer(group) {
+            CentreAnswer::Run => act(self, group, window, cx),
+            CentreAnswer::Dock(dock) => {
+                let keys = context_menu::side_of(dock).and_then(|side| {
+                    let focus = window.focused(cx)?;
+                    let toggle = actions::ToggleDock { side };
+                    crate::a11y::shortcut(&toggle, &focus, window, cx)
+                });
+                let hides = keys.map_or_else(
+                    || "its button in the window bar hides it".to_owned(),
+                    |keys| format!("{keys} hides it"),
+                );
+                let refused = format!("Refused: the {dock} is not closed or split; {hides}");
+                self.status = Some(refused.into());
+                cx.notify();
+            }
+        }
+    }
+
+    /// The dock tab group `group` is in, or none in the centre, as the core
+    /// answers it (D160).
+    fn dock_of(&self, group: NodeId) -> Option<Region> {
+        match self.layout.centre_answer(group) {
+            CentreAnswer::Dock(dock) => Some(dock),
+            CentreAnswer::Run => None,
+        }
+    }
+
+    /// `panel::Close`: closes the panel numbered `raw` wherever it is, a
+    /// dock's too (D160). The navigator only hides its dock (D94).
+    fn close_panel(&mut self, raw: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.panel_numbered(raw) else {
+            self.status = Some("Refused: no panel has that number".into());
+            cx.notify();
+            return;
+        };
+        self.sidebar_edit(SidebarEdit::Close(panel), window, cx, |l| l.close(panel));
+    }
+
     /// Opens `kind` from the focused panel by the core's rules for where an
     /// open lands (LT-16, LT-19): an open context is focused, else a panel is
     /// made in the focused panel's target.
@@ -1899,6 +1958,7 @@ impl Workspace {
         if self.palette.is_some() {
             return;
         }
+        self.menu = None;
         let workspace = cx.entity().downgrade();
         let offer = crate::palette::Offer {
             mode: self.mode,
@@ -2266,16 +2326,23 @@ impl Workspace {
                 weights,
             }) => {
                 let total: u32 = weights.iter().sum::<u32>().max(1);
-                let mut split = div()
+                let split = div()
                     .flex()
+                    .relative()
                     .size_full()
                     .id(SharedString::from(format!("split-{}", node_name(id))));
+                let mut split = Self::split_drags(id, split, cx);
                 split = match axis {
                     Axis::Horizontal => split.flex_row(),
                     Axis::Vertical => split.flex_col(),
                 };
                 let border = self.tokens.divider;
-                let mut kids: Vec<AnyElement> = Vec::with_capacity(2 * children.len());
+                let dividers = children.len().saturating_sub(1);
+                let mut kids: Vec<AnyElement> = Vec::with_capacity(3 * children.len());
+                // What the mouse drags lies over the children, so it comes
+                // after them.
+                let mut handles = Vec::with_capacity(dividers);
+                let mut up_to = 0;
                 for (c, (child, w)) in children
                     .into_iter()
                     .zip(weights.iter().copied())
@@ -2286,7 +2353,10 @@ impl Workspace {
                         && let Some(&weight) = weights.get(before)
                     {
                         kids.push(self.render_divider(id, axis, before, weight));
+                        let share = (up_to, total);
+                        handles.push(self.divider_handle(id, axis, before, share, dividers));
                     }
+                    up_to += w;
                     // EX-1: the weight becomes a flex fraction; the integer
                     // geometry, not pixels, decides adjacency.
                     #[expect(
@@ -2304,7 +2374,7 @@ impl Workspace {
                             .into_any_element(),
                     );
                 }
-                split.children(kids).into_any_element()
+                split.children(kids).children(handles).into_any_element()
             }
             Some(NodeView::TabGroup {
                 panels,
@@ -2841,10 +2911,12 @@ impl Workspace {
             reason = "dock sizes are at most 120 text units, exact in f32"
         )]
         let dock = match r {
-            Region::Bottom => dock.w_full().h(rems(size as f32 * 1.5)),
+            Region::Bottom => dock.w_full().h(rems(size as f32 * dividers::LINE_REMS)),
             _ => dock.h_full().w(rems(size as f32)),
         };
-        Some(dock.child(tree).into_any_element())
+        let dock = Self::dock_drags(r, dock.relative(), cx);
+        let edge = self.dock_handle(r);
+        Some(dock.child(tree).child(edge).into_any_element())
     }
 }
 
@@ -2880,7 +2952,7 @@ fn window_units(window: &Window) -> (u32, u32) {
     let rem: Pixels = window.rem_size();
     let rem = f32::from(rem).max(1.0);
     let em = (f32::from(size.width) / rem).floor().clamp(0.0, 100_000.0);
-    let lines = (f32::from(size.height) / (rem * 1.5))
+    let lines = (f32::from(size.height) / (rem * dividers::LINE_REMS))
         .floor()
         .clamp(0.0, 100_000.0);
     // Clamped above, so the casts cannot truncate a meaningful value.
@@ -2975,16 +3047,24 @@ impl Render for Workspace {
                 this.edit(w, cx, Layout::toggle_dock_focus);
             }))
             .on_action(cx.listener(|this, _: &actions::SplitRight, w, cx| {
-                this.split(Axis::Horizontal, w, cx);
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    this.split(Axis::Horizontal, w, cx);
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::SplitDown, w, cx| {
-                this.split(Axis::Vertical, w, cx);
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    this.split(Axis::Vertical, w, cx);
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::SplitOutRight, w, cx| {
-                this.split_out(Axis::Horizontal, w, cx);
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    this.split_out(Axis::Horizontal, w, cx);
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::SplitOutDown, w, cx| {
-                this.split_out(Axis::Vertical, w, cx);
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    this.split_out(Axis::Vertical, w, cx);
+                });
             }))
             .on_action(cx.listener(|this, a: &actions::MovePanel, w, cx| {
                 this.move_toward(a.direction, w, cx);
@@ -2994,6 +3074,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &actions::panel::Drop, w, cx| {
                 this.drop_onto(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &context_menu::actions::Open, w, cx| {
+                this.open_menu(a, w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::panel::KeepOpen, _, cx| {
                 this.keep_open(a.panel, cx);
@@ -3030,28 +3113,37 @@ impl Render for Workspace {
                 this.edit(w, cx, |l| l.rotate(g, false));
             }))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| {
-                let p = this.layout.focused_panel();
-                this.sidebar_edit(SidebarEdit::Close(p), w, cx, |l| l.close(p));
+                this.in_the_centre(w, cx, |this, _, w, cx| {
+                    let p = this.layout.focused_panel();
+                    this.sidebar_edit(SidebarEdit::Close(p), w, cx, |l| l.close(p));
+                });
+            }))
+            .on_action(cx.listener(|this, a: &actions::panel::Close, w, cx| {
+                this.close_panel(a.panel, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::CloseGroup, w, cx| {
-                let g = this.layout.focus();
-                this.sidebar_edit(SidebarEdit::CloseGroup(g), w, cx, |l| l.close_group(g));
+                this.in_the_centre(w, cx, |this, g, w, cx| {
+                    this.sidebar_edit(SidebarEdit::CloseGroup(g), w, cx, |l| l.close_group(g));
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::CloseOtherTabs, w, cx| {
-                let g = this.layout.focus();
-                this.edit(w, cx, |l| l.close_other_tabs(g));
+                this.in_the_centre(w, cx, |this, g, w, cx| {
+                    this.edit(w, cx, |l| l.close_other_tabs(g));
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::CloseOthers, w, cx| {
-                let g = this.layout.focus();
-                this.edit(w, cx, |l| l.close_others(g));
+                this.in_the_centre(w, cx, |this, g, w, cx| {
+                    this.edit(w, cx, |l| l.close_others(g));
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleZoom, w, cx| {
                 let g = this.layout.focus();
                 this.sidebar_edit(SidebarEdit::Zoom(g), w, cx, |l| l.toggle_zoom(g));
             }))
             .on_action(cx.listener(|this, _: &actions::Collapse, w, cx| {
-                let g = this.layout.focus();
-                this.sidebar_edit(SidebarEdit::Collapse(g), w, cx, |l| l.collapse(g));
+                this.in_the_centre(w, cx, |this, g, w, cx| {
+                    this.sidebar_edit(SidebarEdit::Collapse(g), w, cx, |l| l.collapse(g));
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::Equalize, w, cx| {
                 let r = this
@@ -4054,6 +4146,7 @@ impl Render for Workspace {
             .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())
+            .children(self.menu.clone())
             .children(self.room_picker.clone())
     }
 }

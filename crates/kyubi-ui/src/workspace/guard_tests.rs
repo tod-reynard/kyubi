@@ -224,6 +224,25 @@ fn a_held_key_sends_once(cx: &mut TestAppContext) {
     assert_eq!(actors[0].take(), ["text"]);
 }
 
+/// `enter` held on a context menu's Reply starts one reply, and does not go
+/// on to send the draft in the composer it leads to.
+#[gpui::test]
+fn a_held_key_runs_one_menu_entry(cx: &mut TestAppContext) {
+    let (workspace, actors, cx) = two(cx);
+    let panel = at_row(&workspace, &actors, 1, cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        let composer = ws.composers[&panel].clone();
+        composer.update(cx, |state, cx| state.set_value("draft", window, cx));
+    });
+    release(cx, "a");
+    press(cx, "shift-f10");
+    release(cx, "shift-f10");
+    press(cx, "enter enter enter");
+    let replies = cx.update(|_, cx| workspace.read(cx).timeline_ui[&panel].reply_to.is_some());
+    assert!(replies);
+    assert_eq!(actors[0].take(), Vec::<String>::new());
+}
+
 /// The reaction chosen in the picker goes to the message it was opened for,
 /// though another is selected by then, and to none where the focus has gone
 /// to another panel. Closing the picker forgets the message.

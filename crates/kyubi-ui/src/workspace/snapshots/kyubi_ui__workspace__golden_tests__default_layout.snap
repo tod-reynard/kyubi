@@ -109,13 +109,13 @@ expression: regions
     RegionSnap {
         region: "right",
         visibility: "hidden",
-        size: 12,
+        size: 32,
         tree: None,
     },
     RegionSnap {
         region: "bottom",
         visibility: "hidden",
-        size: 4,
+        size: 16,
         tree: None,
     },
 ]

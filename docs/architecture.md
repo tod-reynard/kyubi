@@ -4990,7 +4990,6 @@ beside the log already show, and made the log useless for telling which
 room or server a failure was about. Keeping the redacted form as the
 default one means a new reader of the ring cannot leak by omission.
 
-
 ### D160. A dock is not closed or split as the centre's groups are (accepted; the choices listed as proposed are proposed)
 
 The owner reported on 2026-12-21 that the navigator's sidebar and the
@@ -5056,6 +5055,7 @@ menus on a right click and for groups and docks that the mouse resizes.
 
 Reason: the owner's request, and D25's rule that a mouse affordance and
 a named action ship together.
+
 ### D195. Opus reviews risky changes to unverified code (accepted)
 
 The owner chose it on 2026-12-22. It supersedes the model D90 names; the

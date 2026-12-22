@@ -583,6 +583,29 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space l f", hint::ToggleFilter, HINT),
         ]);
     }
+    // Context menus (ui-and-keyboard.md, Context menus; D161): the keys
+    // desktops give them, in every preset, and `.` where bare keys act on a
+    // list's selection. Inside the menu its own keys go before the
+    // workspace's.
+    {
+        use crate::workspace::context_menu_actions as menu;
+        const MENU: &str = "ContextMenu";
+        rows.extend([
+            all("shift-f10", menu::Open::default(), WS),
+            all("menu", menu::Open::default(), WS),
+            bare(".", menu::Open::default(), ROW),
+            bare(".", menu::Open::default(), NAV),
+            bare(".", menu::Open::default(), "Members && !Input"),
+            all("down", menu::SelectNext, MENU),
+            all("up", menu::SelectPrev, MENU),
+            all("ctrl-n", menu::SelectNext, MENU),
+            all("ctrl-p", menu::SelectPrev, MENU),
+            bare("j", menu::SelectNext, MENU),
+            bare("k", menu::SelectPrev, MENU),
+            all("enter", menu::Confirm, MENU),
+            all("escape", menu::Close, MENU),
+        ]);
+    }
     // The first Matrix link of the selected message, opened in the app
     // (ui-and-keyboard.md, Mouse gestures and their keyboard equivalents).
     // Not while a pooled row's confirmation is open, where `o` opens the

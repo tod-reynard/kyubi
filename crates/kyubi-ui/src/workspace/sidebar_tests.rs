@@ -10,11 +10,15 @@
 //! threads, links, undo, redo, reopening, jumps and a removed account. And
 //! each answer is compared with a table written here, for left docks that
 //! are the sidebar and that are not.
+//!
+//! The same runs test docks and the centre's edits (component 61), from
+//! D160's text and again for neither role: they split and fill the right
+//! and the bottom dock, and every group is answered by where it is.
 
 use kyubi_core::layout::{
-    AccountHome, AcctRef, Axis, ContextKey, Dest, Direction, FilterPair, Layout, Link, NodeId,
-    NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef, Region, Side,
-    SidebarAnswer, SidebarEdit, Visibility,
+    AccountHome, AcctRef, Axis, CentreAnswer, ContextKey, Dest, Direction, FilterPair, Layout,
+    Link, NodeId, NodeView, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef,
+    Region, Side, SidebarAnswer, SidebarEdit, Visibility,
 };
 use proptest::prelude::*;
 
@@ -243,6 +247,46 @@ proptest! {
                 groups_in(&layout, Region::Left).into_iter().map(|(_, p)| p).collect();
             prop_assert_eq!(&held, &vec![navigator.clone()], "the left dock after {:?}", op);
             prop_assert_eq!(&navigators(&layout), &navigator, "the navigators after {:?}", op);
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 1000, .. ProptestConfig::default() })]
+
+    /// D160: an edit meant for the centre's groups runs on none of a dock's,
+    /// and the answer names the dock. A split, and an ID that names nothing
+    /// any more, are the layout's own to refuse.
+    #[test]
+    fn a_docks_group_is_answered_by_its_dock(
+        two_chats in any::<bool>(),
+        ops in proptest::collection::vec((0..KINDS, any::<u8>(), any::<u8>(), any::<u8>()), 1..60),
+    ) {
+        let mut layout = preset(if two_chats { Preset::TwoChats } else { Preset::Classic });
+        let mut seen: Vec<NodeId> = Vec::new();
+        for op in ops {
+            let _done = step(&mut layout, op);
+            for region in REGIONS {
+                let wanted = match region {
+                    Region::Centre => CentreAnswer::Run,
+                    Region::Left => CentreAnswer::Dock(Region::Left),
+                    Region::Right => CentreAnswer::Dock(Region::Right),
+                    Region::Bottom => CentreAnswer::Dock(Region::Bottom),
+                };
+                for (group, _) in groups_in(&layout, region) {
+                    let answer = layout.centre_answer(group);
+                    prop_assert!(answer == wanted, "a group of the {} after {:?}", region, op);
+                    seen.push(group);
+                }
+                if let Some(root) = layout.root(region)
+                    && matches!(layout.node(root), Some(NodeView::Split { .. }))
+                {
+                    prop_assert!(layout.centre_answer(root) == CentreAnswer::Run, "a split");
+                }
+            }
+            for gone in seen.iter().filter(|id| layout.node(**id).is_none()) {
+                prop_assert!(layout.centre_answer(*gone) == CentreAnswer::Run, "a stale ID");
+            }
         }
     }
 }

@@ -4315,6 +4315,15 @@ document in brackets at the end of an entry is the one that raised it.
   Recommended: refuse both kinds of copy, and leave the order, which
   tells little. [privacy-and-security.md, testing-and-automation.md]
 
+- **Q445. Does a drop on the edge of a dock's group still split the
+  dock?** (Raised 2026-12-21, [D160](architecture.md#decision-records).)
+  The keys no longer split a dock, but a panel dropped on the edge of a
+  group in the right or the bottom dock still makes a second group
+  there, which is how two lists share a side of the window. Should that
+  stay, or should every drop on a dock join it as a tab? The
+  recommendation is to keep it: a drop is aimed and shows the area it
+  will take, unlike a key pressed in the wrong place.
+
 - **Q460. Does the navigator's Rooms tab still list direct messages?**
   (Raised 2026-12-21, [D176](architecture.md#decision-records).) Since
   direct messages have a tab of their own, the tab of rooms outside
