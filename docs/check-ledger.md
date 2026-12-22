@@ -3832,3 +3832,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none on master; fixed before the first commit of the code.
 - **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, three view tests of the status bar on Windows, wrong check
+
+- **Check**: `kyubi-ui`'s view tests, `test (windows-2025)` of the
+  landing run 51187260747.
+- **Change under test**: the status bar (D420).
+- **What failed**: `a_hidden_bar_appears_for_a_message`,
+  `a_narrow_bar_gives_up_its_keys_first` and
+  `the_parts_are_taken_away_one_by_one`.
+- **Cause**: hiding windows from screen capture is on by default on
+  Windows, and GPUI's test window has no Win32 handle. So every test
+  window with settings said in its bar that it could not be hidden,
+  which covered the keys and kept a hidden bar drawn.
+- **Bug**: none.
+- **Follow-up**: a test build passes over the missing handle in
+  `Workspace::apply_capture`, in the commit of this entry. The interface
+  tests are run on Windows before the next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.

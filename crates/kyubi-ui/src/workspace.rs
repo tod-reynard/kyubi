@@ -679,6 +679,9 @@ impl Workspace {
                 }
             }
             Ok(Capture::Shown | Capture::Unsupported) => {}
+            // GPUI's test window has no Win32 handle, so on Windows every
+            // window of a view test would open with this message.
+            Err(capture::CaptureError::NoHandle) if cfg!(test) => {}
             Err(_) => {
                 self.notice = Some(StatusLine::failed(
                     "The window could not be hidden from screen capture",
