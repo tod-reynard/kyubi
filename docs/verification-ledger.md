@@ -42836,6 +42836,367 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   take one comparison each, and a list given newest first a quadratic
   number.
 
+### 2026-12-22, Attachment decisions (the extension a saved name keeps), not verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  in `kyubi-core::attachment::saved`, for
+  [D300](architecture.md#decision-records). AT-33 (what a name's
+  extension is), AT-34 (the extensions of the seventeen types), AT-35
+  (the further data, and what is left out), AT-36 (the name stays or
+  gets one extension after it), AT-37 (every answer's extension is
+  listed), AT-38 (the extension through the cut) and AT-39 (six more
+  characters replaced). They supersede AT-18, AT-19, AT-26 and AT-27 in
+  part. Specified, frozen (`759e4d58`), audited, and frozen again the
+  same day with what the audit led to; not proved. `saved_name` keeps
+  its signature. AT-30 and AT-31 are another branch's.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D300 and D301
+  (Claude Code harness). The agent definition names Opus 5.5 at `high`;
+  the session ran as Opus 5.6 and is not shown its effort setting. No
+  switch of model; no subagent was started. The change after the audit,
+  the same model and role in a second subagent of that session. The
+  audit, the verus-auditor, another subagent of it, whose model this
+  entry's writer was not told.
+
+- **Size**: 629 lines added and 176 removed in `attachment/saved.rs`, by
+  `git diff --numstat` after formatting. Thirteen specification
+  functions are new (`spec_refused` and `spec_name_extension` to
+  `spec_own_extension`), `spec_replaced` and `spec_extended` changed.
+  Ten public lemmas are new, with empty bodies; one of them replaces
+  `lemma_at18_the_extension_is_the_sniffed_types`. Two are restated
+  (`lemma_at27_cleaning` and `lemma_at27_cleaning_in_values`), and so
+  are the private `lemma_extended`, whose body was taken out, and
+  `lemma_neutral`. No line of an exec body changed but the name of the
+  lemma `saved_name` calls. The second freeze adds one specification
+  function (`spec_dotfile`), two public lemmas with empty bodies and two
+  clauses of `saved_name`, restates three lemmas
+  (`lemma_at36_the_name_stays_or_gets_one_extension`,
+  `lemma_at36_a_saved_name_stays` and
+  `lemma_at38_a_cut_keeps_the_extension`) and the private
+  `lemma_extended`, and changes no exec body.
+
+- **Effort**: one session, for this and for the entry "Received files",
+  together. Three focused runs of `attachment::saved` and `received` in
+  the container, 1 min 40 s the first, all with one count: 72 verified,
+  16 errors, every one "postcondition not satisfied" and none of names
+  or types. In `saved.rs` fourteen functions fail. Exec: `is_replaced`
+  and `extended`, whose bodies are the old rule, and `saved_name`, whose
+  proof does not give AT-37's clause on the lists yet. Lemmas: the ten
+  new ones but `lemma_at35_left_out_on_purpose`, which verified with its
+  empty body, and the private `lemma_extended` and `lemma_neutral`. The
+  gate with `--no-cheating` was not run on the frozen spec, which fails
+  it. Clippy with warnings denied, `cargo doc` and
+  `scripts/verus-api-check.py` passed. The second freeze, in the same
+  container: one focused run of both modules, well formed, 81 verified
+  and 22 errors, every one "postcondition not satisfied". Sixteen are in
+  `saved.rs`: the fourteen from before and the two new lemmas;
+  `lemma_at35_left_out_on_purpose` verified again with its empty body.
+  Clippy, `cargo doc` and the API scan passed again.
+
+- **Exec bugs a failed proof exposed**: none; the exec obligations that
+  fail are the old rule.
+
+- **Second statements**: AT-33: `lemma_at33_what_a_names_extension_is`
+  and `lemma_at33_extensions_in_values`. AT-34:
+  `lemma_at34_the_lists_are_well_formed` and
+  `lemma_at34_extensions_in_values`. AT-35:
+  `lemma_at35_left_out_on_purpose`, 66 extensions under anything sniffed
+  and `ts` under text. AT-36:
+  `lemma_at36_the_name_stays_or_gets_one_extension`,
+  `lemma_at36_a_saved_name_stays` and
+  `lemma_at36_saved_names_in_values`; for a first full stop also
+  `lemma_at36_a_dotfile_never_stays`,
+  `lemma_at36_only_a_dotfile_gives_one` and two clauses of `saved_name`.
+  AT-37: `saved_name`'s two clauses, on the lists and on the thirteen
+  names, and `lemma_at37_no_listed_extension_is_interpreted`. AT-38:
+  `lemma_at38_a_cut_keeps_the_extension`. AT-39: `saved_name`'s literal
+  clause and the two lemmas of AT-27. Where the rule is written once: an
+  extension of text, or of the further data, that no lemma in values
+  names and that is dropped from its list verifies. The property test
+  owed is to write the lists out again.
+
+- **Mutants**: planned by the specifier, not run (D84). Slips, each a
+  change to an exec body alone: (1) the body does not replace `?`; (2)
+  it replaces `<` and not `>`; (3) it does not fold the extension, so
+  `photo.JPG` gets `.jpg`; (4) it takes the extension from the first
+  full stop; (5) it takes a name's first full stop for an extension's
+  (since the second freeze `.jpg` gets its extension by AT-36 all the
+  same, so this slip changes no answer of `saved_name` and is caught
+  only by a contract on the helper that reads the extension); (6) it
+  drops `jfif` from the JPEG list; (7) it asks the lists of the known
+  types only, for a type without an entry; (8) it appends `bin` without
+  the full stop; (9) it judges the extension of the offered name and not
+  of the cut one. Misreadings, each applied to the spec functions and
+  the body together: (10) a type without an entry keeps any extension
+  the shell does not interpret, which is the old rule:
+  `lemma_at35_left_out_on_purpose`, and `setup.exe` in
+  `lemma_at36_saved_names_in_values`, must reject it; (11) a type on the
+  allow-list keeps an extension of any type, so `photo.png` stays for a
+  JPEG: the same values must reject it; (12) a type keeps only its own
+  extension: `photo.jpeg` and `report.docx` there, and
+  `lemma_at34_extensions_in_values`; (13) the extension is put in place
+  of the old one, `photo.jpg` for `photo.png`: the same values, and
+  `lemma_at36_the_name_stays_or_gets_one_extension`; (14) a full stop
+  that begins a name counts for its extension: the values of AT-33, and
+  since the second freeze those alone; (15) the dots and spaces a name
+  ends in are dropped before its extension is read, so `x.pdf` with a
+  space stays: the values of AT-33 and AT-36 and the second clause of
+  `lemma_at37_no_listed_extension_is_interpreted`; (16) `html` or `svg`
+  is on the text list, `docm` or `apk` on the ZIP list, `iso` among the
+  archives, each alone: `lemma_at35_left_out_on_purpose`; (17) `url` or
+  `theme` is among the further data: the same lemma, and AT-37's; (18) a
+  type without an entry gets no `.bin` when it has no extension at all:
+  `photo` in the values; (19) the cut keeps an extension of at most four
+  bytes, or none: `lemma_at38_a_cut_keeps_the_extension`; (20) the
+  extension is judged before the cut and the cut comes last, dropping
+  what was appended: the clause that the answer's extension is listed;
+  (21) an extension is listed in capitals (`"7Z"`), so that nothing ever
+  matches it: `lemma_at34_the_lists_are_well_formed`; (22) the six
+  characters are left out of a name and not replaced:
+  `lemma_at27_cleaning_in_values`; (23) the six stay, as before D300:
+  `saved_name`'s literal clause. Of a first full stop (second freeze),
+  slips: (24) the body asks for it only for a type without an entry;
+  (25) it asks only when the extension is not listed, so `.tmux.conf`
+  stays; (26) it looks at the offered name's first character and not the
+  cleaned one's, so a bidirectional control hides it. Misreadings: (27)
+  a name with a first full stop stays when it has the type's own
+  extension, `.notes.txt`: the values,
+  `lemma_at36_a_dotfile_never_stays` and `saved_name`'s clause that the
+  answer is not the offered name; (28) only a name whose first full stop
+  is its only one gets the extension, which is the rule of the first
+  freeze: the values and the same lemma; (29) the first full stop is
+  replaced by `_` or dropped: `lemma_at36_only_a_dotfile_gives_one` and
+  the values; (30) any full stop at the beginning of a part counts, so
+  `_.tmux.conf` gets `.txt`: the value of `/.tmux.conf`; (31) `gpx`
+  stays on the text list: `lemma_at35_left_out_on_purpose` and
+  `track.gpx`. Expected to survive: one extension that no values lemma
+  names dropped from its list (see *Second statements*).
+
+- **Second check**: missing for the new rule. `kyubi-media`'s
+  `tests/saved.rs` and `tests/cleaned.rs` hold the old one: the expected
+  values for a type without an entry, for `photo.jpeg` and for
+  `report.docx` change. The row "Attachment decisions" in
+  *Property tests in the shell* says what is owed, by neither Verus role
+  (D77); its `TODO.md` item is left to the session that launched this
+  one, which was editing that file.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a `match` on `&str` with literal
+  patterns is refused ("does not currently support equality-testing this
+  type in a pattern"); `==` between a `&str` and a literal verifies, so
+  the body can compare in a chain.
+
+- **Trusted assumptions added**: none, and none is expected.
+
+- **Spec review**: not reviewed by a person. Component 17 is on the
+  high-stakes list: the specifier's report quotes `saved_name`'s
+  `ensures` for the owner.
+
+  Audited (D89) by the `verus-auditor` on 2026-12-22, on the spec of
+  `759e4d58`, before any proof. It found no wrong rule. Its points, as
+  the specifier was given them by the session that builds the shell,
+  with that session's decision on each:
+
+  1. *A name that begins with a full stop kept a listed extension*, so
+     `.tmux.conf`, `.alacritty.toml` and `.yarnrc.yml` stayed, which act
+     by their names as `.bashrc` does. Changed: such a name never stays
+     (AT-36), with two new lemmas, two clauses of `saved_name` and eight
+     names in values. AT-38 and the lemma that a saved name stays are
+     restated for it. The neutral names, the `_` of AT-28 and the cut
+     were checked: none makes or removes a first full stop.
+  2. *`gpx` is XML under another name*, and `xml` is left out. Changed:
+     dropped, and named among what is left out.
+  3. *The reading on playlists said that only `kyubi-media` could close
+     the gap.* Corrected: the core could, at a price; the reading names
+     the trade and leaves it to [Q335](open-questions.md#for-the-user).
+     The list for a type without an entry stays the union with the known
+     types'.
+  4. *Why `wmv`, `wma`, `kmz` and `torrent` are out and documents that
+     fetch are in was not said.* The four stay out; the second criterion
+     is now a reading of its own.
+  5. *`3gp`, `3g2` and `weba` were on no list.* Added, the first two to
+     the further data and the third to WebM's. `m4a` stays M4A's alone,
+     as a reading.
+
+  The amended spec was not audited again. The specifier found, while
+  amending it, that settings files without a first full stop are kept as
+  before (`tmux.conf`, `config.toml`), and wrote that down as a reading.
+
+  The lists came with the task; the specifier took `wmv`, `wma`, `kmz`
+  and `torrent` off them and moved `ts` from text to the further data,
+  for the reasons and sources in the section's readings. The rule was
+  checked outside Verus before the freeze, by a model of it in Python
+  written for that and not committed, over the lists read out of this
+  file: the 23 names of `lemma_at36_saved_names_in_values` and the 45
+  values of `lemma_at34_extensions_in_values` hold; the lists are
+  disjoint, in small letters and digits and hold none of the names left
+  out; and over 300,000 random names every answer has a listed
+  extension, at most 246 bytes and none of the thirteen, is no device
+  name, stays when offered again, and keeps a listed extension through
+  the cut. The old body fails the new contract, and so does one that
+  always answers `file.bin`. For the second freeze the model was written
+  again from the lists in this file: the 35 names and the 48 values of
+  `lemma_at34_extensions_in_values` hold, and over 400,000 random names,
+  86,000 of them answered with a first full stop and 40,000 longer than
+  the cut that begin with one, so do AT-37, AT-38, the restated and new
+  lemmas of AT-36 and the clauses of `saved_name`. It showed why the
+  clause that the answer is not the offered name is limited to 240
+  bytes: a name of 244 that ends in `.bin.bin` is cut by one `.bin` and
+  gets it back.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the save in the shell (D300): that the type
+  passed was sniffed from the file's own bytes, and what the dialog and
+  the user make of the name.
+
+- **Notes**: for the prover. The lists are string literals, compared
+  with `==` in the body, so the body can have the shape of the
+  specification functions and needs no `reveal_strlit` for them. That
+  two literals differ costs no reveal either: vstd's
+  `axiom_new_strlit_view_id` gives it, which is why
+  `lemma_at35_left_out_on_purpose` verified unaided. The literals'
+  characters are needed for AT-34's alphabet, for AT-37 and for the
+  values in letters; the further data stands in three functions and text
+  in two so that a proof can take them one at a time. `kept_extension`
+  and `spec_last_dot` serve AT-33 and AT-38. The private
+  `shell_interpreted`, `shell_interpreted_more`, `safe_tail` and what
+  reads them, and `spec_dot_extension`, may go if the new proof does not
+  want them; `safe_tail` as it stands refuses `.doc` and others that are
+  now listed.
+
+### 2026-12-22, Received files, not verified
+
+- **Component and properties**:
+  [97. Received files](verification.md#97-received-files), a new
+  component, RF-1 to RF-11, in a new module, `kyubi-core::received`
+  (`image_fetch` and `image_kept`, with `VIEW_BYTES`, `ReceivedImage`
+  and `WholeFetch`; `message_opens`, with `MessageFile` and `Opens`;
+  `zoom_stepped` and `zoom_clicked`, with `ViewZoom`), for
+  [D301](architecture.md#decision-records). RF-1 to RF-6 were specified,
+  frozen (`759e4d58`) and audited; RF-7 to RF-11 were added, RF-6
+  widened to them, and the whole frozen again the same day. Not proved.
+  A function that steps between the viewer's images was asked for and
+  not written: component 22's `navigator::move_selection` decides it
+  (NV-1, NV-2).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as in the entry above; the same session.
+
+- **Size**: `received.rs` 193 lines, 104 without blank and comment
+  lines: two specification functions, two exec functions with stubs of
+  two lines each, four lemmas with empty bodies. As frozen again, 617
+  lines, 411 without blank and comment lines: ten specification
+  functions, five exec functions with stubs and ten lemmas with empty
+  bodies. And `Debug` impls in `fmt.rs`, which write a size, a kind or a
+  scale and no identifier.
+
+- **Effort**: as in the entry above. In `received.rs` the two stubs fail
+  their postconditions and the four lemmas verified. In the second
+  freeze's run the five stubs fail and so does
+  `lemma_rf10_stepping_ends`, which needs an induction; the other nine
+  lemmas verified with their empty bodies.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: RF-1: the clause on `Stored`, and
+  `lemma_rf1_a_pending_upload_is_read_from_the_store`. RF-2: the clause
+  on `TooLarge` with the limit as a number, and
+  `lemma_rf4_the_limit_in_values`. RF-3: the clause on `Fetch`, and
+  `lemma_rf2_only_a_size_refuses`. RF-4: the literal clause of
+  `image_kept`, and the lemma in values. RF-5:
+  `lemma_rf5_a_refused_body_is_not_fetched_again`. RF-6: the signatures.
+  RF-7: the four literal clauses, and
+  `lemma_rf7_a_file_wins_over_links`. RF-8 and RF-9: the clauses by the
+  neighbouring step, and `lemma_rf8_steps_in_values`. RF-10: a relation
+  itself, in three lemmas. RF-11: the two literal clauses, and
+  `lemma_rf11_a_click_goes_between_two`.
+
+- **Mutants**: planned by the specifier, not run (D84). Slips, each a
+  change to an exec body alone: (1) `image_fetch` reads the size of a
+  pending upload; (2) it refuses an image of unknown size; (3) `<=`
+  becomes `<` in it, or (4) in `image_kept`. Misreadings, each applied
+  to the specification function and the body together: (5) a pending
+  upload over the limit is too large: the clause on `Stored`, and
+  `lemma_rf1_a_pending_upload_is_read_from_the_store`; (6) an undeclared
+  size waits or is refused: the clause on `Fetch`, and
+  `lemma_rf2_only_a_size_refuses`; (7) the limit itself is too large, in
+  the one function or in both: the literal clauses and the lemma in
+  values, and for the one alone RF-5's; (8) the limit is 8 MiB, the
+  preview's without a click: `VIEW_BYTES == 67_108_864` in the lemma in
+  values; (9) the limit is 64,000,000 bytes: the same. For the second
+  freeze, slips: (10) `message_opens` saves an image; (11)
+  `zoom_stepped` answers `Fit` closer from 8000; (12) it compares a step
+  with `<=` closer, so a fixed step answers itself; (13) `step >= fit`
+  farther, so a step that is the fit is shown as a scale; (14)
+  `zoom_clicked` compares with `<=`. Misreadings: (15) a link in a
+  caption wins over the file: the clauses on `Viewer` and `Save`, and
+  `lemma_rf7_a_file_wins_over_links`; (16) a video opens the viewer: the
+  clause on `Viewer`; (17) farther stops at the least step and not at
+  the fit: the clause `fit < zoom->0`, the values and RF-10; (18) closer
+  stops at 8000 for a scale above it, making the image smaller: the
+  clause from 8000 on, and `lemma_rf10_a_step_moves_the_scale_one_way`;
+  (19) a step goes to the nearest step and not the next one: the clauses
+  by the neighbouring step and the value of 700; (20) 330 is 300, or 670
+  is 700, in the steps and in both tables: the values; (21) the steps
+  are taken from the interface's zoom, in percent: the same; (22) a
+  click from any scale but 1000 goes to 1000: the clause on `Fit`; (23)
+  a click from a fit of 1000 or more goes to `Scale(1000)`: the clauses
+  and two values.
+
+- **Second check**: missing. The row "Received files" in
+  *Property tests in the shell* says what is owed, by neither Verus role
+  (D77); its `TODO.md` item is left to the session that launched this
+  one, which was editing that file.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. RF-1 to RF-6 were audited
+  (D89) by the `verus-auditor` on 2026-12-22, on the spec of `759e4d58`:
+  no wrong rule, and none of the audit's points is about them. RF-7 to
+  RF-11 came after it, from the session that builds the shell, as
+  decisions of D301 that belong in the core under D15, and have not been
+  audited. The specifier checked them against D301 in two ways, neither
+  committed: a model in Python of the steps and the click over the
+  scales round each step and at both ends of a `u32`, for RF-10 and its
+  bounds of 13 and 14 steps, which are the least; and a copy of the
+  module outside the tree, where bodies written for the check meet every
+  clause, where the clauses by the neighbouring step alone were proved
+  to determine the answer of `zoom_stepped`, and where
+  `lemma_rf10_stepping_ends` was proved. Stubs that always answer
+  `Nothing` or `Fit` fail.
+
+  Checked by the specifier against D301: a stub that always answers
+  `TooLarge`, and one that accepts nothing, fail. What the shell
+  supplies is component 82's reading of the locked sources, not read
+  again. The component decides when a request for an image goes out, as
+  component 82 does, so it belongs on the high-stakes list of
+  [docs/implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule);
+  the report says so and quotes the clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's calls, and that it passes the
+  measured lengths (section 97, *Not proved*).
+
+- **Notes**: none.
+
 ### 2026-12-22, Joining and leaving a room, and a space not joined on the tabs, not verified
 
 - **Component and properties**:
