@@ -194,6 +194,52 @@ fn selection(
     })
 }
 
+/// `ctrl-up` and `ctrl-down` in the composer do what `escape` and then `k`
+/// or `j` do, and go on from the messages (D860; the panel modifier's
+/// arrows on macOS). The reply they leave behind waits in the composer,
+/// where one press of `escape` would have cleared it.
+#[gpui::test]
+fn ctrl_and_an_arrow_leave_the_composer_for_the_messages(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    let rows = (1..=4).map(|k| message_row(k, false)).collect();
+    let (workspace, cx, panel) = shown(cx, rows);
+    let mac = crate::keymap::host_os() == gpui::OperatingSystem::Mac;
+    let arrow = |to: &str| format!("ctrl-{}{to}", if mac { "alt-" } else { "" });
+    let press = |cx: &mut VisualTestContext, to: &str| {
+        cx.simulate_keystrokes(&arrow(to));
+        draw(cx);
+    };
+    let write = |cx: &mut VisualTestContext| {
+        cx.dispatch_action(crate::accounts::FocusComposer);
+        draw(cx);
+    };
+    let replying = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ui = workspace.read(cx).timeline_ui.get(&panel);
+            ui.is_some_and(|ui| ui.reply_to.is_some())
+        })
+    };
+    write(cx);
+    press(cx, "up");
+    assert_eq!(selection(&workspace, cx, panel), (Some(4), true));
+    press(cx, "up");
+    assert_eq!(selection(&workspace, cx, panel), (Some(3), true));
+    press(cx, "down");
+    assert_eq!(selection(&workspace, cx, panel), (Some(4), true));
+
+    cx.dispatch_action(crate::accounts::Reply);
+    draw(cx);
+    assert!(replying(cx));
+    let writing = workspace.update_in(cx, |ws, window, cx| {
+        let composer = ws.composers.get(&panel).expect("a composer");
+        composer.read(cx).focus_handle(cx).is_focused(window)
+    });
+    assert!(writing, "a reply is written in the composer");
+    press(cx, "up");
+    assert_eq!(selection(&workspace, cx, panel), (Some(3), true));
+    assert!(replying(cx), "the reply waits");
+}
+
 /// A timeline's selection is drawn only while its list holds the keys: with
 /// the keys in its composer, or in another panel, the row keeps its
 /// selection but is not drawn as selected; back in the list it is drawn

@@ -3675,7 +3675,7 @@ navigator, be saved and restored the same way as its panels (D110).
 Reason: the owner's choice; a window should come back as it was left,
 and one profile's layout must not overwrite another's.
 
-### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted)
+### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted; the chords of rooms and of tabs by digit superseded by D860 on 2026-12-23)
 
 The owner asked on 2026-12-20 that the `kyubi` preset be vim-like only
 where it acts on what has focus, and that everything acting on the whole
@@ -10384,3 +10384,70 @@ order, in place of the order in which the sets were built.
 
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
+
+### D860. The easiest digits choose tabs, and each list has keys to step through it (accepted; the choices listed as proposed are proposed)
+
+The owner wrote on 2026-12-23 that in use they open tabs for what they
+care about and reach for `alt` and a digit to switch between them, not
+to open rooms from the navigator as D119 has it, and asked whether `cmd`
+and a digit would be better on macOS. This supersedes D119's chords for
+rooms (`P-1` … `P-9`), tabs (`secondary-shift-1` … `secondary-shift-9`)
+and, on macOS, spaces (`cmd-1` … `cmd-9`).
+
+| | Windows and Linux | macOS |
+|---|---|---|
+| Tabs of the group, n-th | `alt-1` … `alt-9` | `cmd-1` … `cmd-9` |
+| … previous / next | `ctrl-pageup` / `ctrl-pagedown` | `cmd-pageup` / `cmd-pagedown` |
+| Spaces of the strip, n-th | `ctrl-1` … `ctrl-9` | `ctrl-1` … `ctrl-9` |
+| … previous / next | `alt-pageup` / `alt-pagedown` | `cmd-alt-pageup` / `cmd-alt-pagedown` |
+| Rooms the navigator lists, n-th | `alt-shift-1` … `alt-shift-9` | `ctrl-alt-1` … `ctrl-alt-9` |
+| … previous / next | `alt-shift-pageup` / `alt-shift-pagedown` | `cmd-alt-shift-pageup` / `cmd-alt-shift-pagedown` |
+| Messages, previous / next | `ctrl-up` / `ctrl-down` | `ctrl-alt-up` / `ctrl-alt-down` |
+
+- **Asked for:** the tabs' keys on Windows and Linux; keys of both kinds
+  for rooms and spaces, in some combination of modifiers; and `ctrl`
+  with an arrow doing what `escape` and then `k` or `j` do.
+- **Every preset has the keys of tabs and messages.** They take nothing
+  from the `vim-like` preset, nor from `standard` on Windows and Linux.
+  On macOS those two have the tab groups on `cmd` and a digit, so
+  `standard` takes `ctrl-alt-1` … `ctrl-alt-9` for the tabs there, and
+  `vim-like` has none. The keys of rooms and spaces are the `kyubi`
+  preset's.
+- **Proposed: `cmd` and a digit for tabs on macOS, and `ctrl` for spaces
+  on every system,** so that no digit chord chooses a tab on one system
+  and a space on another. Safari has its tabs on `cmd` and a digit
+  ([Apple](https://support.apple.com/en-au/guide/safari/cpsh003/mac)).
+  macOS can switch desktops by `ctrl` and a digit, which two guides say
+  is off until the user turns it on
+  ([DeskStag](https://deskstag.com/blog/mac-desktops-shortcut),
+  [SpaceJump](https://www.getspacejump.com/guides/macos-27-spaces-shortcuts-not-working));
+  [Apple's page](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac)
+  states no default. Whoever has it on gives the spaces other keys.
+- **Proposed: `cmd` with the page keys on macOS.** A Mac laptop has them
+  as `fn` with an arrow, and macOS tiles windows by `fn-ctrl` and
+  `fn-ctrl-shift` with an arrow
+  ([Apple](https://support.apple.com/guide/mac-help/mchl9674d0b0/mac)),
+  so `ctrl` with a page key would not arrive. All of these pages were
+  read on 2026-12-23, and none of the chords was tried on a Mac.
+- **Proposed: a step goes from the room in view,** passes over
+  subspaces, and stops at the first and last room. Where the navigator
+  does not list the room in view, it starts at the end it comes from.
+  Spaces step as `]` and `[` do in the navigator, over the pinned tabs
+  too, and tabs wrap, as `ctrl-tab` does.
+- **Proposed: from the navigator the tab keys act on the group its rooms
+  open in,** and go there. The navigator is alone in its dock (D94), so
+  they had nothing to choose among there.
+- **Proposed: `ctrl` with an arrow takes nothing back.** `escape` first
+  clears a reply or cancels an edit; the arrows leave both, and the
+  draft, waiting in the composer. On macOS Mission Control has `ctrl-up`
+  and `ctrl-down`, so D119's panel modifier takes their place.
+- **Not `ctrl-alt` with a digit on Windows or Linux,** which the owner
+  named among the combinations: on Windows it is `AltGr` (D119).
+- **Shifted digits** now choose rooms, on Windows and Linux alone, so
+  what [Q344](open-questions.md#for-the-user) leaves open on layouts
+  other than the US one no longer touches tabs, nor macOS. On a layout
+  that types its digits with `shift`, `alt-1` and `alt-shift-1` are one
+  keystroke on Windows, and it chooses the tab.
+
+Reason: the owner's choice, after using the app. The keys that are
+easiest to reach go to what is switched most.

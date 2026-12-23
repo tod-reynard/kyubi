@@ -5884,3 +5884,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `the_page_keys_step_through_spaces_rooms_and_tabs`, a new test, wrong test
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: page keys for tabs, spaces and rooms (D860).
+- **What failed**: the first press left the strip where it was, and
+  later a group had two tabs where the test expected four.
+- **Cause**: the test pressed before its account had any space, and
+  opened rooms from a timeline, whose opens land in the other group
+  (D17), as if they landed in its own.
+- **Bug**: none.
+- **Follow-up**: the test fills the navigator first, and opens one more
+  room.
+- **Model**: Claude Opus 5.6 in Claude Code.

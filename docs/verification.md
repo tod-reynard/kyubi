@@ -16417,10 +16417,11 @@ change.
 Since 2026-12-18 `kyubi-core::navigator` also says which row of the room
 tree is the n-th room, for the `kyubi` preset's `alt-1` … `alt-9`
 ([D104, D105](architecture.md#decision-records); since D119 the panel
-modifier's digits, `ctrl-alt` on macOS): NV-6 and NV-7, specified and
-frozen that day by the verus-specifier (ledger entry "Selection moves
-(the n-th room)"), not yet proved. `kyubi-ui`'s `workspace/navigator.rs`
-calls it from `navigator::OpenNthRoom`, written the same day.
+modifier's digits, `ctrl-alt` on macOS; `alt-shift` elsewhere since
+D860): NV-6 and NV-7, specified and frozen that day by the
+verus-specifier (ledger entry "Selection moves (the n-th room)"), not
+yet proved. `kyubi-ui`'s `workspace/navigator.rs` calls it from
+`navigator::OpenNthRoom`, written the same day.
 
 *Sketch (as verified):*
 
@@ -16514,9 +16515,9 @@ because each is an existing decision of the core used as it stands: the
 n-th space tab (`navigator::ShowNthTab`) is place `n - 1` of the tabs
 `room_list::nav_tabs` lists (RL-10; the tab of direct messages is the
 second), and since D119 the n-th space (`secondary-1` … `secondary-8`,
-`navigator::ShowNthSpace`) is place `n - 1` of that list's space tabs
-and `secondary-9` the last of them; the n-th tab of the focused group
-(`secondary-shift-1` … `secondary-shift-9` since D119) is
+since D860 `ctrl`, `navigator::ShowNthSpace`) is place `n - 1` of that
+list's space tabs and `secondary-9` the last of them; the n-th tab of
+the focused group (`alt-1` … `alt-9` since D860, on macOS `cmd`) is
 `Layout::activate(group, n - 1)`, which refuses with `OutOfRange` a
 place the group lacks, and the n-th centre group
 (`workspace::FocusGroup`, the palette's in `kyubi` since D119) is place

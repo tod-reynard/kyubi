@@ -33,6 +33,7 @@ use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::timeline_list::{Move, PageMove};
+use kyubi_feature_api::host::HostRequest;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
@@ -1817,6 +1818,37 @@ impl Workspace {
         }
     }
 
+    /// `composer::LeaveDown` and `LeaveUp`: gives the keys to the messages
+    /// of `panel` and moves their selection by one, as `escape` and then
+    /// `j` or `k` do (D860). Unlike `escape` it takes nothing back first: a
+    /// reply, an edit and the draft wait in the composer.
+    fn leave_for_message(
+        &mut self,
+        panel: PanelId,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let kind = self.panel_kind(panel);
+        if !matches!(kind, PanelKind::Timeline(..) | PanelKind::Thread(..)) {
+            return;
+        }
+        self.close_completion(cx);
+        self.sync_focus(window, cx);
+        let next = step == Step::Next;
+        if matches!(kind, PanelKind::Timeline(..)) {
+            self.move_row(if next { Move::Next } else { Move::Prev }, cx);
+            return;
+        }
+        let request = if next {
+            HostRequest::SelectNextThread
+        } else {
+            HostRequest::SelectPrevThread
+        };
+        // A thread panel always answers a move of its selection.
+        let _moved = self.host_request(request, panel.raw(), window, cx);
+    }
+
     /// Sends the draft of `panel`'s composer through the panel's account,
     /// then clears it. The panel's context names the account; nothing else
     /// does (D11).
@@ -3193,6 +3225,12 @@ impl Workspace {
                 .on_action(cx.listener(move |this, _: &composer::Leave, w, cx| {
                     this.escape_from(panel, w, cx);
                 }))
+                .on_action(cx.listener(move |this, _: &composer::LeaveDown, w, cx| {
+                    this.leave_for_message(panel, Step::Next, w, cx);
+                }))
+                .on_action(cx.listener(move |this, _: &composer::LeaveUp, w, cx| {
+                    this.leave_for_message(panel, Step::Prev, w, cx);
+                }))
                 // Before the composer's own paste, which knows only text.
                 .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
                     if this.composer_has_keys(panel, w, cx) && this.paste_attachment(panel, w, cx) {
@@ -3897,15 +3935,13 @@ impl Render for Workspace {
                 this.edit(w, cx, |l| l.focus_cycle(false));
             }))
             .on_action(cx.listener(|this, _: &actions::NextTab, w, cx| {
-                let g = this.layout.focus();
-                this.edit(w, cx, |l| l.activate_relative(g, true));
+                this.step_tab_in_view(true, w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::ActivatePanel, w, cx| {
                 this.activate_panel(a.panel, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::PrevTab, w, cx| {
-                let g = this.layout.focus();
-                this.edit(w, cx, |l| l.activate_relative(g, false));
+                this.step_tab_in_view(false, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Restore, w, cx| {
                 let g = this.layout.focus();
@@ -4372,6 +4408,12 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &nav_actions::OpenNthRoom, w, cx| {
                 this.open_nth_room(a.room, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::OpenNextRoom, w, cx| {
+                this.open_room_beside(Step::Next, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::OpenPrevRoom, w, cx| {
+                this.open_room_beside(Step::Prev, w, cx);
             }))
             .on_action(cx.listener(|this, a: &nav_actions::ShowNthSpace, w, cx| {
                 this.show_navigator(w, cx);

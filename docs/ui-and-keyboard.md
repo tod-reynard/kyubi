@@ -2123,8 +2123,9 @@ Context `TabGroup`. Every `ctrl-w` sequence is bound
 `TabGroup && !Input`: inside a text input `ctrl-w` deletes the previous
 word instead
 ([Multi-stroke sequences](#multi-stroke-sequences-and-the-1-s-timeout)).
-The single chords at the end of the table (`ctrl-tab`, `alt-1..9`,
-`ctrl-shift-pageup`, `cmd-w`) also work in text.
+The single chords at the end of the table (`ctrl-tab`,
+`secondary-pageup`, `alt-1..9`, `ctrl-shift-pageup`, `cmd-w`) also work
+in text.
 
 | Keys | Action | Layout edit | Not in text |
 |---|---|---|---|
@@ -2150,9 +2151,9 @@ The single chords at the end of the table (`ctrl-tab`, `alt-1..9`,
 | `ctrl-w =` | equalize every split of the region | `equalize` | yes |
 | `ctrl-w <` / `ctrl-w >` | narrower / wider by `RESIZE_STEP`; in a side dock with no horizontal split, the dock by 2 em | `resize`, `resize_dock` | yes |
 | `ctrl-w -` / `ctrl-w +` | shorter / taller; in the bottom dock with no vertical split, the dock by 1 line | `resize`, `resize_dock` | yes |
-| `ctrl-tab` / `ctrl-shift-tab` | next / previous tab | `activate` | |
+| `ctrl-tab` / `ctrl-shift-tab`, `secondary-pagedown` / `secondary-pageup` | next / previous tab; from the navigator, of the group its rooms open in (D860) | `activate` | |
 | `g t` / `g shift-t` | next / previous tab | `activate` | yes |
-| `alt-1` … `alt-9` | activate tab n | `activate` | |
+| `alt-1` … `alt-9`; on macOS `cmd-1` … `cmd-9` in `kyubi` and `ctrl-alt-1` … `ctrl-alt-9` in `standard` | activate tab n (`tab_group::ActivateTab {tab}`); from the navigator, of the group its rooms open in (built 2026-12-23, D860) | `activate` | |
 | `ctrl-shift-pageup` / `ctrl-shift-pagedown` | move the tab left / right within its group | `move` | |
 | `cmd-w` (macOS only) | close the active panel | `close` | |
 
@@ -2160,9 +2161,7 @@ The single chords at the end of the table (`ctrl-tab`, `alt-1..9`,
 zoom is reversible, and it hides the docks without touching them.
 Close-others is `ctrl-w shift-o`, and it closes only the centre's other
 groups, never a dock's (D17, D160). `ctrl-w =` equalizes the whole
-region, as vim's `CTRL-W =` equalizes all windows. Whether `alt-digit`
-reaches the binding on macOS, where Option-digit types a character, is
-[Q45](open-questions.md#settled-by-a-test-or-prototype). The group order
+region, as vim's `CTRL-W =` equalizes all windows. The group order
 behind `ctrl-w w` and `secondary-1..9` (reading order: top to bottom,
 then left to right, on the region's integer geometry) is computed in
 `kyubi-core::layout`, like directional focus. `ctrl-w x` exchanges with
@@ -3620,10 +3619,11 @@ The default (`keymap.preset = kyubi`,
 [D101](architecture.md#decision-records)), built on 2026-12-17, its
 chords since 2026-12-20 D119's
 ([D119](architecture.md#decision-records), which supersedes D101's and
-D104's chords for this preset). It has the bare keys of the tables
-above, which act on what has focus, and neither their `space` sequences
-nor the `ctrl-w` sequences: every app-wide action has one chord or is in
-the palette, and every chord holds in text too.
+D104's chords for this preset) and those of tabs, spaces and rooms since
+2026-12-23 [D860](architecture.md#decision-records)'s. It has the bare
+keys of the tables above, which act on what has focus, and neither their
+`space` sequences nor the `ctrl-w` sequences: every app-wide action has
+one chord or is in the palette, and every chord holds in text too.
 
 The panel modifier, written `P` here, is `alt` on Windows and Linux and
 `ctrl-alt` (`ctrl-option`) on macOS, where `alt` alone types characters
@@ -3638,7 +3638,8 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `P-v` / `P-s` | everywhere, text too | split right / down; the new group shows a new-tab panel (D105) |
 | `P-n` / `P-r` / `P-b` | everywhere, text too | show or hide the navigator (the left dock), the right dock, the bottom dock (`workspace::ToggleDock {side}`) |
 | `P-m` | everywhere, text too | show or hide the focused timeline's member list (`timeline::ToggleMembers`) |
-| `P-1` … `P-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
+| `alt-1` … `alt-9`; on macOS `cmd-1` … `cmd-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`, [D860](architecture.md#decision-records)); from the navigator, of the group its rooms open in |
+| `alt-shift-1` … `alt-shift-9`; on macOS `ctrl-alt-1` … `ctrl-alt-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
 | `secondary-f` / `secondary-shift-f` | everywhere, text too | search the messages of the room in focus / of every room of its account (`search::InRoom`, `search::InAccount`; [Search](#search)) |
 | `secondary-k` | everywhere, text too | go to a room of any account, a space, an open panel or a view by its name (`switcher::Open`, the [quick switcher](#quick-switcher), D370); until 2026-12-22 `navigator::FindRoom`, which the palette still has |
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
@@ -3649,14 +3650,16 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
 | `secondary-shift-d` | everywhere, text too | show the direct messages, the strip's second tab (`navigator::ShowDirect`, D176) |
 | `secondary-n` | everywhere, text too | create or join a room or a space, or start a chat (`navigator::OpenCreateJoin`, D177) |
-| `secondary-1` … `secondary-8` | everywhere, text too | show the first to eighth space of the strip, the tab of rooms outside spaces not counted (`navigator::ShowNthSpace {space}`) |
-| `secondary-9` | everywhere, text too | show the strip's last space (`navigator::ShowLastSpace`) |
-| `secondary-shift-1` … `secondary-shift-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`) |
+| `ctrl-1` … `ctrl-8` | everywhere, text too | show the first to eighth space of the strip, the tab of rooms outside spaces not counted (`navigator::ShowNthSpace {space}`) |
+| `ctrl-9` | everywhere, text too | show the strip's last space (`navigator::ShowLastSpace`) |
+| `alt-shift-pagedown` / `alt-shift-pageup`; on macOS `cmd-alt-shift` with them | everywhere, text too | open the room after / before the one in view, among the room rows the tree draws (`navigator::OpenNextRoom`, `OpenPrevRoom`, D860); it stops at the ends |
+| `alt-pagedown` / `alt-pageup`; on macOS `cmd-alt` with them | everywhere, text too | show the next / previous tab of the strip, the pinned ones too (`navigator::NextTab`, `PrevTab`) |
 | `secondary-t` | everywhere, text too | open a new-tab panel after the focused group's active tab (`workspace::NewTab`, D104, D112) |
 | `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`); refused in a dock, which `P-n`, `P-r` and `P-b` hide (D160) |
 | `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | everywhere, text too | draw everything larger / smaller / at its usual size (`app::ZoomIn`, `ZoomOut`, `ResetZoom`; [Interface zoom](#interface-zoom)) |
 | `secondary-j` | everywhere, text too, and in hint mode, which starts again | hint mode over every element that can be pressed (`hint::Start`, [D122](architecture.md#decision-records)); a label finished with `shift` opens its target in a split where it can be |
-| `ctrl-tab` / `ctrl-shift-tab` | in a group | the next / previous tab |
+| `ctrl-tab` / `ctrl-shift-tab`, `secondary-pagedown` / `secondary-pageup` | in a group, text too, in every preset | the next / previous tab |
+| `ctrl-down` / `ctrl-up`; on macOS `P-down` / `P-up` | a timeline, a thread or an event panel, and their composers, in every preset | the next / previous message; from the composer as `escape` and then `j` or `k`, but a reply or an edit begun there waits (`composer::LeaveDown`, `LeaveUp`, D860) |
 | `alt-left` / `alt-right`; on macOS `cmd-[` / `cmd-]` | everywhere, text too, in every preset ([D494](architecture.md#decision-records)); on macOS the `alt` keys too, outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
 | `enter` | a selected message | reply |
 | `r`, `+` | a selected message | pick a reaction (`timeline::PickReaction`) |
@@ -3679,7 +3682,7 @@ Never `ctrl` with `alt` on Windows or Linux, where `AltGr` is `ctrl-alt`
 composer on many layouts, and no chord holds punctuation that common
 layouts reach only through `AltGr` (`\`, `|`, `[`, `]`, `{`, `}`, `@`).
 A test walks the preset's bindings on Windows and Linux for both. Its
-one exception is Linux's `secondary-@` below.
+one exception is Linux's `alt-@` below.
 
 *The digits* ([Q344](open-questions.md#for-the-user), answered
 2026-12-18, and D119): the spaces the navigator's strip shows and the
@@ -3687,16 +3690,15 @@ room rows it lists, as drawn, whichever account the focused panel is of.
 A room chord is refused while the browsed tab's rooms are not here, as
 just after a switch of account or space, and when no navigator is open;
 it does not wait for them. A shifted digit chord is bound as written
-and, except on Windows, again with the character a US layout types for
-the shifted digit (`secondary-!` for `secondary-shift-1`), because GPUI
-reports the shifted character in place of `shift` and the digit on Linux
-and macOS
+and, on Linux, again with the character a US layout types for the
+shifted digit (`alt-!` for `alt-shift-1`), because GPUI reports the
+shifted character in place of `shift` and the digit there
 ([gpui.md, Shifted digits](implementation/gpui.md#shifted-digits)). On
 Windows GPUI maps the written form through the layout, and a typed form
 would reach `AltGr` there; on Linux `AltGr` is a level of its own, so
-`ctrl-@` takes no character. On another layout on Linux and macOS, only
-the written form is bound and neither matches. macOS keeps `cmd-shift-3`
-to `-5` for screenshots, so the third to fifth tab have no chord there.
+`alt-@` takes no character. On another layout on Linux neither form
+matches, so the rooms have no digits there. On macOS the rooms' chord
+has no `shift`.
 
 *In the palette alone* in this preset (D119): the log, features,
 verification, focusing a dock by name, moving a panel or a group to a
@@ -4059,7 +4061,7 @@ mouse must reach by itself, is in
 | Click a timeline's members button | `m` |
 | Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
 | Click a message a search found | `enter`, `o` or `l` on it |
-| Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
+| Scroll the timeline | `j`/`k`, `ctrl-down`/`ctrl-up`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
 | Drag over a message's text to select it, double-click a word, triple-click a line ([Selecting text](#selecting-text)) | `shift-v` opens the text read-only; select with `shift`+arrows, and `y` or `enter` copies |
 | Point at a message for its buttons | Select it with `j` and `k`: the selected message shows them, each with its key |
 | Drag a scroll bar, or press beside its thumb | The list's own keys: `ctrl-d`/`ctrl-u`, `g g`, `shift-g` |
