@@ -76,7 +76,7 @@ fn route(
 
 /// A route under which receipts are sent as `how` says, in rooms that are
 /// not read-only.
-fn receipts_sent(how: &'static str) -> (String, RoomSettingsLookups) {
+pub(crate) fn receipts_sent(how: &'static str) -> (String, RoomSettingsLookups) {
     route(move |key, _| {
         Some(if key == READ_ONLY {
             json!(false)
