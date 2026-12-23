@@ -131,6 +131,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [118. Image packs](#118-image-packs)
   - [122. The palette's order](#122-the-palettes-order)
   - [128. The room's sidebar](#128-the-rooms-sidebar)
+  - [129. Sealed settings](#129-sealed-settings)
   - [130. Encrypted databases](#130-encrypted-databases)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -241,6 +242,7 @@ attempt, successful or not, is recorded in
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
+| 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
@@ -586,6 +588,7 @@ existing one:
 | Where the web addresses stand in a message's text, which text of a formatted body is looked through for them, and whether a text is only emoji | [112. Message text](#112-message-text) | [D266](architecture.md#decision-records) |
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
+| Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 
 #### Decisions without a section yet
@@ -33581,6 +33584,193 @@ D610 saves the list and says nothing of the keys.
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
+### 129. Sealed settings
+
+**Purpose.** An account's settings are sealed
+([D620](architecture.md#decision-records)), and sealed settings can be
+edited as text through a temporary file
+([D622](architecture.md#decision-records)). Which of an account's files
+counts, when the old plain one may go, and what becomes of a save, of a
+change made in the app and of the temporary file are choices over plain
+data, so under D15 the core makes them: `kyubi-core::sealed_settings`,
+specified on 2026-12-23 by the verus-specifier and revised the same day
+after the audit, not proved.
+
+*Sketch (as frozen again):*
+
+```rust
+pub enum SealedFound { Missing, Opened, Unopened }
+pub enum PlainFound { None, Whole { same: bool }, Broken }
+pub enum AccountSource { Nothing, Sealed { drop_plain: bool }, Move, Unread }
+pub fn account_settings_source(sealed: SealedFound, plain: PlainFound) -> (source: AccountSource);
+
+pub enum EditWish { Live, Done, GiveUp }
+pub enum DiskText { Gone, Unreadable, Same, Good, Bad }
+pub enum EditStep { Wait, Take, Refuse, Rewrite, End }
+pub fn text_edit_step(wish: EditWish, disk: DiskText, behind: bool) -> (step: EditStep);
+```
+
+**The callers**, in the same feature, are `kyubi-settings`, which asks
+the first whenever it reads an account's settings while the state key is
+open (`settle` in `accounts.rs`), and `kyubi-ui`'s settings editor,
+which is to ask the second each time the file or the app's settings may
+have changed, after each text it took, and when the session is to end.
+What the shell is to do:
+
+- **A file that is there and cannot be read is never passed as one that
+  is not.** Only "not found" is `Missing`, `None` or `Gone`. Any other
+  error is `Unopened`, `Broken` or `Unreadable`, and so is a link that
+  leads nowhere.
+- **`same`** compares whole documents: the text as typed, its format and
+  the values kept apart from it (D621).
+- **`Move` deletes nothing.** The shell seals the copy, looks at both
+  files anew and asks again, and the plain file goes only on
+  `Sealed { drop_plain: true }`. It writes the sealed file under another
+  name and renames it, so that a crash leaves none or a whole one: half
+  a sealed file does not open, and the settings would then count as
+  unread.
+- **The first may be asked at any time in a run**, whenever the settings
+  are read anew, and not only at an account's start. A file that is not
+  there is then an empty one, as at the start (D147).
+- **While the plain file is still there**, because the move or its
+  deletion failed, the shell writes no change to the sealed file alone.
+  The next look would find two files that say different things, and the
+  settings would count as unread.
+- **Only what has settled is passed**: a text, or that the file is gone,
+  once it has stayed so for the time the shell waits for a save to
+  settle. An editor that empties the file and then writes it leaves, for
+  a moment, an empty text or the first part of one, and either may
+  parse. Passed as `Good` it is taken, and the scope loses its settings.
+  One that deletes the file and creates it again leaves none for a
+  moment, and passed as `Gone` that would end the session at "Done" with
+  a save under way. "Done" and the other ends read the file without
+  waiting for the watcher, so they need this care most.
+- **What is a mistake** is the shell's to say. A text that sets a value
+  that identifies someone is `Bad` (D621). A room's or space's text is
+  spliced into the one sealed text of all rooms, and the shell checks
+  the whole that gives before it passes the text as `Good`.
+- **`Take`** applies the text that was judged, not a second reading of
+  the file, and asks again at once for the same wish: with `Same` if the
+  text was applied, with `Bad` if it could not be, because the sealed
+  write failed, the settings have become unread, a room's text no longer
+  fits or the account's actor is gone. The file is so deleted only by a
+  later `End`.
+- **`behind`** becomes true when a change is made in the app that the
+  file does not have, and stays so until the shell has written the file
+  on `Rewrite` or has applied a save. A save applied while it was true
+  replaced that change, and the shell tells the user so.
+- **`Rewrite`** writes the app's present text whole or not at all, as
+  every settings file is written: a part of it would pass for a save.
+
+**Properties.** Each has its clauses in literal terms in `ensures`,
+beside the specification function.
+
+- SD-1. Nothing. An account has no settings of its own exactly when
+  neither file is there. Second statement: the clause on `Nothing`.
+- SD-2. The plain file. It may be deleted exactly when the sealed file
+  opened and holds the same. It is moved exactly when there is no sealed
+  file and it can be moved whole. A sealed file that opened counts alone
+  where there is no plain one. A move that is cut short is finished at
+  the next look. Second statements: the clauses on `Sealed`, with either
+  `drop_plain`, and on `Move`, and
+  `lemma_sd2_a_move_cut_short_is_finished`.
+- SD-3. Unread. The settings count as unread where the sealed file did
+  not open, whatever stands beside it, where the plain one could not be
+  read, whatever stands beside it, and where the two say different
+  things; and nowhere else, which SD-1 and SD-2 say of every other pair.
+  A sealed file that did not open is so never written over. Second
+  statements: the three clauses that end in `Unread`.
+- SD-4. What is taken. A text is applied exactly when it is a new one
+  without a mistake, whatever is wanted of the session and whatever was
+  changed in the app meanwhile. Once it was applied, or could not be,
+  the next answer is never to take it again. Second statements: the
+  clause on `Take`, and `lemma_sd5_what_follows_a_take`.
+- SD-5. The end. While the user edits, the session goes on. Given up, it
+  ends whatever the file holds, once a new text without a mistake has
+  been taken. When the user is done it ends exactly when the file is
+  gone or holds nothing new. So a text that was applied ends a session
+  that is done or given up, and one that could not be applied ends only
+  one that is given up. Second statements: the three clauses on `wish`,
+  and `lemma_sd5_what_follows_a_take`, the answers after a `Take` in
+  values.
+- SD-6. What is said. A mistake, or a text that could not be applied, is
+  said while the user edits and at "Done", and a file that could not be
+  read only at "Done"; both keep the session. While the user edits, a
+  file that is gone or could not be read is passed over in silence, and
+  so is one that holds nothing new where the app has nothing new either.
+  Second statements: the clauses on `Refuse` and on `Wait`.
+- SD-7. A change made in the app. It is written to the file exactly
+  while the user edits and the file holds what kyubi last wrote to it or
+  took from it, so no save is written over. It changes no other answer:
+  it does not hold back a save, and a session that ends rewrites
+  nothing. While the file is gone, could not be read or holds a mistake
+  the change stays owed, and is written once the file holds again what
+  kyubi last wrote or took. Second statements: the clause on `Rewrite`,
+  `lemma_sd7_behind_changes_one_answer`, which compares the answers with
+  and without such a change, and `lemma_sd7_a_change_stays_owed`.
+- SD-8. Totality. Neither of the two has a precondition, and neither
+  panics. Second statement: the signatures.
+
+**Readings chosen**, where D620 and D622 are silent. The first eight are
+the brief's that the component was specified from, and the last three
+were decided after the audit by the session that builds the feature:
+
+- **A plain file that cannot be read makes the settings unread also
+  beside a sealed one that opened.** D620 says so of a plain file by
+  itself and of two that differ; here nobody can say whether they do.
+- **A sealed file that does not open is not replaced from a plain one**,
+  though that would parse: the sealed one may hold later changes.
+- **"Done" while the file is gone ends the session**, once it has stayed
+  away for the time a save takes to settle. An editor that takes longer
+  to create it again writes a save nobody takes, and that file stays
+  until kyubi's next start.
+- **"Done" while the file cannot be read keeps it**, as a mistake does:
+  nothing typed is lost unasked.
+- **Given up, a file that cannot be read is dropped**, as D622 has it
+  for a mistake.
+- **Discarding takes a save without a mistake.** Each save applies at
+  once, so what is left to discard is a text kyubi could not take. The
+  button is not an undo.
+- **A file that is gone is not written again**, though it holds no save:
+  the editor may be about to create it.
+- **A file that is gone or cannot be read is not mentioned while the
+  user edits**, since some editors leave it so for a moment.
+- **A sealed file that was there and is gone is none** (D147), in a run
+  as at a start: the core is not told that there was one.
+- **A save wins over a change made in the app meanwhile.** The user
+  saved that whole text last. The change is lost, and the user is told.
+- **A text that could not be applied counts as one with a mistake.**
+  "Done" so keeps the file, and only giving up drops it.
+- **A change made in the app is not written to a file that is about to
+  be deleted.** The app has it already.
+
+**Not proved.**
+
+- That the shell says what it found rightly, does what the answer says,
+  in that order, and reads the sealed copy back before the plain file
+  goes.
+- That a text passed as `Good` is all of what the user saved, sets no
+  value that identifies someone (D621) and, for a room or a space, fits
+  into the one sealed text of all rooms.
+- That nothing is lost between the shell's look and its act: a save made
+  after the shell looked and before it writes or deletes. That includes
+  one made while a text is applied, since the core is then asked again
+  without another look.
+- That the shell asks again after `Take` and passes what came of it, and
+  that it keeps `behind` as long as the change is owed. How long a text
+  that could not be applied counts as `Bad` is the shell's as well.
+- That `same` holds beyond one registry of settings. The registry says
+  which values identify someone and are kept apart (D621), so a plain
+  and a sealed file that two versions of kyubi took apart differently
+  may count as saying different things. The settings are then unread,
+  and never looser.
+- When an unread account's file is discarded, which is the user's act
+  (D620), and what is said meanwhile. Discarding sets the sealed file
+  aside in favour of a readable plain one, by the shell's choice; the
+  core is only asked about what is left.
+
+**Effort.** The ledger entry gives it.
+
 ### 130. Encrypted databases
 
 **Purpose.** The files matrix-sdk keeps for an account are encrypted
@@ -34084,6 +34274,7 @@ island lands.
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
+| Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |

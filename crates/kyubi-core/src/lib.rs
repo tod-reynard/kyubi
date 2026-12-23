@@ -111,6 +111,10 @@
 //! which commands it lists for what is typed, and in which order
 //! ([`command_search`]).
 //!
+//! For settings that are sealed: which of an account's files counts at its
+//! start and when an old plain one may go, and what becomes of a save, and of
+//! the file, while they are edited as text ([`sealed_settings`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -264,6 +268,8 @@ pub mod room_sidebar;
 pub mod room_tree;
 
 pub mod saved_layouts;
+
+pub mod sealed_settings;
 
 pub mod send;
 
