@@ -10407,12 +10407,15 @@ to one shows nothing, whatever a client does.
   and a palette entry. On an invitation to a direct chat the button is
   left out, since it could only say no; the key and the palette entry
   answer there too (**proposed**).
-- **It says plainly when there is nothing to read.** Four different
-  things keep a preview empty, and each has its own words: only members
-  may read the room; the room is open, but the homeserver gave no
-  messages, most likely because nobody on it has joined; the room is
-  open and has no messages that anyone may read; the request failed. The
-  way in stays offered under each.
+- **It says plainly when there is nothing to read.** Six things keep a
+  preview empty, and each has its own words: the homeserver knows no
+  such room or does not show it to this account; only members may read
+  the room; the room is open, but the homeserver gave no messages, most
+  likely because nobody on it has joined; the room is open and has no
+  messages that anyone may read; none was found so far and older events
+  are left to look through; a request failed. Except in the first, the
+  way in stays offered. *Load again* that fails keeps the messages on
+  screen and says so (**proposed**).
 - **What it draws.** Messages, stickers, polls and what else a timeline
   draws as a message, with the latest edit by the sender applied.
   Deleted messages, the messages of people the account ignores, and
@@ -10454,7 +10457,8 @@ asks.
   (`GET /_matrix/client/v3/rooms/{roomId}/messages`), 20 at a time, with
   the filter the SDK itself uses. Where the messages are few among other
   events, up to five such requests follow each other for one act. A
-  preview holds at most 2,000 events (**proposed**).
+  preview holds at most 2,000 events, whatever the homeserver sends
+  (**proposed**).
 - **Not the SDK's own preview call.** matrix-sdk 0.20.1's
   `Client::get_room_preview` falls back to the public directory and to
   the room's whole state and member list. Kyubi asks for the summary
