@@ -31870,11 +31870,11 @@ says. The person's own `UserIdentity::is_verified` counts only within
   `send_to`, and its button then lifts it); and
   `lemma_pv30_buttons_in_values`.
 - PV-31. The second answer that sets a block covers, beside the panel's
-  account, exactly the accounts whose entries count (PV-28), that have
-  an entry of their own which says the person is there, and that do not
-  block the device yet. Second statement: the literal clauses, one for
-  each direction, in the facts of each account;
-  `lemma_pv32_a_lift_reaches_what_was_set`; and
+  account, exactly the accounts whose entries count (PV-28), that are in
+  a room which one of those entries says the person is in, and that do
+  not block the device yet: those with a badge on a shared room (PV-24).
+  Second statement: the literal clauses, one for each direction, in the
+  facts of each account; `lemma_pv32_a_lift_reaches_what_was_set`; and
   `lemma_pv31_to_pv33_in_values`.
 - PV-32. The second answer that lifts one covers, beside the panel's
   account, exactly the accounts whose entries count and that block the
@@ -32089,14 +32089,12 @@ wrote it:
 - So `block_covers` does not say of the panel's account that it shares a
   room: the panel may have been opened from a direct chat the person has
   left, and the block is the user's wish all the same.
-- *Brief.* An account that is joined to a room of the person's and does
-  not know that the person is in it does not share it here (its entry
-  has `person` false), although it has a badge there (PV-24). So the
-  second answer may leave out an account whose badge the panel shows,
-  and once that account learns its room's members it gives the device
-  its keys. The question must name the accounts it covers, not say "all
-  accounts that share a room". D444 can be read either way; the wider
-  reading would change `spec_shares` alone and the two clauses on it.
+- An account that is joined to a room of the person's and does not know
+  that the person is in it shares that room here too, as it has a badge
+  there (PV-24): once it learns its room's members it would give the
+  device its keys. Settled on 2026-12-23 by the session that wrote D444,
+  before the audit; the first frozen text took only what an account
+  knows itself.
 - An account that is offline is covered. It sets its own block at once
   where its store has the device, and gives up, with the reason, where
   it has not: no block is set later without the user.

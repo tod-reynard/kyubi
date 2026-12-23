@@ -9545,12 +9545,13 @@ D440's *No blocking of single devices yet*.
   store with the device's other trust. In a profile with several
   accounts the question names the panel's account and offers a second
   answer: all of the profile's accounts that share a room with the
-  person and do not block the device yet. Each of them sets its own
-  block, at once. One whose store does not have the device asks its
-  homeserver for the person's devices first, at a turn of its own
-  (D332), and the panel says for which accounts the block could not be
-  set and why. The person can see that each of these accounts blocked
-  the device, and the question says that too.
+  person, those that do not know it themselves included, and do not
+  block the device yet. Each of them sets its own block, at once. One
+  whose store does not have the device asks its homeserver for the
+  person's devices first, at a turn of its own (D332), and the panel
+  says for which accounts the block could not be set and why. The person
+  can see that each of these accounts blocked the device, and the
+  question says that too.
 - **Lifting a block** is the same button and key. Its second answer is
   every account of the profile that blocks the device, whether or not it
   still shares a room with the person, so that no block is out of reach.

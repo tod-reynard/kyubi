@@ -3448,9 +3448,15 @@ pub closed spec fn spec_blocks(blocks: Seq<bool>, account: int) -> bool {
 }
 
 /// PV-31. Whether an account shares a room with the person: it has an entry of
-/// its own that says the person is there.
-pub closed spec fn spec_shares(seen: Seq<In>, account: int) -> bool {
-    exists|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).account == account && seen[i].person
+/// a room that some account that stays says the person is in, itself or
+/// another.
+pub closed spec fn spec_shares(accounts: Seq<Local>, seen: Seq<In>, account: int) -> bool {
+    exists|i: int|
+        0 <= i < seen.len() && (#[trigger] seen[i]).account == account && spec_is_told(
+            accounts,
+            seen,
+            seen[i].room,
+        )
 }
 
 /// PV-31 to PV-33. Whether the second answer covers an account: the panel's
@@ -3465,7 +3471,7 @@ pub closed spec fn spec_covered(
 ) -> bool {
     &&& spec_looks(view, accounts)
     &&& account == view || (spec_rooms_through(view, accounts).contains(account) && match act {
-        BlockAct::Set => spec_shares(seen, account) && !spec_blocks(blocks, account),
+        BlockAct::Set => spec_shares(accounts, seen, account) && !spec_blocks(blocks, account),
         BlockAct::Lift => spec_blocks(blocks, account),
     })
 }
@@ -3513,8 +3519,9 @@ pub closed spec fn spec_block_covers(
 /// blocks the device now.
 ///
 /// - PV-31: to set one, every account beside the panel's that stands in the
-///   profile, is not the person, shares a room with the person by an entry of
-///   its own, and does not block the device yet.
+///   profile, is not the person, is in a room that one of these accounts, or
+///   the panel's, knows the person to be in, and does not block the device
+///   yet. So those with a badge on a room of [`shared_rooms`].
 /// - PV-32: to lift one, every such account that blocks the device, whether it
 ///   shares a room with the person or not.
 /// - PV-33: the panel's own account always, whatever is known of it; nothing
@@ -3554,15 +3561,16 @@ pub fn block_covers(
         // and none that shares no room.
         act == BlockAct::Set ==> forall|k: int|
             0 <= k < covers@.len() && (#[trigger] covers@[k]) != view ==> spec_shares(
+                accounts@,
                 seen@,
                 covers@[k] as int,
             ) && (covers@[k] < blocks@.len() ==> !blocks@[covers@[k] as int]),
-        // PV-31. And no other is left out.
-        act == BlockAct::Set && spec_stays(accounts@, view) ==> forall|i: int|
-            0 <= i < seen@.len() && (#[trigger] seen@[i]).person && spec_stays(
-                accounts@,
-                seen@[i].account,
-            ) && (seen@[i].account >= blocks@.len() || !blocks@[seen@[i].account as int])
+        // PV-31. And no other is left out, one that is in a room of the
+        // person's without knowing it included.
+        act == BlockAct::Set && spec_stays(accounts@, view) ==> forall|i: int, j: int|
+            0 <= i < seen@.len() && 0 <= j < seen@.len() && (#[trigger] seen@[i]).room == (
+            #[trigger] seen@[j]).room && seen@[j].person && spec_stays(accounts@, seen@[j].account)
+                && spec_stays(accounts@, seen@[i].account) && (seen@[i].account >= blocks@.len() || !blocks@[seen@[i].account as int])
                 ==> covers@.contains(seen@[i].account),
         // PV-32. To lift one, none beside the panel's that does not block.
         act == BlockAct::Lift ==> forall|k: int|
@@ -3578,8 +3586,11 @@ pub fn block_covers(
         // shares a room does not block yet, or another one blocks.
         act == BlockAct::Set && spec_stays(accounts@, view) ==> (covers@.len() > 1 <==> exists|
             i: int,
+            j: int,
         |
-            0 <= i < seen@.len() && (#[trigger] seen@[i]).person && seen@[i].account != view
+            0 <= i < seen@.len() && 0 <= j < seen@.len() && (#[trigger] seen@[i]).room == (
+            #[trigger] seen@[j]).room && seen@[j].person && spec_stays(accounts@, seen@[j].account)
+                && seen@[i].account != view
                 && spec_stays(accounts@, seen@[i].account) && (seen@[i].account >= blocks@.len()
                 || !blocks@[seen@[i].account as int])),
         act == BlockAct::Lift && spec_stays(accounts@, view) ==> (covers@.len() > 1 <==> exists|
@@ -3689,7 +3700,8 @@ pub proof fn lemma_pv33_an_account_that_leaves_takes_only_itself(
 
 /// PV-31 to PV-33 in a profile written out: two ordinary accounts, one that is
 /// offline, one that is gone, one that is the person, one that is in a room of
-/// the person's without knowing it, and one more.
+/// the person's without knowing it, one more, and one in a room that only the
+/// one that is gone knew the person to be in.
 pub proof fn lemma_pv31_to_pv33_in_values()
     ensures
         ({
@@ -3702,6 +3714,7 @@ pub proof fn lemma_pv31_to_pv33_in_values()
                 Local { itself: true, same_server: true, ..plain },
                 plain,
                 plain,
+                plain,
             ];
             let seen = seq![
                 In { room: 3, account: 6, person: true },
@@ -3712,19 +3725,23 @@ pub proof fn lemma_pv31_to_pv33_in_values()
                 In { room: 7, account: 4, person: true },
                 In { room: 8, account: 1, person: true },
                 In { room: 8, account: 9, person: true },
+                In { room: 9, account: 3, person: true },
+                In { room: 9, account: 7, person: false },
             ];
-            // None blocks: all that share a room, the offline one included, and
-            // the panel's own, which has no entry at all.
+            // None blocks: all that share a room, the offline one and the one
+            // that does not know it included, and the panel's own, which has
+            // no entry at all.
             &&& spec_block_covers(BlockAct::Set, 0, accounts, seen, Seq::empty()) == seq![
                 0int,
                 1,
                 2,
+                5,
                 6,
             ]
             &&& spec_block_covers(BlockAct::Lift, 0, accounts, seen, Seq::empty()) == seq![0int]
-            // Every account that may block does, but the panel's and the last,
-            // on which the list has no word. The one without a shared room is
-            // reached to lift, and those gone or the person are not.
+            // Every account that may block does, but the panel's and the last
+            // two, on which the list has no word. Those gone or the person are
+            // not reached.
             &&& ({
                 let blocks = seq![false, true, true, true, true, true];
                 &&& spec_block_covers(BlockAct::Set, 0, accounts, seen, blocks) == seq![0int, 6]
@@ -3745,11 +3762,12 @@ pub proof fn lemma_pv31_to_pv33_in_values()
                 &&& spec_block_covers(BlockAct::Set, 4, accounts, seen, blocks) == Seq::<
                     int,
                 >::empty()
-                &&& spec_block_covers(BlockAct::Lift, 7, accounts, seen, blocks) == Seq::<
+                &&& spec_block_covers(BlockAct::Lift, 8, accounts, seen, blocks) == Seq::<
                     int,
                 >::empty()
             })
-            // Everything blocks, and more places are told of than there are.
+            // Everything blocks, and more places are told of than there are. The
+            // one without a shared room is reached to lift.
             &&& ({
                 let blocks = seq![true, true, true, true, true, true, true, true, true];
                 &&& spec_block_covers(BlockAct::Set, 0, accounts, seen, blocks) == seq![0int]
@@ -3759,6 +3777,7 @@ pub proof fn lemma_pv31_to_pv33_in_values()
                     2,
                     5,
                     6,
+                    7,
                 ]
             })
             // Nobody else in the profile.

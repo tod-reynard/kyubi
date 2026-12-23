@@ -58978,9 +58978,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - (102)* PV-30, an own device can be blocked, (103)* a dehydrated one
     cannot, or (104)* the button goes by whether the device reads:
     `block_button` and its values, and its relation for the last;
-  - (105)* PV-31, being joined to a room of the person's is enough, or
-    (106)* every account of the profile is covered: `block_covers` and
-    the values;
+  - (105) PV-31, only an entry of the account's own that says the person
+    is there counts, or (106)* every account of the profile is covered:
+    `block_covers` and the values;
   - (107)* PV-31, one that blocks already is covered: the same, and
     `lemma_pv32_a_lift_reaches_what_was_set`;
   - (108)* PV-32, only accounts that share a room are covered to lift:
@@ -59040,9 +59040,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   fails were read in matrix-sdk 0.20.1 and the copy. The shell that will
   call the three functions is not written; its duties are under "What
   the shell supplies". It is not the second check: its author wrote the
-  specification. Left for the session that wrote D444: whether an
-  account that is joined to a room of the person's without knowing it is
-  covered to set a block (section 111, *Readings chosen*). On the
+  specification. That session then settled that an account in a room of
+  the person's without knowing it is covered to set a block (section
+  111, *Readings chosen*), and changed `spec_shares`, the three clauses
+  on it, the values and mutant (105) itself; the counts under *Effort*
+  and the runs of the mutants are of the text before that. On the
   high-stakes list; the owner has not read the top-level statements, and
   no auditor has read the specification.
 
