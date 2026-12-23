@@ -3739,6 +3739,86 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test has the new words.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `notify::facts::a_thread_reply_of_any_type_is_put_to_the_thread_rules`, wrong check
+
+- **Check**: `kyubi-matrix`'s `it` tests in the cloud container.
+- **Change under test**: a flagged event's thread is read whatever the
+  event's type (B267).
+- **What failed**: the change's own new test, which waited for a sticker
+  to be reported.
+- **Cause**: Matrix's default push rules flag no `m.sticker`, so the SDK
+  hands the actor none and there is nothing to report.
+- **Bug**: none.
+- **Follow-up**: the mock-server test uses an event that does not
+  decrypt, which the default rules flag, and a unit test reads the
+  thread of each type.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the send queue's actor part, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --locked`, in the
+  cloud container.
+- **Change under test**: the account's actor switches its send queue on
+  again (D320).
+- **What failed**: the command loop borrowed the new state twice in one
+  `select!`; a property test's assertion was no valid format string; a
+  constant called a function that is not `const`; and a test sliced a
+  string by index.
+- **Cause**: slips of the change's author.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit; clippy clean.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `kyubi-ui`'s and `kyubi-e2e`'s tests on the audits' privacy bugs, wrong checks
+
+- **Check**: `kyubi-ui`'s library tests and `kyubi-e2e`'s `outage`
+  tests, in the cloud container.
+- **Change under test**: the fixes of B39 and B260 to B269.
+- **What failed**: three notifier tests that counted the notification a
+  merge posts, on Linux, where it is no longer posted (B269); the
+  composer's colours in a thread; one of two new tests of "require Tor";
+  and, now and then, the new outage tests, whose first send got an empty
+  404.
+- **Cause**: the tests'. The notifier's expected what the fix takes
+  away; the composer's gave the setting for the room and not for its
+  threads, which are read apart now (B261); the "require Tor" tests ran
+  side by side over one settings directory; and the mock server's
+  endpoint for a room's encryption asks for its own token, which the
+  test account did not have.
+- **Bug**: none.
+- **Follow-up**: each test fixed; the notifier's say what each system
+  posts.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `outage::a_wake_brings_an_offline_account_back_before_its_delay`, flake
+
+- **Check**: `kyubi-e2e`'s `outage` tests, four runs side by side in the
+  cloud container; one of eight runs failed.
+- **Change under test**: as above; the test is older.
+- **What failed**: no sync within 20 s of the wake.
+- **Cause**: the race the test beside it already allows for: the actor
+  publishes `Offline` before its command loop hears of the failure, and
+  a wake between the two is replaced by the failure's two-minute delay.
+- **Bug**: none new; the loss of such a wake is accepted there.
+- **Follow-up**: the test wakes again every 2 s, as the one beside it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `outage::a_message_left_unsent_waits_for_this_runs_rooms`, a new test
+
+- **Check**: `kyubi-e2e`'s `outage` tests in the cloud container.
+- **Change under test**: the answers to the `shell-reviewer`'s findings
+  on B39 and B266 (D320, D322).
+- **What failed**: the kept message never went out once the room list
+  was said to be complete.
+- **Cause**: the test's. It put a mock with a priority over another and
+  dropped its guard. wiremock finds the mock to end by its place in a
+  list that the priority has sorted since (`mock_set.rs`), so it ended
+  another one, and the server went on counting a room too many.
+- **Bug**: none.
+- **Follow-up**: the test mounts one mock after another. Do not give a
+  mock that ends with its guard a priority.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, `verusfmt --check` and clippy on the drafts of `quiet.rs`, slip
 
 - **Check**: `verusfmt --check` (lint) and clippy, in `check` runs
@@ -3948,6 +4028,41 @@ Backfilled on 2026-12-19 (issue 2).
   clear it when it did something.
 - **Bug**: none on master; fixed before the first commit of the code.
 - **Follow-up**: it clears the line first.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a thread block in a room's own table, after a merge
+
+- **Check**: `kyubi-settings`'
+  `resolve::a_thread_block_decides_for_threads_alone`, run in the cloud
+  container.
+- **Change under test**: the merge of the settings lookups for threads
+  (B261) with the sealed room settings (D146).
+- **What failed**: every value came back unresolved.
+- **Cause**: since D146 the store resolves nothing in a room until it
+  was given the account's sealed settings, and the test, written before,
+  gave none.
+- **Bug**: none; the account's actor gives them before its first lookup.
+- **Follow-up**: the test gives them.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a message left unsent, after the network was cut early
+
+- **Check**: `kyubi-e2e`'s
+  `outage::a_message_left_unsent_goes_out_in_the_next_run`, one run in
+  the cloud container; six runs after it passed.
+- **Change under test**: the merge of the send queue's tries (D320) with
+  other features.
+- **What failed**: the next run sent the first message again before the
+  one left unsent.
+- **Cause**: the test cut the network once the server had the message
+  and not once the client had the answer, so the queue rightly kept it.
+  It goes again under the same transaction ID, which a homeserver takes
+  for the same message; the mock server counts requests. Inferred from
+  the order in matrix-sdk 0.20.1's send queue, which stores "sent" and
+  then reports it; the failing run itself was not traced.
+- **Bug**: none in kyubi; the test's.
+- **Follow-up**: the outage tests wait for the queue's own report before
+  they cut the network.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `gui::the_form_for_a_new_account_logs_in`, bug

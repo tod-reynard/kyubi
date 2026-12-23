@@ -27,6 +27,7 @@ use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     Divider, FileKind, Reaction, ReplyPreview, RoomEntry, RoomKey, RowContent, RowKey, RowPool,
     SendState, TimelineRow,
@@ -239,9 +240,13 @@ impl Workspace {
         // renderer or the generic fallback, as the core chooses for the
         // room's resolutions (features-and-mscs.md, Renderer registry).
         let modules = row_actions::modules_or_none(cx);
-        let setting = self
-            .features
-            .unsupported_events(account, room, &model.acct.to_string(), cx);
+        let setting = self.features.unsupported_events(
+            account,
+            room,
+            LookupFor::Room,
+            &model.acct.to_string(),
+            cx,
+        );
         // The list holds one item for each row of the mirror, drawn or not
         // (verification.md §36, reading 1), and draws each by its place.
         // The rows' places among those drawn, for the feed's set positions,

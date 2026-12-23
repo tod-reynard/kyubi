@@ -42836,247 +42836,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   take one comparison each, and a list given newest first a quadratic
   number.
 
-### 2026-12-22, Workspace and layout tree (where back leads, D205), not verified
-
-- **Component and properties**:
-  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
-  LT-35 amended for the two proposed rules about back of
-  [D205](architecture.md#decision-records): back goes to the current
-  entry while no tab group has it in front, and an entry that no panel
-  shows takes a preview's place. Specified and frozen; not audited, not
-  proved. `jump` was proved before (2026-11-30) and is not now.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
-  Claude Code subagent in a cloud container, delegated by the session
-  that writes the shell's side, in its tree. The system turns of the
-  session gave a reasoning-effort setting of 8. No switch of model.
-  Prover: not yet.
-
-- **Size**: `layout/open.rs`: seven specification functions new
-  (`in_front`, `replaceable_preview`, `holds_a_preview`, `jump_place`,
-  `jump_plan`, `preview_taken_post`, `jump_post`). `layout/history.rs`:
-  `jump_to` changed, `jump_contract` new, `jump`'s `ensures` and
-  documentation changed. `layout/props.rs`:
-  `lemma_lt35_jump_moves_one_step` restated as
-  `lemma_lt35_jump_moves_at_most_one_step`, eight lemmas new.
-  `summon_plan`, `summon_post`, `made_post` and `jumped` are unchanged,
-  so `reopen_closed`, the loaders and the profile lemmas are too. Lines
-  are for the prover's entry to count.
-
-- **Effort**: one session, begun about 08:40 UTC. Nothing compiled on
-  the machine (D93); the drafts ran on CI (`on-ci.yml`), as patches in
-  the run's command. Run 51014600304, the spec with empty lemma bodies:
-  every statement was read, clippy passed on `kyubi-core` without Verus,
-  and the gate answered 5316 verified and 7 errors, `jump` and six of
-  the new lemmas, nothing else. Run 51016363877, the same spec with
-  proof bodies written only to see whether the statements are true: 5324
-  verified and 1 error, `jump`. So every lemma above is provable as it
-  stands. Those bodies are not in the frozen commit: the proof is the
-  prover's.
-
-- **Exec bugs a failed proof exposed**: none. The body met its old
-  contract; D205 changed the rule.
-
-- **Exec changed with the spec**: none. `jump` keeps the body of the old
-  rule, which fails its new contract, in place of a stub, as the changed
-  bodies of 2026-12-19 did.
-
-- **Second statements**: the first rule (`jump_to`, over `in_front`,
-  which speaks of tab groups):
-  `lemma_lt35_back_leads_to_the_room_last_looked_at` and
-  `lemma_lt35_back_passes_the_room_in_front`, both over panels, for the
-  one-entry list too; `lemma_lt35_back_again_goes_one_further`,
-  relational: after any jump the next back is one entry further;
-  `lemma_lt35_jump_moves_at_most_one_step`. The second rule (`jump_post`
-  over `jump_place`):
-  `lemma_lt35_a_closed_room_comes_back_as_the_preview`, over tab indices
-  and positions in `mru`, with the mark, the tab count, the other panels
-  and the docks; `lemma_lt35_without_a_preview_a_closed_room_is_a_tab`;
-  `lemma_lt35_an_open_room_is_only_focused`; and
-  `lemma_lt35_a_jump_is_a_preview_open_and_a_focus`, relational, against
-  `open_post` (LT-20). Both rules: `lemma_lt35_back_from_the_settings`,
-  D205's example in values, with the closed list, the undo entry and the
-  next back.
-
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Misreadings, each applied to the exec body and the specification
-  function together: (1) the old rule, back always takes the entry
-  before the current one:
-  `lemma_lt35_back_leads_to_the_room_last_looked_at` and the settings
-  example. (2) Back asks whether the *focused* panel shows the current
-  entry, not whether any group has it in front:
-  `lemma_lt35_back_passes_the_room_in_front`. (3) Back asks whether any
-  panel shows the current entry (`found`), so an entry behind another
-  tab is passed over:
-  `lemma_lt35_back_leads_to_the_room_last_looked_at`. (4) Back never
-  moves past the current entry when focus is elsewhere, or always
-  returns `jump_at`: `lemma_lt35_back_again_goes_one_further`. (5) The
-  rule holds only with two entries (`jump_at >= 2`):
-  `lemma_lt35_back_leads_to_the_room_last_looked_at` at `jump_at == 1`.
-  (6) Forward also stays at an entry that is not in front:
-  `lemma_lt35_jump_moves_at_most_one_step`. (7) The panel made has no
-  mark, or the mark `Thread`:
-  `lemma_lt35_a_closed_room_comes_back_as_the_preview`. (8) The preview
-  taken is the one of the centre's first group in reading order, or the
-  last in `mru`, or the last tab: the same lemma, whose `k` and `i` are
-  the first. (9) Only the most recent centre group is searched, not the
-  most recent that holds a preview: the same lemma at `k > 0`. (10) A
-  preview in a dock is taken too, or a thread panel is taken for a
-  preview: `lemma_lt35_without_a_preview_a_closed_room_is_a_tab`. (11)
-  The preview's place is taken also by a context that is open:
-  `lemma_lt35_an_open_room_is_only_focused`. (12) Focus stays where it
-  was, as for a preview open:
-  `lemma_lt35_a_closed_room_comes_back_as_the_preview`. Slips, in the
-  exec body only: (13) the new panel becomes a tab after the preview,
-  which stays; (14) the replaced preview is not recorded in `closed`;
-  (15) no undo entry is pushed, or `redo` is kept; (16) the search for a
-  preview looks at the active tab of each group alone; (17) `in_front`'s
-  search leaves out groups of docks; (18) `Exhausted` is answered for an
-  entry that is open. Each fails `jump`'s `ensures`. Trivial bodies:
-  always `None` fails wherever `jump_to` is some; always `Exhausted`
-  fails but for a spent counter; focusing nothing and answering a panel
-  fails `jump_post`.
-
-- **Second check**: missing for the amended rule. The layout row of
-  verification.md's *Property tests in the shell* says what is owed, and
-  [TODO.md](../TODO.md) has the item, for neither Verus role (D77).
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: the specifier checked it against D205, D99, D110 and
-  D17, ui-and-keyboard.md (the row of `jump`, Preview panels, Where an
-  open lands), WF-8, WF-10 and WF-12, and the one caller,
-  `Workspace::jump` and `bring_back` in
-  `kyubi-ui/src/workspace/history.rs`: it relies on `None` for "no panel
-  that way", on the returned panel being new exactly when it was not
-  among the panels before, and on nothing changed when refused; each is
-  in the contract. Checked besides: `open` of kind `Preview` from the
-  taken preview's opener always lands in that preview's own place, since
-  WF-12 gives an opener one preview, a preview taken here stands in the
-  centre, which `allowed_region` always allows, and its opener is
-  another panel; it is a lemma and not the contract, which says what the
-  arrangement is without an intermediate one. The readings are in
-  verification.md under *Readings*; three are put to the owner in
-  [Q333](open-questions.md#for-the-user) (c), which D205 answers as a
-  proposal. Audited by the verus-auditor (Fable 5.2, as its definition
-  names it; 2026-12-22), on values, with no run: no WRONG finding; two
-  DOUBT and two WEAK. (1) DOUBT: a room that only `p` showed, or that a
-  restored session shows, is not in the list, so back does not lead to
-  it. Kept: the list records focus, as designed, and a click focuses
-  since D200; the shell records the restored room (D205). (2) DOUBT:
-  member lists, threads' lists and sources are recorded too and also
-  take the preview's place. Kept, and D205 now names them. (3) WEAK:
-  `preview_taken_post` leaves the centre's split weights, order and
-  collapsed flags to well-formedness, as `made_post` and
-  `open_create_post` do. Kept with them: tightening one alone would
-  leave the shared tree edit as open as before; a `TODO.md` item has it.
-  (4) WEAK, in the text only: LT-20 said that only a jump takes a
-  preview's place besides an open, and LT-31 and LT-57 do so too; the
-  sentence is corrected. No contract changed. Not reviewed by a person.
-  The component is not on the high-stakes list.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: `jump` and the lemmas named above, until the
-  prover is done.
-
-- **Notes**: the profile argument of LT-51 (a jump brings back only what
-  the workspace named) holds as before: the preview a jump replaces was
-  named by the arrangement.
-
-### 2026-12-22, Workspace and layout tree (where back leads, D205), verified
-
-- **Component and properties**:
-  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
-  LT-35 as amended for [D205](architecture.md#decision-records), against
-  the spec frozen in `9cb80dac`. Proved: `Layout::jump` against
-  `jump_contract` and its refusals, and the six lemmas whose bodies were
-  empty. Not proved: none.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**:
-  - Specification: as in the entry of the same name, not verified.
-  - Proof: `claude-opus-5-6`, as the verus-prover, a Claude Code
-    subagent in a cloud container, delegated by the session that writes
-    the shell's side, in its tree; its system turns gave a
-    reasoning-effort setting of 8. No switch of model, no escalation to
-    the specifier. The bodies of the six lemmas began as the specifier's
-    throwaway proofs (run 51016363877), handed over as a patch.
-
-- **Size**: counted by a script (not committed) over the added lines of
-  the formatted files, non-blank and non-comment: about 85 exec, 150 of
-  contracts, invariants, imports and proof blocks of exec functions, and
-  90 of proof functions; about 2.8 to 1. New in `layout/open.rs`: four
-  crate-private or private exec functions (`in_front_op`, `preview_tab`,
-  `jump_place_op`, `jump_op`). New in `layout/props.rs`: one private
-  lemma (`lemma_first_such_at`).
-
-- **Effort**: one session of under an hour and a half, mostly waiting
-  for CI, through `on-ci.yml` on scratch branches (`ci/lt35-1` to `-5`).
-  The first body Verus read verified whole: run 51025405715, each
-  function alone and then the gate, 5332 verified, 0 errors. No run
-  failed for the proof. Run 51021886943 checked one lemma and nothing
-  after it, since cargo does not run Verus again on unchanged sources
-  for other Verus arguments; the script now touches `lib.rs` before each
-  run. Runs 51023719391 (cancelled part way, as too slow), 51028610349,
-  51028651577, 51028694437, 51028739597 and 51028780474 trimmed: each
-  proof step was deleted alone and stayed out where the function still
-  verified, about 45 s a try. The gate on the final text, run
-  51035941353: `just verus kyubi-core`
-  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
-  5331 verified, 0 errors; `just api-check`, 448 files, 0 findings;
-  `verusfmt` 0.7.4 with nothing to change, clippy and
-  `just erase kyubi-core` clean. The dearest function is `jump`, 0.73 s
-  and 2.0 million rlimit units; the dearest lemma
-  `lemma_lt35_back_from_the_settings`, 0.35 s.
-
-- **Exec bugs a failed proof exposed**: none.
-
-- **Exec changed with the proof**: `jump` has the new rule's body.
-  `summon_op` and `open_create` are unchanged and are called by it.
-
-- **Second statements**: as in the entry of the same name; all proved.
-
-- **Mutants**: planned, not run by the prover (D84).
-
-- **Second check**: missing for the amended rule; the `TODO.md` item of
-  that entry.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: audited before the proof, as in the entry of the same
-  name. The prover changed no specification function, `requires` or
-  `ensures`, found no statement false and noticed no further slip that
-  the spec lets through.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: nothing of LT-35.
-
-- **Notes**: a jump that takes a preview's place is carried out as
-  `lemma_lt35_a_jump_is_a_preview_open_and_a_focus` states it: the
-  private preview open from the replaced preview's opener
-  (`open_create`), then `focus_set` on the group it landed in, so the
-  lemma is part of the proof of `jump` and not only a second statement.
-  Every other jump is `summon_op` as before.
-
 ### 2026-12-22, Kept sends, not verified
 
 - **Component and properties**:
@@ -43425,6 +43184,247 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   tried again at once, and one just after a `Sent` can wait for an older
   timer of up to 60 s. `Resends::failures` keeps its name and now counts
   timers.
+
+### 2026-12-22, Workspace and layout tree (where back leads, D205), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-35 amended for the two proposed rules about back of
+  [D205](architecture.md#decision-records): back goes to the current
+  entry while no tab group has it in front, and an entry that no panel
+  shows takes a preview's place. Specified and frozen; not audited, not
+  proved. `jump` was proved before (2026-11-30) and is not now.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  Claude Code subagent in a cloud container, delegated by the session
+  that writes the shell's side, in its tree. The system turns of the
+  session gave a reasoning-effort setting of 8. No switch of model.
+  Prover: not yet.
+
+- **Size**: `layout/open.rs`: seven specification functions new
+  (`in_front`, `replaceable_preview`, `holds_a_preview`, `jump_place`,
+  `jump_plan`, `preview_taken_post`, `jump_post`). `layout/history.rs`:
+  `jump_to` changed, `jump_contract` new, `jump`'s `ensures` and
+  documentation changed. `layout/props.rs`:
+  `lemma_lt35_jump_moves_one_step` restated as
+  `lemma_lt35_jump_moves_at_most_one_step`, eight lemmas new.
+  `summon_plan`, `summon_post`, `made_post` and `jumped` are unchanged,
+  so `reopen_closed`, the loaders and the profile lemmas are too. Lines
+  are for the prover's entry to count.
+
+- **Effort**: one session, begun about 08:40 UTC. Nothing compiled on
+  the machine (D93); the drafts ran on CI (`on-ci.yml`), as patches in
+  the run's command. Run 51014600304, the spec with empty lemma bodies:
+  every statement was read, clippy passed on `kyubi-core` without Verus,
+  and the gate answered 5316 verified and 7 errors, `jump` and six of
+  the new lemmas, nothing else. Run 51016363877, the same spec with
+  proof bodies written only to see whether the statements are true: 5324
+  verified and 1 error, `jump`. So every lemma above is provable as it
+  stands. Those bodies are not in the frozen commit: the proof is the
+  prover's.
+
+- **Exec bugs a failed proof exposed**: none. The body met its old
+  contract; D205 changed the rule.
+
+- **Exec changed with the spec**: none. `jump` keeps the body of the old
+  rule, which fails its new contract, in place of a stub, as the changed
+  bodies of 2026-12-19 did.
+
+- **Second statements**: the first rule (`jump_to`, over `in_front`,
+  which speaks of tab groups):
+  `lemma_lt35_back_leads_to_the_room_last_looked_at` and
+  `lemma_lt35_back_passes_the_room_in_front`, both over panels, for the
+  one-entry list too; `lemma_lt35_back_again_goes_one_further`,
+  relational: after any jump the next back is one entry further;
+  `lemma_lt35_jump_moves_at_most_one_step`. The second rule (`jump_post`
+  over `jump_place`):
+  `lemma_lt35_a_closed_room_comes_back_as_the_preview`, over tab indices
+  and positions in `mru`, with the mark, the tab count, the other panels
+  and the docks; `lemma_lt35_without_a_preview_a_closed_room_is_a_tab`;
+  `lemma_lt35_an_open_room_is_only_focused`; and
+  `lemma_lt35_a_jump_is_a_preview_open_and_a_focus`, relational, against
+  `open_post` (LT-20). Both rules: `lemma_lt35_back_from_the_settings`,
+  D205's example in values, with the closed list, the undo entry and the
+  next back.
+
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Misreadings, each applied to the exec body and the specification
+  function together: (1) the old rule, back always takes the entry
+  before the current one:
+  `lemma_lt35_back_leads_to_the_room_last_looked_at` and the settings
+  example. (2) Back asks whether the *focused* panel shows the current
+  entry, not whether any group has it in front:
+  `lemma_lt35_back_passes_the_room_in_front`. (3) Back asks whether any
+  panel shows the current entry (`found`), so an entry behind another
+  tab is passed over:
+  `lemma_lt35_back_leads_to_the_room_last_looked_at`. (4) Back never
+  moves past the current entry when focus is elsewhere, or always
+  returns `jump_at`: `lemma_lt35_back_again_goes_one_further`. (5) The
+  rule holds only with two entries (`jump_at >= 2`):
+  `lemma_lt35_back_leads_to_the_room_last_looked_at` at `jump_at == 1`.
+  (6) Forward also stays at an entry that is not in front:
+  `lemma_lt35_jump_moves_at_most_one_step`. (7) The panel made has no
+  mark, or the mark `Thread`:
+  `lemma_lt35_a_closed_room_comes_back_as_the_preview`. (8) The preview
+  taken is the one of the centre's first group in reading order, or the
+  last in `mru`, or the last tab: the same lemma, whose `k` and `i` are
+  the first. (9) Only the most recent centre group is searched, not the
+  most recent that holds a preview: the same lemma at `k > 0`. (10) A
+  preview in a dock is taken too, or a thread panel is taken for a
+  preview: `lemma_lt35_without_a_preview_a_closed_room_is_a_tab`. (11)
+  The preview's place is taken also by a context that is open:
+  `lemma_lt35_an_open_room_is_only_focused`. (12) Focus stays where it
+  was, as for a preview open:
+  `lemma_lt35_a_closed_room_comes_back_as_the_preview`. Slips, in the
+  exec body only: (13) the new panel becomes a tab after the preview,
+  which stays; (14) the replaced preview is not recorded in `closed`;
+  (15) no undo entry is pushed, or `redo` is kept; (16) the search for a
+  preview looks at the active tab of each group alone; (17) `in_front`'s
+  search leaves out groups of docks; (18) `Exhausted` is answered for an
+  entry that is open. Each fails `jump`'s `ensures`. Trivial bodies:
+  always `None` fails wherever `jump_to` is some; always `Exhausted`
+  fails but for a spent counter; focusing nothing and answering a panel
+  fails `jump_post`.
+
+- **Second check**: missing for the amended rule. The layout row of
+  verification.md's *Property tests in the shell* says what is owed, and
+  [TODO.md](../TODO.md) has the item, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked it against D205, D99, D110 and
+  D17, ui-and-keyboard.md (the row of `jump`, Preview panels, Where an
+  open lands), WF-8, WF-10 and WF-12, and the one caller,
+  `Workspace::jump` and `bring_back` in
+  `kyubi-ui/src/workspace/history.rs`: it relies on `None` for "no panel
+  that way", on the returned panel being new exactly when it was not
+  among the panels before, and on nothing changed when refused; each is
+  in the contract. Checked besides: `open` of kind `Preview` from the
+  taken preview's opener always lands in that preview's own place, since
+  WF-12 gives an opener one preview, a preview taken here stands in the
+  centre, which `allowed_region` always allows, and its opener is
+  another panel; it is a lemma and not the contract, which says what the
+  arrangement is without an intermediate one. The readings are in
+  verification.md under *Readings*; three are put to the owner in
+  [Q333](open-questions.md#for-the-user) (c), which D205 answers as a
+  proposal. Audited by the verus-auditor (Fable 5.2, as its definition
+  names it; 2026-12-22), on values, with no run: no WRONG finding; two
+  DOUBT and two WEAK. (1) DOUBT: a room that only `p` showed, or that a
+  restored session shows, is not in the list, so back does not lead to
+  it. Kept: the list records focus, as designed, and a click focuses
+  since D200; the shell records the restored room (D205). (2) DOUBT:
+  member lists, threads' lists and sources are recorded too and also
+  take the preview's place. Kept, and D205 now names them. (3) WEAK:
+  `preview_taken_post` leaves the centre's split weights, order and
+  collapsed flags to well-formedness, as `made_post` and
+  `open_create_post` do. Kept with them: tightening one alone would
+  leave the shared tree edit as open as before; a `TODO.md` item has it.
+  (4) WEAK, in the text only: LT-20 said that only a jump takes a
+  preview's place besides an open, and LT-31 and LT-57 do so too; the
+  sentence is corrected. No contract changed. Not reviewed by a person.
+  The component is not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `jump` and the lemmas named above, until the
+  prover is done.
+
+- **Notes**: the profile argument of LT-51 (a jump brings back only what
+  the workspace named) holds as before: the preview a jump replaces was
+  named by the arrangement.
+
+### 2026-12-22, Workspace and layout tree (where back leads, D205), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-35 as amended for [D205](architecture.md#decision-records), against
+  the spec frozen in `9cb80dac`. Proved: `Layout::jump` against
+  `jump_contract` and its refusals, and the six lemmas whose bodies were
+  empty. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the same name, not verified.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a Claude Code
+    subagent in a cloud container, delegated by the session that writes
+    the shell's side, in its tree; its system turns gave a
+    reasoning-effort setting of 8. No switch of model, no escalation to
+    the specifier. The bodies of the six lemmas began as the specifier's
+    throwaway proofs (run 51016363877), handed over as a patch.
+
+- **Size**: counted by a script (not committed) over the added lines of
+  the formatted files, non-blank and non-comment: about 85 exec, 150 of
+  contracts, invariants, imports and proof blocks of exec functions, and
+  90 of proof functions; about 2.8 to 1. New in `layout/open.rs`: four
+  crate-private or private exec functions (`in_front_op`, `preview_tab`,
+  `jump_place_op`, `jump_op`). New in `layout/props.rs`: one private
+  lemma (`lemma_first_such_at`).
+
+- **Effort**: one session of under an hour and a half, mostly waiting
+  for CI, through `on-ci.yml` on scratch branches (`ci/lt35-1` to `-5`).
+  The first body Verus read verified whole: run 51025405715, each
+  function alone and then the gate, 5332 verified, 0 errors. No run
+  failed for the proof. Run 51021886943 checked one lemma and nothing
+  after it, since cargo does not run Verus again on unchanged sources
+  for other Verus arguments; the script now touches `lib.rs` before each
+  run. Runs 51023719391 (cancelled part way, as too slow), 51028610349,
+  51028651577, 51028694437, 51028739597 and 51028780474 trimmed: each
+  proof step was deleted alone and stayed out where the function still
+  verified, about 45 s a try. The gate on the final text, run
+  51035941353: `just verus kyubi-core`
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+  5331 verified, 0 errors; `just api-check`, 448 files, 0 findings;
+  `verusfmt` 0.7.4 with nothing to change, clippy and
+  `just erase kyubi-core` clean. The dearest function is `jump`, 0.73 s
+  and 2.0 million rlimit units; the dearest lemma
+  `lemma_lt35_back_from_the_settings`, 0.35 s.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Exec changed with the proof**: `jump` has the new rule's body.
+  `summon_op` and `open_create` are unchanged and are called by it.
+
+- **Second statements**: as in the entry of the same name; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: missing for the amended rule; the `TODO.md` item of
+  that entry.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited before the proof, as in the entry of the same
+  name. The prover changed no specification function, `requires` or
+  `ensures`, found no statement false and noticed no further slip that
+  the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of LT-35.
+
+- **Notes**: a jump that takes a preview's place is carried out as
+  `lemma_lt35_a_jump_is_a_preview_open_and_a_focus` states it: the
+  private preview open from the replaced preview's opener
+  (`open_create`), then `focus_set` on the group it landed in, so the
+  lemma is part of the proof of `jump` and not only a second statement.
+  Every other jump is `summon_op` as before.
 
 ### 2026-12-22, Attachment decisions (the extension a saved name keeps), not verified
 
@@ -45000,6 +45000,169 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   passes as committed. Splitting it is in `TODO.md`, for the
   verus-prover.
 
+### 2026-12-22, Kept sends, verified
+
+- **Component and properties**:
+  [99. Kept sends](verification.md#99-kept-sends), SQ-1 to SQ-9, against
+  the spec frozen in `7f81c28` (the entry "Kept sends (amended after the
+  audit), not verified" of this date). Proved: the whole contracts of
+  `after_send_report`, `switches_on` and `switch_due`, and the ten
+  lemmas the stubs left failing;
+  `lemma_sq6_only_syncing_or_error_sends_again` verified before with its
+  empty body and is unchanged. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier and auditor: as in the two entries "Kept sends" above.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D320 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: `send_queue.rs` grows from 706 to 814 lines. The diff adds
+  113 lines that are neither blank nor comment, counted by a script: 15
+  of exec code in the three bodies, and otherwise imports and proof,
+  with two private lemmas, `lemma_run_push` and `lemma_run_two`. Ratio
+  of proof to exec about 6 to 1.
+
+- **Effort**: one session, under an hour and a half for this entry and
+  the next. Verus ran on Linux in the session's container. Runs, each
+  focused on `send_queue` and `notify::report`:
+  - First bodies and proofs: 64 verified, 5 errors, four of them here.
+    Three were one missing hint: `seq![a, b]` of two items or more is an
+    array's view and not a chain of `push`, so the solver must be told
+    that they are equal (`lemma_run_two`,
+    `lemma_sq7_six_rooms_that_fail_together`,
+    `lemma_sq6_a_dropped_switch_is_asked_for_again`). The fourth, in
+    `lemma_sq7_reports_in_values`, wanted `500 % 1001 == 500` said. The
+    fifth is the next entry's.
+  - Second run: 73 verified, 0 errors.
+  - A scripted trim in a copy outside the tree, one hint of every lemma
+    at once and 11 runs of about 65 s: one hint came out.
+  - The final text, both modules: 74 verified, 0 errors, 72 s. The gate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    5,579 verified, 0 errors, in 4 min 12 s. The costliest function
+    here, `lemma_sq7_six_rooms_that_fail_together`, takes 0.8 million
+    rlimit units of the 30 million allowed.
+  - `scripts/verus-api-check.py`: 490 files, 0 findings. Clippy with
+    warnings denied, rustdoc, rustfmt and verusfmt 0.7.4 pass on
+    `kyubi-core`.
+
+- **Exec bugs a failed proof exposed**: none; the exec bodies verified
+  at the first run.
+
+- **Second statements**: as in the entry of the amended text; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none. The first specifier's notes named the lemmas of
+  `sync_restart` that SQ-2, the values and SQ-8 rest on.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, found no statement false or
+  unprovable, and noticed no slip or misreading that the spec lets
+  through. The verus-auditor (`claude-fable-5-2`) read the amended text
+  on 2026-12-22 before the proof: nothing wrong and nothing weak. It
+  asked about a step into `Error` with something kept, which waits for
+  the next step into `Syncing`; D320 accepts that in words. No person
+  has reviewed it.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's conversion,
+  its timer, its order of asking and what is assumed of the SDK, as
+  section 99's *Not proved* says.
+
+- **Notes**: SQ-6 and SQ-3's lemmas over runs are plain inductions on
+  the last event, whose step the solver splits by itself. SQ-8 comes
+  from the seed's place in the window and `vstd`'s
+  `lemma_mod_equivalence`, without opening `sync_restart`.
+
+### 2026-12-22, Notification decision (a body as markup), verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  NT-26, against the spec frozen in `42fda68` (the entry "Notification
+  decision (a body as markup), not verified" of this date). Proved: the
+  whole contract of `body_as_markup`,
+  `lemma_nt26_the_escape_is_the_only_one` and
+  `lemma_nt26_bodies_in_values`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: as in the entry above, the same session; the
+  specifier as in the entry of the frozen text.
+
+- **Size**: `notify/report.rs` grows from 1,217 to 1,446 lines. The diff
+  adds 201 lines that are neither blank nor comment, counted by a
+  script: 11 of exec code, and 190 of proof, with 12 private lemmas.
+  Ratio of proof to exec about 17 to 1.
+
+- **Effort**: the session of the entry above, and its runs:
+  - First run: `body_as_markup` and the lemma that the escape is the
+    only one verified; `lemma_nt26_bodies_in_values` met the resource
+    limit. Unfolding `spec_as_markup` by fuel proves each value alone in
+    about 1 to 4 million units, and the four in one lemma not in 30
+    million, whatever the fuel; each value has a lemma of its own since.
+  - Second run: 73 verified, 0 errors, both modules.
+  - A scripted trim on the functions copied into one file, about 3 s a
+    trial: 22 hints came out.
+  - `lemma_an_escaped_character_ahead` then took 12.8 million units in
+    the crate, twice what it took in the copy. It was split into
+    `lemma_an_escaped_character_reads` and
+    `lemma_an_escaped_character_is_plain`, the costlier of which takes
+    2.1 million. The costliest function is `lemma_a_link_in_values`, 4.3
+    million of the 30 million allowed.
+  - The final runs and the gate: as in the entry above.
+
+- **Exec bugs a failed proof exposed**: none; the body verified at the
+  first run.
+
+- **Second statements**: as in the entry of the frozen text; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing for NT-26, as in the entry of the frozen
+  text.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. vstd's specifications of
+  `str::chars`, `String::new`, `String::push` and `String::push_str`
+  carry the exec side.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, found no statement false or
+  unprovable, and noticed no slip or misreading that the spec lets
+  through. Component 10 is on the high-stakes list, and the owner has
+  not read the clauses of `body_as_markup` yet.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: which systems the shell counts as reading markup,
+  and that it passes `posted_text`'s finished body.
+
+- **Notes**: the plan of the proof. `spec_as_markup` splits off the last
+  character and the reader the first; `lemma_as_markup_of_two`, that the
+  escape of two texts together is their escapes together, joins the two.
+
 ### 2026-12-22, Pinned events (an unpin removes every entry), not verified
 
 - **Component and properties**:
@@ -46114,6 +46277,30 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   stretch up to the last start, with `spec_walked` for what is known of
   the masks. A list that is not rising takes a number of steps that
   grows with the square of its length, which no list of the shell's is.
+
+### 2026-12-22, Kept sends and a body as markup, with the features landed meanwhile, verified
+
+- **Component and properties**:
+  [99. Kept sends](verification.md#99-kept-sends) (SQ-1 to SQ-9) and
+  NT-26 of
+  [10. Notification decision](verification.md#10-notification-decision),
+  in the crate as it is after the merge with components 95, 97 and 104
+  and the five repaired specs. NT-26 was numbered NT-25 on its branch
+  until this merge, where NT-25 is which name a title takes; its
+  statement is unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entries of the proofs.
+
+- **Model and effort**: `claude-opus-5-6`, in Claude Code; one run of
+  `cargo verus verify -p kyubi-core` in the cloud container, 5,812
+  verified, 0 errors. No spec, proof or body changed. Run again the same
+  evening on the merge with components 98, 100 and others that waited to
+  land with it, 5,875 and 5,992 verified, and on the merge with
+  component 101, 6,029 verified, each with 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
 
 ### 2026-12-22, Quiet and its reasons, not verified
 

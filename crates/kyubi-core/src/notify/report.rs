@@ -944,8 +944,171 @@ pub fn body_as_markup(body: &str) -> (markup: String)
             0 <= i < body@.len() ==> #[trigger] body@[i] != '&' && body@[i] != '<' && body@[i]
                 != '>') ==> markup@ == body@,
 {
-    let _ = body;
-    String::new()
+    let mut markup = String::new();
+    for c in it: body.chars()
+        invariant
+            it.seq() == body@,
+            markup@ == spec_as_markup(body@.take(it.index())),
+    {
+        proof {
+            let done = body@.take(it.index());
+            assert(body@.take(it.index() + 1) =~= done.push(c));
+            assert(done.push(c).drop_last() =~= done);
+            lemma_entities();
+        }
+        match c {
+            '&' => markup.push_str("&amp;"),
+            '<' => markup.push_str("&lt;"),
+            '>' => markup.push_str("&gt;"),
+            _ => markup.push(c),
+        }
+    }
+    proof {
+        assert(body@.take(body@.len() as int) =~= body@);
+        lemma_the_escape_is_plain_and_reads_back(body@);
+        if forall|i: int|
+            0 <= i < body@.len() ==> #[trigger] body@[i] != '&' && body@[i] != '<' && body@[i]
+                != '>' {
+            lemma_nothing_to_escape(body@);
+        }
+    }
+    markup
+}
+
+/// NT-26. The three entities, character by character.
+proof fn lemma_entities()
+    ensures
+        "&amp;"@ == seq!['&', 'a', 'm', 'p', ';'],
+        "&lt;"@ == seq!['&', 'l', 't', ';'],
+        "&gt;"@ == seq!['&', 'g', 't', ';'],
+{
+    reveal_strlit("&amp;");
+    reveal_strlit("&lt;");
+    reveal_strlit("&gt;");
+}
+
+/// NT-26. The escape of two texts together is their escapes together.
+proof fn lemma_as_markup_of_two(a: Seq<char>, b: Seq<char>)
+    ensures
+        spec_as_markup(a + b) == spec_as_markup(a) + spec_as_markup(b),
+    decreases b.len(),
+{
+    if b.len() > 0 {
+        lemma_as_markup_of_two(a, b.drop_last());
+        assert((a + b).drop_last() =~= a + b.drop_last());
+    }
+}
+
+/// NT-26. The escape of one character.
+proof fn lemma_as_markup_of_one(c: char)
+    ensures
+        spec_as_markup(seq![c]) == spec_escaped(c),
+{
+    assert(seq![c].drop_last() =~= Seq::<char>::empty());
+    assert(spec_as_markup(Seq::empty()) =~= Seq::<char>::empty());
+}
+
+/// NT-26. A text with none of the three characters is its own escape.
+proof fn lemma_nothing_to_escape(body: Seq<char>)
+    requires
+        forall|i: int|
+            0 <= i < body.len() ==> #[trigger] body[i] != '&' && body[i] != '<' && body[i] != '>',
+    ensures
+        spec_as_markup(body) == body,
+    decreases body.len(),
+{
+    if body.len() > 0 {
+        lemma_nothing_to_escape(body.drop_last());
+    }
+}
+
+/// NT-26. An escaped character ahead of a text reads as that character ahead
+/// of what the text reads as.
+proof fn lemma_an_escaped_character_reads(c: char, rest: Seq<char>)
+    ensures
+        spec_read_as_markup(spec_escaped(c) + rest) == seq![c] + spec_read_as_markup(rest),
+{
+    let first = spec_escaped(c);
+    let all = first + rest;
+    let n = first.len() as int;
+    assert(all.skip(n) =~= rest);
+    assert(all.subrange(0, n) =~= first);
+    assert(all.len() >= 5 ==> all.subrange(0, 5)[1] == all[1]);
+    assert(all.len() >= 4 ==> all.subrange(0, 4)[1] == all[1]);
+}
+
+/// NT-26. An escaped character ahead of a text without tags is a text
+/// without tags.
+proof fn lemma_an_escaped_character_is_plain(c: char, rest: Seq<char>)
+    requires
+        spec_plain_markup(rest),
+    ensures
+        spec_plain_markup(spec_escaped(c) + rest),
+{
+    lemma_entities();
+    let first = spec_escaped(c);
+    let all = first + rest;
+    let n = first.len() as int;
+    assert(all.subrange(0, n) =~= first);
+    assert forall|i: int| 0 <= i < all.len() && #[trigger] all[i] == '&' implies spec_stands_at(
+        all,
+        i,
+        "&amp;"@,
+    ) || spec_stands_at(all, i, "&lt;"@) || spec_stands_at(all, i, "&gt;"@) by {
+        if i >= n {
+            assert(all[i] == rest[i - n]);
+            if i + 5 <= all.len() {
+                assert(all.subrange(i, i + 5) =~= rest.subrange(i - n, i - n + 5));
+            }
+            if i + 4 <= all.len() {
+                assert(all.subrange(i, i + 4) =~= rest.subrange(i - n, i - n + 4));
+            }
+        }
+    }
+}
+
+/// NT-26. The escape of a text holds no tag and no entity but the three,
+/// and reads as the text.
+proof fn lemma_the_escape_is_plain_and_reads_back(body: Seq<char>)
+    ensures
+        spec_plain_markup(spec_as_markup(body)),
+        spec_read_as_markup(spec_as_markup(body)) == body,
+    decreases body.len(),
+{
+    if body.len() > 0 {
+        let rest = body.skip(1);
+        assert(body =~= seq![body[0]] + rest);
+        lemma_as_markup_of_two(seq![body[0]], rest);
+        lemma_as_markup_of_one(body[0]);
+        lemma_the_escape_is_plain_and_reads_back(rest);
+        lemma_an_escaped_character_reads(body[0], spec_as_markup(rest));
+        lemma_an_escaped_character_is_plain(body[0], spec_as_markup(rest));
+    }
+}
+
+/// NT-26. What follows the first `n` characters of a text without tags is
+/// one too.
+proof fn lemma_plain_after(markup: Seq<char>, n: int)
+    requires
+        spec_plain_markup(markup),
+        0 <= n <= markup.len(),
+    ensures
+        spec_plain_markup(markup.skip(n)),
+{
+    lemma_entities();
+    let rest = markup.skip(n);
+    assert forall|i: int| 0 <= i < rest.len() && #[trigger] rest[i] == '&' implies spec_stands_at(
+        rest,
+        i,
+        "&amp;"@,
+    ) || spec_stands_at(rest, i, "&lt;"@) || spec_stands_at(rest, i, "&gt;"@) by {
+        if i + 5 <= rest.len() {
+            assert(rest.subrange(i, i + 5) =~= markup.subrange(i + n, i + n + 5));
+        }
+        if i + 4 <= rest.len() {
+            assert(rest.subrange(i, i + 4) =~= markup.subrange(i + n, i + n + 4));
+        }
+    }
 }
 
 /// A sync has completed after the first `n` things heard exactly when one
@@ -1237,6 +1400,65 @@ pub proof fn lemma_nt26_the_escape_is_the_only_one(body: Seq<char>, markup: Seq<
         markup == spec_as_markup(body),
     decreases markup.len(),
 {
+    if markup.len() > 0 {
+        lemma_entities();
+        let (c, n) = if spec_stands_at(markup, 0, "&amp;"@) {
+            ('&', 5int)
+        } else if spec_stands_at(markup, 0, "&lt;"@) {
+            ('<', 4int)
+        } else if spec_stands_at(markup, 0, "&gt;"@) {
+            ('>', 4int)
+        } else {
+            (markup[0], 1int)
+        };
+        let rest = markup.skip(n);
+        lemma_plain_after(markup, n);
+        lemma_nt26_the_escape_is_the_only_one(spec_read_as_markup(rest), rest);
+        lemma_as_markup_of_two(seq![c], spec_read_as_markup(rest));
+        lemma_as_markup_of_one(c);
+    }
+}
+
+/// NT-26. The escape of a link, in values. It and the three after it are
+/// lemmas of their own, since one that unfolds all four values exceeds the
+/// solver's limit.
+proof fn lemma_a_link_in_values()
+    ensures
+        spec_as_markup("<a href=\"x\">Hi</a>"@) == "&lt;a href=\"x\"&gt;Hi&lt;/a&gt;"@,
+{
+    reveal_strlit("<a href=\"x\">Hi</a>");
+    reveal_strlit("&lt;a href=\"x\"&gt;Hi&lt;/a&gt;");
+    reveal_with_fuel(spec_as_markup, 19);
+}
+
+/// NT-26. The escape of an image, in values.
+proof fn lemma_an_image_in_values()
+    ensures
+        spec_as_markup("<img src='x'/>"@) == "&lt;img src='x'/&gt;"@,
+{
+    reveal_strlit("<img src='x'/>");
+    reveal_strlit("&lt;img src='x'/&gt;");
+    reveal_with_fuel(spec_as_markup, 15);
+}
+
+/// NT-26. The escape of a text that holds an entity, in values.
+proof fn lemma_an_entity_in_values()
+    ensures
+        spec_as_markup("&lt;b&gt;"@) == "&amp;lt;b&amp;gt;"@,
+{
+    reveal_strlit("&lt;b&gt;");
+    reveal_strlit("&amp;lt;b&amp;gt;");
+    reveal_with_fuel(spec_as_markup, 10);
+}
+
+/// NT-26. The escape of a name and a text, in values.
+proof fn lemma_a_name_and_a_text_in_values()
+    ensures
+        spec_as_markup("A&B: 1 < 2"@) == "A&amp;B: 1 &lt; 2"@,
+{
+    reveal_strlit("A&B: 1 < 2");
+    reveal_strlit("A&amp;B: 1 &lt; 2");
+    reveal_with_fuel(spec_as_markup, 11);
 }
 
 /// NT-26. Bodies in values: a link and an image as another person could
@@ -1252,6 +1474,13 @@ pub proof fn lemma_nt26_bodies_in_values()
         spec_as_markup("\"It's\n fine\""@) == "\"It's\n fine\""@,
         spec_as_markup(""@) == ""@,
 {
+    lemma_a_link_in_values();
+    lemma_an_image_in_values();
+    lemma_an_entity_in_values();
+    lemma_a_name_and_a_text_in_values();
+    reveal_strlit("\"It's\n fine\"");
+    lemma_nothing_to_escape("\"It's\n fine\""@);
+    reveal_strlit("");
 }
 
 /// NT-13. The thread rules apply to replies in threads only, the room's

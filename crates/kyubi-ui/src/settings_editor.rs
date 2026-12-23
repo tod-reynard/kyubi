@@ -460,6 +460,9 @@ pub struct RowView {
     pub next_start: bool,
     /// Whether the setting is read once, when kyubi starts (`AT_LAUNCH`).
     pub next_launch: bool,
+    /// Whether turning it off waits for the next start of kyubi, and
+    /// turning it on does not.
+    pub off_at_launch: bool,
 }
 
 impl RowView {
@@ -528,6 +531,9 @@ impl RowView {
         }
         if self.next_launch {
             notes.push(NEXT_LAUNCH.to_owned());
+        }
+        if self.off_at_launch {
+            notes.push(OFF_AT_NEXT_LAUNCH.to_owned());
         }
         notes
     }
@@ -908,6 +914,7 @@ fn row(
             .and_then(|g| g.feature)
             .is_some_and(|id| notes.inactive.contains(&id)),
         experimental,
+        off_at_launch: OFF_AT_LAUNCH.contains(&meta.key),
         next_start: notes.next_start.contains(&meta.key),
         next_launch: AT_LAUNCH.contains(&meta.key),
     })
@@ -1066,10 +1073,19 @@ pub const NEXT_START: &str = "Takes effect at the account's next start";
 /// The note on a setting read once, when kyubi starts.
 pub const NEXT_LAUNCH: &str = "Takes effect when kyubi is restarted";
 
+/// The note on a setting that acts at once when it is turned on, and is
+/// read when kyubi starts otherwise.
+pub const OFF_AT_NEXT_LAUNCH: &str = "Turning it off takes effect when kyubi is restarted";
+
 /// The settings marked with [`NEXT_LAUNCH`]: the account manager is given
-/// both when kyubi starts, so accounts already connected stay as they are
+/// them when kyubi starts, so accounts already connected stay as they are
 /// until then.
-const AT_LAUNCH: &[&str] = &["network.require_tor", "network.direct.ipv4_only"];
+const AT_LAUNCH: &[&str] = &["network.direct.ipv4_only"];
+
+/// The settings marked with [`OFF_AT_NEXT_LAUNCH`]: turning Tor's
+/// requirement on disconnects every account it refuses
+/// (`workspace/require_tor.rs`).
+const OFF_AT_LAUNCH: &[&str] = &["network.require_tor"];
 
 /// One settings editor action, as the workspace hands it over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1698,20 +1714,23 @@ mod tests {
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
-    /// The two settings the account manager is given at launch say that a
-    /// change waits for a restart; no other setting does.
+    /// The setting the account manager is given at launch says that a
+    /// change waits for a restart, and Tor's requirement that turning it
+    /// off does; no other setting says either.
     #[test]
     fn settings_read_at_launch_say_they_wait_for_a_restart() {
         let dir = config("require-tor", &[]);
         let settings = load(&dir);
         let view = shown_in(&settings, &account(), 0, "");
-        let marked: Vec<_> = view
-            .rows
-            .iter()
-            .filter(|r| r.next_launch)
-            .map(|r| r.key)
-            .collect();
-        assert_eq!(marked, ["network.require_tor", "network.direct.ipv4_only"]);
+        let keys = |marked: fn(&RowView) -> bool| -> Vec<_> {
+            view.rows
+                .iter()
+                .filter(|r| marked(r))
+                .map(|r| r.key)
+                .collect()
+        };
+        assert_eq!(keys(|r| r.next_launch), ["network.direct.ipv4_only"]);
+        assert_eq!(keys(|r| r.off_at_launch), ["network.require_tor"]);
         let _removed = std::fs::remove_dir_all(&dir);
     }
 

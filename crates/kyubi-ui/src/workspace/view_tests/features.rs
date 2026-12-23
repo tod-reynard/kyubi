@@ -319,6 +319,7 @@ fn a_room_s_answers_count_while_a_panel_shows_it(cx: &mut TestAppContext) {
             AccountEvent::RoomSettings {
                 room,
                 values: RoomSettingValues(vec![flag]),
+                in_thread: RoomSettingValues(Vec::new()),
             },
         );
         let resolved = cx.update(|_, cx| {

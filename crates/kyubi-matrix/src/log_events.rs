@@ -34,6 +34,13 @@ pub const ACCOUNT_SYNC_RESTART_ARMED: &str = "account.sync_restart_armed";
 /// The account's sync was started again; `state` is the account's state
 /// when it was (D107).
 pub const ACCOUNT_SYNC_RESTARTED: &str = "account.sync_restarted";
+/// The core armed a try of the account's kept sends after `ms`
+/// milliseconds; `failures` counts the timers armed since a request was
+/// last sent (D320).
+pub const ACCOUNT_RESEND_ARMED: &str = "account.resend_armed";
+/// Every room's send queue was switched on, which sends what a failure
+/// kept; `state` is the account's state when it was (D320).
+pub const ACCOUNT_SEND_QUEUE_ENABLED: &str = "account.send_queue_enabled";
 /// A refreshed session was written.
 pub const ACCOUNT_SESSION_PERSISTED: &str = "account.session_persisted";
 /// A room's timeline was opened.
@@ -253,6 +260,9 @@ pub const ACCOUNT_LINK_REFUSED: &str = "account.link_refused";
 /// A Matrix link names a room the account has not joined, or a user it has
 /// no direct room with: the UI asks the user; `ask` is `join` or `chat`.
 pub const ACCOUNT_LINK_ASKED: &str = "account.link_asked";
+/// A joined room claims a link's alias, so the homeserver was asked which
+/// room the alias names; `ok` whether it answered.
+pub const ACCOUNT_LINK_ALIAS_RESOLVED: &str = "account.link_alias_resolved";
 /// The user confirmed a link's join; `ok` whether the homeserver let the
 /// account join.
 pub const ACCOUNT_LINK_JOINED: &str = "account.link_joined";
@@ -373,6 +383,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_SYNC_RESTARTED,
+        level: "info",
+        fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_RESEND_ARMED,
+        level: "info",
+        fields: &[("ms", "number"), ("failures", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_SEND_QUEUE_ENABLED,
         level: "info",
         fields: &[("state", "string")],
     },
@@ -772,6 +792,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_LINK_ASKED,
         level: "info",
         fields: &[("ask", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_LINK_ALIAS_RESOLVED,
+        level: "info",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_LINK_JOINED,

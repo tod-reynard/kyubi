@@ -86,6 +86,7 @@ use kyubi_core::timeline_list::{
 };
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
@@ -499,9 +500,13 @@ impl Workspace {
         let dispatched = Dispatched::Chosen {
             modules: &modules,
             resolutions: self.features.resolutions(account, Some(room)),
-            setting: self
-                .features
-                .unsupported_events(account, room, &model.acct.to_string(), cx),
+            setting: self.features.unsupported_events(
+                account,
+                room,
+                LookupFor::Room,
+                &model.acct.to_string(),
+                cx,
+            ),
         };
         model.timelines.get(&room).map_or_else(Vec::new, |rows| {
             rows.iter()

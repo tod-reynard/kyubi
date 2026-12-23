@@ -37,6 +37,8 @@ mod facts;
 mod filter;
 #[path = "../focused.rs"]
 mod focused;
+#[path = "../links.rs"]
+mod links;
 #[path = "../log_events.rs"]
 mod log_events;
 #[path = "../matrix_to.rs"]
@@ -101,6 +103,8 @@ mod search;
 mod send;
 #[path = "../send_as.rs"]
 mod send_as;
+#[path = "../send_queue.rs"]
+mod send_queue;
 #[path = "../session_saving.rs"]
 mod session_saving;
 #[path = "../space_edits.rs"]
