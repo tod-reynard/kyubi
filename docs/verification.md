@@ -133,6 +133,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [128. The room's sidebar](#128-the-rooms-sidebar)
   - [129. Sealed settings](#129-sealed-settings)
   - [130. Encrypted databases](#130-encrypted-databases)
+  - [149. The move of the data folder](#149-the-move-of-the-data-folder)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -244,6 +245,7 @@ attempt, successful or not, is recorded in
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 149 | The move of the data folder | `kyubi-core::data_move` | DM-1 to DM-9 | On Windows the data folder leaves the folder that roams: nothing is ever moved or copied over data, what was set aside is deleted only once the new folder holds its data, kyubi opens the new folder only when it holds the data or when there is none anywhere, and the old one where it is only when it could not be moved and the others hold nothing; wherever a step stops, and whatever an older version does in between, data that was complete in one of the places is complete in one of them, and a start that nothing interrupts has at most four steps to do ([D792](architecture.md#decision-records)); specified 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -34121,6 +34123,239 @@ database that is not encrypted.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 149. The move of the data folder
+
+**Purpose.** On Windows kyubi's data was in the folder that roams (B621,
+[bug-ledger.md](bug-ledger.md); finding D-3 of
+[the audit](audits/2026-12-16-core-specs/D.md)), and is moved to the one
+that does not ([D792](architecture.md#decision-records)). What a start
+does next, from what it sees of three folders, is a choice over plain
+data, so under D15 the core makes it: `kyubi-core::data_move`, specified
+on 2026-12-23 by the verus-specifier. Not proved yet, and not audited.
+
+| Place | Folder | What it is |
+|---|---|---|
+| OLD | `Roaming\kyubi\data` | where every version before this one has its data |
+| ASIDE | `Roaming\kyubi\data.moving` | OLD under another name, used only when the two folders are on different volumes |
+| NEW | `Local\kyubi\data` | where the data is to be |
+| PARTIAL | `Local\kyubi\data.partial` | a copy that is being made; rubbish whenever a step starts, so the core is never told of it |
+| DONE | `Roaming\kyubi\data.done` | an ASIDE that is being deleted; rubbish at every start, so the core is never told of it either |
+
+*Sketch (as specified):*
+
+```rust
+pub enum Place { Missing, Bare, Holds, Unusable, Stays }
+pub enum MoveStep { MoveOld, CopyAside, DeleteAside, UseNew { old_left: bool }, UseOld, Stop }
+pub fn next_step(old: Place, aside: Place, new: Place) -> (r: MoveStep);
+```
+
+**The caller** is `kyubi`'s `main`, not written yet, on Windows and only
+without a data-root override, before anything opens or creates `<data>`.
+It takes the lock, looks at the three places, asks `next_step`, does
+what it says, and looks and asks again until the answer is `UseNew`,
+`UseOld` or `Stop`. What it is to do beside that:
+
+- **Only `UseNew` lets anything open or create NEW.** Kyubi that started
+  with a new, empty folder while its data is in ASIDE would have that
+  data deleted at the next start, since what NEW holds is taken for the
+  finished copy. On `UseOld` `<data>` is OLD for this run and NEW is not
+  touched. On `Stop` it creates nothing and says why. That holds for
+  every other way into the folder too, a subcommand that would open it
+  included.
+- **NEW is `Holds` only once its name is on the disk.** NEW and ASIDE
+  are on different volumes, so a power cut can undo the rename that made
+  NEW and keep the deletions in ASIDE that came after it. So each time
+  the shell sees something in NEW it flushes `Local\kyubi`, and only
+  then gives `Holds`. Where that fails, NEW is `Unusable`. A start needs
+  the flush even if it renamed nothing itself: the one before may have
+  been killed between its rename and its flush.
+- **What cannot be told is `Unusable`**, never `Missing` or `Bare`: a
+  folder without access, a network share that is away. Only the answer
+  "not found" is `Missing`. A file or a link of the name is `Holds`.
+- **A step that failed is not tried again in this start.** After a
+  `CopyAside` or a `DeleteAside` that failed, ASIDE is given as
+  `Unusable` from then on: a deletion that fails keeps nobody from their
+  accounts, and a copy that fails stops the start. After a `MoveOld`
+  that failed, the shell looks at OLD again and gives it as `Stays`
+  where it would have given `Holds`, and as what it sees otherwise. A
+  rename that was done and still reported as failed, as a network share
+  can, leaves OLD `Missing`, and the start goes on with ASIDE or NEW.
+- **`DeleteAside` renames ASIDE to DONE and then deletes DONE.** DONE is
+  deleted before that, at every start, whatever is in it. A rename that
+  fails is a step that failed.
+- **NEW is removed only as what it is, bare.** The shell removes the
+  lock file and then the folder with a call that refuses a folder with
+  something in it, never with one that deletes what is inside.
+- **The lock is `Local\kyubi\kyubi.lock`**, beside the folders and in
+  none of them, taken with `kyubi_platform::hold_instance`
+  ([D790](architecture.md#decision-records)) before the first look and
+  held until kyubi stops. One in NEW would keep NEW from being replaced,
+  and would go away with it. `hold_instance` makes the folder that it
+  locks, so it is not asked for OLD or NEW before the answer.
+- **An older kyubi that has D790 holds `kyubi.lock` in OLD.** The shell
+  asks `runs_on` for OLD, which creates nothing, before the first step,
+  and does not start beside one that runs. On `UseOld` it holds the lock
+  in OLD too, so that none starts beside it.
+- **`MoveOld` goes to ASIDE only when the system says that the volumes
+  differ.** On Windows a folder in which some program has a file or a
+  window open is not renamed, and that is a step that failed. After the
+  rename to ASIDE it flushes `Roaming\kyubi` and goes on where that
+  fails, as it may on a network share.
+- **The copy is whole** when every file and folder of ASIDE is in
+  PARTIAL with the same bytes and nothing else is, all of it is flushed,
+  and only then is PARTIAL renamed. What a link in it points to is not
+  followed by the deletion.
+
+**Properties.** DM-1 to DM-7 and DM-9 are the ones for the owner to
+read: a wrong one deletes every account's encryption keys, or hides them
+behind an empty folder.
+
+- DM-1. NEW comes to be from ASIDE exactly when NEW holds nothing,
+  missing or bare, and ASIDE holds something, whatever OLD is. Second
+  statements: the clause of `next_step` on `CopyAside`,
+  `lemma_dm1_each_answer_in_values` over all 125 inputs, and DM-6.
+- DM-2. OLD is moved exactly when it holds something and its move has
+  not failed in this start, NEW holds nothing and ASIDE is missing, so
+  that neither of the names it can get is taken. Second statements: the
+  clause on `MoveOld`, the values, and DM-6.
+- DM-3. What was set aside is deleted exactly when it is there and
+  either NEW holds something or ASIDE is bare. OLD and NEW are never
+  deleted. Second statements: the clause on `DeleteAside`, the values,
+  and DM-6.
+- DM-4. NEW is used exactly when it holds something and ASIDE is gone or
+  cannot be used, or when it is known that none of the three holds
+  anything. The user is told of data in OLD exactly when OLD holds some
+  then, `Holds` or `Stays`: an older version ran since, or before, and
+  it stays there. Second statements: the two clauses on `UseNew`, the
+  values, and `lemma_dm6_what_is_used_is_complete`.
+- DM-5. Kyubi does not start exactly when the shell cannot use NEW, or
+  when NEW holds nothing and a place that would come next cannot be
+  told: ASIDE, or, where ASIDE is missing, OLD. An ASIDE whose copy or
+  deletion failed counts as one that cannot be told. An OLD whose move
+  failed does not: DM-9. Second statements: the clause on `Stop`, the
+  values, and `lemma_dm6_what_is_used_is_complete`.
+- DM-6. Nothing is lost at any moment. The model has the three places,
+  each as it looks and with a number that stands for the installation
+  whose data it holds complete, and whether the rename that made NEW is
+  on the disk. Any run of events may happen to it: a start asks, able to
+  tell each place or not, and does the step not at all, in part or to
+  its end, on one volume or two; kyubi runs on NEW or, told so, on OLD,
+  which may change the data there, so that a complete copy of the same
+  data in another place counts as complete no more; an older version
+  runs and begins an installation in OLD where that holds nothing; the
+  machine stops, which may undo the rename that made NEW, and the one
+  that made ASIDE. A deletion that is stopped leaves some files or a
+  bare folder, and a copy that is stopped leaves an incomplete PARTIAL.
+  A step overwrites and deletes what is in its way, whatever it is.
+  After every such run that began with an OLD that is missing, bare or
+  complete, and with nothing in ASIDE and NEW: data that was complete in
+  one of the places at some moment is complete in one of them at every
+  later one, the first installation's and one that an older version
+  began, each by itself. And when the answer is to use NEW, NEW holds
+  complete data, that of ASIDE where ASIDE still has any, or no place
+  has any; when it is to use OLD, OLD holds complete data and neither
+  ASIDE nor NEW has any, not even the same. Second statements: the
+  property is a relation between the answers and the places
+  (`lemma_dm6_no_data_is_lost`, `lemma_dm6_what_is_used_is_complete`),
+  so itself a second statement of DM-1 to DM-5 and DM-9; and
+  `lemma_dm6_a_stopped_move_in_values`, which has a copy and a deletion
+  that are stopped half way or fail, a machine that stops before the
+  copy's rename is on the disk, and an older version in between.
+- DM-7. It ends. A start that nothing interrupts gets `UseNew`, `UseOld`
+  or `Stop` after four steps at the most, whatever the places are, and
+  not `Stop` where it can tell all three. It gets `UseOld` exactly when
+  it can tell all three, OLD holds something and could not be moved, and
+  neither of the others held anything. On one volume OLD is then NEW
+  after one step, on two after three, and nothing is left in Roaming; a
+  bare ASIDE in the way makes it four. Second statement of
+  `lemma_dm7_the_steps_end`: `lemma_dm7_a_move_in_values`, which walks
+  the moves on one volume and on two, one after an older version ran,
+  and the longest.
+- DM-8. Totality. `next_step` has no precondition, does not panic, and
+  depends on its arguments alone.
+- DM-9. OLD is used where it is, for this run, exactly when its move
+  failed in this start (`Stays`), ASIDE is missing, and NEW is missing
+  or bare. After a move that failed, however far it came, OLD is as it
+  was, the next answer of the same start is `UseOld`, and the next start
+  is told to move it again. Second statements: the clause of `next_step`
+  on `UseOld`, the values, `lemma_dm6_what_is_used_is_complete`,
+  `lemma_dm9_a_failed_move_starts` and
+  `lemma_dm9_a_failed_move_in_values`.
+
+**Readings chosen**, where D792 is silent or leaves room:
+
+- **ASIDE before OLD where both hold something.** ASIDE is the
+  installation's data and OLD what an older version began since. ASIDE
+  is copied, its rest deleted, and OLD stays and is told of. The other
+  way round OLD would have to go where ASIDE is, or its data into NEW,
+  after which ASIDE would be deleted as if it had been copied.
+- **A bare ASIDE is deleted first**, with NEW holding data or not: it
+  holds nothing, and OLD could not be renamed to a name that is taken.
+- **`Unusable` is a state of its own.** Counted as missing, a place that
+  cannot be looked at would hide data behind a new folder or, for ASIDE,
+  have it deleted later.
+- **Where NEW holds the data, nothing else keeps kyubi from starting**:
+  an ASIDE that cannot be looked at or deleted is left for the next
+  start, and an OLD that cannot be looked at, such as a share that is
+  away, is not told of.
+- **`Stays` is a state of its own, and OLD's alone.** It says two
+  things: OLD holds something, and its move failed in this start. As
+  `Holds`, OLD would be moved again without end; as `Unusable`, it would
+  keep kyubi from starting. Beside a NEW that holds something it counts
+  as `Holds`: it is left there and told of. Beside an ASIDE that holds
+  something, or a bare one, ASIDE still goes first. The shell never
+  gives it for ASIDE or NEW; there it counts as `Unusable`, the answer
+  that opens and deletes least.
+- **The end has three answers, `UseNew`, `UseOld` and `Stop`**, not one
+  "nothing to do", so that the shell cannot take one for another.
+- **A move of OLD that failed does not keep kyubi from starting**
+  ([D792](architecture.md#decision-records)): on Windows it fails as
+  soon as any program has a file or a window open in the folder. Nothing
+  was changed then, OLD is whole and the two others hold nothing, so OLD
+  is used for this run, and its data roams until a later start moves it.
+- **A copy or a deletion of ASIDE that failed is another matter.** ASIDE
+  is never used in place: a copy that failed stops the start, and after
+  a deletion that failed NEW is used.
+- **The user is told at every start** that uses NEW, as long as OLD
+  holds something. That OLD was used where it is, the core leaves to the
+  shell to tell or not.
+
+**Not proved.**
+
+- That the shell sees what is there, flushes before it says `Holds`,
+  compares the copy whole, and stops at `Stop`: DM-6 rests on it. A file
+  that cannot be read makes the copy fail and never leaves it out.
+- That a rename is one step, and that what is made on a volume after a
+  rename there is not on the disk without it. DM-6 supposes the second
+  for a folder that an older version makes under the name OLD, and for
+  the deletion of ASIDE after OLD got that name.
+- Anything another program does to the places. The model has no such
+  event.
+- That a deletion of ASIDE is never seen half done. The model lets one
+  stop there, and rests on NEW's data being there still. The shell
+  closes what that leaves open, a NEW deleted by hand meanwhile, after
+  which the rest of ASIDE would be taken for the installation's data: it
+  deletes only what it renamed to DONE first. The spec keeps its weaker
+  assumption, over which its lemmas are stated.
+- An older version that runs at the same time. One from before D790
+  takes no lock, and its open files make the rename of OLD fail, which
+  is now what leads to `UseOld`: kyubi would then open the data that the
+  older one has open. The core is not told why the rename failed. One
+  with D790 is found by its lock in OLD.
+- That NEW is up to date after an older version ran on OLD again. If the
+  machine stops after the copy, and the rename of OLD to ASIDE is undone
+  though the copy's was flushed, OLD and NEW hold the same data; an
+  older version that runs then changes OLD, and this one goes on with
+  NEW and tells the user of OLD. The model counts NEW as complete there.
+  The flush after the rename to ASIDE is what keeps it from happening.
+- Two machines with one roaming folder. The lock is one machine's, and
+  the keys do not roam. The machine that starts this version first takes
+  the data, also what another one has set aside and was copying, and
+  only the other may have the keys for it.
+- That the data does not depend on its own path.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -34345,6 +34580,7 @@ island lands.
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
+| The move of the data folder | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the move of the data folder"), by neither Verus role and by somebody who has not read `data_move`'s specification functions ([D77](architecture.md#decision-records)), from D792 and the prose of DM-1 to DM-7 and DM-9: `next_step` over all 125 inputs, the list built through a `match` with no wildcard arm, against a table written by hand; and, with real folders, a move on one volume and one made to go through ASIDE, stopped before, in the middle of and after each step, each followed by a start that finds every file as it was, with an older version's new OLD and without; and a move that fails because a file in OLD is open, after which OLD is used and the next start moves it |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 

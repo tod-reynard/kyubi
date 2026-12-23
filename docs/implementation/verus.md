@@ -84,6 +84,8 @@ in its room's send queue (component 91) is `broadcast_queue`'s.
 
 Sealed settings (component 129) are `sealed_settings`'s.
 
+The move of the data folder (component 149) is `data_move`'s.
+
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
 crates that touch library types. The principle is **decided**; the
@@ -248,6 +250,8 @@ From
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **`DM-`** is the prefix of the move of the data folder (component
+  149).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **A new property** goes into its component's section of
@@ -1662,6 +1666,9 @@ that every other statement named. What that means in kyubi:
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
+
+So is component 149 (the move of the data folder): DM-1 to DM-7 and
+DM-9, since a wrong answer deletes every account's encryption keys.
 
 ### Checking a spec by mutating it
 
