@@ -827,10 +827,11 @@ pub fn block_applies(conditions: CondSet, facts: Facts) -> (holds: bool)
         Membership::Invite
     )) && (
     !conditions.low_priority || facts.low_priority) && (!conditions.public || public) && (
-    !conditions.thread || facts.thread)
-        // A stub of the frozen specification: a block that asks for the
-        // operating system never applies.
-        && !conditions.linux && !conditions.macos && !conditions.windows
+    !conditions.thread
+        || facts.thread)
+    // A stub of the frozen specification: a block that asks for the
+    // operating system never applies.
+     && !conditions.linux && !conditions.macos && !conditions.windows
 }
 
 /// SR-18. Decides whether a block holds in no context at all, because it

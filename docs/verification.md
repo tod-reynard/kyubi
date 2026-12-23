@@ -124,6 +124,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [114. The command language](#114-the-command-language)
   - [115. Moderation](#115-moderation)
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
+  - [120. The operating system in `when`](#120-the-operating-system-in-when)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -148,7 +149,7 @@ attempt, successful or not, is recorded in
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-58 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18); going back leads to the room last looked at, and a closed room comes back in the preview's place (LT-35, amended for [D205](architecture.md#decision-records) and specified again and proved on 2026-12-22); the contexts of the jump list are read oldest first, all of them (LT-58, [D370](architecture.md#decision-records), specified and proved on 2026-12-22) |
-| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-26 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)); a security-ordered setting that could not be read in a layer, or in a lost base profile, never resolves to a less safe value than it would have, whatever was lost (SR-23, SR-24, [D147](architecture.md#decision-records), proved 2026-12-22); no layer of another scope than `profile` and `space` has a depth, so no policy file outranks the derived values (SR-25, specified and proved 2026-12-22) |
+| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-26 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)); a security-ordered setting that could not be read in a layer, or in a lost base profile, never resolves to a less safe value than it would have, whatever was lost (SR-23, SR-24, [D147](architecture.md#decision-records), proved 2026-12-22); no layer of another scope than `profile` and `space` has a depth, so no policy file outranks the derived values (SR-25, specified and proved 2026-12-22); a block that asks for the operating system alone sets what plain values may, and one with a condition of a room or a panel still only what a room may (SR-2, SR-14, SR-18, [D530](architecture.md#decision-records), amended and frozen 2026-12-23, not proved yet) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-17 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell, which waits on [Q261](open-questions.md#for-the-user); `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role) |
@@ -226,6 +227,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
+| 120 | The operating system in `when` | `kyubi-core::keys` | KW-1 to KW-6 | What is left of a key binding's condition once the system is known holds at every depth of every stack exactly where GPUI's matcher finds the condition to hold, and has no term about the system; an entry is bound without a condition, or not at all, exactly when the system alone decides it; a side of `>` that some system alone makes hold refuses the entry on every system alike; a single `=` is read as `==` and nothing else of the text changes ([D531](architecture.md#decision-records)); specified and frozen 2026-12-23, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -562,6 +564,7 @@ existing one:
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
+| What is left of a key binding's condition on this operating system, whether the entry is bound at all, and whether the system stands where it may | [120. The operating system in `when`](#120-the-operating-system-in-when) | [D531](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -4226,7 +4229,8 @@ functions encode rules that configuration.md owns:
   answer is `Any`, or `EmptyOnly` and `v` is the empty set. The answer
   is `Never` for an `application` to `room` layer whose scope is
   narrower than `meta.max_scope`; a condition block when
-  `meta.max_scope` is not `room`
+  `meta.max_scope` is not `room`, unless the block asks for the
+  operating system alone ([D530](architecture.md#decision-records))
   ([content rule](configuration.md#syntax-and-content)); a layer from
   settings sync when `meta.restricted` is true; a session layer from the
   UI unless `meta.session` is true and `meta.restricted` is false
@@ -4242,8 +4246,9 @@ functions encode rules that configuration.md owns:
   pinned, and false for a condition block holding at least one of the
   untrusted conditions `[dm]`, `[encrypted]`, `[public]` and `[invite]`;
   true otherwise. A block whose conditions are all among
-  `[low_priority]`, `[favourite]` and `[thread]` is trusted, and a
-  combined block such as `"[favourite][public]"` is not
+  `[low_priority]`, `[favourite]`, `[thread]` and the three of the
+  operating system is trusted, and a combined block such as
+  `"[favourite][public]"` is not
   ([the initial set](configuration.md#the-initial-set),
   [layer trust](configuration.md#layer-trust)).
 - `locked(stack, key)`: some policy layer defines the key with a value
@@ -4279,6 +4284,11 @@ and SR-25 a depth its layer order gives no meaning.
   blocks or condition facts, because no block may set such a setting. In
   particular, nothing in a room's state, its space chain or its
   condition blocks can change an `application` or `account` setting.
+  *Amended on 2026-12-23 ([D530](architecture.md#decision-records)):* a
+  block that asks for the operating system alone may set such a setting.
+  So the two stacks hold the same blocks of that kind and the two
+  contexts are of one system; every other block and every other fact may
+  differ.
 - SR-3. Tighten-only. For a `tighten-only` setting that no policy layer
   pins, call the first permitted layer that defines the key the anchor.
   If the anchor is trusted, the result is the meet of its value and the
@@ -4341,7 +4351,9 @@ and SR-25 a depth its layer order gives no meaning.
   sorted list of condition names
   ([ordering](configuration.md#ordering)). The profile chain applies
   from its root to the window's profile, and the space chain outermost
-  first.
+  first. *Amended on 2026-12-23 (D530):* there are ten names, with
+  `os=linux`, `os=macos` and `os=windows` between `low_priority` and
+  `public`.
 - SR-8. Inspect agrees with resolve. `inspect(...).value` equals
   `resolve(...)`. Its `winner` names the layer whose value was returned
   (for `replace` and `tighten-only`), `clamped_by` names exactly the
@@ -4389,15 +4401,19 @@ and SR-25 a depth its layer order gives no meaning.
   returns `Err` when a hop's pin does not match the `settings_parent`
   entry in the layers it holds.
 - SR-14. Permission. A layer that is not `permitted` for a setting
-  (narrower than its max scope, a condition block for a setting whose
-  max scope is not `room`, a session value from the UI without the
-  `session` flag, a `restricted` setting from settings sync, a session
-  or the command line, a file value of an `on_homeserver` setting, a
-  non-empty value outside the setting's `nonempty_scopes`) never affects
-  the result, and `inspect` lists it in `ignored` with that reason. The
-  diagnostics and the schemas call the same `permits` function:
-  `EmptyOnly` is the diagnostic `nonempty-scope` and the schema's
-  `maxItems: 0` ([Interface](configuration.md#interface)).
+  (narrower than its max scope, a condition block with a condition of a
+  room or a panel for a setting whose max scope is not `room`, a session
+  value from the UI without the `session` flag, a `restricted` setting
+  from settings sync, a session or the command line, a file value of an
+  `on_homeserver` setting, a non-empty value outside the setting's
+  `nonempty_scopes`) never affects the result, and `inspect` lists it in
+  `ignored` with that reason. The diagnostics and the schemas call the
+  same `permits` function: `EmptyOnly` is the diagnostic
+  `nonempty-scope` and the schema's `maxItems: 0`
+  ([Interface](configuration.md#interface)).
+  *Amended on 2026-12-23 (D530):* before, every condition block was
+  refused such a setting. A block that asks for the operating system
+  alone may now set exactly what the plain values in its place may.
 - SR-15. Derived values only tighten (configuration.md's 12).
   `derived_policy(env, detect_environment, account)` returns a policy
   layer whose every value is the safe end of its key's safety order, so
@@ -4453,7 +4469,12 @@ and SR-25 a depth its layer order gives no meaning.
   unknown join rule included. `[dm]`, `[encrypted]`, `[public]` and
   `[invite]` make their block untrusted, because another member can make
   them hold; `[low_priority]`, `[favourite]` and `[thread]` do not
-  (SR-13).
+  (SR-13). *Amended on 2026-12-23 (D530):* `[os=linux]`, `[os=macos]`
+  and `[os=windows]` hold on the system each names, so exactly one of
+  them holds in any context, and a block of these alone answers alike in
+  every context of one system, with a room or without one. They are
+  trusted. `block_never_holds` answers yes exactly for a block that
+  holds in no context, which is one with two of the three.
 - SR-19. Homeserver media constraint. The two `on_homeserver` settings
   resolve, per property, to the room event's value, else the global
   event's, else `on`, with unrecognised values read as `off` and the
@@ -4705,6 +4726,52 @@ values in `lemma_sr17_a_set_in_another_order_is_the_same` and, for a
 setting whose values are not sets, as the earlier plain-equality rule in
 `lemma_sr17_conflict_exactly_when_both_sides_changed`
 (`settings/sync.rs`).
+
+**The operating system in a block (D530).** Amended on 2026-12-23 by the
+verus-specifier (ledger entry "Settings resolver (the operating system
+in a condition block)"); frozen, not proved yet. `CondSet` has the flags
+`linux`, `macos` and `windows`, `Facts` has `os`, the `System` of
+[component 15](#15-keyboard-tools), and `block_never_holds` is new.
+
+*Second statements.* SR-18: the literal clauses of `block_applies`, the
+new cases of `lemma_sr18_conditions_follow_the_table`,
+`lemma_sr18_the_system_is_one_and_the_same`, and the second clause of
+`block_never_holds`, which quantifies over every context. SR-14: the
+literal clause of `permits` on `BlockContent`,
+`lemma_sr14_a_block_against_plain_values`, which compares the answers
+for two layers, and in values `lemma_sr14_a_value_for_one_system`,
+configuration.md's zoom for one system. SR-13: the last clause of
+`lemma_sr13_trust_is_derived`. SR-7:
+`lemma_sr7_systems_in_the_order_of_names`, by examples, beside the
+sorted lists of `lemma_sr7_ties_break_by_the_sorted_name_lists`. SR-2 is
+itself a relation,
+`lemma_sr2_blocks_and_facts_cannot_reach_broader_settings`.
+
+*Readings chosen*, where D530 is silent:
+
+- **A set without any condition** is refused a broader setting, as it
+  was: `permits` answers for it as for a block with a condition of a
+  room. D530 opens a block that "asks for the system alone", and this
+  one asks for nothing. No file can write it, so the case only decides
+  what a caller gets that has no conditions to give, and refusing is the
+  safe answer. `kyubi-settings`' `file_permits` was such a caller for
+  every block; for a block of systems alone it must now pass the block's
+  own set.
+- **The system adds a condition and no rule of its own.** What a block
+  of systems alone may set is read off the scope and source of its
+  layer: in a room's table it is refused an account setting as the
+  table's plain values are, and at a scope outside `nonempty_scopes` it
+  may hold the empty set alone.
+- **A policy layer still holds no block**, one of a system included:
+  `LayerStack::new` refuses the stack (SR-0).
+- **A block with two systems is no error in the stack.** It is a layer
+  that never applies, so `inspect` reports it as inactive. The
+  diagnostic is the shell's, from `block_never_holds`.
+
+*What the caller must do*, which no contract can check: give the system
+kyubi runs on in every `Facts`, FreeBSD as Linux, and the same one in
+every lookup. The rule that an edit goes to the block that holds the
+value (D530, proposed) is not specified here.
 
 **What could not be read (SR-23, SR-24).** Specified on 2026-12-22 by
 the verus-specifier (ledger entry "Settings resolver (what could not be
@@ -30998,6 +31065,134 @@ lists themselves, beside the specification function.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 120. The operating system in `when`
+
+**Purpose.** An entry of the user's keymap says in `when` where it
+holds, and may ask there for the operating system
+([D531](architecture.md#decision-records),
+[ui-and-keyboard.md](ui-and-keyboard.md#user-keymap-files)). GPUI's
+matcher finds a term such as `os=macos` only on an element whose key
+context carries it, so the answer is put in when the file is read. What
+is left of the condition then, whether the entry is bound at all, and
+whether the system stands where it may, are decisions over plain data,
+so under D15 the core makes them: `kyubi-core::keys`, in its module
+`when`. Specified on 2026-12-23 by the verus-specifier and frozen; not
+proved yet, and the bodies are stubs (ledger entry "The operating system
+in `when`").
+
+*Sketch (as frozen):*
+
+```rust
+pub enum When {
+    Os { system: System, is: bool },      // os=linux, os!=linux
+    Atom(usize),                          // any other leaf, by its place in the shell's list
+    Not(Box<When>), And(Box<When>, Box<When>), Or(Box<When>, Box<When>),
+    Under(Box<When>, Box<When>),          // A > B, GPUI's Descendant
+}
+pub enum Settled { Always, Never, When(When), BesideArrow }
+pub fn settle(cond: When, os: System) -> (settled: Settled);
+pub fn double_equals(text: &[char]) -> (doubled: Vec<char>);
+```
+
+**The caller** is `kyubi-ui`'s loader of the user's keymap,
+`src/keymap/user.rs`, written in the same feature. It passes the text of
+`when` through `double_equals`, parses it with GPUI's parser, and
+converts the predicate: `os == x` and `os != x` with `x` a system's name
+to `Os`, every other leaf to an `Atom` with its place in a list. It
+binds nothing for `Never`, binds without a predicate for `Always`,
+converts `When` back through its list, and reports `BesideArrow` as an
+error of the entry. What the core cannot see, and the shell is to
+refuse: `os` with a value that is no system, and a bare `os`, which GPUI
+reads as the name of a context.
+
+**What GPUI does.** `spec_holds` states `eval_inner` of
+`KeyBindingContextPredicate` and `spec_depth` states `depth_of`, read in
+gpui 0.3.0, `src/keymap/context.rs`, on 2026-12-23. A stack is a
+sequence of contexts, outermost first, and a context the set of the
+leaves that hold in it. This covers every leaf GPUI has, `mode!=x`
+included, since each is decided by the last context alone.
+
+- Nothing holds where there is no context.
+- `!A` looks at the whole stack and not at the part before the depth
+  asked about: it holds when `A` holds at no depth of it. So `!!A` is
+  not `A`, and is not simplified to it.
+- `A > B` takes the first context, before the last, up to which `A`
+  holds, and asks `B` about the contexts after it as about a stack of
+  their own, in which `!` no longer sees what is outside. If `B` fails,
+  no later `A` is tried.
+- A binding's depth is the deepest at which its condition holds, and one
+  without a condition has the depth of the whole stack
+  (`Keymap::binding_enabled`).
+
+**Properties.**
+
+- KW-1. The same answer. At every depth of every stack, from no context
+  to all of them, what is left holds exactly where the condition does.
+  `Always` holds at every depth but 0 and `Never` at none. So a
+  binding's depth, by which GPUI ranks it, is the condition's, and that
+  of `Always` is the depth of a binding without a condition. Stated by
+  `lemma_kw1_what_is_left_answers_alike`, a relation between the
+  condition and the answer that names no rule of `settle`, and by
+  `lemma_kw1_the_depth_is_the_same`. The model itself is stated a second
+  time in values by `lemma_kw1_the_model_is_gpuis`: what GPUI's own
+  tests expect, and two cases of `!` inside of `>`.
+- KW-2. Nothing of the system is left. The condition in `When` has no
+  `Os` and no leaf the original had not, so every place in it is one of
+  the shell's list; and a condition without a term about the system
+  comes back as it was. Second statements: the last two clauses of
+  `settle`, and `lemma_kw2_nothing_about_the_system_changes_nothing`.
+- KW-3. `Always` and `Never` exactly when the system alone decides the
+  condition, whatever its leaves say (and it is not refused, KW-4). So a
+  condition of systems alone is never left over. Second statements: the
+  clauses of `settle` on `spec_decided`, which asks of a condition
+  whether it is decided and never builds one;
+  `lemma_kw3_the_system_alone_leaves_nothing`; and
+  `lemma_kw3_the_examples_of_the_design`.
+- KW-4. The system beside `>`. `BesideArrow` exactly when, on some of
+  the three systems, a side of some `>` in the condition is decided by
+  the system alone to hold. So the answer is the same on every system,
+  and a file that is accepted on one is accepted on all. Second
+  statements: the first clause of `settle` in literal terms, on
+  `spec_beside_arrow`; `lemma_kw4_refused_on_every_system_or_on_none`;
+  and the examples.
+- KW-5. `=` is `==`. `double_equals` doubles every `=` that has no `=`
+  beside it and no `!` before it, and changes nothing else. Second
+  statements: the clauses of `double_equals` by places, which say where
+  each character goes; `lemma_kw5_once_is_enough` (none is left to
+  double); and `lemma_kw5_by_example`.
+- KW-6. Totality. Neither function has a precondition, and neither
+  panics.
+
+**Readings chosen**, where D531 is silent:
+
+- **A `>` is judged by itself**, wherever it stands. The whole of
+  `os=linux && (os=linux > Input)` is refused, on macOS as well, where
+  the `>` would vanish with the entry, and so is
+  `os=linux || (os=linux > Input)`. The mistake is in the `>`, and one
+  that is reported only beside certain words would be hard to follow.
+- **A side counts by what it comes to**, not by whether it names a
+  system: `(Timeline || os=macos) > Input` is refused, since on macOS
+  its side holds always, and `(Timeline && os=macos) > Input` is not.
+- **A side that no system makes hold is not refused.**
+  `(os=linux && os=macos) > Input` can hold nowhere, so it is `Never` on
+  every system, like `os=linux && os=macos` without the `>`.
+- **`Always` is bound without a condition**, so it also matches where
+  the focus has no key context at all, where GPUI lets no condition
+  hold. D531 has the entry read as if the term were not there.
+- **What the system does not decide is left as written.** `A || !A`
+  comes back, and is not called `Always`.
+- **`= =` and `! =` are two signs each.** `double_equals` looks at the
+  characters beside an `=` and passes over no space, so these come out
+  as `== ==` and `! ==`, which GPUI's parser refuses.
+
+**Not proved.** That the shell converts GPUI's tree to `When` and back
+without a change, that the model is GPUI's matcher, and that the shell
+does what the answer says. The second check runs GPUI's own matcher over
+random stacks. The functions recurse over the condition as GPUI's parser
+does over the text, which bounds neither.
+
+**Effort.** Measured, not estimated: the ledger entries give it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -31211,6 +31406,8 @@ island lands.
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
+| The operating system in a condition block (SR-2, SR-7, SR-13, SR-14 and SR-18 as amended for D530) | `kyubi-settings` | Not built: an open item of [TODO.md](../TODO.md), by neither Verus role ([D77](architecture.md#decision-records)), from D530 and configuration.md's *Condition blocks*: the random stacks' condition sets with the three systems among them and a system in each context, against the naive resolver; every set of the ten conditions against configuration.md's rule for what a block may hold; the examples of configuration.md; and a change of a room's facts that never alters an application setting |
+| The operating system in `when` | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md), by neither Verus role ([D77](architecture.md#decision-records)), from D531 and ui-and-keyboard.md, without reading the specification functions: random conditions over a few contexts and the three systems, converted, settled and converted back, against GPUI's own `depth_of` over random stacks in every context of which `os` is set, with the condition as written; the examples of ui-and-keyboard.md; which entries are refused, on every system alike; and random texts of `=`, `!` and letters |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

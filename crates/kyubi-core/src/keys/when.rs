@@ -144,8 +144,10 @@ pub closed spec fn spec_settled_on(cond: When, os: System) -> Settled
 /// KW-3, KW-4. What a condition comes to: refused when any system refuses it,
 /// and else what it comes to on the system kyubi runs on.
 pub closed spec fn spec_settle(cond: When, os: System) -> Settled {
-    if spec_settled_on(cond, System::Linux) is BesideArrow || spec_settled_on(cond, System::MacOs)
-        is BesideArrow || spec_settled_on(cond, System::Windows) is BesideArrow {
+    if spec_settled_on(cond, System::Linux) is BesideArrow || spec_settled_on(
+        cond,
+        System::MacOs,
+    ) is BesideArrow || spec_settled_on(cond, System::Windows) is BesideArrow {
         Settled::BesideArrow
     } else {
         spec_settled_on(cond, os)
@@ -332,9 +334,14 @@ pub fn settle(cond: When, os: System) -> (settled: Settled)
         settled matches Settled::When(left) ==> forall|at: usize| #[trigger]
             spec_has_leaf(left, at) ==> spec_has_leaf(cond, at),
 {
-    // A stub of the frozen specification: every condition is refused.
-    let _unused = (cond, os);
-    Settled::BesideArrow
+    // A stub of the frozen specification: every condition is refused but one
+    // leaf.
+    let _ = os;
+    if matches!(cond, When::Atom(_)) {
+        Settled::When(cond)
+    } else {
+        Settled::BesideArrow
+    }
 }
 
 /// Makes `=` mean `==` in the text of a condition (D531), for GPUI's parser.
@@ -444,7 +451,17 @@ pub proof fn lemma_kw1_the_model_is_gpuis(os: System)
             &&& !on(not_and, seq![a, b])
             &&& on(not_under, seq![a])
             &&& on(not_under, seq![b])
-            &&& !on(not_under, seq![a, b])
+            &&& !on(
+                not_under,
+                seq![a, b],
+            )
+            // `!` looks at the whole stack, also where it is asked about a
+            // beginning of it: `!child > child` does not hold in a `child`,
+            // as the stack has one.
+            &&& !on(
+                When::Under(Box::new(When::Not(Box::new(When::Atom(1)))), Box::new(When::Atom(1))),
+                seq![a, b],
+            )
             // The first `parent` decides, and what is inside it is asked as
             // a stack of its own, in which `!parent` sees no `parent`.
             &&& on(When::Under(Box::new(When::Atom(0)), Box::new(not)), seq![a, b])
@@ -484,7 +501,7 @@ pub proof fn lemma_kw4_refused_on_every_system_or_on_none(cond: When, a: System,
 /// KW-3, KW-4, in values: the examples of ui-and-keyboard.md ("User keymap
 /// files") and of D531, with 0 for `Timeline` (or `Workspace`) and 1 for
 /// `Input`.
-pub proof fn lemma_kw3_the_examples_of_the_design()
+pub proof fn lemma_kw3_the_examples_of_the_design(os: System)
     ensures
         ({
             let term = |system: System, is: bool| When::Os { system, is };
@@ -498,12 +515,18 @@ pub proof fn lemma_kw3_the_examples_of_the_design()
             let on_macos = and(timeline, term(System::MacOs, true));
             &&& spec_settle(on_macos, System::MacOs) == Settled::When(timeline)
             &&& spec_settle(on_macos, System::Linux) is Never
-            &&& spec_settle(on_macos, System::Windows) is Never
+            &&& spec_settle(
+                on_macos,
+                System::Windows,
+            ) is Never
             // `os != macos` and `!(os=macos)`.
             &&& spec_settle(term(System::MacOs, false), System::Linux) is Always
             &&& spec_settle(term(System::MacOs, false), System::MacOs) is Never
             &&& spec_settle(not(term(System::MacOs, true)), System::Windows) is Always
-            &&& spec_settle(not(term(System::MacOs, true)), System::MacOs) is Never
+            &&& spec_settle(
+                not(term(System::MacOs, true)),
+                System::MacOs,
+            ) is Never
             // `Timeline || os=windows`.
             &&& spec_settle(or(timeline, term(System::Windows, true)), System::Windows) is Always
             &&& spec_settle(or(timeline, term(System::Windows, true)), System::Linux)
@@ -511,43 +534,55 @@ pub proof fn lemma_kw3_the_examples_of_the_design()
             // `!(Timeline && os=linux)`.
             &&& spec_settle(not(and(timeline, term(System::Linux, true))), System::Linux)
                 == Settled::When(not(timeline))
-            &&& spec_settle(not(and(timeline, term(System::Linux, true))), System::MacOs) is Always
+            &&& spec_settle(
+                not(and(timeline, term(System::Linux, true))),
+                System::MacOs,
+            ) is Always
             // `(Timeline && os=macos) > Input`.
             &&& spec_settle(under(on_macos, input), System::MacOs) == Settled::When(
                 under(timeline, input),
             )
-            &&& spec_settle(under(on_macos, input), System::Linux) is Never
-            &&& forall|os: System| #![trigger spec_settle(input, os)]
-                {
-                    // `os=macos > Input`, `Timeline > os=macos` and
-                    // `Timeline > !(os=macos)`.
-                    &&& spec_settle(under(term(System::MacOs, true), input), os) is BesideArrow
-                    &&& spec_settle(under(timeline, term(System::MacOs, true)), os) is BesideArrow
-                    &&& spec_settle(
-                        under(timeline, not(term(System::MacOs, true))),
-                        os,
-                    ) is BesideArrow
-                    // `(Timeline || os=linux) > Input`.
-                    &&& spec_settle(
-                        under(or(timeline, term(System::Linux, true)), input),
-                        os,
-                    ) is BesideArrow
-                    // `os=linux && (os=linux > Input)`: no system but Linux
-                    // would keep the `>`.
-                    &&& spec_settle(
-                        and(
-                            term(System::Linux, true),
-                            under(term(System::Linux, true), input),
-                        ),
-                        os,
-                    ) is BesideArrow
-                    // `(os=linux && os=macos) > Input`: the side holds
-                    // nowhere, so nothing is refused and nothing is bound.
-                    &&& spec_settle(
-                        under(and(term(System::Linux, true), term(System::MacOs, true)), input),
-                        os,
-                    ) is Never
-                }
+            &&& spec_settle(
+                under(on_macos, input),
+                System::Linux,
+            ) is Never
+            // The same on every system.
+            // `os=macos > Input`, `Timeline > os=macos` and
+            // `Timeline > !(os=macos)`.
+            &&& spec_settle(under(term(System::MacOs, true), input), os) is BesideArrow
+            &&& spec_settle(under(timeline, term(System::MacOs, true)), os) is BesideArrow
+            &&& spec_settle(
+                under(timeline, not(term(System::MacOs, true))),
+                os,
+            ) is BesideArrow
+            // `(Timeline || os=linux) > Input`.
+            &&& spec_settle(
+                under(or(timeline, term(System::Linux, true)), input),
+                os,
+            ) is BesideArrow
+            // `os=linux && (os=linux > Input)`: no system but Linux
+            // would keep the `>`.
+            &&& spec_settle(
+                and(term(System::Linux, true), under(term(System::Linux, true), input)),
+                os,
+            ) is BesideArrow
+            // `os=macos && (os=linux > Input)` and
+            // `os=linux || (os=linux > Input)`: what the `>` is joined
+            // to does not matter.
+            &&& spec_settle(
+                and(term(System::MacOs, true), under(term(System::Linux, true), input)),
+                os,
+            ) is BesideArrow
+            &&& spec_settle(
+                or(term(System::Linux, true), under(term(System::Linux, true), input)),
+                os,
+            ) is BesideArrow
+            // `(os=linux && os=macos) > Input`: the side holds nowhere, so
+            // nothing is refused and nothing is bound.
+            &&& spec_settle(
+                under(and(term(System::Linux, true), term(System::MacOs, true)), input),
+                os,
+            ) is Never
         }),
 {
 }

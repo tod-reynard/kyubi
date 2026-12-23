@@ -1229,6 +1229,27 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The test of the operating system in a condition block (SR-2, SR-7,
+      SR-13, SR-14 and SR-18, component 2;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row of that name), by neither Verus role and by somebody who
+      has not read `settings`' specification functions (D77), in
+      `kyubi-settings`, from
+      [D530](docs/architecture.md#decision-records) and
+      configuration.md. `tests/random_stacks.rs` draws no system yet.
+      What it covers is in the row. Done when it fails on the frozen
+      spec's stub bodies and passes on the proved ones.
+
+- [ ] The test of the operating system in `when` (KW-1 to KW-5,
+      component 120; the row "The operating system in `when`" of the
+      same table), by neither Verus role and by somebody who has not
+      read `keys::when`'s specification functions (D77), in `kyubi-ui`,
+      from [D531](docs/architecture.md#decision-records) and
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#user-keymap-files),
+      against GPUI's own matcher. What it covers is in the row. Done
+      when it fails on the frozen spec's stub bodies and passes on the
+      proved ones.
+
 - [ ] The test of what a cut sync left out (NT-27 to NT-29, component
       10;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),

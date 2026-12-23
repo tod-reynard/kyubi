@@ -793,9 +793,11 @@ debug_variants!(crate::keys::System {
 impl fmt::Debug for crate::keys::When {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Os { system, is } => {
-                f.debug_struct("Os").field("system", system).field("is", is).finish()
-            }
+            Self::Os { system, is } => f
+                .debug_struct("Os")
+                .field("system", system)
+                .field("is", is)
+                .finish(),
             Self::Atom(at) => f.debug_tuple("Atom").field(at).finish(),
             Self::Not(inner) => f.debug_tuple("Not").field(inner).finish(),
             Self::And(left, right) => f.debug_tuple("And").field(left).field(right).finish(),
