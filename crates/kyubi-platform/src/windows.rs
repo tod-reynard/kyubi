@@ -12,7 +12,7 @@ use std::os::windows::io::AsRawHandle as _;
 use std::path::Path;
 
 use windows::Win32::Foundation::{
-    CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree,
+    CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree, MAX_PATH,
     SetHandleInformation, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
@@ -23,11 +23,13 @@ use windows::Win32::Security::Authorization::{
 use windows::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation, CopySid,
     CreateWellKnownSid, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation,
-    GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetTokenInformation,
+    GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
+    GetTokenInformation, OBJECT_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
     PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
     SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
     WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
 };
+use windows::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE,
 };
@@ -53,7 +55,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
-use crate::{AceFact, AceKind, AclFacts, Trustee};
+use crate::{AceFact, AceKind, AclFacts, FolderFacts, Owner, Rights, Trustee};
 
 /// `ACCESS_ALLOWED_ACE_TYPE` and `ACCESS_DENIED_ACE_TYPE` (winnt.h).
 const ACCESS_ALLOWED: u8 = 0;
@@ -296,9 +298,9 @@ pub(crate) fn set_owner_only(dir: &Path) -> io::Result<()> {
     status.ok().map_err(|e| win_err(&e))
 }
 
-/// Reads the DACL of `path` into plain facts.
-#[expect(unsafe_code, reason = "Win32 ACL read (D35)")]
-pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
+/// Reads the security descriptor of `path`, as far as `what` says.
+#[expect(unsafe_code, reason = "Win32 security query (D35)")]
+fn descriptor_of(path: &Path, what: OBJECT_SECURITY_INFORMATION) -> io::Result<SecurityDescriptor> {
     let wide_path = wide(path.as_os_str());
     let mut raw = PSECURITY_DESCRIPTOR::default();
     // SAFETY: `wide_path` is NUL-terminated; the descriptor it allocates is
@@ -307,7 +309,7 @@ pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
         GetNamedSecurityInfoW(
             PCWSTR(wide_path.as_ptr()),
             SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
+            what,
             None,
             None,
             None,
@@ -316,7 +318,70 @@ pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
         )
     };
     status.ok().map_err(|e| win_err(&e))?;
-    facts_of(&SecurityDescriptor(raw))
+    Ok(SecurityDescriptor(raw))
+}
+
+/// Reads `path`'s DACL.
+pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
+    facts_of(&descriptor_of(path, DACL_SECURITY_INFORMATION)?)
+}
+
+/// Whose `dir` is, its DACL, and whether its volume keeps such things.
+#[expect(unsafe_code, reason = "Win32 security query (D35)")]
+pub(crate) fn folder_facts(dir: &Path) -> io::Result<FolderFacts> {
+    let sd = descriptor_of(dir, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION)?;
+    let mut sid = PSID::default();
+    let mut defaulted = windows::core::BOOL::default();
+    // SAFETY: `sd` is a valid descriptor; both out-pointers are live.
+    unsafe { GetSecurityDescriptorOwner(sd.0, &raw mut sid, &raw mut defaulted) }
+        .map_err(|e| win_err(&e))?;
+    let is = |known: &OwnedSid| {
+        // SAFETY: a null SID is not passed on; `sid` points into `sd`, and
+        // `known` is a valid SID in a live buffer.
+        !sid.is_invalid() && unsafe { EqualSid(sid, known.psid()) }.is_ok()
+    };
+    let owner = if is(&current_user_sid()?) {
+        Owner::CurrentUser
+    } else if is(&well_known_sid(WinLocalSystemSid)?)
+        || is(&well_known_sid(WinBuiltinAdministratorsSid)?)
+    {
+        Owner::System
+    } else {
+        Owner::Other
+    };
+    Ok(FolderFacts {
+        owner,
+        rights: Rights::Acl(facts_of(&sd)?),
+        volume_keeps_rights: volume_keeps_rights(dir).unwrap_or(true),
+    })
+}
+
+/// `FILE_PERSISTENT_ACLS` (winnt.h): the volume keeps and enforces ACLs.
+const PERSISTENT_ACLS: u32 = 0x8;
+
+/// Whether the volume that holds `path` keeps access lists.
+#[expect(unsafe_code, reason = "Win32 volume query (D35)")]
+fn volume_keeps_rights(path: &Path) -> io::Result<bool> {
+    let path = wide(path.as_os_str());
+    // The root is never longer than the path, but for a relative one.
+    let mut root = vec![0u16; path.len().max(MAX_PATH as usize) + 1];
+    // SAFETY: `path` is NUL-terminated; the call writes at most the length of
+    // `root`, which it is given.
+    unsafe { GetVolumePathNameW(PCWSTR(path.as_ptr()), &mut root) }.map_err(|e| win_err(&e))?;
+    let mut flags = 0;
+    // SAFETY: `root` is NUL-terminated by the call above; `flags` is live.
+    unsafe {
+        GetVolumeInformationW(
+            PCWSTR(root.as_ptr()),
+            None,
+            None,
+            None,
+            Some(&raw mut flags),
+            None,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    Ok(flags & PERSISTENT_ACLS != 0)
 }
 
 /// The DACL of `sd` as plain facts.

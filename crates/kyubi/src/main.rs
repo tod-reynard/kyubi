@@ -24,11 +24,16 @@
 // `kyubi-ctl` and a terminal read (docs/implementation/rust.md, Windows).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod authenticate;
 mod config;
 mod contrast;
 mod features;
+mod folders;
+mod locking;
+mod log_files;
 mod logs;
 mod room_settings;
+mod start_again;
 #[cfg(all(test, feature = "automation"))]
 mod start_rules_tests;
 mod wakes;
@@ -37,20 +42,26 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::str::FromStr as _;
 use std::sync::Arc;
 
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
-use kyubi_core::storage::PassphraseStart;
+use kyubi_core::storage::{KeyStorage, OldFileStep, PassphraseStart};
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
 use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
-use kyubi_matrix::storage::{AccountBook, SecretStore};
+use kyubi_matrix::log_events;
+use kyubi_matrix::storage::{
+    AccountBook, OsKeyring, PassphraseStore, Registry, SecretStore, StateKey, StoreError, key_move,
+};
 use kyubi_net::tor::{HelperCommand, TorConfig, TorDirs};
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
+use kyubi_ui::at_rest::{Again, KeysGlobal};
 use kyubi_ui::stage::{ProfileSettings, ProfileSettingsGlobal};
+use kyubi_ui::unlock::{Ask, Opened as Unlocked};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
@@ -109,6 +120,9 @@ struct Args {
     profile: Option<String>,
     /// `--window shown|background|minimized`, accepted only with `--automation`.
     window: Option<kyubi_ui::WindowPresence>,
+    /// `--start-again <why>`, which only a kyubi that starts the next one
+    /// gives ([`start_again`]).
+    again: Option<Again>,
 }
 
 /// What `kyubi` was asked to do.
@@ -116,8 +130,9 @@ struct Args {
 enum Run {
     /// Start the app.
     App(Args),
-    /// `kyubi logs <file> [--show FIELD]...`: print a log file's outline.
-    Logs { file: PathBuf, show: Vec<String> },
+    /// `kyubi logs [<file>] [--show FIELD]...`: list the log files, or print
+    /// one's outline.
+    Logs(log_files::Command),
     /// `kyubi [--data-root <dir>] config <subcommand>`.
     Config {
         /// `--data-root`, before or after the subcommand.
@@ -128,10 +143,10 @@ enum Run {
 }
 
 const USAGE: &str = "kyubi takes --data-root <dir>, --profile <name>, --automation, \
-     --set <key>=<value>, --log-filter <directives>, --window <presence>; or logs <file>; or config \
+     --set <key>=<value>, --log-filter <directives>, --window <presence>; or logs [<file>]; or config \
      check|path|defaults|schema|get";
 
-/// Parses the command line: `logs <file> [--show FIELD]...`, `config ...`,
+/// Parses the command line: `logs [<file>] [--show FIELD]...`, `config ...`,
 /// or the app's `--data-root <dir>`, `--profile <name>`, `--automation`,
 /// `--set <key>=<value>`, `--log-filter <directives>` and
 /// `--window <presence>`.
@@ -139,21 +154,7 @@ fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
     let mut it = argv.into_iter().peekable();
     if it.peek().and_then(|a| a.to_str()) == Some("logs") {
         it.next();
-        let file = it.next().ok_or("logs needs a log file")?;
-        let mut show = Vec::new();
-        while let Some(arg) = it.next() {
-            match arg.to_str() {
-                Some("--show") => {
-                    let field = it.next().ok_or("--show needs a field name")?;
-                    show.push(field.to_string_lossy().into_owned());
-                }
-                _ => return Err("logs takes <file> and --show FIELD".to_owned()),
-            }
-        }
-        return Ok(Run::Logs {
-            file: PathBuf::from(file),
-            show,
-        });
+        return log_files::parse(&mut it).map(Run::Logs);
     }
     let mut args = Args::default();
     while let Some(arg) = it.next() {
@@ -181,6 +182,10 @@ fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
                 let filter = it.next().ok_or("--log-filter needs directives")?;
                 let filter = filter.to_str().ok_or("--log-filter takes UTF-8 text")?;
                 args.sets.push((LOG_FILTER.to_owned(), filter.to_owned()));
+            }
+            Some(start_again::FLAG) => {
+                let why = it.next().as_deref().and_then(start_again::reason);
+                args.again = Some(why.ok_or("--start-again is Kyubi's own option")?);
             }
             Some("--window") => {
                 let presence = it
@@ -210,6 +215,7 @@ fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
 }
 
 /// The three directories kyubi uses, from the core's choice.
+#[derive(Clone)]
 struct Dirs {
     /// The override root, when there is one.
     root: Option<PathBuf>,
@@ -659,6 +665,27 @@ fn read_harness(root: &Path) -> Result<Option<Vec<String>>, String> {
         .ok_or_else(|| "the harness file is damaged: it lists no homeservers".to_owned())
 }
 
+/// A group of application-scope settings as the store resolves it.
+fn application_group<G: kyubi_settings::Setting>(settings: &Settings) -> Result<G, String> {
+    settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.group::<G>())
+        .map_err(|e| format!("a setting did not resolve: {e}"))
+}
+
+/// `privacy.at_rest.key_storage`. A value that does not resolve stops the
+/// start: it decides where a new installation's keys go.
+fn key_storage(settings: &Settings) -> Result<KeyStorage, String> {
+    use kyubi_settings::groups;
+    let at_rest = application_group::<groups::AtRest>(settings)?;
+    Ok(match at_rest.key_storage {
+        groups::KeyStorage::Keyring => KeyStorage::Keyring,
+        groups::KeyStorage::Passphrase => KeyStorage::Passphrase,
+    })
+}
+
 /// The accounts' state at rest: the secret store the core chose (ST-3 to
 /// ST-5), the harness allowlist, in force exactly when that store is the
 /// fixture store, whose conditions are D26's, and the account book: the
@@ -681,41 +708,85 @@ enum Secrets {
     Passphrase(PassphraseStart),
 }
 
+/// Opens or finds the secret store. `wanted` is the setting, which counts
+/// only for an installation without accounts (ST-24). With it is what became
+/// of the old key file of a move to the keyring (ST-30).
 fn choose_secrets(
     build: BuildKind,
     source: RootSource,
     dirs: &Dirs,
     harness: Option<&[String]>,
-) -> Result<Secrets, String> {
-    let keyring = kyubi_matrix::storage::OsKeyring::open(kyubi_matrix::storage::KEYRING_SERVICE);
+    wanted: KeyStorage,
+) -> Result<(Secrets, OldFileStep), String> {
     let look = |e: std::io::Error| format!("could not look into the data directory: {e}");
+    let own = harness.is_none();
+    let keyring = keyring_of(source, dirs, own)?;
+    let mut old_file = OldFileStep::Nothing;
+    if own {
+        // What a move of the keys left behind, before it is asked where they
+        // are (ST-30).
+        old_file = key_move::see_to_old_file(
+            keyring
+                .as_ref()
+                .ok()
+                .map(|keyring| keyring as &dyn SecretStore),
+            &dirs.data,
+        )
+        .map_err(look)?;
+    }
     let keys_file = kyubi_matrix::storage::key_file_exists(&dirs.data).map_err(look)?;
+    let registry = dirs
+        .data
+        .join(kyubi_matrix::storage::registry::REGISTRY_FILE)
+        .try_exists()
+        .map_err(look)?;
     let choice = kyubi_core::storage::choose_secret_store(
         build,
         source,
         harness.is_some(),
-        kyubi_core::storage::KeyStorage::Keyring,
+        kyubi_core::storage::key_storage_at_start(wanted, registry, keys_file),
         keyring.is_ok(),
         keys_file,
     );
-    match choice.store {
-        kyubi_core::storage::SecretStore::FixtureFile => {
-            fixture_store(dirs, harness).map(|(store, allowlist)| Secrets::Open(store, allowlist))
-        }
-        kyubi_core::storage::SecretStore::OsKeyring => Ok(Secrets::Open(
+    let secrets = match choice.store {
+        kyubi_core::storage::SecretStore::FixtureFile => fixture_store(dirs, harness)
+            .map(|(store, allowlist)| Secrets::Open(store, allowlist))?,
+        kyubi_core::storage::SecretStore::OsKeyring => Secrets::Open(
             Arc::new(keyring.map_err(|e| format!("the keyring did not open: {e}"))?),
             Vec::new(),
-        )),
+        ),
         kyubi_core::storage::SecretStore::Passphrase => {
-            let registry = dirs
-                .data
-                .join(kyubi_matrix::storage::registry::REGISTRY_FILE)
-                .try_exists()
-                .map_err(look)?;
-            Ok(Secrets::Passphrase(kyubi_core::storage::passphrase_start(
-                keys_file, registry,
-            )))
+            Secrets::Passphrase(kyubi_core::storage::passphrase_start(keys_file, registry))
         }
+    };
+    Ok((secrets, old_file))
+}
+
+/// The system's keyring with this installation's entries, or why none opens.
+/// One under `--data-root` has a state key of its own there (D634), but not
+/// a harness root, whose keys are in no keyring (`own` is false).
+///
+/// # Errors
+///
+/// When the keyring opens and it cannot be told which entry is this
+/// installation's: a start that guessed would take another's key.
+fn keyring_of(
+    source: RootSource,
+    dirs: &Dirs,
+    own: bool,
+) -> Result<Result<OsKeyring, StoreError>, String> {
+    let keyring = OsKeyring::open(kyubi_matrix::storage::KEYRING_SERVICE);
+    let Ok(keyring) = keyring else {
+        return Ok(keyring);
+    };
+    if source == RootSource::PlatformDefaults || !own {
+        return Ok(Ok(keyring));
+    }
+    match keyring.of_installation(&dirs.data) {
+        Err(e @ (StoreError::File(..) | StoreError::BadName)) => Err(format!(
+            "it could not be told which key in the keyring is this folder's: {e}"
+        )),
+        other => Ok(other),
     }
 }
 
@@ -729,8 +800,6 @@ fn open_accounts(
     // (ST-18).
     let book = AccountBook::open(store.as_ref(), &dirs.data)
         .map_err(|e| format!("the account registry did not open: {e}"))?;
-    std::fs::create_dir_all(&dirs.data)
-        .map_err(|e| format!("could not create the data directory: {e}"))?;
     if book.set_aside().is_some() {
         // The state key was lost, so the registry it sealed was moved aside
         // untouched and a fresh one started (ST-8). The user is told on
@@ -806,23 +875,6 @@ fn fixture_store(
     Err("a release build has no fixture credential store".to_owned())
 }
 
-/// `kyubi logs`: one outline object per line on stdout.
-fn print_outline(file: &Path, show: &[String]) -> ExitCode {
-    match logs::outline_file(file, show) {
-        Ok(lines) => {
-            #[expect(
-                clippy::print_stdout,
-                reason = "`kyubi logs` prints its outline on stdout, as D22 designs it"
-            )]
-            for line in lines {
-                println!("{line}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => refuse(&format!("could not read the log file: {e}")),
-    }
-}
-
 fn main() -> ExitCode {
     // Before anything is read (D632). A debugger has to reach a development
     // build.
@@ -831,14 +883,37 @@ fn main() -> ExitCode {
     connect_console();
     let args = match parse_args(std::env::args_os().skip(1)) {
         Ok(Run::App(args)) => args,
-        Ok(Run::Logs { file, show }) => return print_outline(&file, &show),
+        Ok(Run::Logs(command)) => return log_files::run(command),
         Ok(Run::Config { data_root, command }) => return config::run(data_root, command),
         Err(reason) => return refuse(&reason),
     };
+    if args.again.is_some()
+        && let Err(e) = start_again::wait()
+    {
+        return refuse(&format!(
+            "could not tell whether the Kyubi before this one has ended: {e}"
+        ));
+    }
     let build = build_kind();
     let (source, dirs) = match choose_dirs(build, args.data_root) {
         Ok(dirs) => dirs,
         Err(reason) => return refuse(&reason),
+    };
+    // Read once: the store's choice, the network policy and the automation
+    // gate go by one list.
+    let harness = match dirs.root.as_deref().map(read_harness).transpose() {
+        Ok(harness) => harness.flatten(),
+        Err(reason) => return refuse(&reason),
+    };
+    // Before anything in them is opened (D633). A harness root holds test
+    // accounts, and is left as it is until the gate has let it in.
+    let findings = if harness.is_some() {
+        Vec::new()
+    } else {
+        match folders::check(&dirs) {
+            Ok(findings) => findings,
+            Err(reason) => return refuse(&reason),
+        }
     };
     // The settings, with the command line's values, before anything else:
     // a bad `--set` refuses the start, and the log filter reads them.
@@ -850,12 +925,6 @@ fn main() -> ExitCode {
         return refuse(&reason);
     }
 
-    // Read once: the store's choice, the network policy and the automation
-    // gate go by one list.
-    let harness = match dirs.root.as_deref().map(read_harness).transpose() {
-        Ok(harness) => harness.flatten(),
-        Err(reason) => return refuse(&reason),
-    };
     // The gate as for a root with no account, before the accounts are
     // opened: a start it refuses whatever the root holds creates and moves
     // nothing there. It is asked again with the accounts below.
@@ -869,8 +938,10 @@ fn main() -> ExitCode {
     ) {
         return refuse(&reason);
     }
-    let secrets = match choose_secrets(build, source, &dirs, harness.as_deref()) {
-        Ok(secrets) => secrets,
+    let secrets = key_storage(&settings)
+        .and_then(|wanted| choose_secrets(build, source, &dirs, harness.as_deref(), wanted));
+    let (secrets, old_file) = match secrets {
+        Ok(chosen) => chosen,
         Err(reason) => return refuse(&reason),
     };
     // A window that is minimized or never focused is for automation sessions,
@@ -917,7 +988,7 @@ fn main() -> ExitCode {
     // Behind a reload handle, so the log view can set `log.filter` for the
     // session (Q361, D108).
     let (filter, filter_handle) = tracing_subscriber::reload::Layer::new(filter);
-    let reloader = std::rc::Rc::new(logs::Reloader::new(filter_handle, directives.clone()));
+    let reloader = Rc::new(logs::Reloader::new(filter_handle, directives.clone()));
     let layer = tracing_subscriber::Layer::with_filter(
         logs::RingLayer::new(redactor.clone(), ring.clone()),
         logs::AccountSpans(filter),
@@ -937,6 +1008,22 @@ fn main() -> ExitCode {
             no_foreign_libraries = got.no_foreign_libraries
         );
     }
+    for found in findings {
+        tracing::warn!(
+            name: log_events::FOLDER_CHECKED,
+            folder = found.folder,
+            outcome = found.outcome
+        );
+    }
+    log_leftover(match old_file {
+        OldFileStep::Nothing => None,
+        OldFileStep::PutBack => Some("put_back"),
+        OldFileStep::Delete => Some("deleted"),
+    });
+    let writing = match log_files::LogFiles::start(ring.clone(), &dirs.cache) {
+        Ok(writing) => writing,
+        Err(e) => return refuse(&format!("could not start the log files' thread: {e}")),
+    };
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -963,23 +1050,32 @@ fn main() -> ExitCode {
         harness,
         runtime: handle.clone(),
         redactor,
+        log_files: writing.files(),
         modules,
         presence,
         profile: args.profile,
+        in_front: args.again != Some(Again::LockedItself),
     };
     // What can be opened now is opened before the window, so that a start
     // that fails says so and ends without one. With a passphrase it is
     // opened once the window for it has the keys.
-    let ready = match secrets {
-        Secrets::Open(store, allowlist) => match start.open(settings, store, allowlist) {
+    let (ask, note) = match args.again.filter(|_| start.harness.is_none()) {
+        Some(again) => ask_again(again, &secrets, start.source, &start.dirs),
+        None => (None, None),
+    };
+    let ready = match (ask, secrets) {
+        (None, Secrets::Open(store, allowlist)) => match start.open(settings, store, allowlist) {
             Ok(opened) => Ready::Opened(Box::new(opened)),
             Err(reason) => return refuse(&reason),
         },
-        Secrets::Passphrase(ask) => Ready::Locked(ask, Box::new(start), Box::new(settings)),
+        (Some(ask), _) => Ready::Locked(ask, note, Box::new(start), Box::new(settings)),
+        (None, Secrets::Passphrase(ask)) => {
+            Ready::Locked(Ask::Start(ask), note, Box::new(start), Box::new(settings))
+        }
     };
     let mut ready = Some(ready);
-    let left = std::rc::Rc::new(Left::default());
-    let left_in_app = std::rc::Rc::clone(&left);
+    let left = Rc::new(Left::default());
+    let left_in_app = Rc::clone(&left);
     // An automation session leaves the machine's notification state alone:
     // no identity, no toast, no history cleared (kyubi_ui::notify). Only a
     // development build with the `automation` feature gets here with an
@@ -999,13 +1095,11 @@ fn main() -> ExitCode {
             let folder = user.download_dir().unwrap_or_else(|| user.home_dir());
             cx.set_global(kyubi_ui::workspace::SaveFolder(folder.to_path_buf()));
         }
-        cx.set_global(kyubi_ui::logs::FilterReloadGlobal(
-            std::rc::Rc::clone(&reloader) as _,
-        ));
+        cx.set_global(kyubi_ui::logs::FilterReloadGlobal(Rc::clone(&reloader) as _));
         match ready.take() {
             Some(Ready::Opened(opened)) => opened.show(&left_in_app, None, cx),
-            Some(Ready::Locked(ask, start, settings)) => {
-                unlock(ask, *start, *settings, &left_in_app, cx);
+            Some(Ready::Locked(ask, note, start, settings)) => {
+                unlock(ask, note, *start, *settings, &left_in_app, cx);
             }
             None => {}
         }
@@ -1014,6 +1108,8 @@ fn main() -> ExitCode {
         manager.end();
     }
     drop(runtime);
+    // Last, so that the file has what the end of the accounts logged.
+    writing.end();
     if left.failed.get() {
         ExitCode::FAILURE
     } else {
@@ -1039,10 +1135,13 @@ struct Start {
     harness: Option<Vec<String>>,
     runtime: tokio::runtime::Handle,
     redactor: logs::Redactor,
+    log_files: log_files::LogFiles,
     modules: kyubi_feature_api::registry::Modules,
     presence: kyubi_ui::WindowPresence,
     /// The profile `--profile` names (D134).
     profile: Option<String>,
+    /// Whether the passphrase window comes to the front.
+    in_front: bool,
 }
 
 /// The start with its accounts opened: what the main window needs.
@@ -1053,10 +1152,13 @@ struct Opened {
         tokio::sync::mpsc::UnboundedReceiver<kyubi_matrix::account::room_settings::RoomRequest>,
     automation: Option<StartEndpoint>,
     runtime: tokio::runtime::Handle,
+    log_files: log_files::LogFiles,
     modules: kyubi_feature_api::registry::Modules,
     presence: kyubi_ui::WindowPresence,
     /// The profile `--profile` names (D134).
     profile: Option<String>,
+    /// Where the keys are, for a start that can lock and move them.
+    keys: Option<kyubi_core::storage::SecretStore>,
 }
 
 /// How far the start got before the application runs.
@@ -1064,7 +1166,7 @@ enum Ready {
     /// The main window can open.
     Opened(Box<Opened>),
     /// The passphrase window comes first.
-    Locked(PassphraseStart, Box<Start>, Box<Settings>),
+    Locked(Ask, Option<&'static str>, Box<Start>, Box<Settings>),
 }
 
 impl Start {
@@ -1084,11 +1186,19 @@ impl Start {
             harness,
             runtime,
             redactor,
+            log_files,
             modules,
             presence,
             profile,
+            in_front: _,
         } = self;
+        // An automation session's process is its driver's: nothing in it
+        // starts another.
+        let keys = (!automation && harness.is_none()).then(|| store.kind());
         let accounts = open_accounts(&dirs, store, allowlist)?;
+        if let Ok(Some(state)) = StateKey::read(accounts.store.as_ref()) {
+            log_files.unlocked(&state);
+        }
         // The homeservers of the accounts stored in the root, for the gate
         // (AG-1: no stored account outside the harness allowlist). Each
         // account resolves its settings with its own profile and network
@@ -1122,6 +1232,8 @@ impl Start {
             harness.as_deref(),
             &stored,
         )?;
+        // Not before the gate: a start it refuses leaves the root as it was.
+        folders::make(&dirs).map_err(|e| format!("could not create Kyubi's folders: {e}"))?;
         let detect_environment = resolved_detect_environment(&settings)?;
         let by_profile = profile_settings(&settings)?;
         let tor = tor_service(&settings, &dirs, runtime.clone())?;
@@ -1152,9 +1264,11 @@ impl Start {
             lookups,
             automation,
             runtime,
+            log_files,
             modules,
             presence,
             profile,
+            keys,
         })
     }
 }
@@ -1162,26 +1276,30 @@ impl Start {
 impl Opened {
     /// Opens the main window, and closes `before`, the passphrase window,
     /// once it is open: the last window's end is the application's.
-    fn show(
-        self,
-        left: &std::rc::Rc<Left>,
-        before: Option<gpui::AnyWindowHandle>,
-        cx: &mut gpui::App,
-    ) {
+    fn show(self, left: &Rc<Left>, before: Option<gpui::AnyWindowHandle>, cx: &mut gpui::App) {
         let Self {
             manager,
             settings,
             lookups,
             automation,
             runtime,
+            log_files,
             modules,
             presence,
             profile,
+            keys,
         } = self;
+        if let Some(store) = keys {
+            cx.set_global(KeysGlobal {
+                store,
+                restart: Rc::new(start_again::start),
+            });
+        }
         let _first = left.manager.set(Arc::clone(&manager));
         cx.set_global(kyubi_ui::accounts::AccountsGlobal(manager));
         cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
-        cx.set_global(ProfileSettingsGlobal(std::rc::Rc::new(settings_of_profile)));
+        cx.set_global(ProfileSettingsGlobal(Rc::new(settings_of_profile)));
+        follow_log_setting(log_files, cx);
         room_settings::serve(lookups, cx);
         // The linked feature modules, frozen, with their default bindings
         // bound after the core's (features-and-mscs.md, Build tier).
@@ -1189,7 +1307,7 @@ impl Opened {
         // GPUI opens the window on the executor's next turn; the rest of
         // the start follows once it is open.
         let opening = kyubi_ui::open_main_window(cx, presence, profile.as_deref());
-        let left = std::rc::Rc::clone(left);
+        let left = Rc::clone(left);
         cx.spawn(async move |cx| {
             let opened = opening.await;
             cx.update(|cx| {
@@ -1203,17 +1321,118 @@ impl Opened {
     }
 }
 
-/// Opens the passphrase window (D392), and goes on with `start` once it has
-/// the keys. Where the core refuses, the window says why, and the start has
-/// failed when it closes.
+/// Has the log files follow `privacy.logs.to_file`, now and as it changes. A
+/// value that does not resolve writes none.
+fn follow_log_setting(files: log_files::LogFiles, cx: &mut gpui::App) {
+    let apply = move |cx: &mut gpui::App| {
+        let settings = &cx.global::<kyubi_ui::settings::SettingsGlobal>().0;
+        files.set_to_file(
+            application_group::<kyubi_settings::groups::Logs>(settings)
+                .is_ok_and(|logs| logs.to_file),
+        );
+    };
+    apply(cx);
+    cx.observe_global::<kyubi_ui::settings::SettingsGlobal>(apply)
+        .detach();
+}
+
+/// Logs what became of what a move of the keys left behind (D634).
+fn log_leftover(step: Option<&'static str>) {
+    if let Some(step) = step {
+        tracing::info!(name: log_events::KEYS_LEFTOVER, step);
+    }
+}
+
+/// Whether a list of accounts is there, or cannot be looked for.
+fn registry_exists(dirs: &Dirs) -> bool {
+    dirs.data
+        .join(kyubi_matrix::storage::registry::REGISTRY_FILE)
+        .try_exists()
+        .unwrap_or(true)
+}
+
+/// What the passphrase window asks for after kyubi started again for `again`
+/// (D634), and what it says at first. Nothing where the start goes on as any
+/// other: after a lock, or where the keys are no longer where they were.
+fn ask_again(
+    again: Again,
+    secrets: &Secrets,
+    source: RootSource,
+    dirs: &Dirs,
+) -> (Option<Ask>, Option<&'static str>) {
+    match (again, secrets) {
+        (Again::Set, Secrets::Open(keyring, _)) => {
+            let state = StateKey::read(keyring.as_ref()).ok();
+            if matches!(state, Some(None)) && !registry_exists(dirs) {
+                // Nothing was stored yet, so there is nothing to move.
+                return (Some(Ask::Start(PassphraseStart::AskNew)), None);
+            }
+            let accounts = state
+                .flatten()
+                .and_then(|state| Registry::load(&dirs.data, &state).ok())
+                .map(|registry| registry.map_or_else(Vec::new, |registry| registry.accounts));
+            // A list that does not open has the ordinary start say why.
+            let ask = accounts.map(|accounts| Ask::Protect {
+                keyring: Arc::clone(keyring),
+                accounts: accounts.iter().map(|entry| entry.acct).collect(),
+            });
+            (ask, None)
+        }
+        (Again::Change, Secrets::Passphrase(PassphraseStart::AskExisting)) => {
+            (Some(Ask::Change), None)
+        }
+        (Again::UseKeyring, Secrets::Passphrase(PassphraseStart::AskExisting)) => {
+            match keyring_of(source, dirs, true) {
+                Ok(Ok(keyring)) => {
+                    let keyring = Arc::new(keyring);
+                    (Some(Ask::ToKeyring { keyring }), None)
+                }
+                Ok(Err(_)) | Err(_) => (
+                    None,
+                    Some(
+                        "The system's keyring did not open, so your keys stay behind the passphrase.",
+                    ),
+                ),
+            }
+        }
+        _ => (None, None),
+    }
+}
+
+/// Deletes the copies that a move to the passphrase left in the keyring, now
+/// that the passphrase has opened the keys (ST-25). On a thread of its own:
+/// the keyring may ask the user something first.
+fn forget_copies(store: &Arc<PassphraseStore>, source: RootSource, dirs: &Dirs) {
+    if !key_move::forgetting_owed(&dirs.data) {
+        return;
+    }
+    let (store, dirs) = (Arc::clone(store), dirs.clone());
+    let begun = std::thread::Builder::new()
+        .name("keyring".to_owned())
+        .spawn(move || {
+            let forgotten = match keyring_of(source, &dirs, true) {
+                Ok(Ok(keyring)) => key_move::forget(&store, &keyring, &dirs.data).is_ok(),
+                Ok(Err(_)) | Err(_) => false,
+            };
+            log_leftover(Some(if forgotten { "forgotten" } else { "failed" }));
+        });
+    if begun.is_err() {
+        log_leftover(Some("failed"));
+    }
+}
+
+/// Opens the passphrase window (D392, D634), and goes on with `start` once it
+/// has the keys. Where the core refuses, the window says why, and the start
+/// has failed when it closes.
 fn unlock(
-    ask: PassphraseStart,
+    ask: Ask,
+    note: Option<&'static str>,
     start: Start,
     settings: Settings,
-    left: &std::rc::Rc<Left>,
+    left: &Rc<Left>,
     cx: &mut gpui::App,
 ) {
-    if ask == PassphraseStart::Refuse {
+    if matches!(ask, Ask::Start(PassphraseStart::Refuse)) {
         let _reported = refuse(
             "the keyring did not open, and the keys of the accounts here are in it; \
              nothing was changed",
@@ -1222,16 +1441,33 @@ fn unlock(
     }
     // The window looks as the settings say; the start takes them back.
     cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
-    let own: std::rc::Rc<std::cell::Cell<Option<gpui::AnyWindowHandle>>> = std::rc::Rc::default();
-    let before = std::rc::Rc::clone(&own);
-    let left_later = std::rc::Rc::clone(left);
+    let own: Rc<std::cell::Cell<Option<gpui::AnyWindowHandle>>> = Rc::default();
+    let before = Rc::clone(&own);
+    let left_later = Rc::clone(left);
+    let in_front = start.in_front;
     let data = start.dirs.data.clone();
     let opening = kyubi_ui::unlock::open_window(
         ask,
+        note,
         data,
-        move |store, cx| {
+        move |unlocked, cx| {
+            let store: Arc<dyn SecretStore> = match unlocked {
+                Unlocked::File(store) => {
+                    forget_copies(&store, start.source, &start.dirs);
+                    store
+                }
+                Unlocked::Keyring(keyring) => keyring,
+                Unlocked::StartedOver => {
+                    if let Err(e) = start_again::start(Again::StartedOver) {
+                        let _reported = refuse(&format!("could not start again: {e}"));
+                        left_later.failed.set(true);
+                    }
+                    cx.quit();
+                    return;
+                }
+            };
             let settings = cx.remove_global::<kyubi_ui::settings::SettingsGlobal>().0;
-            match start.open(settings, Arc::new(store), Vec::new()) {
+            match start.open(settings, store, Vec::new()) {
                 Ok(opened) => opened.show(&left_later, before.take(), cx),
                 Err(reason) => {
                     let _reported = refuse(&reason);
@@ -1242,11 +1478,13 @@ fn unlock(
         },
         cx,
     );
-    let left = std::rc::Rc::clone(left);
+    let left = Rc::clone(left);
     cx.spawn(async move |cx| match opening.await {
         Ok(window) => {
             own.set(Some(window.into()));
-            cx.update(|cx| cx.activate(true));
+            if in_front {
+                cx.update(|cx| cx.activate(true));
+            }
         }
         Err(e) => {
             let _reported = refuse(&format!("could not open the window: {e}"));
@@ -1270,6 +1508,7 @@ fn window_opened(
         Ok((window, stage)) => {
             // A resume or a network change wakes every account (D107).
             wakes::watch(&stage, cx);
+            locking::watch(window.into(), &stage, cx);
             if let Some(start) = automation
                 && let Err(e) = start(window.into(), stage, handle, cx)
             {
@@ -1472,7 +1711,9 @@ mod tests {
     /// chooses for it.
     #[cfg(debug_assertions)]
     fn open_with_harness(dirs: &Dirs, harness: Option<&[String]>) -> Result<Accounts, String> {
-        match choose_secrets(BuildKind::Development, RootSource::Flag, dirs, harness)? {
+        let wanted = KeyStorage::Keyring;
+        let build = BuildKind::Development;
+        match choose_secrets(build, RootSource::Flag, dirs, harness, wanted)?.0 {
             Secrets::Open(store, allowlist) => open_accounts(dirs, store, allowlist),
             Secrets::Passphrase(_) => Err("a harness root asks for no passphrase".to_owned()),
         }

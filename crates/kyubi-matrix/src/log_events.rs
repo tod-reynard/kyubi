@@ -452,6 +452,22 @@ pub const ACCOUNTS_WOKEN: &str = "accounts.woken";
 /// cannot read it, and that no library is loaded from another machine.
 /// `kyubi` emits it.
 pub const PROCESS_HARDENED: &str = "process.hardened";
+/// One of kyubi's folders was not the user's alone at the start (D633):
+/// `folder` is `config`, `data` or `cache`; `outcome` is `mended`, `exposed`
+/// where others can still read it, or `unprotected` where its drive keeps no
+/// rights. `kyubi` emits it.
+pub const FOLDER_CHECKED: &str = "folder.checked";
+/// The log files could not be written, and none is until the setting is
+/// turned on again: `os_error` is the system's error code, or -1. `kyubi`
+/// emits it.
+pub const LOG_FILE_FAILED: &str = "log_file.failed";
+/// What a move of the keys left behind was seen to (D634): `step` is
+/// `put_back` or `deleted` for the old key file, `forgotten` for the
+/// keyring's copies, or `failed`. `kyubi` emits it.
+pub const KEYS_LEFTOVER: &str = "keys.leftover";
+/// Whether the system's own `lock` and its `sleep` are reported, so that kyubi
+/// can lock too (D636). `kyubi` emits it.
+pub const SESSION_WATCH: &str = "session.watch";
 /// The platform's wake reports were registered at startup: `resume` and
 /// `network` say whether this platform reports each. `kyubi` emits it.
 pub const ACCOUNTS_WAKE_WATCH: &str = "accounts.wake_watch";
@@ -1195,6 +1211,26 @@ pub const EVENTS: &[EventDecl] = &[
             ("closed_to_others", "boolean"),
             ("no_foreign_libraries", "boolean"),
         ],
+    },
+    EventDecl {
+        name: FOLDER_CHECKED,
+        level: "warn",
+        fields: &[("folder", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: LOG_FILE_FAILED,
+        level: "warn",
+        fields: &[("os_error", "number")],
+    },
+    EventDecl {
+        name: KEYS_LEFTOVER,
+        level: "info",
+        fields: &[("step", "string")],
+    },
+    EventDecl {
+        name: SESSION_WATCH,
+        level: "info",
+        fields: &[("lock", "boolean"), ("sleep", "boolean")],
     },
     EventDecl {
         name: ACCOUNTS_WAKE_WATCH,

@@ -236,7 +236,7 @@ mod space_browser;
 mod space_edit;
 mod space_rows;
 #[cfg(test)]
-mod stage_tests;
+pub(crate) mod stage_tests;
 mod staged;
 pub(crate) use staged::Seat;
 mod start;
@@ -3509,7 +3509,9 @@ impl Workspace {
         let add = self.answers(
             p,
             &format!("kyubi.panel.account_manager.{p}"),
-            vec![add],
+            std::iter::once(add)
+                .chain(account_manager::key_buttons(cx))
+                .collect(),
             &[],
         );
         let body = div()

@@ -9,8 +9,9 @@
 //! or a label (D23).
 
 use std::fmt;
+use std::path::Path;
 #[cfg(debug_assertions)]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry};
@@ -99,7 +100,8 @@ pub enum SecretName {
 
 impl SecretName {
     /// The entry's user string: `acct-<uuid>/store-key`,
-    /// `acct-<uuid>/session` or `app/state-key`.
+    /// `acct-<uuid>/session` or `app/state-key`. The keyring adds an
+    /// installation's own id to the last ([`OsKeyring::of_installation`]).
     #[must_use]
     pub fn user(&self) -> String {
         match self {
@@ -124,8 +126,8 @@ pub enum StoreError {
     /// The keyring failed in another way.
     #[error("the keyring operation failed")]
     Keyring(#[source] keyring_core::Error),
-    /// The file-backed store failed.
-    #[error("the fixture credential store could not be {0}")]
+    /// A file beside the keyring, or of the fixture store, failed.
+    #[error("a file of the credential store could not be {0}")]
     File(&'static str, #[source] std::io::Error),
     /// The key file could not be written.
     #[error("the keys could not be stored")]
@@ -178,7 +180,13 @@ pub trait SecretStore: Send + Sync {
 pub struct OsKeyring {
     store: Arc<CredentialStore>,
     service: String,
+    /// The state key's user string, when it is not the plain one.
+    state_key: Option<String>,
 }
+
+/// The file in the data directory that says which state key in the keyring
+/// is this installation's (D634): 32 hexadecimal digits, drawn at random.
+const KEYRING_ID_FILE: &str = "keyring-id";
 
 impl fmt::Debug for OsKeyring {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -201,11 +209,54 @@ impl OsKeyring {
         Ok(Self {
             store: platform_store()?,
             service: service.to_owned(),
+            state_key: None,
         })
     }
 
+    /// This keyring with a state key entry that belongs to the installation
+    /// at `data` alone, for one under `--data-root` (D634). At its first
+    /// start with this, an installation that has accounts takes over the
+    /// entry that all of them shared.
+    ///
+    /// # Errors
+    ///
+    /// When the id cannot be read or made, or the keyring not used.
+    pub fn of_installation(mut self, data: &Path) -> Result<Self, StoreError> {
+        let user = |id: uuid::Uuid| Some(format!("app/state-key-{}", id.simple()));
+        let file = data.join(KEYRING_ID_FILE);
+        let io = |what| move |e| StoreError::File(what, e);
+        match std::fs::read_to_string(&file) {
+            Ok(id) => {
+                let id = uuid::Uuid::try_parse(id.trim()).map_err(|_id| StoreError::BadName)?;
+                self.state_key = user(id);
+                return Ok(self);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(io("read")(e)),
+        }
+        // The shared entry is this installation's when it opens what is here.
+        let shared = super::StateKey::read(&self)?.filter(|key| {
+            let registry = data.join(super::registry::REGISTRY_FILE);
+            super::sealed::read_sealed(&registry, key.as_bytes(), super::Purpose::Registry)
+                .is_ok_and(|opened| opened.is_some())
+        });
+        let id = uuid::Uuid::new_v4();
+        self.state_key = user(id);
+        if let Some(key) = shared {
+            self.set(SecretName::StateKey, key.as_bytes())?;
+        }
+        // Last: until the file is there, the shared entry counts.
+        std::fs::create_dir_all(data).map_err(io("created"))?;
+        super::sealed::write_atomically(&file, id.simple().to_string().as_bytes())
+            .map_err(io("written"))?;
+        Ok(self)
+    }
+
     fn entry(&self, name: SecretName) -> Result<Entry, StoreError> {
-        let user = name.user();
+        let user = match (&self.state_key, name) {
+            (Some(own), SecretName::StateKey) => own.clone(),
+            _ => name.user(),
+        };
         #[cfg(windows)]
         {
             let modifiers = std::collections::HashMap::from([("persistence", "Local")]);

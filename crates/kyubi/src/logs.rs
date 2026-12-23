@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Kyubi's logging layer and the `kyubi logs` outline (D22, D33, D34;
+//! Kyubi's logging layer (D22, D33, D34;
 //! [privacy-and-security.md](../../docs/privacy-and-security.md#logs-and-the-verified-redactor)).
 //!
 //! The layer turns every tracing event into a [`Record`]: time, level,
@@ -14,19 +14,18 @@
 //! redacted form is what every reader of a record takes. Beside it the
 //! record keeps the value in the clear, for the log view alone (D155),
 //! unless the core finds a credential in it (LR-13). Records go to the
-//! in-memory ring only; files, which take the redacted form, wait for
-//! `privacy.logs.to_file` (settings, M3).
+//! in-memory ring; the log files take theirs from there
+//! ([`crate::log_files`]).
 //!
 //! Before any of that, the layer drops the fields named in [`DROPPED`],
 //! the SDK's device ID and identity keys, from events and spans alike: they
 //! reach neither the redactor nor the ring (D78, Q115).
 
 use std::fmt::Write as _;
-use std::path::Path;
 use std::sync::{Arc, RwLock};
 
 use kyubi_core::redact::{KnownServers, MAX_VALUE_BYTES, Tag};
-use kyubi_ui::logs::{FieldValue, LogRing, LogText, Record, outline_json};
+use kyubi_ui::logs::{FieldValue, LogRing, LogText, Record};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record as SpanValues};
 use tracing::{Event, Level, Subscriber};
@@ -426,18 +425,6 @@ impl kyubi_ui::logs::FilterReload for Reloader {
     }
 }
 
-/// `kyubi logs <file> [--show FIELD]...`: the outline of a JSON Lines log
-/// file, one JSON object per line on stdout.
-pub(crate) fn outline_file(path: &Path, show: &[String]) -> anyhow::Result<Vec<String>> {
-    let text = std::fs::read_to_string(path)?;
-    let mut out = Vec::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let record: serde_json::Value = serde_json::from_str(line)?;
-        out.push(outline_json(&record, show).to_string());
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod holds_secret_tests;
 #[cfg(test)]
@@ -742,9 +729,7 @@ mod tests {
             std::env::temp_dir().join(format!("kyubi-outline-test-{}.jsonl", std::process::id()));
         let lines: Vec<String> = records.iter().map(|r| to_json(r).to_string()).collect();
         std::fs::write(&file, lines.join("\n")).expect("the fixture log is written");
-        let outline = outline_file(&file, &[])
-            .expect("the outline reads")
-            .join("\n");
+        let outline = crate::log_files::printed(&[&file.to_string_lossy()]);
         for seeded in ["seeded-state-value", "424242", "acct-seeded-span"] {
             assert!(!outline.contains(seeded), "the outline shows no value");
         }
@@ -758,9 +743,7 @@ mod tests {
         ] {
             assert!(outline.contains(shown), "the outline shows {shown}");
         }
-        let shown = outline_file(&file, &["state".to_owned()])
-            .expect("the outline reads")
-            .join("\n");
+        let shown = crate::log_files::printed(&[&file.to_string_lossy(), "--show", "state"]);
         assert!(
             shown.contains("seeded-state-value"),
             "--show state shows it"

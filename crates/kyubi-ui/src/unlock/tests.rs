@@ -6,12 +6,31 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::storage::PassphraseStart;
-use kyubi_matrix::storage::{AcctId, KEYS_FILE, PassphraseStore, Stretch, key_file_exists};
+use kyubi_matrix::storage::{
+    AcctId, KEYS_FILE, PassphraseStore, SecretName, SecretStore, StoreError, Stretch,
+    key_file_exists,
+};
+use zeroize::Zeroizing;
 
-use super::{Unlock, actions};
+use super::{Ask, Files, Form, Opened, Unlock, actions};
+
+impl From<PassphraseStart> for Ask {
+    fn from(start: PassphraseStart) -> Self {
+        Self::Start(start)
+    }
+}
+
+/// Quick to stretch.
+const QUICK: Stretch = Stretch {
+    m_kib: 16_384,
+    passes: 1,
+    lanes: 1,
+};
 
 /// A directory of its own, removed at the end.
 struct TempDir(PathBuf);
@@ -37,10 +56,12 @@ impl Drop for TempDir {
 struct Shown {
     view: Entity<Unlock>,
     opened: Rc<Cell<u32>>,
+    /// What the window ended with last.
+    with: Rc<Cell<&'static str>>,
 }
 
 fn show<'a>(
-    start: PassphraseStart,
+    ask: impl Into<Ask>,
     data: &Path,
     cx: &'a mut TestAppContext,
 ) -> (Shown, &'a mut VisualTestContext) {
@@ -55,15 +76,25 @@ fn show<'a>(
     cx.executor().allow_parking();
     let opened = Rc::new(Cell::new(0));
     let count = Rc::clone(&opened);
+    let with = Rc::new(Cell::new(""));
+    let ended = Rc::clone(&with);
+    let ask = ask.into();
     let data = data.to_owned();
     let view = Rc::new(std::cell::RefCell::new(None));
     let slot = Rc::clone(&view);
     let (_root, cx) = cx.add_window_view(move |window, cx| {
         let view = gpui::AppContext::new(cx, |cx| {
             Unlock::new(
-                start,
+                ask,
                 data,
-                Box::new(move |_store, _cx| count.set(count.get() + 1)),
+                Box::new(move |unlocked, _cx| {
+                    count.set(count.get() + 1);
+                    ended.set(match unlocked {
+                        Opened::File(_) => "file",
+                        Opened::Keyring(_) => "keyring",
+                        Opened::StartedOver => "started over",
+                    });
+                }),
                 window,
                 cx,
             )
@@ -73,7 +104,7 @@ fn show<'a>(
     });
     cx.run_until_parked();
     let view = view.borrow_mut().take().expect("the view");
-    (Shown { view, opened }, cx)
+    (Shown { view, opened, with }, cx)
 }
 
 /// Types into the window's fields, in order.
@@ -135,12 +166,7 @@ fn a_new_passphrase_is_typed_twice_and_makes_the_key_file(cx: &mut TestAppContex
 #[gpui::test]
 fn a_wrong_passphrase_can_be_tried_again(cx: &mut TestAppContext) {
     let dir = TempDir::new();
-    let quick = Stretch {
-        m_kib: 16_384,
-        passes: 1,
-        lanes: 1,
-    };
-    drop(PassphraseStore::create_with(dir.path(), "seven paper cranes", quick).expect("made"));
+    drop(PassphraseStore::create_with(dir.path(), "seven paper cranes", QUICK).expect("made"));
     let before = std::fs::read(dir.path().join(KEYS_FILE)).expect("read");
     let (shown, cx) = show(PassphraseStart::AskExisting, dir.path(), cx);
     fill(&shown, &["eight paper cranes"], cx);
@@ -180,4 +206,173 @@ fn a_refused_start_asks_for_nothing(cx: &mut TestAppContext) {
             .collect()
     });
     assert_eq!(ids, ["kyubi.unlock.quit"]);
+}
+
+/// The system's keyring, in memory.
+#[derive(Default)]
+struct Keyring(Mutex<Vec<(SecretName, Vec<u8>)>>);
+
+impl SecretStore for Keyring {
+    fn kind(&self) -> kyubi_core::storage::SecretStore {
+        kyubi_core::storage::SecretStore::OsKeyring
+    }
+
+    fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
+        let kept = self.0.lock().expect("the lock");
+        let found = kept.iter().find(|(kept, _)| *kept == name);
+        Ok(found.map(|(_, value)| Zeroizing::new(value.clone())))
+    }
+
+    fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
+        self.delete(name)?;
+        let mut kept = self.0.lock().expect("the lock");
+        kept.push((name, value.to_vec()));
+        Ok(())
+    }
+
+    fn delete(&self, name: SecretName) -> Result<(), StoreError> {
+        let mut kept = self.0.lock().expect("the lock");
+        kept.retain(|(kept, _)| *kept != name);
+        Ok(())
+    }
+}
+
+fn press(action: impl gpui::Action, cx: &mut VisualTestContext) {
+    cx.dispatch_action(action);
+    cx.run_until_parked();
+}
+
+fn form(shown: &Shown, cx: &mut VisualTestContext) -> Form {
+    cx.update(|_, cx| shown.view.read(cx).form)
+}
+
+/// Protecting asks for the new passphrase once more before it goes on, with
+/// the key files chosen anew, and leaves the keyring as it is.
+#[gpui::test]
+fn the_keys_go_behind_a_passphrase_that_opened_them(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    let file = dir.path().join("a-photo");
+    std::fs::write(&file, "pixels").expect("written");
+    let keyring = Arc::new(Keyring::default());
+    let _set = keyring.set(SecretName::StateKey, &[7; 32]);
+    let ask = Ask::Protect {
+        keyring: Arc::clone(&keyring) as _,
+        accounts: Vec::new(),
+    };
+    let (shown, cx) = show(ask, dir.path(), cx);
+    let choose = |which: Files, cx: &mut VisualTestContext| {
+        shown
+            .view
+            .update(cx, |view, _| view.files_of(which).push(file.clone()));
+    };
+    choose(Files::New, cx);
+    fill(&shown, &["seven paper cranes", "seven paper cranes"], cx);
+    press(actions::Submit, cx);
+    assert_eq!(said(&shown, cx), None);
+    assert_eq!(form(&shown, cx), Form::EnterAgain);
+    assert_eq!(shown.opened.get(), 0);
+    fill(&shown, &["seven paper cranes"], cx);
+    press(actions::Submit, cx);
+    let why = said(&shown, cx).expect("without the file it does not open");
+    assert!(why.contains("key files"), "{why}");
+    choose(Files::Now, cx);
+    fill(&shown, &["seven paper cranes"], cx);
+    press(actions::Submit, cx);
+    assert_eq!(shown.with.get(), "file");
+    assert_eq!(shown.opened.get(), 1);
+    let kept = keyring.get(SecretName::StateKey).expect("read");
+    assert!(kept.is_some(), "the start deletes it, not the window");
+}
+
+/// Going back leaves the keys in the keyring, and changes nothing on disk.
+#[gpui::test]
+fn a_move_can_be_called_off(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    let ask = Ask::Protect {
+        keyring: Arc::new(Keyring::default()),
+        accounts: Vec::new(),
+    };
+    let (shown, cx) = show(ask, dir.path(), cx);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(shown.with.get(), "keyring");
+    assert!(!key_file_exists(dir.path()).expect("a look"));
+}
+
+/// Changing takes the old passphrase and the new one twice; then only the new
+/// one opens. Going back to the keyring takes the new one, and moves the keys.
+#[gpui::test]
+fn the_passphrase_changes_and_is_given_up(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    drop(PassphraseStore::create_with(dir.path(), "seven paper cranes", QUICK).expect("made"));
+    let (shown, cx) = show(Ask::Change, dir.path(), cx);
+    let new = "a dozen paper boats";
+    fill(&shown, &["eight paper cranes", new, new], cx);
+    press(actions::Submit, cx);
+    assert!(said(&shown, cx).is_some(), "the old one was wrong");
+    fill(&shown, &["seven paper cranes", new, new], cx);
+    press(actions::Submit, cx);
+    assert_eq!(shown.with.get(), "file");
+    let _closed = PassphraseStore::open(dir.path(), "seven paper cranes").expect_err("changed");
+
+    let keyring = Arc::new(Keyring::default());
+    let ask = Ask::ToKeyring {
+        keyring: Arc::clone(&keyring) as _,
+    };
+    let (shown, cx) = show(ask, dir.path(), cx);
+    fill(&shown, &[new], cx);
+    press(actions::Submit, cx);
+    assert_eq!(shown.with.get(), "keyring");
+    assert!(!key_file_exists(dir.path()).expect("a look"));
+    let moved = keyring.get(SecretName::StateKey).expect("read");
+    assert_eq!(moved.map(|key| key.len()), Some(32));
+}
+
+/// From the fourth wrong try in a row on, the next one has to wait (ST-26).
+#[gpui::test]
+fn wrong_tries_wait(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    drop(PassphraseStore::create_with(dir.path(), "seven paper cranes", QUICK).expect("made"));
+    let (shown, cx) = show(PassphraseStart::AskExisting, dir.path(), cx);
+    for _ in 0..4 {
+        fill(&shown, &["eight paper cranes"], cx);
+        press(actions::Submit, cx);
+    }
+    let why = said(&shown, cx).expect("the reason");
+    assert!(why.contains("Wait a second"), "{why}");
+    fill(&shown, &["seven paper cranes"], cx);
+    press(actions::Submit, cx);
+    assert_eq!(shown.opened.get(), 0, "too soon");
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    press(actions::Submit, cx);
+    assert_eq!(shown.opened.get(), 1);
+}
+
+/// Starting over asks first, can be called off, and then puts the key file
+/// into a folder that it names.
+#[gpui::test]
+fn a_lost_passphrase_puts_the_accounts_aside(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    drop(PassphraseStore::create_with(dir.path(), "seven paper cranes", QUICK).expect("made"));
+    let (shown, cx) = show(PassphraseStart::AskExisting, dir.path(), cx);
+    press(actions::StartOver, cx);
+    assert_eq!(form(&shown, cx), Form::Over);
+    press(actions::Back, cx);
+    assert_eq!(form(&shown, cx), Form::Enter);
+    assert!(key_file_exists(dir.path()).expect("a look"));
+    press(actions::StartOver, cx);
+    press(actions::Submit, cx);
+    assert_eq!(form(&shown, cx), Form::PutAside);
+    assert!(!key_file_exists(dir.path()).expect("a look"));
+    let text = said(&shown, cx).expect("the folder's name");
+    let aside = std::fs::read_dir(dir.path())
+        .expect("listed")
+        .filter_map(Result::ok)
+        .find(|entry| text.contains(&entry.file_name().display().to_string()))
+        .expect("the folder it names");
+    let _store = PassphraseStore::open(&aside.path(), "seven paper cranes").expect("still opens");
+    assert_eq!(shown.opened.get(), 0);
+    press(actions::Submit, cx);
+    assert_eq!(shown.with.get(), "started over");
 }

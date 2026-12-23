@@ -359,10 +359,7 @@ impl PassphraseStore {
     /// [`KeyFileError::Exists`] when there is one, and
     /// [`KeyFileError::Accounts`] when there are accounts without one;
     /// otherwise when memory, randomness or the disk fails.
-    pub fn create<'a>(
-        data: &Path,
-        with: impl Into<Unlocking<'a>>,
-    ) -> Result<Self, KeyFileError> {
+    pub fn create<'a>(data: &Path, with: impl Into<Unlocking<'a>>) -> Result<Self, KeyFileError> {
         Self::create_with(data, with, Stretch::CHOSEN)
     }
 
@@ -648,11 +645,10 @@ impl SecretStore for PassphraseStore {
 
     fn delete(&self, name: SecretName) -> Result<(), StoreError> {
         match name {
-            SecretName::StoreKey(acct) if self.lock().keys.stores.contains_key(&acct) => {
-                self.change(|keys| {
+            SecretName::StoreKey(acct) if self.lock().keys.stores.contains_key(&acct) => self
+                .change(|keys| {
                     keys.stores.remove(&acct);
-                })
-            }
+                }),
             // The file is never without a state key; nothing deletes it.
             SecretName::StateKey => Err(StoreError::BadName),
             SecretName::StoreKey(_) | SecretName::Session(_) => Ok(()),

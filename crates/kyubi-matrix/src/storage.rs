@@ -43,7 +43,9 @@ pub mod session;
 pub mod windows;
 
 pub use book::{AccountBook, Added, BookError};
-pub use key_file::{KEYS_FILE, KeyFileError, KeyFiles, PassphraseStore, Stretch, Unlocking, key_file_exists};
+pub use key_file::{
+    KEYS_FILE, KeyFileError, KeyFiles, PassphraseStore, Stretch, Unlocking, key_file_exists,
+};
 pub use keys::{StateKey, StoreKey};
 pub use registry::{DEFAULT_PROFILE, NetworkPolicy, Registry, RegistryEntry, RegistryError};
 pub use sealed::{Purpose, SealError};

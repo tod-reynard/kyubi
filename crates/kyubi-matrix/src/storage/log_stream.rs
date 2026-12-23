@@ -19,7 +19,7 @@
 //! a random nonce. What follows is sealed with XChaCha20-Poly1305; the
 //! header and the frame's kind, number and length are its associated data, so
 //! no frame can be moved within a file or into another. What may be read is
-//! the core's (`log_file`, LE-1 to LE-6).
+//! the core's (`log_file`, LE-1 to LE-5, LE-10).
 
 use std::fmt;
 use std::fs::File;
@@ -29,7 +29,8 @@ use std::path::Path;
 use chacha20poly1305::aead::{Aead as _, Generate as _, KeyInit as _, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use kyubi_core::log_file::{
-    FRAME_DATA, FRAME_HEAD_BYTES, FRAME_LAST, FrameHead, FrameRefusal, FrameStep, LogEnd, LogReader,
+    FRAME_DATA, FRAME_HEAD_BYTES, FRAME_LAST, FrameHead, FrameRefusal, FrameStep, LOG_HEADER_BYTES,
+    LogEnd, LogFileKind, LogReader, log_file_kind,
 };
 use zeroize::Zeroizing;
 
@@ -43,6 +44,7 @@ const HEADER_LEN: usize = MAGIC.len() + RANDOM_LEN;
 const NONCE_LEN: usize = 24;
 const HEAD_LEN: usize = 1 + 4 + 8 + NONCE_LEN;
 const _: () = assert!(HEAD_LEN as u64 == FRAME_HEAD_BYTES, "the core's head");
+const _: () = assert!(HEADER_LEN == LOG_HEADER_BYTES, "the core's header");
 
 /// The most text one frame takes, well below the longest frame.
 const TEXT_IN_A_FRAME: usize = 256 * 1024;
@@ -228,15 +230,18 @@ fn what(refusal: FrameRefusal) -> &'static str {
     }
 }
 
-/// Whether `path` starts as an encrypted log file does.
+/// What the file at `path` is, by the core's answer for its first bytes
+/// (LE-10).
 ///
 /// # Errors
 ///
 /// When the file cannot be read.
-pub fn is_encrypted(path: &Path) -> io::Result<bool> {
+pub fn kind(path: &Path) -> io::Result<LogFileKind> {
     let mut start = Vec::new();
-    File::open(path)?.take(4).read_to_end(&mut start)?;
-    Ok(MAGIC.starts_with(&start) && start.len() == 4)
+    File::open(path)?
+        .take(LOG_HEADER_BYTES as u64)
+        .read_to_end(&mut start)?;
+    Ok(log_file_kind(&start))
 }
 
 /// Reads the log file at `path` with `key`: gives each frame's lines to
@@ -245,23 +250,19 @@ pub fn is_encrypted(path: &Path) -> io::Result<bool> {
 /// # Errors
 ///
 /// Any [`LogReadError`]; what came before it was given to `take`.
-pub fn read(
-    path: &Path,
-    key: &LogKey,
-    mut take: impl FnMut(&str),
-) -> Result<LogEnd, LogReadError> {
+pub fn read(path: &Path, key: &LogKey, mut take: impl FnMut(&str)) -> Result<LogEnd, LogReadError> {
     let mut file = File::open(path)?;
     // The length now: a kyubi that runs may be writing on.
     let mut left = file.metadata()?.len();
-    let mut header = [0u8; HEADER_LEN];
-    if left < HEADER_LEN as u64 {
+    let mut start = Vec::with_capacity(HEADER_LEN);
+    (&mut file)
+        .take(HEADER_LEN as u64)
+        .read_to_end(&mut start)?;
+    if log_file_kind(&start) != LogFileKind::Known {
         return Err(LogReadError::Header);
     }
-    file.read_exact(&mut header)?;
+    let header: [u8; HEADER_LEN] = start.try_into().map_err(|_short| LogReadError::Header)?;
     left -= HEADER_LEN as u64;
-    if !header.starts_with(MAGIC) {
-        return Err(LogReadError::Header);
-    }
     let cipher = key.cipher(&header);
     let mut file = io::BufReader::new(file);
     let mut reader = LogReader::start();
@@ -295,7 +296,11 @@ pub fn read(
             .map(Zeroizing::new)
             .map_err(|_aead| LogReadError::Closed)?;
         reader = ticket.opened();
-        take(std::str::from_utf8(&text).map_err(|_utf8| LogReadError::Text)?);
+        let lines = std::str::from_utf8(&text).map_err(|_utf8| LogReadError::Text)?;
+        // The last frame has none.
+        if !lines.is_empty() {
+            take(lines);
+        }
     }
 }
 

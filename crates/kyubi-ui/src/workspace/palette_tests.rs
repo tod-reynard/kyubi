@@ -73,6 +73,12 @@ const UNLISTED: &[(&str, &[&str])] = &[
     // The window before the first one, which has no palette (D392).
     ("unlock::Submit", &[]),
     ("unlock::Quit", &[]),
+    ("unlock::Back", &[]),
+    ("unlock::AddKeyFile", &[]),
+    ("unlock::ForgetKeyFiles", &[]),
+    ("unlock::AddNewKeyFile", &[]),
+    ("unlock::ForgetNewKeyFiles", &[]),
+    ("unlock::StartOver", &[]),
     ("create_join::NextPage", &[]),
     ("create_join::PrevPage", &[]),
     ("create_join::ToggleEncryption", &[]),

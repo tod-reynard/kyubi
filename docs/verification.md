@@ -15947,6 +15947,13 @@ place and frozen again:
 - ST-24 and ST-26 to ST-29 stand as they were. The move of ST-29 now
   ends with the `keys.enc` renamed, not deleted.
 
+A second audit the same day found that ST-30, as frozen then, deleted an
+old file beside a `keys.enc` that nobody had opened, and took any state
+key in the keyring for the right one, though it might open nothing here
+or an account's own key might be missing. ST-30 now takes `all_keys`,
+deletes nothing before the week is over, and is asked again once a
+`keys.enc` has opened.
+
 *Sketch of the folders and the moves (as specified):*
 
 ```rust
@@ -15970,7 +15977,8 @@ pub fn forget_in_keyring(store: SecretStore, held: Held, keys_file: bool) -> (r:
 pub const OLD_KEYS_FILE_DAYS: u64 = 7;
 pub enum OldFileStep { Nothing, PutBack, Delete }
 pub fn old_keys_file_step(old_file: bool, keys_file: bool, registry_exists: bool,
-                          state_key: Option<bool>, days: u64) -> (r: OldFileStep);
+                          state_key: Option<bool>, all_keys: bool, days: u64)
+                          -> (r: OldFileStep);
 pub fn passphrase_wait_secs(failures: u32) -> (r: u32);
 ```
 
@@ -16002,9 +16010,14 @@ pub fn passphrase_wait_secs(failures: u32) -> (r: u32);
 - ST-30 is asked at every start but a harness root's, before the store
   is chosen, also where no keyring opens; the store is then chosen from
   what the root holds once the answer was carried out. `state_key` is
-  what the keyring says of this installation's own entry, `None` where
-  no keyring opens or it cannot be read. `days` are the whole days since
-  the file was renamed; a time that lies ahead or cannot be read is 0.
+  whether this installation's own entry in the keyring opens the
+  registry, or is there at all where there is no registry; `None` where
+  no keyring opens or it cannot be read, and always while there is a
+  `keys.enc`. It is asked once more when a passphrase has opened the
+  `keys.enc`, about what that holds on the disk. `all_keys` is whether
+  the same place holds a key for each account of the registry. `days`
+  are the whole days since the file was renamed; a time that lies ahead
+  or cannot be read is 0.
 - `failures` counts the wrong tries since the start.
 
 *Sketch of the mode check (as specified):*
@@ -16304,17 +16317,18 @@ recovery brings back the identity and no room key.
   `old_keys_file_step` answers `PutBack` exactly where the root holds a
   `keys.enc.old`, no `keys.enc` and a registry, and the keyring is known
   not to hold the state key or could not be read; `Delete` exactly where
-  it holds the old file and either a `keys.enc` beside it, or the
-  keyring holds the state key and seven days are over; and `Nothing`
-  otherwise. So with an old file and a registry no start sets the
-  registry aside (ST-8), and none is refused for want of a `keys.enc`
-  (ST-20) once the answer was carried out. Second statements: the three
-  literal clauses; `lemma_st30_an_old_file_keeps_the_accounts`, which
-  says that sentence over every build, root, setting and keyring,
-  composed with ST-3, ST-4, ST-8, ST-19, ST-20 and ST-24, and that the
-  file goes only where the keys are in another place too; and
-  `lemma_st30_starts_in_values`: D634's starts, the sixth and the
-  seventh day, and that a file deleted on one day is on every later one.
+  it holds the old file, the place the keys are in is known to hold the
+  state key and one for each account, and seven days are over; and
+  `Nothing` otherwise. So with an old file and a registry no start sets
+  the registry aside (ST-8), and none is refused for want of a
+  `keys.enc` (ST-20) once the answer was carried out. Second statements:
+  the three literal clauses;
+  `lemma_st30_an_old_file_keeps_the_accounts`, which says that sentence
+  over every build, root, setting and keyring, composed with ST-3, ST-4,
+  ST-8, ST-19, ST-20 and ST-24, and that the file goes only where the
+  keys are in another place too; and `lemma_st30_starts_in_values`:
+  D634's starts, the sixth and the seventh day, and that a file deleted
+  on one day is on every later one.
 
 Where the design did not speak, ST-1 to ST-10 hold these readings. They
 were made with the code on 2026-11-30 and first listed here on
@@ -16425,8 +16439,8 @@ Where D633 and D634 did not speak, these readings were made on
   open again afterwards (ST-29).
 - **Without a registry an old file is left alone**, and deleted a week
   after the move where the keyring holds a state key. That the keyring
-  holds one is all that is asked: only the passphrase would tell whether
-  it is the one in the old file.
+  holds one is all that is asked then: only the passphrase would tell
+  whether it is the one in the old file.
 - **Seven days are seven whole days**, and they are counted only where
   the keyring holds the key. One that forgets later is not covered.
 - **Beside a `keys.enc` the old file goes at once**, whatever its age:
@@ -16531,10 +16545,8 @@ installation under `--data-root` does at its first start with that
 (D634). What becomes of the sessions the keyring holds after a move, of
 which D634 says nothing. That the steps of a move come in D634's order,
 and that the keys are read back before the `keys.enc` is renamed. That
-the clock is right by which an old file's days are counted. That a
-`keys.enc` beside an old file opens: ST-30 is not told, so the shell
-does well to delete the old one only after it did. That an old file
-holds every key: an account added since the move has its key in the
+the clock is right by which an old file's days are counted. That an old
+file holds every key: an account added since the move has its key in the
 keyring alone, so where the file is put back and the keyring forgot,
 that account is locked (AS-9), and where the keyring only did not open,
 its key is not in the `keys.enc`; D634 does not speak of it. That the

@@ -23,6 +23,7 @@ use std::path::Path;
 
 mod harden;
 mod received;
+mod session;
 #[cfg(unix)]
 mod unix;
 mod wake;
@@ -31,6 +32,7 @@ mod windows;
 
 pub use harden::{Hardened, Program, harden_process};
 pub use received::{InternetMark, Writes, write_received};
+pub use session::{SessionEvent, SessionSink, SessionWatch, SleepHold, watch_session};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};
 
 /// Restricts `dir` to its owner, so that nothing created inside it is
@@ -108,6 +110,55 @@ pub struct AclFacts {
     pub dacl_present: bool,
     /// The entries, in order.
     pub aces: Vec<AceFact>,
+}
+
+/// Whose a folder is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owner {
+    /// The user this process runs as.
+    CurrentUser,
+    /// Root, or `NT AUTHORITY\SYSTEM` or `BUILTIN\Administrators`.
+    System,
+    /// Anyone else.
+    Other,
+}
+
+/// Who may use a folder, as the system keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Rights {
+    /// Unix mode bits.
+    Mode(u32),
+    /// A Windows access list.
+    Acl(AclFacts),
+}
+
+/// A folder's owner and rights, as plain data for the core's check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderFacts {
+    /// Whose it is.
+    pub owner: Owner,
+    /// Who may use it.
+    pub rights: Rights,
+    /// Whether its volume says that it keeps access rights at all; FAT does
+    /// not. Always so on Unix, where nothing says it. So too where the
+    /// question fails.
+    pub volume_keeps_rights: bool,
+}
+
+/// Reads whose `dir` is and who may use it.
+///
+/// # Errors
+///
+/// When the folder is not there or its security cannot be read.
+pub fn folder_facts(dir: &Path) -> io::Result<FolderFacts> {
+    #[cfg(windows)]
+    {
+        windows::folder_facts(dir)
+    }
+    #[cfg(unix)]
+    {
+        unix::folder_facts(dir)
+    }
 }
 
 /// Reads the discretionary ACL of `path` (Windows only).

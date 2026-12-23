@@ -6,6 +6,9 @@
 
 use std::ffi::CStr;
 use std::io;
+use std::path::Path;
+
+use crate::{FolderFacts, Owner, Rights};
 
 /// The longest host name read: POSIX's `HOST_NAME_MAX` is 64 on Linux and
 /// 255 on macOS and the BSDs, without the NUL.
@@ -19,6 +22,25 @@ const PASSWD_BUF_MAX: usize = 1 << 20;
 fn c_text(buf: &[u8]) -> String {
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(buf.get(..end).unwrap_or_default()).into_owned()
+}
+
+/// Whose `dir` is, and its mode bits.
+#[expect(unsafe_code, reason = "POSIX user query (D35)")]
+pub(crate) fn folder_facts(dir: &Path) -> io::Result<FolderFacts> {
+    use std::os::unix::fs::MetadataExt as _;
+    let about = std::fs::metadata(dir)?;
+    // SAFETY: takes nothing and cannot fail.
+    let user = unsafe { libc::geteuid() };
+    let owner = match about.uid() {
+        uid if uid == user => Owner::CurrentUser,
+        0 => Owner::System,
+        _ => Owner::Other,
+    };
+    Ok(FolderFacts {
+        owner,
+        rights: Rights::Mode(about.mode() & 0o7777),
+        volume_keeps_rights: true,
+    })
 }
 
 /// The host name, from `gethostname`.
