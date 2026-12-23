@@ -105,9 +105,25 @@ pub open spec fn applies(key: LayerKey, facts: Facts) -> bool {
 
 /// SR-14. Whether a block has a condition of a room or a panel: every
 /// condition but the three of the operating system (D530).
+///
+/// The pattern names every condition and has no `..`, so a condition added to
+/// [`CondSet`] does not verify until it is placed here. One left out would
+/// count as no condition of a room, and `[new][os=linux]` could then set what
+/// no room may.
 pub open spec fn asks_room(conditions: CondSet) -> bool {
-    conditions.dm || conditions.encrypted || conditions.favourite || conditions.invite
-        || conditions.low_priority || conditions.public || conditions.thread
+    let CondSet {
+        dm,
+        encrypted,
+        favourite,
+        invite,
+        low_priority,
+        linux: _,
+        macos: _,
+        windows: _,
+        public,
+        thread,
+    } = conditions;
+    dm || encrypted || favourite || invite || low_priority || public || thread
 }
 
 /// SR-14. Whether a block asks for the operating system alone: it has such a
@@ -135,9 +151,22 @@ pub open spec fn spec_never_holds(conditions: CondSet) -> bool {
 
 /// SR-13, SR-18. Whether a block holds a condition another member of the room
 /// can make hold: `[dm]`, `[encrypted]`, `[public]` or `[invite]`. The
-/// operating system is none (D530).
+/// operating system is none (D530). The pattern names every condition, as in
+/// [`asks_room`]: one left out would count as trusted.
 pub open spec fn cond_untrusted(conditions: CondSet) -> bool {
-    conditions.dm || conditions.encrypted || conditions.public || conditions.invite
+    let CondSet {
+        dm,
+        encrypted,
+        favourite: _,
+        invite,
+        low_priority: _,
+        linux: _,
+        macos: _,
+        windows: _,
+        public,
+        thread: _,
+    } = conditions;
+    dm || encrypted || public || invite
 }
 
 /// One when the flag is set.

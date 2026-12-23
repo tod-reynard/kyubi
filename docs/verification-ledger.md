@@ -53551,7 +53551,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [D530](architecture.md#decision-records). Specified and frozen in the
   commit "Freeze the specs of the operating system in blocks and in
   `when`"; not proved. Every other property of the component stands as
-  it was proved, over the changed `CondSet` and `Facts`.
+  it was proved, over the changed `CondSet` and `Facts`. SR-27, new,
+  specified after the audit and frozen in the commit "Freeze where an
+  edit of a setting goes, after the audit (SR-27)"; not proved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -53561,14 +53563,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that builds D530 and D531
   (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model; no subagent was started.
+  of 8. No switch of model; no subagent was started. The audit: Claude
+  Fable 5.2, as the verus-auditor. The answers to it and SR-27:
+  `claude-opus-5-6` again, as the verus-specifier, at the same setting,
+  in a second session.
 
 - **Size**: over the two commits, `settings/layer.rs` 226 lines added
   and 36 removed, `settings/props.rs` 76 and 12, `settings/unread.rs` 5
   lines added and 2 removed, all by `git diff --numstat`. New: the
   specification functions `asks_room`, `system_alone`, `room_block` and
   `spec_never_holds`, the exec function `block_never_holds` and four
-  lemmas.
+  lemmas. After the audit: `settings/edit.rs` about 175 lines more, with
+  `system_block`, `spec_edit_block`, `same_section`, the exec function
+  `edit_block` and three lemmas; `settings/props.rs` about 60, with one
+  lemma; and in `settings/layer.rs` the two patterns of the audit's last
+  note.
 
 - **What was changed in proved code**: nothing that decides, but for the
   stubs. `block_applies` has three terms more, by which a block that
@@ -53593,6 +53602,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_count_is_the_list_length` and
   `lemma_names_before_from_the_start`. The amended SR-2, SR-13 and SR-14
   lemmas and the new lemma of SR-18 verified with the bodies they had.
+  The gate after the audit, over both entries: 7,582 verified and 27
+  errors, one for each function that fails, in 5 min 20 s. The five new
+  ones are `edit_block` and the four lemmas of SR-27.
 
 - **Exec bugs a failed proof exposed**: none.
 
@@ -53604,7 +53616,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_sr14_a_value_for_one_system`. SR-18: the literal clauses of
   `block_applies`, `lemma_sr18_conditions_follow_the_table`,
   `lemma_sr18_the_system_is_one_and_the_same`, and the second clause of
-  `block_never_holds`.
+  `block_never_holds`. SR-27: the literal clause of `edit_block`,
+  `lemma_sr27_nothing_of_the_system_stands_above`,
+  `lemma_sr27_an_edit_takes_effect`,
+  `lemma_sr27_other_systems_keep_their_results` and, in values,
+  `lemma_sr27_a_zoom_edited_on_windows`.
 
 - **Mutants**: planned, none run but the stubs. Misreadings, applied to
   the specification function and the body together: (1) SR-14, a block
@@ -53633,12 +53649,24 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (13) the rank's radix left at 2,048, so blocks reach into the next
   source; (14) the flag of `macos` read for `windows` in `block_applies`
   or in the rank; (15) `block_never_holds` without one of the three
-  pairs.
+  pairs. For SR-27, run by the specifier in copies outside the tree, on
+  `settings::edit` alone, with bodies and proofs written for the probe,
+  and all rejected; the independent pass (D84) is still owed.
+  Misreadings: (16) an edit goes to the first block that has this
+  system's condition, whatever stands beside it, as `[dm][os=windows]`;
+  (17) to any block of systems alone, another system's too; (18) to a
+  block of two systems, one of them this; (19) to a block with a trusted
+  condition beside the system's, as `[favourite][os=windows]`; (20)
+  always to the plain values. Each failed the literal clause of
+  `edit_block` and `lemma_sr27_nothing_of_the_system_stands_above`, and
+  (17) `lemma_sr27_other_systems_keep_their_results` too. Slips: (21)
+  the flag of `windows` read for `macos`; (22) the last block of the
+  list left out.
 
 - **Second check**: missing for the amendment: an open item of
   [TODO.md](../TODO.md), with its row in verification.md's
   *Property tests in the shell*. The random stacks of `kyubi-settings`
-  draw no system.
+  draw no system. SR-27's part of it is in the same row and item.
 
 - **Human help**: none.
 
@@ -53654,14 +53682,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the two new lemmas and the contracts of `block_applies`,
   `block_never_holds` and `permits` with bodies written for it, so none
   of them is false. The five older lemmas were not tried in it; what the
-  two of SR-7 say follows from the script's order. Not audited yet
-  (D89). The component is on the high-stakes list; the owner has not
-  read the amended statements.
+  two of SR-7 say follows from the script's order. The component is on
+  the high-stakes list; the owner has not read the amended statements,
+  nor SR-27's.
+
+- **Audit (D89)**: the `verus-auditor` (Claude Fable 5.2), on
+  2026-12-23, on the frozen spec `996d982`, this entry and the next one
+  together. No WRONG, two WEAK, one DOUBT, and two notes from the list
+  of what it dropped. The launching session decided each. Those on this
+  component:
+  1. WEAK, taken: no core function decided where an edit goes, though
+     configuration.md and D530 (proposed) say it and D15 puts it in the
+     core. On Windows, with the zoom 100 and 125 in `[os=windows]`, an
+     editor that writes 150 to the plain value leaves 125 in force. Now
+     SR-27 and `edit_block`. A probe outside the tree proved its
+     contract and its four lemmas (`settings::edit`: 16 verified, 0
+     errors; `settings::props`: only the zoom lemma of SR-14 left), so
+     none of them is false. That is the specifier's own and no second
+     check. SR-27 itself has not been audited.
+  2. Note, taken in the design: a block of systems alone that is given
+     twice, or is not an object, counts as the safest value of every
+     security-ordered setting it may set, application-wide ones
+     included, on that system only. configuration.md's
+     *What cannot be read* says so.
+  3. Note, taken: a condition added later and left out of `asks_room`
+     would count as no condition of a room, and a block with it could
+     set anything. `asks_room` now takes `CondSet` apart by a pattern
+     without `..`, and so does `cond_untrusted`, where one left out
+     would count as trusted. A trial flag, added to `CondSet` in a copy,
+     was refused at both ("pattern does not mention field", E0027).
+     Neither function means anything else than before.
 
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: the failing items above, the verus-prover's; that
-  the shell names the right system in `Facts`.
+  the shell names the right system in `Facts`; that the write procedure
+  asks `edit_block`, and with every block that sets the key.
 
 - **Notes**: for the prover. `lemma_cond_tail_is_injective` still passes
   with the bodies' old weights, but its chain of `lemma_radix` says
@@ -53670,7 +53726,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `reveal(key_rank)` for the order of the three layers and
   `trace(s.take(3)) == trace(s.take(2))`; the witness for
   `block_never_holds` is a context in which every other condition holds.
-  The readings are in section 2 ("The operating system in a block").
+  For SR-27: `lemma_sr7_plain_then_blocks_fewest_first` gives the order
+  of the plain values and the block; `lemma_sr27_an_edit_takes_effect`
+  is `lemma_sr5_set_gives_the_value`, once a later layer of the same
+  section is shown to contribute nothing; the zoom needs
+  `lemma_sr20_edit_changes_one_key` for each edit and
+  `lemma_sr1_replace_takes_the_highest_layer` for each result. The
+  readings are in section 2 ("The operating system in a block", "Where
+  an edit goes").
 
 ### 2026-12-23, The operating system in `when`, not verified
 
@@ -53766,8 +53829,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   that return the specification functions' values (42 verified, 0
   errors, 3 s), so no statement is false and the clauses agree with the
   specification functions. That is the specifier's own and no second
-  check. Not audited yet (D89). Not on the high-stakes list: it decides
-  where a key acts. Not reviewed by a person.
+  check. Not on the high-stakes list: it decides where a key acts. Not
+  reviewed by a person.
+
+- **Audit (D89)**: the one of the entry above, on `996d982`. On this
+  component:
+  1. DOUBT, the spec kept and the design changed (`3f7d7ee`):
+     `(Timeline || os=macos) > Input` is `BesideArrow` on every system,
+     while ui-and-keyboard.md said that the system may stand anywhere
+     but as a whole side of `>`. On macOS that side holds always, so
+     nothing is left to be inside of. The text now says that some other
+     condition must be left there on every system on which the side can
+     hold, and gives this example. KW-4's prose says the same in both
+     forms; `(os=linux && os=macos) > Input`, which can hold nowhere,
+     stays `Never`.
+  2. WEAK, kept in the shell: a system kyubi does not know, as in
+     `Timeline && os=macosx`, and a bare `os` are refused by the shell
+     alone. The core sees an `Atom` and cannot tell. It is conversion of
+     input (D15), and is to stand in one place: one function of
+     `kyubi-settings` from a name to a `System`, asked by the reader of
+     settings files and by the keymap's loader, with an exhaustive test.
+     Section 120 says so, and the open `TODO.md` item names the case.
 
 - **Upgrade breakage**: none yet. A GPUI bump reads `eval_inner`,
   `depth_of` and `binding_enabled` again.

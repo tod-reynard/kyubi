@@ -664,6 +664,8 @@ is a change to this document and to that model.
 - **An edit goes where the value is.** Where the block for this system
   sets a setting in the section being edited, the settings editor, and
   every other action that writes a setting, changes or resets it there.
+  The block for this system is the one that asks for it and for nothing
+  else. `kyubi-core` decides it (SR-27).
 
 - **A condition another member can make hold may never loosen a security
   setting.** Values from untrusted blocks are clamped toward the safe
@@ -1796,6 +1798,14 @@ always, and a policy file that cannot be read pins the safest values.
 `inspect` marks the layer as unreadable, and the settings editor says so
 beside the setting.
 
+A block of systems alone may set what the plain values around it may
+([Syntax and content](#syntax-and-content)), so one that is given twice
+or is not an object costs more than another block. On its system it
+counts as holding the safest value of every security-ordered setting its
+section may set, an application-wide one such as `network.require_tor`
+included, until the file is mended. On the other systems it changes
+nothing.
+
 ### Diagnostic shape
 
 ```rust
@@ -2274,10 +2284,10 @@ padding and upload delays.
    the result is the value of the highest-precedence permitted layer
    that defines the key, or the default.
 2. **Scope non-interference.** For max scope *s*, the result does not
-   depend on any layer narrower than *s*. Since condition blocks may
-   hold only room-settable settings, room and space state cannot affect
-   application-only or account-only settings. This is the key security
-   property.
+   depend on any layer narrower than *s*. Since a condition block with a
+   condition of a room or a panel may hold only room-settable settings,
+   room and space state cannot affect application-only or account-only
+   settings. This is the key security property.
 3. **Tighten-only.** For a `tighten-only` setting that no policy layer
    pins, the result is ⊑ the value of every permitted layer from the
    anchor on, and ⊑ the default when the anchor is untrusted.

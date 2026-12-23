@@ -1374,6 +1374,11 @@ ledger entries.
   `forall` over depths and an `exists` over places, with
   `decreases cond` alone, and `Box::new` builds a tree in a
   specification function.
+- **A struct pattern without `..` works in a specification function**,
+  and makes the compiler ask about a field added later (E0027, in a run
+  of Verus and not in a plain build, which erases the function). Use it
+  where a flag left out of a list would fail open, as in
+  `settings::layer`'s `asks_room`.
 - **A stub that takes an owned tree must use it.** Clippy's
   `needless_pass_by_value` refuses one that ignores or only borrows it,
   and `let_underscore_drop` a `let _ =` of it. Return it in one case.

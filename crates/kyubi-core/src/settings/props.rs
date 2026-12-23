@@ -4,13 +4,15 @@
 //! non-interference (SR-2), tighten-only (SR-3), policy dominance (SR-4),
 //! what `inspect` records (SR-8), storage-order independence (SR-9),
 //! untrusted layers never loosen (SR-11), profile locality (SR-12), derived
-//! trust (SR-13), permission (SR-14), non-empty scopes (SR-21) and depths
-//! (SR-25).
+//! trust (SR-13), permission (SR-14), non-empty scopes (SR-21), depths
+//! (SR-25) and, in values, where an edit goes (SR-27).
 //!
 //! "Two stacks differ only in layers of a kind" is written with [`keep`]:
 //! the two stacks are equal once the layers of that kind are dropped.
 #[cfg(verus_only)]
 use super::chain::ChainModel;
+#[cfg(verus_only)]
+use super::edit::{EditModel, spec_edit, spec_edit_block};
 #[cfg(verus_only)]
 use super::fold::{
     Placed, Role, Step, StepKind, Trace, VState, active_role, contribution, defines,
@@ -42,6 +44,8 @@ use super::stack::{
 };
 #[cfg(verus_only)]
 use super::value::{ValueModel, index_of, is_empty_set, is_in, list_inter, same_members};
+#[cfg(verus_only)]
+use crate::keys::System;
 use vstd::prelude::*;
 
 verus! {
@@ -2655,6 +2659,64 @@ pub proof fn lemma_sr14_a_value_for_one_system(
             &&& !(facts.os is Windows) ==> spec_resolve(s, key, meta, facts).value
                 == ValueModel::Int(100) && spec_role(s, key, meta, facts, 1) == Role::Inactive
             &&& spec_role(s, key, meta, facts, 2) == Role::Ignored(Ignored::BlockContent)
+        }),
+{
+}
+
+/// SR-27, D530, in values: an edit of the zoom that has one value for every
+/// system and one for Windows. The application file has the plain value 100
+/// and 125 in `[os=windows]`. On Windows an edit goes to the block: 150
+/// written there is in force, 150 written to the plain value would leave 125
+/// in force, and a reset of the block brings back the plain 100. On Linux and
+/// macOS it goes to the plain value, 150 there is in force, and an edit of the
+/// block changes nothing. Neither `[dm][os=windows]`, `[os=linux]` nor
+/// `[os=linux][os=windows]` is where an edit on Windows goes.
+pub proof fn lemma_sr27_a_zoom_edited_on_windows(
+    key: Seq<char>,
+    meta: MetaModel,
+    none: CondSet,
+    facts: Facts,
+)
+    requires
+        meta.max_scope is Profile,
+        meta.merge is Replace,
+        meta.order is None,
+        meta.default == ValueModel::Int(90),
+        !meta.on_homeserver,
+        !meta.restricted,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        !none.dm && !none.encrypted && !none.favourite && !none.invite && !none.low_priority
+            && !none.linux && !none.macos && !none.windows && !none.public && !none.thread,
+    ensures
+        ({
+            let windows = CondSet { windows: true, ..none };
+            let linux = CondSet { linux: true, ..none };
+            let in_dm = CondSet { dm: true, ..windows };
+            let both = CondSet { linux: true, ..windows };
+            &&& spec_edit_block(seq![windows], System::Windows) == Some(windows)
+            &&& spec_edit_block(seq![windows], System::Linux) is None
+            &&& spec_edit_block(seq![windows], System::MacOs) is None
+            &&& spec_edit_block(seq![in_dm, linux, both], System::Windows) is None
+            &&& spec_edit_block(seq![in_dm, linux, both, windows], System::Windows) == Some(windows)
+            &&& spec_edit_block(seq![in_dm, linux, both, windows], System::Linux) == Some(linux)
+            &&& spec_edit_block(Seq::empty(), System::Windows) is None
+        }),
+        ({
+            let windows = CondSet { windows: true, ..none };
+            let layer = |condition: Option<CondSet>, zoom: i64|
+                Placed {
+                    layer: example_layer(Scope::Application, condition, key, ValueModel::Int(zoom)),
+                    trusted: true,
+                };
+            let s = seq![layer(None, 100), layer(Some(windows), 125)];
+            let set = EditModel::Set(ValueModel::Int(150));
+            let zoom_after = |at: int, op: EditModel|
+                spec_resolve(spec_edit(s, at, key, op), key, meta, facts).value;
+            &&& facts.os is Windows ==> zoom_after(1, set) == ValueModel::Int(150)
+            &&& facts.os is Windows ==> zoom_after(0, set) == ValueModel::Int(125)
+            &&& facts.os is Windows ==> zoom_after(1, EditModel::Remove) == ValueModel::Int(100)
+            &&& !(facts.os is Windows) ==> zoom_after(0, set) == ValueModel::Int(150)
+            &&& !(facts.os is Windows) ==> zoom_after(1, set) == ValueModel::Int(100)
         }),
 {
 }
