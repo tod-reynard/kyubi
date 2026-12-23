@@ -40,7 +40,8 @@
 //! `OpenInApp` the panel's account finds what the Matrix link names
 //! (`kyubi_matrix::account::links`); every other answer is the link
 //! opener's (`link_opener.rs`). An `<img>` in the HTML shows its `alt` text
-//! only: nothing is fetched. The image of an image message is drawn above
+//! only: nothing is fetched, unless it is a custom emoji (D510), which loads
+//! as an image preview does (`custom_emoji.rs`). The image of an image message is drawn above
 //! its text (`previews.rs`).
 
 use std::cell::{Cell, RefCell};
@@ -70,18 +71,24 @@ use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler,
 };
+use kyubi_matrix::markdown::emoji_text;
 use kyubi_matrix::typed_links::typed_links;
 
+use super::custom_emoji::over_text;
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
 use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
+use super::page_turns::AskedBy;
+use super::previews::Shown;
 use super::staged::InPlace as _;
 use super::text_select::{self, Said, Selectable};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
+use crate::emoji::PLACE;
+use crate::picture::Picture;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
 use crate::theme::{TEXT, Tokens, scaled};
@@ -201,6 +208,17 @@ struct Inline {
     colour: Option<Rgb>,
 }
 
+/// A custom emoji in a block's text.
+#[derive(Clone)]
+struct InlinePicture {
+    /// The [`PLACE`] that keeps its place.
+    range: Range<usize>,
+    /// The picture's address, which nothing shows.
+    uri: Arc<str>,
+    /// What it is called, as the message says it: `:name:`.
+    name: Arc<str>,
+}
+
 /// One block of drawn text.
 #[derive(Clone)]
 struct Block {
@@ -212,6 +230,8 @@ struct Block {
     links: Vec<(Range<usize>, usize)>,
     /// The stretches of the text that are Matrix links, drawn as pills.
     pills: Vec<Range<usize>>,
+    /// The custom emoji in the text, each over its [`PLACE`] (D510).
+    pictures: Vec<InlinePicture>,
     /// The stretches of the text inside a spoiler.
     spoilers: Vec<Range<usize>>,
     /// A code block's language, from the class of the `code` inside it.
@@ -304,6 +324,7 @@ impl Block {
             styles: Vec::new(),
             links: Vec::new(),
             pills: Vec::new(),
+            pictures: Vec::new(),
             spoilers: Vec::new(),
             language: None,
             syntax: Vec::new(),
@@ -325,6 +346,14 @@ impl Block {
             styles: self.styles.iter().map(|(r, s)| (on(r), *s)).collect(),
             links: self.links.iter().map(|(r, l)| (on(r), *l)).collect(),
             pills: self.pills.iter().map(on).collect(),
+            pictures: self
+                .pictures
+                .iter()
+                .map(|picture| InlinePicture {
+                    range: on(&picture.range),
+                    ..picture.clone()
+                })
+                .collect(),
             spoilers: self.spoilers.iter().map(on).collect(),
             language: self.language.clone(),
             syntax: self.syntax.iter().map(|(r, s)| (on(r), *s)).collect(),
@@ -363,6 +392,8 @@ impl Block {
             .map(|(r, place)| (cut(&r), place))
             .filter(|(r, _)| !r.is_empty())
             .collect();
+        // A picture's place is no white space, so none is cut in part.
+        self.pictures.retain(|picture| picture.range.end <= kept);
         for stretches in [&mut self.pills, &mut self.spoilers] {
             *stretches = std::mem::take(stretches)
                 .iter()
@@ -436,10 +467,62 @@ impl Block {
             out.links
                 .extend(links.filter_map(|(r, place)| Some((moved(r)?, *place))));
             out.pills.extend(self.pills.iter().filter_map(&moved));
+            let pictures = self.pictures.iter();
+            out.pictures.extend(pictures.filter_map(|picture| {
+                let range = moved(&picture.range)?;
+                Some(InlinePicture {
+                    range,
+                    ..picture.clone()
+                })
+            }));
             let syntax = self.syntax.iter();
             out.syntax
                 .extend(syntax.filter_map(|(r, class)| Some((moved(r)?, *class))));
         }
+        out
+    }
+
+    /// The block with the name in place of each custom emoji whose start is
+    /// in `gone`: those with no picture to draw.
+    fn with_names(&self, gone: &[usize]) -> Self {
+        let mut out = Self::new(self.kind, self.indent);
+        out.language.clone_from(&self.language);
+        out.fold.clone_from(&self.fold);
+        out.actor.clone_from(&self.actor);
+        out.cell = self.cell;
+        let is_gone = |picture: &&InlinePicture| gone.contains(&picture.range.start);
+        let mut from = 0;
+        for picture in self.pictures.iter().filter(is_gone) {
+            let before = self.text.get(from..picture.range.start);
+            out.text.push_str(before.unwrap_or_default());
+            out.text.push_str(&picture.name);
+            from = picture.range.end;
+        }
+        out.text.push_str(self.text.get(from..).unwrap_or_default());
+        // A stretch starts and ends beside a place, never inside one.
+        let at = |place: usize| {
+            let before = self.pictures.iter().filter(is_gone);
+            let before = before.filter(|picture| picture.range.end <= place);
+            before.fold(place, |place, picture| {
+                (place + picture.name.len()).saturating_sub(picture.range.len())
+            })
+        };
+        let moved = |r: &Range<usize>| at(r.start)..at(r.end);
+        let styles = self.styles.iter();
+        out.styles = styles.map(|(r, style)| (moved(r), *style)).collect();
+        let links = self.links.iter();
+        out.links = links.map(|(r, place)| (moved(r), *place)).collect();
+        out.pills = self.pills.iter().map(moved).collect();
+        out.spoilers = self.spoilers.iter().map(moved).collect();
+        let syntax = self.syntax.iter();
+        out.syntax = syntax.map(|(r, class)| (moved(r), *class)).collect();
+        let left = self.pictures.iter().filter(|picture| !is_gone(picture));
+        out.pictures = left
+            .map(|picture| InlinePicture {
+                range: moved(&picture.range),
+                ..picture.clone()
+            })
+            .collect();
         out
     }
 
@@ -459,7 +542,8 @@ impl Block {
         }
     }
 
-    /// Appends the text at `range` to `out`, without the pills' padding.
+    /// Appends the text at `range` to `out`, without the pills' padding and
+    /// with the name of each custom emoji.
     fn push_said(&self, out: &mut String, range: &Range<usize>) {
         let Some(text) = self.text.get(range.clone()) else {
             return;
@@ -469,11 +553,16 @@ impl Block {
                 .iter()
                 .any(|r| at == r.start || at + PILL_PAD.len() == r.end)
         };
-        out.extend(
-            text.char_indices()
-                .filter(|(at, c)| !(PILL_PAD.contains(*c) && pad(range.start + at)))
-                .map(|(_, c)| c),
-        );
+        for (at, c) in text.char_indices() {
+            let at = range.start + at;
+            if PILL_PAD.contains(c) && pad(at) {
+                continue;
+            }
+            match self.pictures.iter().find(|p| p.range.start == at) {
+                Some(picture) => out.push_str(&picture.name),
+                None => out.push(c),
+            }
+        }
     }
 }
 
@@ -502,10 +591,18 @@ impl Prepared {
 
     /// What the stretch `range` of block `at`, as it is drawn, is copied as,
     /// with its masked spoilers as text only where the row's are `revealed`.
-    fn said(&self, at: usize, range: &Range<usize>, revealed: bool) -> String {
+    /// `changed` is what is drawn in the block's place, if anything is
+    /// ([`Block::with_names`]).
+    fn said(
+        &self,
+        at: usize,
+        changed: Option<&Block>,
+        range: &Range<usize>,
+        revealed: bool,
+    ) -> String {
         let mut out = String::new();
         let blocks = self.drawn(revealed);
-        if let Some(block) = blocks.get(at) {
+        if let Some(block) = changed.or_else(|| blocks.get(at)) {
             block.push_shown(&mut out, range, revealed);
             // The rest of the row follows on the same line.
             let next = blocks.get(at + 1);
@@ -1238,16 +1335,29 @@ fn prepare_tokens(
                 );
                 finish(&mut current, &mut blocks, BlockKind::Text, level, fold);
             }
-            RichToken::Image { alt, .. } => {
-                let shown = match alt {
-                    Some(alt) => format!("[image: {alt}]"),
-                    None => "[image]".to_owned(),
+            RichToken::Image { source, src, alt } => {
+                let emoji = match input.get(*source) {
+                    Some(HtmlToken::Open { attrs, .. }) => emoji_text(attrs),
+                    _ => None,
+                };
+                let shown = match (&emoji, alt) {
+                    (Some(_), _) => PLACE.to_owned(),
+                    (None, Some(alt)) => format!("[image: {alt}]"),
+                    (None, None) => "[image]".to_owned(),
                 };
                 if opens_pill {
                     opens_pill = false;
                     push_text(&mut current, &mut marker, PILL_PAD, inline);
                 }
                 push_text(&mut current, &mut marker, &shown, inline);
+                if let Some(name) = emoji {
+                    let end = current.text.len();
+                    current.pictures.push(InlinePicture {
+                        range: end - PLACE.len()..end,
+                        uri: Arc::from(src.as_str()),
+                        name: Arc::from(name),
+                    });
+                }
             }
         }
     }
@@ -1369,7 +1479,11 @@ fn user_of(href: &str) -> Option<String> {
 
 /// Where the pill of the stretch `range` of `text` is drawn, once its
 /// `layout` is placed: one piece for each line it is on.
-fn pill_pieces(layout: &TextLayout, text: &str, range: &Range<usize>) -> Vec<Bounds<Pixels>> {
+pub(super) fn pill_pieces(
+    layout: &TextLayout,
+    text: &str,
+    range: &Range<usize>,
+) -> Vec<Bounds<Pixels>> {
     let (Some(mut from), Some(stretch)) = (
         layout.position_for_index(range.start),
         text.get(range.clone()),
@@ -2021,6 +2135,31 @@ impl Workspace {
                 }
                 continue;
             }
+            // Custom emoji (D510): each picture, its place while it loads, or
+            // its name. One in a masked spoiler is not asked for, and neither
+            // is one whose address is none of the row's.
+            let hidden = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
+            let mut loaded: HashMap<Arc<str>, Rc<Picture>> = HashMap::new();
+            let mut gone = Vec::new();
+            for picture in block.pictures.iter().filter(|p| !hidden(&p.range)) {
+                let known = row.source.as_deref().and_then(|source| {
+                    let mut emoji = source.emoji.iter();
+                    emoji.find(|emoji| emoji.uri == picture.uri)
+                });
+                match known.map(|emoji| {
+                    let place = (account, room, emoji.preview);
+                    self.previews.draw(place, self.frames)
+                }) {
+                    Some(Shown::Picture(pixels)) => {
+                        loaded.insert(Arc::clone(&picture.uri), pixels);
+                    }
+                    Some(Shown::Loading) => {}
+                    _ => gone.push(picture.range.start),
+                }
+            }
+            let changed = (!gone.is_empty()).then(|| Rc::new(block.with_names(&gone)));
+            let block = changed.as_deref().unwrap_or(block);
+            let masked = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
             // An @-mention's pill and text take the colour of the person its
             // link names where the switch is on (D116); other pills keep the
             // accent.
@@ -2050,13 +2189,24 @@ impl Workspace {
                 .filter(|(_, s)| s.code)
                 .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO)))
                 .collect();
+            let places: Vec<(Range<usize>, SharedString)> = block
+                .pictures
+                .iter()
+                .map(|p| (p.range.clone(), SharedString::from(crate::assets::BLANK)))
+                .collect();
+            let faces = crate::emoji::merge(&code, &places);
             // Emoji take the emoji face, inside a code span too (D133).
             let styled =
-                crate::emoji::styled(SharedString::from(block.text.clone()), highlights, code);
+                crate::emoji::styled(SharedString::from(block.text.clone()), highlights, faces);
+            let over_places = block.pictures.iter().filter(|p| !masked(&p.range));
+            let pictures: Vec<(Range<usize>, Rc<Picture>)> = over_places
+                .filter_map(|p| Some((p.range.clone(), Rc::clone(loaded.get(&p.uri)?))))
+                .collect();
+            let pictures = (!pictures.is_empty())
+                .then(|| over_text(styled.layout().clone(), block.text.clone(), pictures));
             // The pills are painted under the text, at the places its
             // layout gives once it is placed. One in a masked spoiler would
             // show through the mask that something is there.
-            let masked = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
             let pills: Vec<(Range<usize>, Hsla)> = block
                 .pills
                 .iter()
@@ -2085,8 +2235,9 @@ impl Workspace {
                 .absolute()
                 .inset_0()
             });
-            // What each link names, but for those a spoiler still hides.
-            let named: Vec<(Range<usize>, SharedString)> = block
+            // What each link names, but for those a spoiler still hides, and
+            // then what each custom emoji is called.
+            let mut named: Vec<(Range<usize>, SharedString)> = block
                 .links
                 .iter()
                 .filter(|(r, _)| !masked(r))
@@ -2096,6 +2247,8 @@ impl Workspace {
                     Some((r.clone(), said.into()))
                 })
                 .collect();
+            let emoji = block.pictures.iter().filter(|p| !masked(&p.range));
+            named.extend(emoji.map(|p| (p.range.clone(), SharedString::from(&*p.name))));
             // A click runs the listener for every range that holds it, so a
             // link that a spoiler still hides gives none: the first click
             // reveals and never opens what is hidden (B38).
@@ -2111,7 +2264,8 @@ impl Workspace {
             }
             let said: Said = {
                 let rich = Arc::clone(&rich);
-                Rc::new(move |r| rich.said(at, r, revealed))
+                let changed = changed.clone();
+                Rc::new(move |r| rich.said(at, changed.as_deref(), r, revealed))
             };
             let over = selectable(at, SharedString::from(block.text.clone()), &styled, said);
             let layout_of_clicks = styled.layout().clone();
@@ -2154,6 +2308,7 @@ impl Workspace {
                 .when(block.fold.summary.is_none(), Styled::cursor_text)
                 .children(under)
                 .child(drawn)
+                .children(pictures)
                 .child(over)
                 .child(clicks)
                 .child(pressed);
@@ -2642,7 +2797,8 @@ impl Workspace {
                             // Within the room the link was in, there is a way
                             // back to it (D521).
                             Some(LinkedEvent::Row(to)) if here.raw() == panel => {
-                                if !this.jump_to_row(here, to, row.map(|r| r.0), cx) {
+                                if !this.jump_to_row(here, to, row.map(|r| r.0), AskedBy::Later, cx)
+                                {
                                     this.status =
                                         Some("Refused: that message is not here any more".into());
                                 }
@@ -2668,7 +2824,8 @@ impl Workspace {
         .detach();
     }
 
-    /// After a link opened (`account`, `room`) in the focused panel: selects
+    /// After the answer that a link, a search result or the unread place led
+    /// to (`account`, `room`), open in the focused panel: selects
     /// the event it names where the room's timeline has loaded it, and
     /// opens it in an event panel beside the timeline where it has not
     /// (D68), as `timeline::GoToPinned` does.
@@ -2684,7 +2841,7 @@ impl Workspace {
         match event {
             None => {}
             Some(LinkedEvent::Row(row)) => {
-                if self.select_key(at, row, cx) {
+                if self.select_key(at, row, AskedBy::Later, cx) {
                     self.readers.point_out(at.raw(), true);
                 } else {
                     self.status = Some("Refused: that message is not here any more".into());
@@ -2973,6 +3130,83 @@ mod tests {
         let block = rich.blocks.first().expect("one block");
         assert_eq!(block.links, vec![(0..10, 0), (15..16, 1)]);
         assert_eq!(block.pills, vec![0..10]);
+    }
+
+    /// A custom emoji keeps one place in the text, which the picture is
+    /// painted over, and is read out by its name. Where it has no picture its
+    /// name stands there, and every stretch behind it moves along (D510).
+    #[test]
+    fn a_custom_emoji_has_a_place_or_its_name() {
+        use super::{PLACE, clear_text};
+
+        let emoji = |name: &str| {
+            format!("<img data-mx-emoticon src=\"mxc://example.org/{name}\" alt=\":{name}:\">")
+        };
+        let (one, two) = (emoji("wave"), emoji("fox"));
+        let link = "<a href=\"https://example.org\">x</a>";
+        let html = format!("a {one}<b>b</b>{two}{link} <img src=\"mxc://a.example/b\" alt=\"c\">");
+        let rich = prepare(&html, WHITE).expect("kept");
+        assert_eq!(clear_text(&rich), "a :wave:b:fox:x [image: c]");
+        let block = rich.blocks.first().expect("one block");
+        assert_eq!(block.text, format!("a {PLACE}b{PLACE}x [image: c]"));
+        let uris: Vec<&str> = block.pictures.iter().map(|p| &*p.uri).collect();
+        assert_eq!(uris, ["mxc://example.org/wave", "mxc://example.org/fox"]);
+
+        let start = |n: usize| block.pictures.get(n).expect("a picture").range.start;
+        for (gone, text, bold, link, left) in [
+            (
+                vec![start(0)],
+                format!("a :wave:b{PLACE}x [image: c]"),
+                8..9,
+                13..14,
+                1,
+            ),
+            (
+                vec![start(1)],
+                format!("a {PLACE}b:fox:x [image: c]"),
+                6..7,
+                12..13,
+                1,
+            ),
+            (
+                vec![start(0), start(1)],
+                "a :wave:b:fox:x [image: c]".to_owned(),
+                8..9,
+                14..15,
+                0,
+            ),
+        ] {
+            let block = block.with_names(&gone);
+            assert_eq!(block.text, text);
+            let bolds = block.styles.iter().map(|(range, _)| range.clone());
+            assert!(
+                bolds.clone().any(|range| range == bold),
+                "{:?}",
+                bolds.collect::<Vec<_>>()
+            );
+            assert_eq!(block.links, [(link, 0)]);
+            assert_eq!(block.pictures.len(), left);
+            for picture in &block.pictures {
+                assert_eq!(block.text.get(picture.range.clone()), Some(PLACE));
+            }
+        }
+    }
+
+    /// A custom emoji in an action moves with its text, and its name leaves
+    /// the sender where they stand (D266, D510).
+    #[test]
+    fn a_custom_emoji_in_an_action_keeps_its_place() {
+        use super::{PLACE, clear_text};
+
+        let html = "waves <img data-mx-emoticon src=\"mxc://example.org/a\" alt=\":fox:\"> off";
+        let rich = prepare(html, WHITE).expect("kept").led("* Mika ");
+        assert_eq!(clear_text(&rich), "* Mika waves :fox: off");
+        let block = rich.blocks.first().expect("one block");
+        let picture = block.pictures.first().expect("a picture").range.clone();
+        assert_eq!(block.text.get(picture.clone()), Some(PLACE));
+        let named = block.with_names(&[picture.start]);
+        assert_eq!(named.text, "* Mika waves :fox: off");
+        assert_eq!(named.actor.and_then(|r| named.text.get(r)), Some("Mika"));
     }
 
     #[test]
@@ -3328,6 +3562,7 @@ mod tests {
                 utd: None,
                 replaces: kyubi_matrix::account::edits::Replaces::Nothing,
                 unsent: None,
+                emoji: Arc::default(),
             })),
             pooled_html: None,
             fallback: None,
@@ -3413,6 +3648,7 @@ mod tests {
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         };
         let row = |source: RowSource| TimelineRow {
             key: RowKey(1),
@@ -3504,9 +3740,12 @@ mod tests {
         // The styles are in the text's order and none lies over another.
         assert!(block.styles.windows(2).all(|w| w[0].0.end <= w[1].0.start));
         let whole = 0..block.text.len();
-        assert_eq!(rich.said(0, &whole, false), "a bold (spoiler) and out");
         assert_eq!(
-            rich.said(0, &(0..plain.blocks[0].text.len()), true),
+            rich.said(0, None, &whole, false),
+            "a bold (spoiler) and out"
+        );
+        assert_eq!(
+            rich.said(0, None, &(0..plain.blocks[0].text.len()), true),
             "a bold he was dead and out"
         );
     }

@@ -73,7 +73,7 @@ pub use desc::{
 pub use describe::Renumbering;
 pub use docks::CentreAnswer;
 pub use drop::{Dragged, DropAt, DropPlan, DropZone, drop_zone};
-pub use extents::{DockExtent, DockExtents};
+pub use extents::{DockExtent, DockExtents, DockPress};
 pub use links::FilterPair;
 pub use load::LoadError;
 pub use model::{KindModel, LayoutModel, NodeModel, PanelInfoModel, Rect, WorkspaceModel};

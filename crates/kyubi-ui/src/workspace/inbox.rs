@@ -48,13 +48,14 @@ use kyubi_matrix::account::mark_read::{MarkRead, Marked, ReadRoom};
 use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::rows::{Membership, RoomActivity, RoomEntry, RoomKey, RowKey};
 use kyubi_matrix::account::threads::ThreadCommand;
+use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use tokio::sync::{mpsc, oneshot};
 
 use super::navigator::OpenRoom;
+use super::page_turns::AskedBy;
 use super::people::{UNNAMED_PERSON, plain_name};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::timeline_list::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use super::{PanelKind, Workspace};
 use crate::notify::actions::{self, FilterArg, SplitArg};
 use crate::views::ViewKind;
@@ -964,7 +965,7 @@ impl Workspace {
         }
         let mut landed = false;
         for panel in panels {
-            if self.select_key(panel, row, cx) {
+            if self.select_key(panel, row, AskedBy::Later, cx) {
                 self.readers.point_out(panel.raw(), true);
                 landed = true;
             }

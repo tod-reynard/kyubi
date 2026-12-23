@@ -717,11 +717,7 @@ impl Workspace {
             }
             event => event,
         };
-        let moved = matches!(event, AccountEvent::Verification { .. });
         let arrived = self.verification.apply(account, event);
-        if moved {
-            self.verification_moved(account, cx);
-        }
         if arrived {
             self.open_verification_behind(account, cx);
         }

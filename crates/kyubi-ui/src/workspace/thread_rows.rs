@@ -26,6 +26,7 @@ use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::rows::{RootSummary, RowKey, RowThread, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
+use super::page_turns::AskedBy;
 use super::threads::{badge_text, mark_name};
 use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
@@ -272,7 +273,7 @@ impl Workspace {
             Ok(root) => {
                 // Selected where the core finds its row, and scrolled into
                 // view.
-                if !self.jump_to_row(panel, root, Some(row.0), cx) {
+                if !self.jump_to_row(panel, root, Some(row.0), AskedBy::Press, cx) {
                     self.status = Some("Refused: that message is not here any more".into());
                 }
             }

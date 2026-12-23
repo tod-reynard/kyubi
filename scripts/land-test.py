@@ -33,6 +33,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -833,6 +834,11 @@ def test_additions() -> None:
                merged(code, "    f(1);\n", "    f(1, 2);\n", "    f(1, 3);\n"), "unsettled")
         expect("and so is code one side took out",
                merged(code, "    f(1);\n", "", "    f(1, 3);\n"), "unsettled")
+        glob = "    One, Two as _, Three, Four, Five, Six, div, prelude::*, uniform_list,\n"
+        began = time.monotonic()
+        kept = merged(code, glob, glob.replace("Two as _", "Two"), glob.replace("div", "div, list"))
+        expect("a long line of names with a glob is settled or left at once (B516)",
+               (kept, time.monotonic() - began < 5), ("unsettled", True))
         call = "    f(a, b);\n"
         expect("a call is no import", merged(code, call, call.replace("b", "b, c"), call.replace("b", "b, d")), "unsettled")
         note = "//! The core. It holds a.\nfn f() {}\n"

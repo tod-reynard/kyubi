@@ -13,6 +13,8 @@
 //! `scripts/build-noto-font.sh`, and OpenMoji's (CC-BY-SA-4.0) and
 //! Blobmoji2's (OFL-1.1) own COLRv0 fonts, all fitted by
 //! `scripts/fit-emoji-font.py` (D211).
+//! A last face of kyubi's own draws nothing and keeps a custom emoji's place
+//! in a line (D510).
 //! The icons are Lucide's (D210; ISC, some MIT; docs/dependencies.md,
 //! Bundled icons), beside kyubi's own mark. They are drawn as masks in the
 //! colour the view gives them.
@@ -41,6 +43,10 @@ pub const NOTO: &str = "Kyubi Noto Emoji";
 /// The family name of the bundled Blobmoji2 face (D212).
 pub const BLOBMOJI: &str = "Blobmoji2";
 
+/// The family name of the face that keeps a custom emoji's place in a line
+/// (D510), built by `scripts/build-blank-font.py`: it draws nothing.
+pub const BLANK: &str = "Kyubi Blank";
+
 /// The emoji faces' files: Twemoji and OpenMoji (D133), then Noto and
 /// Blobmoji2 (D212).
 const EMOJI_FACES: [&[u8]; 4] = [
@@ -60,12 +66,12 @@ const MONO_FACES: [&[u8]; 2] = [
 /// Each must resolve under this name on every system; DirectWrite reads a
 /// style that is not a weight, width or slope into the family (B93), which
 /// the `kyubi` crate's `faces` test checks on Windows.
-pub const FAMILIES: [&str; 6] = [SANS, MONO, TWEMOJI, OPENMOJI, NOTO, BLOBMOJI];
+pub const FAMILIES: [&str; 7] = [SANS, MONO, TWEMOJI, OPENMOJI, NOTO, BLOBMOJI, BLANK];
 /// The family names of the bundled emoji faces, in the order of their files.
 pub const EMOJI_FAMILIES: [&str; 4] = [TWEMOJI, OPENMOJI, NOTO, BLOBMOJI];
 
 /// The bundled faces.
-pub const FONTS: [&[u8]; 11] = [
+pub const FONTS: [&[u8]; 12] = [
     include_bytes!("../assets/fonts/SourceSans3-Regular.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-It.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-Semibold.ttf"),
@@ -77,6 +83,7 @@ pub const FONTS: [&[u8]; 11] = [
     EMOJI_FACES[1],
     EMOJI_FACES[2],
     EMOJI_FACES[3],
+    include_bytes!("../assets/fonts/KyubiBlank.ttf"),
 ];
 
 /// Declares the icons: a variant, and the file it is drawn from, in
@@ -147,6 +154,8 @@ icons! {
     Reply => "lucide/reply",
     /// A smiling face with a plus sign: react.
     React => "lucide/face-slightly-smiling-plus",
+    /// A square with a peeling corner and a face: stickers.
+    Sticker => "lucide/sticker",
     /// Two angle brackets and a slash: the source.
     Source => "lucide/code-xml",
     /// A pin: pinned messages.
@@ -573,6 +582,32 @@ mod tests {
             }
             assert!(seen > 3000, "{family} has {seen} emoji");
         }
+    }
+
+    /// D510: the face that keeps a custom emoji's place has the name kyubi
+    /// asks for, is as wide there as Twemoji's emoji, draws nothing, and has
+    /// the letter m, without which GPUI on Linux leaves a face out.
+    #[test]
+    fn the_blank_face_keeps_an_emoji_s_place() {
+        let place = crate::emoji::PLACE.chars().next().expect("a character");
+        let wide = |bytes: &[u8], c: char| {
+            let face = FontRef::new(bytes).expect("the face parses");
+            let glyph = face.charmap().map(c).expect("a glyph");
+            let metrics = face.glyph_metrics(Size::new(1.), LocationRef::default());
+            let inked = metrics
+                .bounds(glyph)
+                .is_some_and(|ink| ink.x_max > ink.x_min);
+            (metrics.advance_width(glyph).expect("an advance"), inked)
+        };
+        let blank = super::FONTS.last().expect("the face");
+        let (advance, inked) = wide(blank, place);
+        let (emoji, _) = wide(EMOJI_FACES[0], '\u{1f600}');
+        assert!((advance - emoji).abs() < 0.01, "{advance} for {emoji}");
+        assert!(!inked && !wide(blank, 'm').1);
+        let face = FontRef::new(blank).expect("the face parses");
+        let named = face.localized_strings(StringId::FAMILY_NAME);
+        let named = named.english_or_first().map(|name| name.to_string());
+        assert_eq!(named.as_deref(), Some(super::BLANK));
     }
 
     /// B166: the bundled faces draw the flags of England, Scotland and

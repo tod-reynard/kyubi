@@ -126,6 +126,9 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::SendText { room, .. }
         | Command::SendAttachment { room, .. }
         | Command::SendReply { room, .. } => Asks::Room(Act::Message, *room, LookupFor::Room),
+        Command::SendSticker(send) => {
+            Asks::Room(Act::Message, send.room, LookupFor::of(send.thread.as_ref()))
+        }
         Command::Threads(ThreadCommand::Send { room, .. }) => {
             Asks::Room(Act::Message, *room, LookupFor::Thread)
         }
@@ -201,11 +204,11 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::DiscardAttachment { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
         | Command::BrowseTab { .. }
         | Command::IdentityStatus { .. }
-        | Command::MemberIdentityStatus { .. }
         | Command::RefreshServerFacts { .. }
         | Command::WatchRoomFacts { .. }
         | Command::RefreshRoomSettings
@@ -519,6 +522,7 @@ fn refuse(command: Command, why: HeldBack) {
         | Command::SendAttachment { done, .. }
         | Command::SendReply { done, .. }
         | Command::React { done, .. } => done.send(Err(SendError::HeldBack(why))).is_ok(),
+        Command::SendSticker(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::ChangeMessage(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::Polls(command) => {
             command.refuse(SendError::HeldBack(why));

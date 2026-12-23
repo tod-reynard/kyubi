@@ -227,6 +227,7 @@ fn bare(source: MediaSource) -> PreviewFiles {
         thumbnail: None,
         thumbnail_bytes: None,
         pending: false,
+        small: false,
     }
 }
 
@@ -271,6 +272,29 @@ async fn a_plain_image_is_shown_by_the_homeservers_thumbnail_once() {
     for part in ["width=800", "height=600", "method=scale", "animated=false"] {
         assert!(query.contains(part), "{part} in {query}");
     }
+}
+
+/// A custom emoji is drawn as high as a line, and asks for no more (D510).
+/// The settings hold it back as they do an image.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_picture_asks_for_the_small_thumbnail() {
+    let small = PreviewFiles {
+        small: true,
+        ..bare(plain("fox"))
+    };
+    let mut account = Account::new("never").await;
+    assert_eq!(account.load(&small, false).await, PreviewAnswer::Held);
+    assert_eq!(account.asked().await, Vec::<String>::new());
+
+    let mut account = Account::new("joined").await;
+    let path = format!("{THUMBNAILS}/fox");
+    account.serves(path, PIXEL.to_vec()).await;
+    assert!(is_pixel(&account.load(&small, false).await));
+    let requests = account.server.server().received_requests().await;
+    let requests = requests.unwrap_or_default();
+    let mut queries = requests.iter().filter_map(|request| request.url.query());
+    let asked = queries.any(|query| query.contains("width=320") && query.contains("height=240"));
+    assert!(asked, "the small one");
 }
 
 #[tokio::test(flavor = "multi_thread")]

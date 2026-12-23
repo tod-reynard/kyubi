@@ -57,6 +57,9 @@ use tokio::sync::{mpsc, oneshot};
 use kyubi_feature_api as _;
 use kyubi_matrix as _;
 
+#[cfg(test)]
+mod planted_tests;
+
 /// What the core's reveal decision is asked on every request that would
 /// show something in clear: the gate's inputs from startup. Each such
 /// request asks `kyubi_core::dirs::may_reveal` with them and with the
@@ -1129,13 +1132,23 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
 }
 
 /// The open emoji picker.
-fn emoji_snapshot(picker: &EmojiPickerSnap) -> EmojiPickerSnapshot {
+/// The names of a pack and of its pictures are somebody's text, as `clear`
+/// allows.
+fn emoji_snapshot(picker: &EmojiPickerSnap, clear: Option<&RevealPermit>) -> EmojiPickerSnapshot {
+    let named = |name: &String| {
+        if picker.picture {
+            shown(name, clear)
+        } else {
+            name.clone()
+        }
+    };
     EmojiPickerSnapshot {
         of: picker.of.to_owned(),
+        shows: picker.shows.to_owned(),
         query_chars: picker.query_chars,
         listed: picker.listed,
-        category: picker.category.map(str::to_owned),
-        selected: picker.selected.map(str::to_owned),
+        category: picker.category.as_ref().map(named),
+        selected: picker.selected.as_ref().map(named),
     }
 }
 
@@ -1148,13 +1161,13 @@ fn completion_snapshot(menu: &CompletionSnap, clear: Option<&RevealPermit>) -> C
     }
 }
 
-/// The slash command a composer holds. It has no word of the user's but a
-/// flag's name.
-fn command_snapshot(command: &CommandSnap) -> CommandSnapshot {
+/// The slash command a composer holds. What is wrong with it can repeat a
+/// word of the draft: a name no command has, or a flag's.
+fn command_snapshot(command: &CommandSnap, clear: Option<&RevealPermit>) -> CommandSnapshot {
     CommandSnapshot {
         usage: command.usage.clone(),
         here: command.here.clone(),
-        problem: command.problem.clone(),
+        problem: command.problem.as_deref().map(|p| shown(p, clear)),
     }
 }
 
@@ -1549,9 +1562,13 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
-            command: command.as_ref().map(|c| Box::new(command_snapshot(c))),
+            command: command
+                .as_ref()
+                .map(|c| Box::new(command_snapshot(c, clear))),
             rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
-            emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
+            emoji_picker: emoji_picker
+                .as_ref()
+                .map(|e| Box::new(emoji_snapshot(e, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
@@ -1829,9 +1846,13 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
-            command: command.as_ref().map(|c| Box::new(command_snapshot(c))),
+            command: command
+                .as_ref()
+                .map(|c| Box::new(command_snapshot(c, clear))),
             rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
-            emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
+            emoji_picker: emoji_picker
+                .as_ref()
+                .map(|e| Box::new(emoji_snapshot(e, clear))),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
@@ -1851,7 +1872,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             filter,
             members,
             selected,
-            identity,
             report,
             chat,
         } => PanelModel::Members {
@@ -1875,7 +1895,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             selected: selected.map(|k| format!("user:{k}")),
-            identity: identity.map(str::to_owned),
             report: report.as_ref().map(|r| ReportSnapshot {
                 subject: r.subject.to_owned(),
                 row: r.row.map(|k| format!("msg:{k}")),
@@ -2290,6 +2309,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rows,
             selected,
             range,
+            chosen,
+            marking,
             follow,
             detail,
             field,
@@ -2314,11 +2335,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     target: r.target.clone(),
                     name: r.name.clone(),
                     fields: r.fields.clone(),
+                    chosen: r.chosen,
                 })
                 .collect(),
             selected: *selected,
             range_start: range.map(|(first, _)| first),
             range_end: range.map(|(_, last)| last),
+            chosen: u64::try_from(*chosen).unwrap_or(u64::MAX),
+            marking: *marking,
             follow: *follow,
             detail: *detail,
             field: field.clone(),
@@ -2394,12 +2418,10 @@ fn convert_node(node: &NodeSnap, clear: Option<&RevealPermit>) -> NodeSnapshot {
                 .map(|p| PanelSnapshot {
                     id: p.id,
                     view: p.view.to_owned(),
-                    // A timeline's and an account editor's titles name an
-                    // account or a room.
-                    label: if p.view == "timeline" || p.view == "settings" {
-                        shown(&p.label, clear)
-                    } else {
+                    label: if p.plain_label {
                         p.label.clone()
+                    } else {
+                        shown(&p.label, clear)
                     },
                     preview: p.preview,
                     model: p.model.as_ref().map(|m| convert_model(m, clear)),

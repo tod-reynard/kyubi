@@ -42,6 +42,7 @@ use kyubi_matrix::account::unread::{
 };
 use tokio::sync::oneshot;
 
+use super::page_turns::AskedBy;
 use super::staged::InPlace as _;
 use super::timeline_list::{OnScreen, reveal_row, screen_of};
 use super::{PanelId, PanelKind, Workspace};
@@ -664,12 +665,14 @@ impl Workspace {
     }
 
     /// Selects `key` in timeline `panel`, as a jump there from row `from`,
-    /// or from no row, which can be gone back. Says whether it is there.
+    /// or from no row, which can be gone back. `by` says what made the jump.
+    /// Says whether the row is there.
     pub(super) fn jump_to_row(
         &mut self,
         panel: PanelId,
         key: RowKey,
         from: Option<u64>,
+        by: AskedBy,
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
@@ -678,7 +681,7 @@ impl Workspace {
         let p = panel.raw();
         let rows = self.read_rows(account, room, cx);
         let screen = self.screen(p);
-        if !self.select_key(panel, key, cx) {
+        if !self.select_key(panel, key, by, cx) {
             return false;
         }
         self.readers.point_out(p, true);
@@ -713,7 +716,7 @@ impl Workspace {
             return false;
         };
         self.status = None;
-        if self.select_key(panel, RowKey(row.key), cx) {
+        if self.select_key(panel, RowKey(row.key), AskedBy::Press, cx) {
             self.readers.point_out(p, true);
         } else if let Some(list) = self.lists.list(p) {
             list.pause_following_tail();
@@ -738,7 +741,7 @@ impl Workspace {
             .and_then(|at| rows.get(at));
         self.status = match to {
             None => Some("No unread mentions".into()),
-            Some(row) if self.select_key(panel, RowKey(row.key), cx) => {
+            Some(row) if self.select_key(panel, RowKey(row.key), AskedBy::Press, cx) => {
                 self.readers.point_out(panel.raw(), true);
                 None
             }
@@ -787,7 +790,7 @@ impl Workspace {
         if let Some(at) = line.and_then(|key| rows.iter().position(|row| row.key == key))
             && let Some(row) = rows.get(at)
         {
-            if self.jump_to_row(panel, RowKey(row.key), None, cx) {
+            if self.jump_to_row(panel, RowKey(row.key), None, AskedBy::Press, cx) {
                 self.status = None;
                 if let Some(list) = self.lists.list(p) {
                     list.scroll_to(top_of(at));
@@ -874,7 +877,7 @@ impl Workspace {
                 this.status = None;
                 match place {
                     Ok(Some(LinkedEvent::Row(row))) => {
-                        if !this.jump_to_row(panel, row, from.map(|k| k.0), cx) {
+                        if !this.jump_to_row(panel, row, from.map(|k| k.0), AskedBy::Later, cx) {
                             this.status = Some(GONE.into());
                         }
                     }

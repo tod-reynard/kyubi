@@ -108,16 +108,17 @@ use crate::account::{BackupDownload, ReceiveFrom};
 use crate::log_events;
 use crate::storage::AcctId;
 
-/// The least gap before an account's turn when one change starts the own
-/// reads of several accounts, in milliseconds. The core's `GapBounds` are
-/// in the unit the shell waits in, so its `FAN_OUT_MIN_GAP` of one unit
-/// would be one millisecond here; the shell sets the floor. One second,
-/// the timeline list's value, until the owner answers Q378.
-const FAN_OUT_MIN_GAP_MS: u32 = 1_000;
+/// The least gap between two accounts' requests that one action causes, in
+/// milliseconds: the own reads one change of the pool starts, and in
+/// `kyubi-ui` the requests for older rows and the receipts of "Mark all
+/// read". The core's `GapBounds` are in the unit the shell waits in, so its
+/// `FAN_OUT_MIN_GAP` of one unit would be one millisecond here; the shell
+/// sets the floor. One second, until the owner answers Q378.
+pub const FAN_OUT_MIN_GAP_MS: u32 = 1_000;
 
-/// The longest gap before an account's turn, in milliseconds: five
-/// seconds, the timeline list's value, until the owner answers Q378.
-const FAN_OUT_MAX_GAP_MS: u32 = 5_000;
+/// The greatest gap between two such requests, in milliseconds: five
+/// seconds, until the owner answers Q378.
+pub const FAN_OUT_MAX_GAP_MS: u32 = 5_000;
 
 /// A room ID no account holds, which [`Inner::reads_own`] asks the core's
 /// `own_read` about: its answer does not depend on the room (KS-45), so it

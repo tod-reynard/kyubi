@@ -37,12 +37,15 @@ use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
+use matrix_sdk::room::reply::{EnforceThread, Reply, ReplyError};
 use matrix_sdk::ruma::api::client::room::get_room_event;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{
-    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContentWithoutRelation,
+    AddMentions, MessageType, OriginalSyncRoomMessageEvent, Relation,
+    RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::space::child::SyncSpaceChildEvent;
+use matrix_sdk::ruma::events::sticker::{StickerEventContent, StickerEventContentWithoutRelation};
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
@@ -80,6 +83,7 @@ use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::heard::Heard;
 use super::held::{self, Held, HeldSends};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
+use super::image_packs::{ImagePack, PackImage, Packs};
 use super::late;
 use super::links::{self, LinkCommand};
 use super::mark_read::{MarkRead, MarkReader};
@@ -272,6 +276,19 @@ pub enum Command {
         /// The previews, and the room each is shown in.
         wants: Vec<PreviewWant>,
     },
+    /// Read the image packs a room's custom emoji and stickers come from
+    /// (`super::image_packs`, D511). Answered with
+    /// [`AccountEvent::ImagePacks`] at once, and again when asking the
+    /// homeserver for the older-named ones brought any.
+    LoadImagePacks {
+        /// The room.
+        room: RoomKey,
+        /// Whether nobody asked for them: a reaction was drawn that they
+        /// name.
+        drawn: bool,
+    },
+    /// Send a pack's picture as a sticker, under the send-as check.
+    SendSticker(StickerSend),
     /// Show this tab's rooms in [`AccountEvent::TabRooms`]: the rooms
     /// outside any space, or one joined space's rooms (the navigator, D38).
     /// Nothing leaves the machine: the tab is an SDK room-list filter over
@@ -367,14 +384,6 @@ pub enum Command {
         user: UserKey,
         /// Answered with the flow once the request is sent.
         done: oneshot::Sender<FlowOutcome>,
-    },
-    /// [`Command::IdentityStatus`] for a user the UI names by the actor's
-    /// key; nothing is sent.
-    MemberIdentityStatus {
-        /// The other user, as the actor interned them.
-        user: UserKey,
-        /// Answered with the status.
-        done: oneshot::Sender<IdentityOutcome>,
     },
     /// Accept an incoming verification request. This command and the four
     /// after it are answered with [`CryptoError::NotAllowed`], and send
@@ -907,6 +916,27 @@ impl From<kyubi_core::room_list::Tab> for Tab {
     }
 }
 
+/// A sticker to send ([`Command::SendSticker`], D512).
+#[derive(Debug)]
+pub struct StickerSend {
+    /// The composer's account, and the user's confirmation.
+    pub send_as: SendAs,
+    /// The room; its timeline, or its thread's, must be open.
+    pub room: RoomKey,
+    /// The context of the panel it is sent from.
+    pub target: Target,
+    /// The thread it goes to.
+    pub thread: Option<ThreadKey>,
+    /// The row of the room's timeline it answers; nothing in a thread.
+    pub answers: Option<RowKey>,
+    /// The picture.
+    pub image: Box<PackImage>,
+    /// Whether the user confirmed answering a pooled row.
+    pub confirmed: bool,
+    /// Answered when queued.
+    pub done: oneshot::Sender<Result<(), SendError>>,
+}
+
 /// The receiving end of an actor's events, which the UI drains.
 pub type Events = mpsc::UnboundedReceiver<AccountEvent>;
 
@@ -921,6 +951,14 @@ pub enum AccountEvent {
     NewRecoveryKey(RecoveryKey),
     /// The room list changed.
     Rooms(Vec<VectorDiff<RoomEntry>>),
+    /// The image packs a room's custom emoji and stickers come from, in the
+    /// order they are listed.
+    ImagePacks {
+        /// The room.
+        room: RoomKey,
+        /// The packs.
+        packs: Vec<ImagePack>,
+    },
     /// The account's top-level joined spaces changed: the navigator's
     /// space tabs, in the SDK's order.
     Spaces(Vec<VectorDiff<SpaceTab>>),
@@ -2030,6 +2068,13 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
     );
+    let packs = Packs::new(
+        client.clone(),
+        keys.clone(),
+        Arc::clone(&spaces),
+        events.clone(),
+        busy.clone(),
+    );
     let downloads = Downloads::new(
         client.clone(),
         acct,
@@ -2098,6 +2143,7 @@ pub async fn start_prepared(
             read_only,
             avatars,
             previews,
+            packs,
             downloads,
             items: Items::default(),
             own_users: options.own_users.clone(),
@@ -2228,6 +2274,8 @@ struct Actor {
     avatars: Avatars,
     /// The image previews the UI asks for.
     previews: Previews,
+    /// The image packs of its rooms.
+    packs: Packs,
     /// The files the user saves or views.
     downloads: Downloads,
     /// The prepared attachments, by handle.
@@ -2549,6 +2597,39 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
+            Command::LoadImagePacks { room, drawn } => {
+                let online = matches!(actor.sync.state().get(), SyncState::Running);
+                actor.packs.load(room, drawn, online);
+            }
+            Command::SendSticker(send) => {
+                let _busy = actor.busy.raise();
+                let StickerSend {
+                    send_as,
+                    room,
+                    target,
+                    thread,
+                    answers,
+                    image,
+                    confirmed,
+                    done,
+                } = send;
+                let sticker = Box::new(image.as_sticker());
+                let result = match (thread, answers) {
+                    (Some(thread), _) => {
+                        actor
+                            .sticker_in_thread(send_as, room, thread, target, sticker, confirmed)
+                            .await
+                    }
+                    (None, Some(row)) => {
+                        let action = RowAction::Sticker(sticker);
+                        actor
+                            .check_and_act(send_as, room, row, target, action, confirmed)
+                            .await
+                    }
+                    (None, None) => actor.sticker(send_as, room, target, sticker).await,
+                };
+                let _answered = done.send(sent_logged(result));
+            }
             Command::FetchFile { file, room, done } => actor.downloads.fetch(file, room, done),
             Command::ViewImage { file, room, done } => actor.downloads.view(file, room, done),
             Command::Join { room, done } => {
@@ -2610,13 +2691,6 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::IdentityStatus { user, done } => {
                 let result = actor.identity_status(&user.0).await;
-                let _answered = done.send(logged("identity_status", result));
-            }
-            Command::MemberIdentityStatus { user, done } => {
-                let result = match actor.keys.user_id(user) {
-                    Some(id) => actor.identity_status(&id).await,
-                    None => Err(CryptoError::UnknownUser),
-                };
                 let _answered = done.send(logged("identity_status", result));
             }
             Command::AcceptVerification { flow, done } => {
@@ -3210,6 +3284,7 @@ async fn serve(mut actor: Actor) {
     actor.focused.stop();
     actor.avatars.stop().await;
     actor.previews.stop().await;
+    actor.packs.stop().await;
     actor.downloads.stop().await;
     actor.gate.stop_all().await;
     actor.sync.stop().await;
@@ -3359,6 +3434,8 @@ enum RowAction {
     Reply(DraftText),
     /// Toggle this reaction.
     React(String),
+    /// Reply with this sticker.
+    Sticker(Box<StickerEventContent>),
 }
 
 /// Logs a failed command by its name, never its cause, and passes the
@@ -4600,7 +4677,7 @@ impl Actor {
             item.content().is_unable_to_decrypt(),
         );
         let action = match action {
-            RowAction::Reply(_) => kyubi_core::key_pool::RowAction::Reply,
+            RowAction::Reply(_) | RowAction::Sticker(_) => kyubi_core::key_pool::RowAction::Reply,
             RowAction::React(_) => kyubi_core::key_pool::RowAction::React,
         };
         kyubi_core::key_pool::needs_confirmation(action, provenance)
@@ -4688,6 +4765,16 @@ impl Actor {
                     .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
+            RowAction::Sticker(mut sticker) => {
+                let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
+                let relation = answering(open.timeline.room(), event).await;
+                sticker.relates_to = relation.map_err(|e| SendError::Queue(Box::new(e.into())))?;
+                open.timeline
+                    .send((*sticker).into())
+                    .await
+                    .map(|_handle| ())
+                    .map_err(|e| SendError::Queue(Box::new(e)))
+            }
             RowAction::React(key) => open
                 .timeline
                 .toggle_reaction(&item.identifier(), &key)
@@ -4698,7 +4785,105 @@ impl Actor {
     }
 }
 
+/// The relation of a message that answers `event`: the one the SDK gives a
+/// text, a thread's where the event is in one.
+async fn answering(
+    room: &Room,
+    event: OwnedEventId,
+) -> Result<Option<Relation<StickerEventContentWithoutRelation>>, ReplyError> {
+    let reply = Reply {
+        event_id: event,
+        enforce_thread: EnforceThread::MaybeThreaded,
+        // A sticker has no field that could name whom it mentions.
+        add_mentions: AddMentions::No,
+    };
+    let empty = RoomMessageEventContentWithoutRelation::text_plain("");
+    let message = Box::pin(room.make_reply_event(empty, reply)).await?;
+    Ok(match message.relates_to {
+        Some(Relation::Reply(reply)) => Some(Relation::Reply(reply)),
+        Some(Relation::Thread(thread)) => Some(Relation::Thread(thread)),
+        _ => None,
+    })
+}
+
 impl Actor {
+    /// Checks and sends a sticker that answers nothing.
+    async fn sticker(
+        &mut self,
+        send_as: SendAs,
+        room: RoomKey,
+        relation: Target,
+        sticker: Box<StickerEventContent>,
+    ) -> Result<(), SendError> {
+        let target = LookupFor::Room;
+        let permit = self
+            .send_checks
+            .check(
+                &self.client,
+                &self.keys,
+                send_as,
+                room,
+                target,
+                Some(relation),
+            )
+            .await?;
+        let room = self.permitted_room(&permit)?;
+        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        open.timeline
+            .send((*sticker).into())
+            .await
+            .map(|_handle| ())
+            .map_err(|e| SendError::Queue(Box::new(e)))
+    }
+
+    /// Checks and sends a sticker in a thread. The key pool's question comes
+    /// before the send-as check, as in [`Self::check_and_act`].
+    async fn sticker_in_thread(
+        &mut self,
+        send_as: SendAs,
+        room: RoomKey,
+        thread: ThreadKey,
+        relation: Target,
+        sticker: Box<StickerEventContent>,
+        confirmed: bool,
+    ) -> Result<(), SendError> {
+        let main = self.timelines.get(&room);
+        let main = main.map(|open| (Arc::clone(&open.timeline), open.generation));
+        let timeline = main.as_ref().map(|(timeline, _)| Arc::clone(timeline));
+        if !confirmed && self.threads.asks_at(room, thread, timeline).await {
+            return Err(SendError::NeedsConfirmation);
+        }
+        let target = LookupFor::Thread;
+        let permit = self
+            .send_checks
+            .check(
+                &self.client,
+                &self.keys,
+                send_as,
+                room,
+                target,
+                Some(relation),
+            )
+            .await?;
+        self.permitted_room(&permit)?;
+        let sticker = ThreadMessage::Sticker(sticker);
+        self.threads
+            .queue_reply(permit, thread, sticker, confirmed, main)
+            .await
+            .map(|_handle| ())
+            .map_err(|error| match error {
+                ThreadError::SendAs(error) => error,
+                ThreadError::Queue(error) => SendError::Queue(error),
+                ThreadError::NeedsConfirmation => SendError::NeedsConfirmation,
+                ThreadError::Gone => SendError::Gone,
+                ThreadError::Unknown
+                | ThreadError::NotOpen
+                | ThreadError::Unavailable
+                | ThreadError::Request(_)
+                | ThreadError::NoPermit => SendError::NotOpen,
+            })
+    }
+
     /// Carries out a draft command, one at a time, so that the store holds
     /// what was given last.
     async fn draft_command(&mut self, command: DraftCommand) {

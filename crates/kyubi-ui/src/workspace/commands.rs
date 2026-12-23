@@ -131,7 +131,9 @@ impl Workspace {
                 .map(|account| account + 1)
                 .collect(),
             reactions: row.map_or_else(Vec::new, |row| {
-                row.reactions.iter().map(|r| r.key.clone()).collect()
+                let shown = row.reactions.iter();
+                let names = shown.map(|r| self.reaction_of(panel.raw(), r).name);
+                names.map(String::from).collect()
             }),
             failed_invite: self.focused_timeline().is_some_and(|(_, account, room)| {
                 !self.failed_invites_snap(account, room).is_empty()
