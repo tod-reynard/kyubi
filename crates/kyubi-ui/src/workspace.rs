@@ -940,8 +940,8 @@ impl Workspace {
     /// the identity colours' switches, the focused panel's border and the
     /// status bar's parts too (D116, D117, D420), each its default where it
     /// cannot be read. All of them are the window's profile's (D145). The
-    /// components' theme and the emoji face are one per process, so of two
-    /// windows the last one to apply its own wins
+    /// components' theme, the emoji face and the icons' thickness are one per
+    /// process, so of two windows the last one to apply its own wins
     /// ([Q424](../../../docs/open-questions.md)).
     ///
     /// A workspace behind another takes them when it comes forward (D240).
@@ -981,6 +981,7 @@ impl Workspace {
         self.status_bar = status_bar;
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
+        crate::assets::set_icon_stroke(setting.icon_stroke);
         let expand = setting.expand_palette;
         let zoom = setting.zoom;
         let look = Look::wanted(&setting, window, cx);

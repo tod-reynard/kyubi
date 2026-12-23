@@ -9058,3 +9058,35 @@ Reason: the owner's rule of D146, applied to the one other file that
 would have held room IDs. Nothing is lost with the plain file that
 anyone uses today, since nothing read it; a layout to share or to keep
 beside one's configuration can be an export of an arrangement later.
+
+### D600. How thick the icons' lines are is a setting (accepted)
+
+The owner asked on 2026-12-23 whether the thickness that
+[D210](#decision-records) gives Lucide's icons can be changed while
+kyubi runs. It can: `assets.rs` puts the stroke into each file as GPUI
+asks for it. `appearance.icon_stroke` now says which. D210 stands, and
+its stroke of 2.4 is the default.
+
+- **A percentage of the set's own thickness**, 120 by default. 100 is
+  the stroke of 2 on a grid of 24 that Lucide draws with. A whole number
+  gets the settings editor's number field with its bounds, and keeps its
+  meaning if icons ever come from another set that is drawn in lines.
+- **From 50 to 200.** Thinner lines are fainter than one pixel on most
+  icons, and thicker ones fill the gaps of small icons.
+- **At once.** GPUI keeps a drawn icon by its path and size, and asks
+  for the file only the first time. The thickness is therefore part of
+  the path (`kyubi/lucide/pin.svg#120`), and an icon drawn before is
+  drawn afresh when the setting changes. The window's own buttons on
+  Windows follow it too. The mark (D129) is no line drawing and stays as
+  it is.
+- **For a profile at most**, as the rest of `appearance` (D145). It is
+  one value for the process, so what
+  [Q424](open-questions.md#settled-by-a-test-or-prototype) says of the
+  theme holds for it.
+
+The name leaves `appearance.icons` free for a choice of icon sets, which
+is still open ([TODO.md](../TODO.md)).
+
+Reason: how heavy an icon should look depends on the screen, its scale
+and the eyes in front of it, and the stroke was already set in one
+place.

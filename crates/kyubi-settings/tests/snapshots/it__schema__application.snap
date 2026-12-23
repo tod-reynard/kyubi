@@ -127,6 +127,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.icon_stroke": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 200,
+      "title": "Icon line thickness",
+      "description": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
+      "markdownDescription": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
+      "default": 120,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.identity_colours.account_manager_avatar": {
       "type": "boolean",
       "title": "Account manager avatar",
@@ -1893,6 +1905,18 @@ expression: s
           "title": "Focused panel's border",
           "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
           "default": "room",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "icon_stroke": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 200,
+          "title": "Icon line thickness",
+          "description": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
+          "markdownDescription": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
+          "default": 120,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

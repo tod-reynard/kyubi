@@ -156,6 +156,67 @@ impl JsonSchema for Zoom {
     }
 }
 
+/// How thick the lines of the icons are, in percent of the thickness their
+/// set draws them with: from 50 to 200 (D600).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct IconStroke(u32);
+
+impl IconStroke {
+    /// Half the set's own thickness: one unit of Lucide's grid of 24.
+    const MIN: u32 = 50;
+    /// Twice the set's own thickness, where small icons begin to fill in.
+    const MAX: u32 = 200;
+
+    /// The thickness in percent.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for IconStroke {
+    /// D210: a fifth thicker than Lucide draws its icons.
+    fn default() -> Self {
+        Self(120)
+    }
+}
+
+impl TryFrom<u32> for IconStroke {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<IconStroke> for u32 {
+    fn from(value: IconStroke) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for IconStroke {
+    fn schema_name() -> Cow<'static, str> {
+        "IconStroke".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -196,6 +257,12 @@ pub struct Appearance {
     /// Twemoji, OpenMoji, Noto or Blobmoji.
     #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "noto", "blobmoji", "flags"])]
     pub emoji: EmojiStyle,
+
+    /// # Icon line thickness
+    /// How thick the lines of the icons are, in percent of how the icon set
+    /// draws them: 100 is Lucide's own thickness.
+    #[setting(max_scope = "profile", keywords = ["icon", "stroke", "width", "weight", "thick", "thin", "bold", "lucide"])]
+    pub icon_stroke: IconStroke,
 }
 
 impl Default for Appearance {
@@ -208,6 +275,7 @@ impl Default for Appearance {
             focus_border: FocusBorder::default(),
             expand_palette: true,
             emoji: EmojiStyle::default(),
+            icon_stroke: IconStroke::default(),
         }
     }
 }
