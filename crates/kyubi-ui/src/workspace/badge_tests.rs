@@ -261,7 +261,7 @@ fn a_window_that_is_left_shows_no_badges(cx: &mut TestAppContext) {
 #[gpui::test]
 fn what_is_behind_the_palette_has_no_badge(cx: &mut TestAppContext) {
     let (_dir, ws, cx) = window(cx, "palette", AT_ONCE);
-    cx.dispatch_action(actions::palette::Open::default());
+    cx.dispatch_action(actions::palette::Open);
     cx.run_until_parked();
     hold(cx, tab_keys());
     let shown = badges(&ws, cx);

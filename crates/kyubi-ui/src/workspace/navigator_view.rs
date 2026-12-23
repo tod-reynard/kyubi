@@ -346,7 +346,7 @@ impl Workspace {
             Some(p),
             Box::new(browse.clone()),
         );
-        let tip = tip.from_anywhere(self);
+        let tip = tip.acting_anywhere(self);
         // The chosen account has no ring: its indicator and its tile mark it
         // (D127). An account that is not syncing has a dashed edge, a layer
         // of its own: GPUI draws an element's border over its children, and
@@ -665,7 +665,7 @@ impl Workspace {
                 acts
             }
         });
-        let tip = tip.from_anywhere(self);
+        let tip = tip.acting_anywhere(self);
         let bar = div()
             .absolute()
             .left_0()

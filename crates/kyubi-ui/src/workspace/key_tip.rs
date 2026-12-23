@@ -104,7 +104,7 @@ type TipView = dyn Fn(&mut Window, &mut App) -> AnyView;
 impl KeyTip {
     /// The key does the same wherever in the window the focus is: it acts
     /// on the window, or on the one navigator there is.
-    pub(super) fn from_anywhere(self, workspace: &Workspace) -> Self {
+    pub(super) fn acting_anywhere(self, workspace: &Workspace) -> Self {
         Self {
             places: workspace.focused_place().into(),
             ..self

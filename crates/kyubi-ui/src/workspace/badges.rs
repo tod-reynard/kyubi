@@ -113,7 +113,7 @@ impl BadgeUi {
 }
 
 /// The modifiers as the core takes them.
-fn modifiers(held: &Modifiers) -> HeldModifiers {
+fn modifiers(held: Modifiers) -> HeldModifiers {
     HeldModifiers {
         control: held.control,
         alt: held.alt,
@@ -174,7 +174,7 @@ fn words(binding: &KeyBinding, bright: bool, digit: Option<char>, cx: &App) -> S
 /// bright. `None` where the element has none.
 fn badge_of(
     keyed: &Keyed,
-    held: &Modifiers,
+    held: Modifiers,
     focus: &FocusHandle,
     window: &Window,
     cx: &App,
@@ -370,7 +370,7 @@ impl Workspace {
             cx.notify();
         }
         self.badges.held = held;
-        self.badge_event(BadgeEvent::Modifiers(modifiers(&held)), window, cx);
+        self.badge_event(BadgeEvent::Modifiers(modifiers(held)), window, cx);
     }
 
     /// Asks the core what `event` does to the badges, and does it.
@@ -474,7 +474,7 @@ fn lay_out(
         let pressable = Pressables::drawn(window, cx);
         let room = window.viewport_size();
         for keyed in &noted {
-            let Some((words, bright)) = badge_of(keyed, &held, &focus, window, cx) else {
+            let Some((words, bright)) = badge_of(keyed, held, &focus, window, cx) else {
                 continue;
             };
             let on = pressable.iter().rev().find(|p| p.bounds == keyed.bounds);
