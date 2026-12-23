@@ -51219,6 +51219,290 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   B272 and B273 among them (the fourteenth, a docked timeline with a
   place the user linked, came after that run).
 
+### 2026-12-22, Names of saved layouts, not verified
+
+- **Component and properties**:
+  [116. Names of saved layouts](verification.md#116-names-of-saved-layouts),
+  a new component, SV-1 to SV-6, in a new module,
+  `kyubi-core::saved_layouts` (`save_step`, `rename_step`,
+  `layout_named`), for [D480](architecture.md#decision-records).
+  Specified and frozen with stub bodies in `34fe101f`, audited, amended
+  and frozen again the same day in the commit "Freeze the spec of the
+  names of saved layouts again, after its audit"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its amendment,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds the saved layouts (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8. No switch of model; no subagent
+  was started. The audit: Claude Fable 5.2, as the verus-auditor,
+  another subagent of that session.
+
+- **Size**: `saved_layouts.rs` 400 lines, 276 without blank and comment
+  lines: ten specification functions, three lemmas with empty bodies and
+  three exec functions, all stubs. In `fmt.rs` 40 lines of `Debug`. As
+  frozen again, 496 lines, 344 without blank and comment lines: thirteen
+  specification functions, five lemmas and the same three stubs, with
+  one line more in `fmt.rs`.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The first run of the `verus` binary on the module was well
+  formed, in 2 s. The whole crate with `--no-cheating` and
+  `--check-toolchain`: 5,936 verified and 6 errors, all postconditions
+  of the three stubs and the three lemmas, in 4 min 23 s cold. Each stub
+  fails the clause on its specification function and a literal one.
+  Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and the API scan
+  passed. As frozen again, the same checks passed, and the gate gave
+  5,937 verified and 8 errors, all postconditions of the three stubs and
+  the five lemmas.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: SV-1: the four clauses on `Refused` in
+  `save_step` and in `rename_step`; for the space rule, by positions in
+  those clauses (`spec_single_spaces`), by words in
+  `lemma_sv1_words_stand_one_space_apart` and by example in
+  `lemma_sv1_spaces_by_example`, where the specification function is a
+  walk from the text's end. SV-2: the clauses of `save_step` on `Full`,
+  on `Add` and on the first layout of the name. SV-3: the clauses of
+  `rename_step` on `Gone`, `Rename` and `Taken`, and
+  `lemma_sv3_a_layout_keeps_its_own_name`. SV-4: the clauses of
+  `layout_named`, and
+  `lemma_sv4_a_layout_opens_by_the_name_it_was_given`. SV-5:
+  `lemma_sv5_the_names_stay_as_designed`, a relation. SV-6: the
+  signatures. The literal clauses read the lists with quantifiers, and
+  the specification functions with a recursion from the end.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together: (1) SV-1, fewer than 40 characters, or up to 41, or
+  the folded name's length counted, or the characters without the
+  spaces: the clauses on `TooLong`; (2) SV-1, a reserved name reported
+  before one that is too long: the clauses on `TooLong` and `Reserved`;
+  (3) SV-1, a reserved name allowed with `replace`: the clause on
+  `Reserved`, and SV-5's lemma; (4) SV-2, a full profile refuses a
+  replacement too, or refuses before the name is looked at: the clauses
+  on `Full`, on a name that is taken, and on the faults; (5) SV-2,
+  `replace` with a name nobody has does nothing: the clause on `Add`;
+  (6) SV-2, 101 layouts kept, or 99: the clauses on `Full` and `Add`,
+  and for 101 SV-5's lemma; (7) SV-2, the last of equal names is meant:
+  the clause on a name that is taken; (8) SV-3, the layout's own name
+  counts as taken: the clause on `Rename`, and SV-3's lemma; (9) SV-3, a
+  name that stands only before the layout is looked for, not one behind
+  it: the clause on `Rename`, and the lemmas of SV-5 and SV-4; (10)
+  SV-3, a full profile refuses a rename, or the name is judged before
+  the index: the clauses on `Rename` and `Gone`; (11) SV-4, a saved
+  layout wins over a reserved name: the clause on `Saved`; (12) SV-4, an
+  empty name opens a layout without a name: the clause on `Nothing`.
+  Slips, the body alone: (13) two names compared over the length of the
+  shorter, so that one that begins another is it; (14) a search that
+  begins at the second name or leaves out the last; (15) `Ask` and
+  `Replace` exchanged; (16) `at > saved.len()` in the test for `Gone`;
+  (17) the index of a reserved name given as a saved one's. Added with
+  the space rule, misreadings: (18) SV-1, a space may stand first, or
+  last; (19) SV-1, two spaces beside each other are let through, or only
+  three are refused; (20) SV-1, no space at all is allowed; (21) SV-1, a
+  no-break space counts as a space: each of (18) to (21) by the clauses
+  on `Spaces` and on `Add` or `Rename`, and by both SV-1 lemmas, and
+  (18) and (19) by SV-5's lemma too; (22) SV-1, the spaces judged before
+  the length, or after the reserved names: the clauses on `TooLong` and
+  `Reserved`; (23) SV-1, a rename does not judge the spaces: the clauses
+  of `rename_step`, and SV-5's lemma. Slips: (24) the walk begins as if
+  a character other than a space stood before the text, so that a space
+  first passes; (25) the last character is not looked at; (26) the
+  spaces of `name` judged, not those of `typed`; (27) the length of
+  `name` counted.
+
+- **Second check**: being written in the same feature by the implementer
+  of the saved layouts, neither Verus role (D77), in `kyubi-ui`'s
+  `src/saved_layout_name_tests.rs`; its row is in verification.md's
+  *Property tests in the shell*. It did not exist when this was frozen.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D480 and the brief
+  of the session that wrote it. A script outside the tree, not
+  committed, held a transcription of the specification functions against
+  one of the literal clauses, over every input of a small world (names
+  of an alphabet of three and the empty one, up to four saved and two
+  reserved, limits of 2 characters and 3 layouts; 490,932 inputs): the
+  literal clauses leave one answer, the specification functions', and
+  the three lemmas hold. It is the specifier's own and no second check.
+  Not on the high-stakes list: it decides what a layout is called. Not
+  reviewed by a person.
+
+  Audited (D89) the same day by the verus-auditor, Claude Fable 5.2, on
+  the frozen commit `34fe101f`, before the proof: nothing WRONG, three
+  WEAK and two DOUBT. The answers are those of the session that wrote
+  D480 and builds the shell:
+
+  1. *Weak: the core never checks D480's "single spaces and none at the
+     ends"*; `save_step(4, "a  b", ..)` gave `Add`. Changed: the core
+     refuses such a name with `NameFault::Spaces`, stated three ways.
+     The shell still tidies first.
+  2. *Weak: `chars` is a number with no relation to `name`.* Changed:
+     `typed`, the name as it will be kept, takes its place in
+     `save_step` and `rename_step`, and the core counts it. SV-5 speaks
+     of the kept names beside the folded ones, with their lengths and
+     spaces. That `name` is the fold of `typed` stays unproved, since
+     the core has no case tables (EX-3).
+  3. *Doubt: may a layout this build can only list be replaced, renamed
+     or deleted?* Yes, a replacement once the user confirmed it:
+     "written back as it was read" binds the routine saving of the file.
+     No change to the contract; section 116 says so.
+  4. *Weak (low): `previous` is reserved only if the shell passes it.*
+     Kept: one function of the shell is to build the reserved list, and
+     the second check to test that it holds every preset and `previous`.
+     Under *Not proved*.
+  5. *Doubt: which fold is meant?* Each character to upper case, then to
+     lower case, so that ΟΔΟΣ and οδος, and STRASSE and straße, are one
+     name; not `palette::fold`. The module and section 116 say so.
+
+  Two notes for the caller went into section 116 with it: `replace`
+  belongs to the name asked about, and saving over a row compares the
+  answer's index with the row. For the amended spec the script was
+  written again: a limit of 4 characters and 2 layouts, texts of up to 5
+  characters, 1,582,308 inputs of `save_step` and `rename_step`, with
+  one answer each and the lemmas of SV-3 to SV-5 holding; and the space
+  rule over 364 texts, where its three statements agree and each of
+  seven misreadings, (18) to (21) among them, breaks all three. The
+  amended spec has not been audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 116 lists under *Not proved*.
+
+- **Notes**: for the prover. One private search, the first place of a
+  name in a list with a place left out if one is given, serves all three
+  functions. `spec_first` is a recursion from the list's end, so a loop
+  from its start carries "none among the first `i`" as its value over
+  `take(i)`; one lemma that ties it to the quantified form (`None`
+  exactly when no place holds, else the first) should give every literal
+  clause and the lemmas of SV-3 to SV-5. For the space rule, a loop from
+  the start that remembers whether the last character was a space, as if
+  one stood before the text, carries `spec_spaces_follow` over
+  `take(i)`; one lemma that ties `spec_spaced` to `spec_single_spaces`
+  should give the clauses and both SV-1 lemmas.
+
+### 2026-12-23, Names of saved layouts, verified
+
+- **Component and properties**:
+  [116. Names of saved layouts](verification.md#116-names-of-saved-layouts),
+  SV-1 to SV-6, against the spec frozen in `f2b8299f` (the entry above).
+  Proved: the whole contracts of `save_step`, `rename_step` and
+  `layout_named`, stubs before, and the five lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the entry above. The audit
+    (D89): Claude Fable 5.2.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the saved layouts (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `saved_layouts.rs` grows from 496 to 761 lines, 587 of them
+  neither blank nor comment. New private items: four exec functions
+  (`is_same`, `first_of`, `is_spaced`, `name_fault`), one specification
+  function (`spec_place`) and four lemmas (`lemma_first`,
+  `lemma_first_in_list`, `lemma_spaces_follow`, `lemma_spaced`). Exec
+  and proof lines were not counted apart.
+
+- **Effort**: one session. Verus ran in the cloud container, as the
+  launching session asked, and not on CI: the `verus` binary on the
+  module alone, about 2 s a run. The first draft gave 26 verified and 1
+  error, in `lemma_sv4_a_layout_opens_by_the_name_it_was_given`: the
+  clause on a rename lacked the fact that the changed list holds the
+  name at `at`. The second draft verified. A trim on a copy, which kept
+  a hint only where the module failed without it, then took out eleven
+  assertions and lemma calls and the blocks they left empty. The final
+  text verified with four seeds of the solver, 27 verified and 0 errors
+  each. The costliest function, `lemma_sv5_the_names_stay_as_designed`,
+  took 0.25 million rlimit units just before the last cosmetic edits.
+  The gate on the final text,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,956 verified, 0 errors, 4 min 18 s. `scripts/verus-api-check.py`:
+  525 files, 0 findings. Clippy of `kyubi-core` with all targets and
+  rustdoc are clean with warnings denied, the plain build passes, and
+  verusfmt changes nothing. `cargo test -p kyubi-core` passes and holds
+  no test.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: run by the prover at the request of the session that
+  launched it, against [D84](architecture.md#decision-records), which
+  leaves them to an independent pass; that pass is still due. All 27
+  planned ones were run on copies outside the tree, those that name
+  several readings once for each: 38 runs, 27 of misreadings and 11 of
+  slips. Verus rejected all; none survived. Two needed an answer the
+  enums do not have: in (5) "does nothing" was written as `Full`, and in
+  (10) a full profile's refusal of a rename as `Gone`.
+
+  A rejection may name a private item and be no more than a lost proof,
+  so each mutant's body was also compiled and run against the literal
+  clauses of the three contracts, transcribed into plain Rust:
+  10,937,304 calls over texts of up to four characters and of 39 to 41,
+  and lists of up to three names and of 99 to 101. The proved bodies
+  break no clause; each mutant breaks at least one. In (1) to (12), (15)
+  to (17), (22) and (23) Verus itself named a frozen clause that the
+  plan expects; of the lemmas the plan names for (9), SV-4's verified,
+  since the first of two equal names is still the one renamed. In (13),
+  (14), (18) to (21) and (24) to (27) it stopped at a private contract,
+  invariant or lemma, except that (18), for a space last, also failed
+  `lemma_sv1_spaces_by_example`. For (18) to (21) the private lemma on
+  the walk is false and hides what rests on it, so for each a lemma that
+  unfolds the mutated functions alone was proved, with a value that
+  `lemma_sv1_spaces_by_example` excludes: a space first, a space last
+  and two spaces together (for both readings of (19)) let through, and
+  single spaces and no-break spaces refused. That SV-1's lemma by words
+  fails for (18) to (21), and SV-5's for (18) and (19), as planned, was
+  not shown by a run. The slips (13), (14) and (24) to (27) are excluded
+  by the clauses the compiled run names.
+
+- **Second check**: as in the entry above; not in the tree when this was
+  proved. The run against the literal clauses is the prover's own, was
+  not committed and is no second check.
+
+- **Human help**: none. The specifier's notes named the one search, the
+  lemma that ties it to places and the walk that begins as if a space
+  stood before the text. The loops carry the literal forms and not the
+  recursions over `take(i)` the notes propose.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above; the amended spec has still not
+  been audited again. The prover changed no specification function,
+  `requires`, `ensures` or public signature: a diff against `f2b8299f`
+  takes away the six lines of the stubs' bodies alone. It found no
+  statement false and noticed no slip or misreading that the spec lets
+  through. Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 116 lists under *Not proved*.
+
+- **Notes**: a false private lemma hides the frozen clauses that rest on
+  it, so a mutant's list of errors can be shorter than the list of what
+  it breaks. Running the mutated bodies against the literal clauses
+  shows that without a proof, where the contract can be computed.
+
 ### 2026-12-22, Workspace and layout tree (what an edit leaves alone), verified
 
 - **Component and properties**:
@@ -52204,177 +52488,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: no hint was needed. `forwarded_as` asks its inputs in the
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
-
-### 2026-12-22, Names of saved layouts, not verified
-
-- **Component and properties**:
-  [116. Names of saved layouts](verification.md#116-names-of-saved-layouts),
-  a new component, SV-1 to SV-6, in a new module,
-  `kyubi-core::saved_layouts` (`save_step`, `rename_step`,
-  `layout_named`), for [D480](architecture.md#decision-records).
-  Specified and frozen with stub bodies in `34fe101f`, audited, amended
-  and frozen again the same day in the commit "Freeze the spec of the
-  names of saved layouts again, after its audit"; not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification and its amendment,
-  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
-  that builds the saved layouts (Claude Code harness, cloud container),
-  at a reasoning-effort setting of 8. No switch of model; no subagent
-  was started. The audit: Claude Fable 5.2, as the verus-auditor,
-  another subagent of that session.
-
-- **Size**: `saved_layouts.rs` 400 lines, 276 without blank and comment
-  lines: ten specification functions, three lemmas with empty bodies and
-  three exec functions, all stubs. In `fmt.rs` 40 lines of `Debug`. As
-  frozen again, 496 lines, 344 without blank and comment lines: thirteen
-  specification functions, five lemmas and the same three stubs, with
-  one line more in `fmt.rs`.
-
-- **Effort**: one session, with Verus in the session's own container and
-  not on CI. The first run of the `verus` binary on the module was well
-  formed, in 2 s. The whole crate with `--no-cheating` and
-  `--check-toolchain`: 5,936 verified and 6 errors, all postconditions
-  of the three stubs and the three lemmas, in 4 min 23 s cold. Each stub
-  fails the clause on its specification function and a literal one.
-  Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and the API scan
-  passed. As frozen again, the same checks passed, and the gate gave
-  5,937 verified and 8 errors, all postconditions of the three stubs and
-  the five lemmas.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: SV-1: the four clauses on `Refused` in
-  `save_step` and in `rename_step`; for the space rule, by positions in
-  those clauses (`spec_single_spaces`), by words in
-  `lemma_sv1_words_stand_one_space_apart` and by example in
-  `lemma_sv1_spaces_by_example`, where the specification function is a
-  walk from the text's end. SV-2: the clauses of `save_step` on `Full`,
-  on `Add` and on the first layout of the name. SV-3: the clauses of
-  `rename_step` on `Gone`, `Rename` and `Taken`, and
-  `lemma_sv3_a_layout_keeps_its_own_name`. SV-4: the clauses of
-  `layout_named`, and
-  `lemma_sv4_a_layout_opens_by_the_name_it_was_given`. SV-5:
-  `lemma_sv5_the_names_stay_as_designed`, a relation. SV-6: the
-  signatures. The literal clauses read the lists with quantifiers, and
-  the specification functions with a recursion from the end.
-
-- **Mutants**: planned for the independent mutation pass (D84); none run
-  but the stubs. Misreadings, applied to the specification function and
-  the body together: (1) SV-1, fewer than 40 characters, or up to 41, or
-  the folded name's length counted, or the characters without the
-  spaces: the clauses on `TooLong`; (2) SV-1, a reserved name reported
-  before one that is too long: the clauses on `TooLong` and `Reserved`;
-  (3) SV-1, a reserved name allowed with `replace`: the clause on
-  `Reserved`, and SV-5's lemma; (4) SV-2, a full profile refuses a
-  replacement too, or refuses before the name is looked at: the clauses
-  on `Full`, on a name that is taken, and on the faults; (5) SV-2,
-  `replace` with a name nobody has does nothing: the clause on `Add`;
-  (6) SV-2, 101 layouts kept, or 99: the clauses on `Full` and `Add`,
-  and for 101 SV-5's lemma; (7) SV-2, the last of equal names is meant:
-  the clause on a name that is taken; (8) SV-3, the layout's own name
-  counts as taken: the clause on `Rename`, and SV-3's lemma; (9) SV-3, a
-  name that stands only before the layout is looked for, not one behind
-  it: the clause on `Rename`, and the lemmas of SV-5 and SV-4; (10)
-  SV-3, a full profile refuses a rename, or the name is judged before
-  the index: the clauses on `Rename` and `Gone`; (11) SV-4, a saved
-  layout wins over a reserved name: the clause on `Saved`; (12) SV-4, an
-  empty name opens a layout without a name: the clause on `Nothing`.
-  Slips, the body alone: (13) two names compared over the length of the
-  shorter, so that one that begins another is it; (14) a search that
-  begins at the second name or leaves out the last; (15) `Ask` and
-  `Replace` exchanged; (16) `at > saved.len()` in the test for `Gone`;
-  (17) the index of a reserved name given as a saved one's. Added with
-  the space rule, misreadings: (18) SV-1, a space may stand first, or
-  last; (19) SV-1, two spaces beside each other are let through, or only
-  three are refused; (20) SV-1, no space at all is allowed; (21) SV-1, a
-  no-break space counts as a space: each of (18) to (21) by the clauses
-  on `Spaces` and on `Add` or `Rename`, and by both SV-1 lemmas, and
-  (18) and (19) by SV-5's lemma too; (22) SV-1, the spaces judged before
-  the length, or after the reserved names: the clauses on `TooLong` and
-  `Reserved`; (23) SV-1, a rename does not judge the spaces: the clauses
-  of `rename_step`, and SV-5's lemma. Slips: (24) the walk begins as if
-  a character other than a space stood before the text, so that a space
-  first passes; (25) the last character is not looked at; (26) the
-  spaces of `name` judged, not those of `typed`; (27) the length of
-  `name` counted.
-
-- **Second check**: being written in the same feature by the implementer
-  of the saved layouts, neither Verus role (D77), in `kyubi-ui`'s
-  `src/saved_layout_name_tests.rs`; its row is in verification.md's
-  *Property tests in the shell*. It did not exist when this was frozen.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against D480 and the brief
-  of the session that wrote it. A script outside the tree, not
-  committed, held a transcription of the specification functions against
-  one of the literal clauses, over every input of a small world (names
-  of an alphabet of three and the empty one, up to four saved and two
-  reserved, limits of 2 characters and 3 layouts; 490,932 inputs): the
-  literal clauses leave one answer, the specification functions', and
-  the three lemmas hold. It is the specifier's own and no second check.
-  Not on the high-stakes list: it decides what a layout is called. Not
-  reviewed by a person.
-
-  Audited (D89) the same day by the verus-auditor, Claude Fable 5.2, on
-  the frozen commit `34fe101f`, before the proof: nothing WRONG, three
-  WEAK and two DOUBT. The answers are those of the session that wrote
-  D480 and builds the shell:
-
-  1. *Weak: the core never checks D480's "single spaces and none at the
-     ends"*; `save_step(4, "a  b", ..)` gave `Add`. Changed: the core
-     refuses such a name with `NameFault::Spaces`, stated three ways.
-     The shell still tidies first.
-  2. *Weak: `chars` is a number with no relation to `name`.* Changed:
-     `typed`, the name as it will be kept, takes its place in
-     `save_step` and `rename_step`, and the core counts it. SV-5 speaks
-     of the kept names beside the folded ones, with their lengths and
-     spaces. That `name` is the fold of `typed` stays unproved, since
-     the core has no case tables (EX-3).
-  3. *Doubt: may a layout this build can only list be replaced, renamed
-     or deleted?* Yes, a replacement once the user confirmed it:
-     "written back as it was read" binds the routine saving of the file.
-     No change to the contract; section 116 says so.
-  4. *Weak (low): `previous` is reserved only if the shell passes it.*
-     Kept: one function of the shell is to build the reserved list, and
-     the second check to test that it holds every preset and `previous`.
-     Under *Not proved*.
-  5. *Doubt: which fold is meant?* Each character to upper case, then to
-     lower case, so that ΟΔΟΣ and οδος, and STRASSE and straße, are one
-     name; not `palette::fold`. The module and section 116 say so.
-
-  Two notes for the caller went into section 116 with it: `replace`
-  belongs to the name asked about, and saving over a row compares the
-  answer's index with the row. For the amended spec the script was
-  written again: a limit of 4 characters and 2 layouts, texts of up to 5
-  characters, 1,582,308 inputs of `save_step` and `rename_step`, with
-  one answer each and the lemmas of SV-3 to SV-5 holding; and the space
-  rule over 364 texts, where its three statements agree and each of
-  seven misreadings, (18) to (21) among them, breaks all three. The
-  amended spec has not been audited again.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the bodies and the lemmas, the verus-prover's;
-  what section 116 lists under *Not proved*.
-
-- **Notes**: for the prover. One private search, the first place of a
-  name in a list with a place left out if one is given, serves all three
-  functions. `spec_first` is a recursion from the list's end, so a loop
-  from its start carries "none among the first `i`" as its value over
-  `take(i)`; one lemma that ties it to the quantified form (`None`
-  exactly when no place holds, else the first) should give every literal
-  clause and the lemmas of SV-3 to SV-5. For the space rule, a loop from
-  the start that remembers whether the last character was a space, as if
-  one stood before the text, carries `spec_spaces_follow` over
-  `take(i)`; one lemma that ties `spec_spaced` to `spec_single_spaces`
-  should give the clauses and both SV-1 lemmas.

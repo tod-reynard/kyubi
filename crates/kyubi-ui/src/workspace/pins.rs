@@ -283,9 +283,13 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let at = self.panel_at(from);
         cx.spawn_in(window, async move |this, cx| {
             let found = answer.await.ok().flatten();
             let _updated = this.in_place(cx, |this, window, cx| {
+                if !this.still_shows(at, cx) {
+                    return;
+                }
                 if let Some(row) = found {
                     // Selected where the core finds its row, and scrolled
                     // into view wherever it stands in the list.

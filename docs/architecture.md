@@ -230,7 +230,6 @@ MXID, a room ID or a homeserver name.
   profiles/<name>/settings.*     profile scope
   profiles/<name>/keymap.*       optional per-profile keymap
   accounts/<acct-id>/settings.*  account scope, with its space and room tables
-  layouts/<name>.*               named saved layouts
   themes/                        theme files
   schemas/                       generated JSON Schemas: application, profile,
                                  account (space and room as $defs), policy,
@@ -245,7 +244,8 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/rooms.enc   the account's room and space settings; sealed (D146)
   accounts/<acct-id>/rooms.enc.rejected-N ones that failed to load and the user discarded
   keys.enc                       passphrase-wrapped keys, where no keyring exists
-  session/windows.enc            per-window layouts restored at start; sealed (D32)
+  session/windows.enc            per profile, the layout restored at start and the
+                                 layouts saved under a name (D480); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   tor/state/                     arti state (guard selection)
 <cache>/
@@ -266,8 +266,8 @@ only the key in the keyring.
 The files kyubi writes that name accounts, homeservers or contexts
 (`accounts.enc`, `session/windows.enc`) are sealed under the
 installation's state key in the keyring (D32). The files the user edits
-stay plain text: account settings files key rooms by room ID, and a
-named layout saved with contexts names them.
+stay plain text, and kyubi writes no room ID into them (D146, D480); an
+account's settings file may still hold the room tables of before D146.
 
 ## Glossary
 
@@ -1167,6 +1167,8 @@ key an account's room tables, and the contexts in a named layout saved
 with contexts, therefore stay readable on disk and in copies of it, as
 the egress inventory's row 28 records
 ([privacy-and-security.md](privacy-and-security.md#what-value-level-encryption-leaves-visible)).
+*Superseded for named layouts by [D480](#decision-records), 2026-12-22:*
+they are sealed with their profile's window.
 
 Reason: nothing but kyubi reads its own state, so it loses nothing by
 being sealed, and sealing it keeps homeserver names and open contexts
@@ -8262,3 +8264,76 @@ the correction included.
 - In a space, the question of a removal or a ban has a box "Also in the
   rooms of this space", which adds the pairs of the rooms the account
   knows and may act in, and counts them (**proposed**).
+
+### D480. A saved layout is sealed with its profile, and opens as it was saved (accepted as a feature; the choices listed as proposed are proposed)
+
+`space w s` and `space w o` were designed as named files under
+`<config>/layouts` ([D32](#decision-records),
+[ui-and-keyboard.md](ui-and-keyboard.md#layout-presets-and-saved-layouts)),
+with a dialog to warn that a layout with rooms names them in plain text.
+On 2026-12-21 the owner decided that no room or account ID goes into the
+files kyubi writes under `<config>` (D146), and on 2026-12-22 that
+profiles are what keeps accounts apart (D134). A saved layout names
+both, so it moves. This supersedes the part of D32 that names layouts
+among the plain files.
+
+- **Where.** A saved layout is kept in its profile's entry of
+  `session/windows.enc`, sealed like the window's own layout, in the
+  same form. A profile lists its own layouts and no other's, and nothing
+  of them is in a file the user edits. A layout of which this build can
+  read the name alone is listed, refused when opened, and written back
+  as it was read. The user may still rename it, replace it, once asked,
+  or delete it.
+- **Two forms** (**proposed**). *With its rooms*, the default, keeps
+  every panel, as the save at quit does (D110). *The arrangement only*
+  keeps the splits, docks, sizes, links and the views that show no room,
+  as the core's `shape_only` gives it; a centre group left empty starts
+  with the start panel.
+- **What a layout leaves out** (**proposed**). The zoom and the
+  histories, as every save does; the window's size and place, since
+  opening a layout should not move the window (D121); which spaces the
+  navigator has folded and which account it browses (D118); and drafts,
+  which are message content and their rooms'.
+- **Opening** (**proposed**). A layout with its rooms opens as it was
+  saved: the room being read is not carried into it, because a layout is
+  a place to come back to, and the way back is one step. A panel whose
+  account is not in the profile, or whose room the account has left,
+  drops out as on a restore (D110). An arrangement, a preset among them,
+  takes the room being read along, as before. A layout the core's loader
+  does not take as written is refused, and the window stays as it is.
+- **The previous layout** (**proposed**). Each layout opened, and each
+  reset, keeps the one it replaced as `previous` until the profile is
+  disconnected or kyubi quits, in memory alone, with the unsent drafts
+  and the member lists its panels had. Opening it is an open like
+  another, so doing it twice comes back.
+- **Names** (**proposed**). At most 40 characters, with single spaces
+  and none at the ends. Two layouts of a profile differ in more than the
+  case of their letters (each taken to lower case, to upper case and to
+  lower case again), and none has the name of a preset or `previous`.
+  Saving under a name that is taken asks before it replaces that layout.
+  A profile keeps at most 100. Which of these holds is the core's to say
+  (D15), in `kyubi_core::saved_layouts`
+  ([verification.md §116](verification.md#116-names-of-saved-layouts)).
+- **An account that leaves the profile** takes its panels out of every
+  saved layout of that profile and out of `previous` at once, by the
+  rules a restore drops them by, and its drafts there go with them; a
+  layout loses no other panel for it. One that moves to another profile
+  leaves the saved layouts once it has moved, since a move that fails
+  brings it back. Of a layout that names the account and that this build
+  cannot load, only the name is kept, since what else names the account
+  in it cannot be told.
+- **Several accounts.** Opening a layout asks each account for its rooms
+  at once. They are one profile's, whose accounts wait for each other
+  only where the user turned the delays on (D134), and a start restores
+  its rooms the same way.
+- **Where it is reached** (D25, D200). `space w o` and
+  `secondary-shift-o` list the layouts, and `space w s` saves one, as
+  `secondary-s` does in the list: `secondary-shift-s`, which D50 meant
+  for it, is the profile switcher's. A tab's right-click menu and the
+  palette have both. The list has a button on each row to rename it, to
+  save over it and to delete it, each with a key.
+
+Reason: the owner's rule of D146, applied to the one other file that
+would have held room IDs. Nothing is lost with the plain file that
+anyone uses today, since nothing read it; a layout to share or to keep
+beside one's configuration can be an export of an arrangement later.

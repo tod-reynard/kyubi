@@ -425,7 +425,7 @@ impl Workspace {
             let outcome = answer.await.unwrap_or(Err(RenameError::NoSession));
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.manager.pending = this.manager.pending.saturating_sub(1);
-                this.renamed(panel, name, outcome, window, cx);
+                this.renamed((panel, account), name, outcome, window, cx);
             });
         })
         .detach();
@@ -436,26 +436,31 @@ impl Workspace {
     /// failed, with the field kept.
     fn renamed(
         &mut self,
-        panel: u64,
+        (panel, account): (u64, usize),
         name: String,
         outcome: Result<(), RenameError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // The dialog may be gone and the panel's number another's.
+        let sending =
+            |d: &&mut RenameDialog| d.account == account && matches!(d.stage, Stage::Sending);
+        let dialog = self.manager.dialogs.get_mut(&panel).filter(sending);
         match outcome {
             Ok(()) => {
-                if self.manager.dialogs.remove(&panel).is_some() {
+                if dialog.is_some() {
+                    self.manager.dialogs.remove(&panel);
                     self.sync_focus_from(panel, window, cx);
                 }
                 self.notice = Some("Device renamed".into());
             }
             Err(RenameError::Flagged(holds)) => {
-                if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
+                if let Some(dialog) = dialog {
                     dialog.stage = Stage::Flagged(holds, name);
                 }
             }
             Err(e) => {
-                if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
+                if let Some(dialog) = dialog {
                     dialog.stage = Stage::Naming;
                 }
                 self.status = Some(StatusLine::failed(format!("Device not renamed: {e}")));

@@ -1074,6 +1074,8 @@ impl Workspace {
             items.on_chosen("zoom", label, ws::ToggleZoom);
         }
         items.line();
+        Self::layout_items(items);
+        items.line();
         // Nothing moves to the left dock, which is the navigator's (D94).
         for (region, here, id, label) in [
             (RegionArg::Centre, None, "to_centre", "Move to the centre"),
@@ -1106,6 +1108,13 @@ impl Workspace {
             }
             self.membership_items(items, account, room);
         }
+    }
+
+    /// The entries for the whole window's layout (D480).
+    fn layout_items(items: &mut Items) {
+        use workspace_actions as ws;
+        items.named("save_layout", "Save this layout", ws::SaveLayout::default());
+        items.named("layouts", "Layouts", ws::OpenLayout::default());
     }
 
     /// The entries of the dock at `side`.

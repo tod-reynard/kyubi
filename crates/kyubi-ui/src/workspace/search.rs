@@ -714,11 +714,13 @@ impl Workspace {
         if !self.tell_search(account, SearchCommand::Locate { hit, done }, cx) {
             return;
         }
+        let at = self.panel_at(panel);
         cx.spawn_in(window, async move |this, cx| {
             let place = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
                 // The user went elsewhere while the answer was under way.
-                if this.layout.focused_panel() != panel
+                if !this.shows(at)
+                    || this.layout.focused_panel() != panel
                     || !matches!(this.panel_kind(panel), PanelKind::Search(of, _) if of == account)
                 {
                     return;

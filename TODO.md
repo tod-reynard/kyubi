@@ -393,7 +393,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       CI's test job is their first run.
 
       Built 2026-12-12 (M6 4B): `secondary-shift-o` runs
-      `workspace::OpenLayout` (named layouts, below), and the palette's
+      `workspace::OpenLayout` (*Done*, "Named layouts"), and the palette's
       preset entries (below) reach `ToggleDock`, `ToggleDockAutoHide`,
       `MoveToRegion`, `MoveGroupToRegion` and
       `navigator::BrowseAccount` in `standard`; `preset_tests` checks
@@ -401,8 +401,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `keymap::tests` the new chord. Compiled under `just check`; CI's
       test job is their first run.
 
-      Left: `secondary-shift-s` has no action to bind (saving a named
-      layout, below, waits on a core function); module fragments are bound
+      Left: module fragments are bound
       whatever the preset, `space` and bare keys included
       ([Q202](docs/open-questions.md#for-the-user)); the `ctrl-w`
       sequences stay in both presets
@@ -413,61 +412,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       with no bare-key or `space` binding, and a test shows each listed
       chord dispatching its action and the palette reaching the rest.
 
-- [ ] Named layouts: open a preset or named layout, save the workspace
-      as one, and reset to `classic`
+- [ ] Saved layouts, what D480 leaves
       ([Layout presets and saved layouts](docs/ui-and-keyboard.md#layout-presets-and-saved-layouts)).
-      No action exists for them (2026-12-07), so the vim-like preset
-      binds no `space w o`, `space w s` or `space w r`, and the
-      `standard` preset's `secondary-shift-o` and `secondary-shift-s`
-      (D50) wait on them. Done when the three actions exist, each bound
-      in both presets as the tables give it, with a test that runs each.
+      Saving, opening, renaming, replacing and deleting them is built
+      (*Done*, "Named layouts"). Four things are left, each its own
+      piece of work.
 
-      Built 2026-12-12 (M6 4B, `kyubi-ui`'s `workspace/layouts.rs`):
-      `classic` and `two chats` are `LayoutDesc` values that the core's
-      loader reads, and a new window is `Layout::from_nested` of
-      `classic` (as built since D38: the navigator alone in the left
-      dock). `workspace::OpenLayout { name }` applies a preset through
-      `Layout::apply_layout`, and without a name opens the palette on
-      the layouts' entries; `workspace::ResetLayout` applies `classic`.
-      Bound: `space w o` and `space w r` (vim-like), `secondary-shift-o`
-      (`standard`; `ResetLayout` is in its palette). The swap drops the
-      shell's state kept by panel number and carries the focused
-      timeline's composer and selection to its carried panel. Tests:
-      `workspace::layouts_tests` (each preset loads; a new window is
-      `classic`; `space w o` lists the layouts and "two chats" keeps
-      the room being read and its draft with no stale composer; `space
-      w r` resets; no state of a replaced panel stays; an unknown name
-      is refused) and `preset_tests` (`secondary-shift-o` from the
-      composer). Compiled under `just check`; CI's test job is their
-      first run.
+      First, the mutation pass of component 116 and of its second check
+      by someone who wrote neither
+      ([D84](docs/architecture.md#decision-records)). *Done when* the
+      ledger records it.
 
-      Left:
-      - Saving: `kyubi-core` has no function from a workspace to its
-        description (`LayoutDesc`), and building one in the shell would
-        decide what a save keeps (D8, D17); it is the verus-specifier's
-        item below. So `workspace::SaveLayout`, `space w s` and
-        `secondary-shift-s` do not exist.
-      - Named layout files: reading `<config>/layouts/<name>.*` through
-        `kyubi-settings`' adapters, the nested file form's parser (a
-        fuzz target, EX-5) and its listing beside the presets; until
-        then a name that is no preset is refused.
-      - Built 2026-12-19 for the session (D110): each window's layout
-        is saved through `describe` after every edit and at quit, and
-        restored at start; see the items "Saved window layouts" below.
-        Named layouts still wait on everything in this list.
-      - The entry "previous" (the workspace replaced, kept for the
-        session), which needs the stored workspace cleared of panels of
-        an account removed meanwhile.
-      - The drafts of panels other than a carried timeline (a carried
-        thread panel's included): opening or resetting a layout loses
-        them, since they live in their composers until drafts are stored
-        with the account.
-      - The checked loaders: `apply_layout_within` and
-        `from_nested_within` need the registry's rows, which the shell
-        does not build yet ("The owner's answers to Q145 and Q195 in the
-        core and the shell", below); calling them would also make
-        [Q267](docs/open-questions.md#for-the-user)'s refuse-whole
-        reading behaviour.
+      Second, drafts that outlive the previous layout: a second layout
+      opened loses the unsent drafts of the first, since they live in
+      their composers until drafts are stored with the account. *Done
+      when* a draft is there again after two other layouts were open.
+
+      Third, an arrangement as a plain file, to share or to keep beside
+      one's configuration. It names no room, but its navigation panels
+      name `acct-id`s, which an export has to leave out. *Done when* one
+      is exported from one profile and opened in another.
+
+      Fourth, late answers in the workspace walk (B433, B434): sends,
+      links, direct chats and room names. *Done when* its actor holds
+      such answers over other steps, and it judges that a waiting send
+      or question is in a panel of the account and room it came from.
 
 - [ ] A workspace as its description, for saving (a spec for the
       verus-specifier; D8, D15, D17, D71, D77). Saving a named layout
@@ -566,7 +535,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       answered Q307 and replaced these readings (a save keeps every
       preview as a preview); what follows is kept as it was written.
 
-      Open for the shell: `kyubi-ui`'s session save and
+      Open for the shell (both done: the session on 2026-12-19,
+      `workspace::SaveLayout` on 2026-12-23): `kyubi-ui`'s session save and
       `workspace::SaveLayout` call `describe` (after `shape_only` for
       the shape-only form), write the tables as the nested file form and
       keep the file they have on `Exhausted`. What a call would build
@@ -1990,7 +1960,13 @@ What M6 built is under Done. What is left of the rules in
       than it), and `session_plan::window_seen`, which keeps the earlier
       geometry while the window is minimized or does not track its
       geometry. Move both into `kyubi-core` under `verus!` with
-      `ensures` stating what the harnesses check.
+      `ensures` stating what the harnesses check. D480 added more in
+      `saved_layouts.rs` and `session_file.rs`: what is left of a layout
+      when an account goes (`SavedLayouts::drop_accounts`), whether the
+      kept layouts may change while saving is off (`may_change`), which
+      layout a row's name and place mean (`layout_at`), and in
+      `layouts.rs` which of two drafts of one room a panel keeps
+      (`TimelineState::carry`).
 
 - [ ] Saved window layouts: a core edit that drops panels by LT-50's
       rules from a live workspace without recording them. A room its
@@ -10495,13 +10471,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       account removed while no window of its profile is open stays named
       (acct-id, room IDs) in that entry until that profile's window
       saves. *Intended outcome:* an account's removal drops its panels
-      and navigator entry from every entry of `session/windows.enc`.
-      *Done when:* a test removes an account of profile B from a
-      profile-A window and finds no B entry naming it. The D118 review
-      (2026-12-20) found the same in the set-aside copies: any set-aside
-      copies the whole file into `windows.enc.rejected-N`, other
-      profiles' stale entries included, against `session_plan.rs`'s
-      reason for not setting aside a removed account's panels.
+      and navigator entry from every entry of `session/windows.enc`, the
+      layouts kept there under a name (D480) among them. *Done when:* a
+      test removes an account of profile B from a profile-A window and
+      finds no B entry naming it. The D118 review (2026-12-20) found the
+      same in the set-aside copies: any set-aside copies the whole file
+      into `windows.enc.rejected-N`, other profiles' stale entries
+      included, against `session_plan.rs`'s reason for not setting aside
+      a removed account's panels.
 
 - [ ] What the log viewer left open
       ([plan](docs/plans/log-viewer.md#work),
@@ -10770,6 +10747,25 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       for LT-36 the calls with nothing to do, after which `redo` is as
       it was. They run in CI's test job. Their author had read the
       specification, which D77 would rather not; the ledger says so.
+
+- [x] Named layouts: open a preset or a saved layout, save the workspace
+      as one, and reset to `classic`
+      ([Layout presets and saved layouts](docs/ui-and-keyboard.md#layout-presets-and-saved-layouts),
+      [D480](docs/architecture.md#decision-records)). Presets and the
+      reset were built 2026-12-12, the rest done 2026-12-23. A profile
+      keeps up to 100 layouts under a name, sealed in its entry of
+      `session/windows.enc`, each with its rooms or as the arrangement
+      alone; a list of them (`workspace/layout_list.rs`) opens, saves,
+      renames, replaces and deletes by key and by mouse; the workspace
+      the last one replaced comes back as "previous", drafts and member
+      lists with it; an account that leaves the profile leaves every
+      layout at once. What a name may be is component 116's (SV-1 to
+      SV-6, proved). Tested: `workspace::saved_layouts_tests` (keys
+      alone, the mouse alone, each refusal, a room that was left, an
+      account that leaves or lives in another profile, a layout from a
+      later build, the file round trip), `saved_layout_name_tests` (the
+      second check of component 116), `layout_swap_tests` (what waits
+      while another layout opens) and the `session_file` fuzz target.
 
 - [x] The property test of forwarding (ME-11 and ME-12, component 93;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),

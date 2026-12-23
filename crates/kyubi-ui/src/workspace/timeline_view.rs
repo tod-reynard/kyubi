@@ -292,7 +292,7 @@ impl Workspace {
                 if this.refuse_read_only(panel, cx) {
                     return;
                 }
-                this.attach_paths(p, files.paths(), window, cx);
+                this.attach_paths(panel, files.paths(), window, cx);
             }))
             .child(self.render_timeline_header(panel, account, room, model, &room_name))
             .child(

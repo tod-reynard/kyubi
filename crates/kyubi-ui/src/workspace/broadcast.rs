@@ -587,6 +587,12 @@ impl Broadcasts {
     pub(super) fn takes_keys(&self) -> bool {
         self.flow.as_ref().is_some_and(|flow| !flow.hidden())
     }
+
+    /// Drops a broadcast that has not started, since the panel it was begun
+    /// in is going. Whether there was one.
+    pub(super) fn forget_panels(&mut self) -> bool {
+        self.flow.take().is_some()
+    }
 }
 
 /// A run's counts, for the status line and snapshots.

@@ -1161,6 +1161,16 @@ impl Stage {
         if self.quitting {
             return;
         }
+        if ok {
+            // Its panels go from the layouts of the profile it left once it
+            // has left (D480); a start does the same for one that was not
+            // open.
+            let left = self.seats.iter().filter(|(seat, _)| **seat != home.raw());
+            let left: Vec<_> = left.map(|(_, workspace)| workspace.clone()).collect();
+            for workspace in left {
+                workspace.update(cx, |ws, cx| ws.drop_layout_account(&acct.to_string(), cx));
+            }
+        }
         let connected = self.table.phase(home) == Phase::Active;
         let title = title(&name, cx);
         let mut failed = !ok;

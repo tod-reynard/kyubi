@@ -145,6 +145,8 @@ impl Workspace {
         self.palette = None;
         self.menu = None;
         self.room_picker = None;
+        self.layout_list = None;
+        self.layout_list_back = None;
         drop(self.save_now(cx));
         self.shown = false;
         self.covered = false;

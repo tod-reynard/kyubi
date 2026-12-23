@@ -380,6 +380,13 @@ pub const LAYOUT_RESTORED: &str = "layout.restored";
 /// it no longer has their room, and `waiting` its thread panels that wait
 /// for the threads feature.
 pub const LAYOUT_ACCOUNT_FOUND: &str = "layout.account_found";
+/// A layout the profile keeps under a name was opened (D480); `rooms` is
+/// whether it has its rooms, `panels` counts the panels it opened with and
+/// `dropped` those the core dropped. Never its name.
+pub const LAYOUT_OPENED: &str = "layout.opened";
+/// The workspace was kept as a layout under a name (D480); `rooms` is whether
+/// it keeps its rooms and `panels` counts its panels. Never its name.
+pub const LAYOUT_KEPT: &str = "layout.kept";
 /// A save is ready to be written; `panels` counts its panels and
 /// `unnamed` those saved by their view alone, whose context could not be
 /// named.
@@ -1027,6 +1034,20 @@ pub const EVENTS: &[EventDecl] = &[
             ("closed", "number"),
             ("waiting", "number"),
         ],
+    },
+    EventDecl {
+        name: LAYOUT_OPENED,
+        level: "info",
+        fields: &[
+            ("rooms", "boolean"),
+            ("panels", "number"),
+            ("dropped", "number"),
+        ],
+    },
+    EventDecl {
+        name: LAYOUT_KEPT,
+        level: "info",
+        fields: &[("rooms", "boolean"), ("panels", "number")],
     },
     EventDecl {
         name: LAYOUT_SAVE_PREPARED,

@@ -529,11 +529,12 @@ Each deliverable stands as follows.
   D100, D102; ledger "Drops and previews, verified" and "Drops and
   layout tree (a whole tab group, D102), verified"), and the left dock
   became the navigator's sidebar the same day (D94; TODO.md Done, "The
-  navigator's sidebar"). Open: "Named layouts", "A workspace as its
-  description, for saving" and the items of the owner's notes of
-  2026-12-18 (D104) under *Workspace*; "Moving a group to a centre that
-  shows only the start panel" and "The layout in the shell, what the
-  audit found" under *Verified core*.
+  navigator's sidebar"). Saved layouts followed on 2026-12-23 (D480;
+  TODO.md Done, "Named layouts"). Open: "A workspace as its description,
+  for saving" and the items of the owner's notes of 2026-12-18 (D104)
+  under *Workspace*; "Moving a group to a centre that shows only the
+  start panel" and "The layout in the shell, what the audit found" under
+  *Verified core*.
 - **Accessibility: the pass is done; items remain.** The accessibility
   pass and `kyubi-ctl a11y` were built on 2026-12-03 (`532bd0044`;
   TODO.md Done, "The accessibility pass and its out-of-process checks"),

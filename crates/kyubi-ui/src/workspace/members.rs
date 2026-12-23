@@ -1672,6 +1672,7 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let at = self.panel_at(panel);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
@@ -1680,6 +1681,8 @@ impl Workspace {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
+                    // The question is of the panel's account.
+                    Ok(Err(ChatError::NoChat)) if !this.still_shows(at, cx) => {}
                     Ok(Err(ChatError::NoChat)) => this.ask_member_chat(panel.raw(), member, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
@@ -1765,10 +1768,13 @@ impl Workspace {
         }
         self.status = Some("Starting the direct chat".into());
         cx.notify();
+        let at = self.panel_at(self.layout.focused_panel());
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
-                if let Some(state) = this.members.panels.get_mut(&panel) {
+                if this.shows(at)
+                    && let Some(state) = this.members.panels.get_mut(&panel)
+                {
                     state.starting = false;
                 }
                 match outcome {

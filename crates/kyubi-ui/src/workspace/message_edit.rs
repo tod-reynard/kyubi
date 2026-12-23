@@ -137,6 +137,11 @@ struct Asked {
     reason: Option<Entity<InputState>>,
 }
 
+/// What the status line says of an edit, a deletion or a message sent again
+/// that would have to be confirmed in a panel that no longer shows the room.
+const CHANGE_UNCONFIRMED: &str =
+    "Nothing was changed: it needed your confirmation, and its panel is gone";
+
 /// The label of the field for a reason.
 const REASON: &str = "Reason (optional)";
 
@@ -191,6 +196,11 @@ impl EditsUi {
             }
             self.asked.insert(panel.raw(), asked);
         }
+    }
+
+    /// The panels with an open edit.
+    pub(super) fn open(&self) -> Vec<u64> {
+        self.edits.keys().copied().collect()
     }
 
     /// Forgets every panel's edit and question.
@@ -826,7 +836,8 @@ impl Workspace {
             // An edit of the message that is gone has nothing left to edit.
             Ok(()) => {
                 let panel = at.panel.raw();
-                if self.edits.editing(panel) == Some(row) {
+                if self.messages_at(at.panel) == Some(at) && self.edits.editing(panel) == Some(row)
+                {
                     self.end_edit(panel, window, cx);
                 }
             }
@@ -850,6 +861,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // Another layout may have been opened since, whose panel of the same
+        // number shows something else.
+        if self.messages_at(at.panel) != Some(at) {
+            self.status = Some(StatusLine::failed(CHANGE_UNCONFIRMED));
+            return;
+        }
         if self.hold_send_at(at, PendingSend::Change { at, row, change }) {
             self.status = Some(SEND_WAITS.into());
         }

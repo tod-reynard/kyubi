@@ -144,6 +144,14 @@ pub closed spec fn spec_named(
     }
 }
 
+/// A place to leave out, as [`spec_first`] takes it.
+spec fn spec_place(but: Option<usize>) -> Option<int> {
+    match but {
+        Some(place) => Some(place as int),
+        None => None,
+    }
+}
+
 /// Whether a list holds a name, in the terms of the list itself.
 pub open spec fn spec_among(name: Seq<u32>, list: Seq<Vec<u32>>) -> bool {
     exists|i: int| 0 <= i < list.len() && #[trigger] list[i]@ == name
@@ -257,6 +265,186 @@ pub enum Named {
     Nothing,
 }
 
+/// What [`spec_first`] finds, by places: the first that holds the name and is
+/// not left out, or `None` where there is none.
+proof fn lemma_first(name: Seq<u32>, names: Seq<Seq<u32>>, but: Option<int>)
+    ensures
+        spec_first(name, names, but) matches Some(i) ==> {
+            &&& 0 <= i < names.len()
+            &&& names[i] == name
+            &&& but != Some(i)
+            &&& forall|j: int| 0 <= j < i && but != Some(j) ==> #[trigger] names[j] != name
+        },
+        spec_first(name, names, but) is None ==> forall|j: int|
+            0 <= j < names.len() && but != Some(j) ==> #[trigger] names[j] != name,
+    decreases names.len(),
+{
+    if names.len() > 0 {
+        let front = names.drop_last();
+        lemma_first(name, front, but);
+        assert forall|j: int| 0 <= j < names.len() - 1 implies #[trigger] names[j] == front[j] by {}
+    }
+}
+
+/// [`lemma_first`] in the terms of a list of the shell's.
+proof fn lemma_first_in_list(name: Seq<u32>, list: Seq<Vec<u32>>, but: Option<int>)
+    ensures
+        spec_first(name, spec_names(list), but) matches Some(i) ==> {
+            &&& 0 <= i < list.len()
+            &&& list[i]@ == name
+            &&& but != Some(i)
+            &&& forall|j: int| 0 <= j < i && but != Some(j) ==> #[trigger] list[j]@ != name
+        },
+        spec_first(name, spec_names(list), but) is None ==> forall|j: int|
+            0 <= j < list.len() && but != Some(j) ==> #[trigger] list[j]@ != name,
+{
+    let names = spec_names(list);
+    lemma_first(name, names, but);
+    assert forall|j: int| 0 <= j < list.len() implies #[trigger] list[j]@ == names[j] by {}
+}
+
+/// The walk of [`spec_spaces_follow`], by positions.
+proof fn lemma_spaces_follow(text: Seq<u32>)
+    ensures
+        spec_spaces_follow(text) <==> {
+            &&& text.len() > 0 ==> text[0] != 0x20
+            &&& forall|i: int, j: int|
+                #![trigger text[i], text[j]]
+                0 <= i < j < text.len() && j == i + 1 ==> !(text[i] == 0x20 && text[j] == 0x20)
+        },
+    decreases text.len(),
+{
+    if text.len() > 0 {
+        let front = text.drop_last();
+        lemma_spaces_follow(front);
+        assert forall|i: int| 0 <= i < text.len() - 1 implies #[trigger] text[i] == front[i] by {}
+    }
+}
+
+/// The two statements of the space rule are one.
+proof fn lemma_spaced(text: Seq<u32>)
+    ensures
+        spec_spaced(text) == spec_single_spaces(text),
+{
+    lemma_spaces_follow(text);
+}
+
+/// Whether two names are one.
+fn is_same(a: &[u32], b: &[u32]) -> (r: bool)
+    ensures
+        r == (a@ == b@),
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len()
+        invariant
+            a.len() == b.len(),
+            i <= a.len(),
+            forall|j: int| 0 <= j < i ==> a@[j] == b@[j],
+        decreases a.len() - i,
+    {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    assert(a@ =~= b@);
+    true
+}
+
+/// The first place of a name in a list, the place `but` left out if there is
+/// one.
+fn first_of(name: &[u32], list: &[Vec<u32>], but: Option<usize>) -> (r: Option<usize>)
+    ensures
+        r matches Some(i) ==> spec_first(name@, spec_names(list@), spec_place(but)) == Some(
+            i as int,
+        ),
+        r is None ==> spec_first(name@, spec_names(list@), spec_place(but)) is None,
+{
+    proof {
+        lemma_first_in_list(name@, list@, spec_place(but));
+    }
+    let mut i = 0;
+    while i < list.len()
+        invariant
+            i <= list.len(),
+            forall|j: int|
+                0 <= j < i && spec_place(but) != Some(j) ==> #[trigger] list@[j]@ != name@,
+        ensures
+            i <= list.len(),
+            forall|j: int|
+                0 <= j < i && spec_place(but) != Some(j) ==> #[trigger] list@[j]@ != name@,
+            i < list.len() ==> list@[i as int]@ == name@ && spec_place(but) != Some(i as int),
+        decreases list.len() - i,
+    {
+        let left_out = match but {
+            Some(place) => place == i,
+            None => false,
+        };
+        if !left_out && is_same(list[i].as_slice(), name) {
+            break;
+        }
+        i += 1;
+    }
+    if i < list.len() {
+        Some(i)
+    } else {
+        None
+    }
+}
+
+/// Whether a text has single spaces and none at its ends.
+fn is_spaced(text: &[u32]) -> (r: bool)
+    ensures
+        r == spec_single_spaces(text@),
+{
+    // As if a space stood before the text: one that comes first is beside it.
+    let mut after_space = true;
+    let mut i = 0;
+    while i < text.len()
+        invariant
+            i <= text.len(),
+            after_space == (i == 0 || text@[i - 1] == 0x20),
+            i > 0 ==> text@[0] != 0x20,
+            forall|a: int, b: int|
+                #![trigger text@[a], text@[b]]
+                0 <= a < b < i && b == a + 1 ==> !(text@[a] == 0x20 && text@[b] == 0x20),
+        decreases text.len() - i,
+    {
+        let space = text[i] == 0x20;
+        if space && after_space {
+            return false;
+        }
+        after_space = space;
+        i += 1;
+    }
+    text.is_empty() || !after_space
+}
+
+/// What is wrong with a name whatever other layouts there are, the first of
+/// the four that holds.
+fn name_fault(typed: &[u32], name: &[u32], reserved: &[Vec<u32>]) -> (r: Option<NameFault>)
+    ensures
+        r == spec_name_fault(typed@, name@, spec_names(reserved@)),
+{
+    proof {
+        lemma_spaced(typed@);
+    }
+    if typed.is_empty() || name.is_empty() {
+        Some(NameFault::Empty)
+    } else if typed.len() > LAYOUT_NAME_MAX {
+        Some(NameFault::TooLong)
+    } else if !is_spaced(typed) {
+        Some(NameFault::Spaces)
+    } else if first_of(name, reserved, None).is_some() {
+        Some(NameFault::Reserved)
+    } else {
+        None
+    }
+}
+
 /// Decides what saving a layout under a name does.
 ///
 /// `typed` is the name as it will be kept, tidied, one code point for each
@@ -303,8 +491,24 @@ pub fn save_step(
                 SaveStep::Ask(i)
             },
 {
-    let _ = (typed, name, saved, reserved, replace);
-    SaveStep::Refused(NameFault::Empty)
+    proof {
+        lemma_spaced(typed@);
+        lemma_first_in_list(name@, reserved@, None);
+        lemma_first_in_list(name@, saved@, None);
+    }
+    if let Some(fault) = name_fault(typed, name, reserved) {
+        SaveStep::Refused(fault)
+    } else if let Some(i) = first_of(name, saved, None) {
+        if replace {
+            SaveStep::Replace(i)
+        } else {
+            SaveStep::Ask(i)
+        }
+    } else if saved.len() >= LAYOUTS_MAX {
+        SaveStep::Full
+    } else {
+        SaveStep::Add
+    }
 }
 
 /// Decides what renaming the saved layout `at` does. The arguments are those
@@ -350,8 +554,20 @@ pub fn rename_step(
             &&& forall|j: int| 0 <= j < i && j != at ==> #[trigger] saved@[j]@ != name@
         },
 {
-    let _ = (at, typed, name, saved, reserved);
-    RenameStep::Gone
+    proof {
+        lemma_spaced(typed@);
+        lemma_first_in_list(name@, reserved@, None);
+        lemma_first_in_list(name@, saved@, Some(at as int));
+    }
+    if at >= saved.len() {
+        RenameStep::Gone
+    } else if let Some(fault) = name_fault(typed, name, reserved) {
+        RenameStep::Refused(fault)
+    } else if let Some(i) = first_of(name, saved, Some(at)) {
+        RenameStep::Taken(i)
+    } else {
+        RenameStep::Rename
+    }
 }
 
 /// Decides which layout a name means that is given to open one. The
@@ -376,8 +592,19 @@ pub fn layout_named(name: &[u32], saved: &[Vec<u32>], reserved: &[Vec<u32>]) -> 
             reserved@,
         ),
 {
-    let _ = (name, saved, reserved);
-    Named::Nothing
+    proof {
+        lemma_first_in_list(name@, reserved@, None);
+        lemma_first_in_list(name@, saved@, None);
+    }
+    if name.is_empty() {
+        Named::Nothing
+    } else if let Some(i) = first_of(name, reserved, None) {
+        Named::Reserved(i)
+    } else if let Some(i) = first_of(name, saved, None) {
+        Named::Saved(i)
+    } else {
+        Named::Nothing
+    }
 }
 
 /// SV-1. What single spaces are, by words: a text without a space has them,
@@ -389,6 +616,21 @@ pub proof fn lemma_sv1_words_stand_one_space_apart(a: Seq<u32>, b: Seq<u32>)
         spec_spaced(a.push(0x20) + b) <==> a.len() > 0 && b.len() > 0 && spec_spaced(a)
             && spec_spaced(b),
 {
+    let whole = a.push(0x20) + b;
+    let n = a.len() as int;
+    lemma_spaced(a);
+    lemma_spaced(b);
+    lemma_spaced(whole);
+    assert forall|i: int| 0 <= i < n implies #[trigger] a[i] == whole[i] by {}
+    assert(whole[n] == 0x20);
+    if spec_single_spaces(whole) {
+        assert(b.len() > 0 ==> whole[n + 1] != 0x20);
+        assert forall|i: int, j: int|
+            #![trigger b[i], b[j]]
+            0 <= i < j < b.len() && j == i + 1 implies !(b[i] == 0x20 && b[j] == 0x20) by {
+            assert(whole[n + 1 + i] != 0x20 || whole[n + 1 + j] != 0x20);
+        }
+    }
 }
 
 /// SV-1, by example: "a b" may be a name, and "a  b", " a", "a " and " " may
@@ -405,6 +647,11 @@ pub proof fn lemma_sv1_spaces_by_example(name: Seq<u32>, reserved: Seq<Seq<u32>>
         spec_name_fault(seq![0x20], name, reserved) == Some(NameFault::Spaces),
         spec_name_fault(seq![0x61, 0xa0, 0xa0, 0x62], name, reserved) is None,
 {
+    lemma_first(name, reserved, None);
+    lemma_spaced(seq![0x61, 0x20, 0x62]);
+    lemma_spaced(seq![0x61, 0x20, 0x20, 0x62]);
+    lemma_spaced(seq![0x20, 0x61]);
+    lemma_spaced(seq![0x61, 0xa0, 0xa0, 0x62]);
 }
 
 /// SV-5. Names that are as D480 has them stay so, whatever is saved, replaced
@@ -438,6 +685,10 @@ pub proof fn lemma_sv5_the_names_stay_as_designed(
             reserved,
         ),
 {
+    lemma_spaced(typed);
+    lemma_first(name, reserved, None);
+    lemma_first(name, saved, None);
+    lemma_first(name, saved, Some(at as int));
 }
 
 /// SV-4, by SV-2 and SV-3. What was saved or renamed opens by the name it was
@@ -470,6 +721,14 @@ pub proof fn lemma_sv4_a_layout_opens_by_the_name_it_was_given(
             reserved,
         ) == Named::Saved(at),
 {
+    lemma_first(name, saved, None);
+    lemma_first(name, saved, Some(at as int));
+    lemma_first(name, saved.push(name), None);
+    if at < saved.len() {
+        let after = saved.update(at as int, name);
+        lemma_first(name, after, None);
+        assert(after[at as int] == name);
+    }
 }
 
 /// SV-3 and SV-4. Where the names are as D480 has them, each layout opens by
@@ -491,6 +750,12 @@ pub proof fn lemma_sv3_a_layout_keeps_its_own_name(
         spec_rename(at, typed, saved[at as int], saved, reserved) is Rename,
         spec_named(saved[at as int], saved, reserved) == Named::Saved(at),
 {
+    let name = saved[at as int];
+    lemma_spaced(kept[at as int]);
+    lemma_spaced(typed);
+    lemma_first(name, reserved, None);
+    lemma_first(name, saved, None);
+    lemma_first(name, saved, Some(at as int));
 }
 
 } // verus!

@@ -4878,6 +4878,24 @@ Backfilled on 2026-12-19 (issue 2).
   for Linux runs in the container.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, the first run of the saved layouts' tests
+
+- **Check**: `kyubi-ui`'s tests, `kyubi-matrix`'s `log_events`, and
+  clippy with warnings denied, in the cloud container.
+- **Change under test**: saved layouts (D480).
+- **What failed**: four of the change's own tests; the list of a tab
+  menu's entries and the palette's "Show the" entries; the pinned list
+  of log events; `redundant_closure_for_method_calls`,
+  `useless_conversion` and `semicolon_if_nothing_returned`.
+- **Cause**: the new tests split the centre with a new tab beside the
+  room and then opened into the old group; the others name what the
+  change adds.
+- **Bug**: none in the views; B430 was found by the second check of
+  component 116 while it was written.
+- **Follow-up**: the tests open a room beside another; the lists hold
+  the new entries; the palette's entry says "List the layouts".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, clippy on `message_edit`'s stubs, slip
 
 - **Check**: `check` on the thread's branch, type check and clippy, on
@@ -5097,4 +5115,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; the three events are pinned now.
 - **Follow-up**: all tests of the changed crates and of those that
   depend on them ran before the landing was asked for again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the session file's fuzz target after saved layouts, slip
+
+- **Check**: the `fuzz` workflow on the shared landing `1f897473`, run
+  51241565221.
+- **Change under test**: saved layouts (D480), with the features that
+  rode in the same run.
+- **What failed**: the build of `session_file`: `LayoutFile::of` and
+  `panels`, four functions of `SavedLayouts` and `Windows::layouts` are
+  never used there, and that build denies warnings.
+- **Cause**: the target includes the source of
+  `workspace/session_file.rs`, and `fuzz/` is a workspace of its own,
+  which the checks before the landing did not build.
+- **Bug**: none.
+- **Follow-up**: the target expects the unused calls, with the reason.
+  `cargo check --locked --bins` in `fuzz/` finds this in a minute,
+  without the nightly toolchain; it runs before the landing is asked for
+  again.
 - **Model**: `claude-opus-5-6`, in Claude Code.

@@ -251,6 +251,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const PAL: &str = "Palette > Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
+    const LAYOUTS: &str = "LayoutList > Input";
+    const LAYOUT_ASKS: &str = "LayoutQuestion";
     const NAV: &str = "Navigator && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
     // Not while it asks before a room's own settings go.
@@ -387,10 +389,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             },
             WS,
         ),
-        // Without a name, `OpenLayout` lists the layouts in the palette.
-        // Saving a layout has no action yet (TODO.md, Workspace, "Named
-        // layouts"), so `space w s` is not bound.
-        vim("space w o", actions::OpenLayout { name: None }, WS),
+        // Without a name, each asks in the list of layouts (D480).
+        vim("space w o", actions::OpenLayout::default(), WS),
+        vim("space w s", actions::SaveLayout::default(), WS),
         vim("space w r", actions::ResetLayout, WS),
         vim("space w p", actions::profile::OpenSwitcher, WS),
         vim("space w ]", actions::profile::Next, WS),
@@ -398,8 +399,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     ]);
     // The `standard` preset's chords for the common `space` actions (D50).
     // They work in text too, so they reach the docks from the composer.
-    // Its chord for saving a layout, `secondary-shift-s`, waits on that
-    // action (TODO.md, Workspace, "Named layouts").
+    // Saving a layout has no chord of its own here: `secondary-shift-s` is the
+    // profile switcher's, and `secondary-s` saves from the list of layouts,
+    // which `secondary-shift-o` opens (D480).
     rows.extend([
         standard(
             "secondary-shift-h",
@@ -419,7 +421,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         standard("secondary-shift-e", actions::OpenNavigator, "Workspace"),
         standard(
             "secondary-shift-o",
-            actions::OpenLayout { name: None },
+            actions::OpenLayout::default(),
             "Workspace",
         ),
         standard("secondary-,", actions::OpenSettings, "Workspace"),
@@ -502,6 +504,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", actions::palette::Close, PAL),
         all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
         all("f2", actions::profile::RenameSelected, SWITCH),
+        all("secondary-s", actions::layouts::SaveNew, LAYOUTS),
+        all(
+            "secondary-enter",
+            actions::layouts::SaveOverSelected,
+            LAYOUTS,
+        ),
+        all("f2", actions::layouts::RenameSelected, LAYOUTS),
+        all("ctrl-d", actions::layouts::DeleteSelected, LAYOUTS),
+        all("secondary-r", actions::layouts::ToggleRooms, LAYOUTS),
+        all("enter", actions::palette::Confirm, LAYOUT_ASKS),
+        all("escape", actions::palette::Close, LAYOUT_ASKS),
         all("shift-enter", actions::switcher::OpenTab, SWITCHER),
         all("secondary-enter", actions::switcher::OpenRight, SWITCHER),
         all(
@@ -1677,7 +1690,7 @@ fn app_rows() -> Vec<Row> {
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
-        kyubi("secondary-shift-o", actions::OpenLayout { name: None }, WS),
+        kyubi("secondary-shift-o", actions::OpenLayout::default(), WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
         kyubi("secondary-shift-d", navigator::ShowDirect, WS),
         kyubi(

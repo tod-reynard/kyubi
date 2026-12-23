@@ -27,6 +27,7 @@ use tokio::sync::oneshot;
 
 use super::super::Workspace;
 use super::super::context_menu_tests::{click, drawn, pick, right_click};
+use super::super::layouts::EDIT_ENDED;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
 use super::super::read_only::REFUSED;
 use super::super::unsent::said;
@@ -220,9 +221,20 @@ fn setting_of(
 /// Replaces the workspace with the preset `classic`, whose panels are
 /// numbered afresh, and gives the panel that shows the room then.
 fn load_layout(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelId {
-    workspace.update_in(cx, |ws, window, cx| {
-        ws.open_layout(Some("classic"), window, cx);
-    });
+    load_layout_named(workspace, cx, "classic")
+}
+
+/// Opens the layout `name`, and gives the panel that has the focus then.
+fn load_layout_named(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    name: &str,
+) -> PanelId {
+    let layout = actions::OpenLayout {
+        name: Some(name.to_owned()),
+        place: None,
+    };
+    workspace.update_in(cx, |ws, window, cx| ws.open_layout(&layout, window, cx));
     cx.run_until_parked();
     cx.update(|_, cx| workspace.read(cx).layout.focused_panel())
 }
@@ -854,6 +866,57 @@ fn an_edit_survives_a_loaded_layout(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let last = load_layout(&workspace, cx);
     assert!(state(&workspace, cx, last).1.is_some());
+}
+
+/// An edit in a panel that a layout leaves behind ends, and says so: the
+/// layout before it comes back with the draft the edit had put aside, never
+/// with the edit's text as a new message.
+#[gpui::test]
+fn an_edit_left_behind_ends(cx: &mut TestAppContext) {
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let edited = open(&workspace, cx, vec![own(1)], false);
+    cx.simulate_keystrokes("i");
+    cx.simulate_input("half a thought");
+    cx.simulate_keystrokes("escape");
+    select(&workspace, cx, 1);
+    cx.simulate_keystrokes("e");
+    cx.run_until_parked();
+    assert_eq!(state(&workspace, cx, edited).0, Some(1));
+
+    let _second = split(&workspace, cx);
+    let shown = load_layout(&workspace, cx);
+    assert_eq!(state(&workspace, cx, shown).0, None);
+    assert_eq!(draft(&workspace, cx, shown, false), "");
+    assert_eq!(status(&workspace, cx).as_deref(), Some(EDIT_ENDED));
+
+    load_layout_named(&workspace, cx, "previous");
+    assert_eq!(state(&workspace, cx, edited).0, None);
+    assert_eq!(draft(&workspace, cx, edited, false), "half a thought");
+    assert_eq!(sent(&changes), []);
+}
+
+/// A deletion that has to be confirmed after another layout was opened asks
+/// in no panel of it, whatever that panel's number is.
+#[gpui::test]
+fn a_deletion_answered_in_another_layout_asks_nowhere(cx: &mut TestAppContext) {
+    let (handle, changes, owed) = Changing::slow();
+    let (workspace, cx) = workspace(cx, handle);
+    let _first = open(&workspace, cx, vec![own(1)], false);
+    let panel = split(&workspace, cx);
+    select(&workspace, cx, 1);
+    cx.simulate_keystrokes("shift-d enter");
+    cx.run_until_parked();
+    assert_eq!(sent(&changes).len(), 1);
+    assert_ne!(load_layout(&workspace, cx), panel);
+    let done = owed.lock().expect("the answers").pop();
+    let _heard = done
+        .expect("the deletion waits")
+        .send(Err(SendError::ConfirmSend));
+    cx.run_until_parked();
+    assert_eq!(super::waiting(&workspace, cx), None);
+    let says = status(&workspace, cx).expect("it says so");
+    assert!(says.contains("Nothing was changed"), "{says}");
 }
 
 /// An edit never goes to another panel's draft: a loaded layout may give the

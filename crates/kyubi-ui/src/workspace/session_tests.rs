@@ -55,8 +55,8 @@ use super::session::{DEBOUNCE, FindAsk, FoundCounts, Restored};
 use super::session_file::{
     self, AxisFile, ChildFile, Contexts, Extra, FilterFile, GeometryFile, Id, LinksFile, Loaded,
     NavFile, NodeFile, NodePath, PanelFile, PanelPath, ParseError, RegionFile, RegionName,
-    RegionsFile, SplitFile, TabsFile, TargetFile, VisibilityFile, WindowFile, WindowStateFile,
-    WindowsFile, unavailable_facts,
+    RegionsFile, SavedLayouts, SplitFile, TabsFile, TargetFile, VisibilityFile, WindowFile,
+    WindowStateFile, WindowsFile, unavailable_facts,
 };
 use super::session_plan::{Held, ROOM_SETTINGS_VIEW, Saving};
 use super::stage_tests::{Config, connect, show, staged};
@@ -239,6 +239,7 @@ fn every_kind() -> WindowFile {
             height: 777,
             display: Some(DISPLAY.to_owned()),
         }),
+        layouts: SavedLayouts::default(),
     }
 }
 
@@ -648,6 +649,7 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
                 mru,
                 navigator: Vec::new(),
                 window: None,
+                layouts: SavedLayouts::default(),
             },
         )
 }
@@ -1103,6 +1105,7 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         mru: None,
         navigator: Vec::new(),
         window: None,
+        layouts: SavedLayouts::default(),
     };
     let restored = workspace.update_in(cx, |ws, window_, cx| {
         ws.restore_window(&window, window_, cx)
@@ -1290,6 +1293,7 @@ fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
         mru: None,
         navigator: Vec::new(),
         window: None,
+        layouts: SavedLayouts::default(),
     }
 }
 

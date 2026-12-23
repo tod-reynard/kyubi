@@ -678,6 +678,8 @@ impl Workspace {
             .items_center()
             .justify_center()
             .child(
+                // Without an id of its own GPUI keeps no hover state for it,
+                // and a move onto it draws nothing (B431).
                 div()
                     // GPUI repaints a hover only of an element with an ID.
                     .id("tile")

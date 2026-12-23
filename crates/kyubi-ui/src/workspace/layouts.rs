@@ -11,15 +11,19 @@
 //! LT-37); the shell builds the description, hands it over and swaps in
 //! what comes back.
 
-use gpui::{Context, Window};
+use std::collections::HashMap;
+
+use gpui::{App, Context, Entity, Window};
+use gpui_base::input::TextareaState;
 use kyubi_core::layout::{
-    Axis, Layout, LayoutDesc, NodeDesc, NodeRef, PanelDesc, ProfileRef, Region, RegionDesc,
-    Visibility, WEIGHT_TOTAL,
+    Axis, Layout, LayoutDesc, NodeDesc, NodeRef, PanelDesc, PanelId, ProfileRef, Region,
+    RegionDesc, Visibility, WEIGHT_TOTAL,
 };
 
-use super::send_as::PendingSend;
+use super::row_actions::TimelineUi;
+use super::status::StatusLine;
+use super::threads::ThreadState;
 use super::{PanelKind, Workspace};
-use crate::palette::Listing;
 use crate::views::ViewKind;
 
 /// How wide the left dock starts, in em: the space rail and a room tree
@@ -53,11 +57,6 @@ impl Preset {
             Preset::Classic => "classic",
             Preset::TwoChats => "two chats",
         }
-    }
-
-    /// The preset of a name.
-    pub(crate) fn from_name(name: &str) -> Option<Preset> {
-        Preset::ALL.into_iter().find(|p| p.name() == name)
     }
 
     /// What the preset says, as the core's loader reads it. Panels are
@@ -154,30 +153,63 @@ pub(super) fn classic(profile: ProfileRef) -> Result<Layout, kyubi_core::layout:
     Layout::from_nested(&Preset::Classic.desc(), ViewKind::Start.key(), profile)
 }
 
-impl Workspace {
-    /// `workspace::OpenLayout`: with a name, replaces the workspace with
-    /// that preset; without one, lists the layouts in the palette.
-    pub(super) fn open_layout(
-        &mut self,
-        name: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let Some(name) = name else {
-            self.open_palette_with(Some(LAYOUT_QUERY), Listing::Actions, window, cx);
-            return;
-        };
-        // Named layouts are files that nothing reads yet (TODO.md,
-        // Workspace, "Named layouts"), so a name that is no preset is
-        // refused.
-        let Some(preset) = Preset::from_name(name) else {
-            self.status = Some("Refused: no layout has that name".into());
-            cx.notify();
-            return;
-        };
-        self.apply_preset(preset, window, cx);
+/// What the status line says when a layout ends an edit in a panel it leaves
+/// behind.
+pub(super) const EDIT_ENDED: &str = "The edit in the layout you left was cancelled";
+
+/// What the status line says when a layout ends a message to several rooms
+/// that was not sent yet; its text is still in the composer it came from.
+pub(super) const ROOMS_DROPPED: &str =
+    "Your message to several rooms was not sent: another layout was opened";
+
+/// What the shell keeps of each timeline and thread panel of a workspace, by
+/// panel number: its composer, with the draft in it, its selection, and what
+/// it waits for.
+#[derive(Default)]
+pub(super) struct TimelineState {
+    pub(super) composers: HashMap<u64, Entity<TextareaState>>,
+    pub(super) ui: HashMap<u64, TimelineUi>,
+    pub(super) threads: ThreadState,
+}
+
+impl TimelineState {
+    /// Keeps the state of the `live` panels alone.
+    pub(super) fn keep(&mut self, live: &[u64]) {
+        self.composers.retain(|raw, _| live.contains(raw));
+        self.ui.retain(|raw, _| live.contains(raw));
+        self.threads.keep(live);
     }
 
+    /// Whether panel `now` has no draft and nothing that waits for the user,
+    /// so that another panel's state may take its place. If it has, each
+    /// keeps its own.
+    fn is_free(&self, now: u64, cx: &App) -> bool {
+        let written = |composer: Option<&Entity<TextareaState>>| {
+            composer.is_some_and(|c| !c.read(cx).value().is_empty())
+        };
+        !written(self.composers.get(&now))
+            && self.ui.get(&now).is_none_or(TimelineUi::is_idle)
+            && !written(self.threads.composer(now))
+            && self.threads.is_idle(now)
+    }
+
+    /// Takes the state of `left`'s panel `old` over to panel `now`, which
+    /// shows the same room or thread and [is free](Self::is_free).
+    fn carry(&mut self, left: &mut Self, old: u64, now: PanelId) {
+        if let Some(composer) = left.composers.remove(&old) {
+            self.composers.insert(now.raw(), composer);
+        }
+        if let Some(mut ui) = left.ui.remove(&old) {
+            if let Some(pending) = &mut ui.send_confirm {
+                pending.move_to(now);
+            }
+            self.ui.insert(now.raw(), ui);
+        }
+        self.threads.carry(&mut left.threads, old, now);
+    }
+}
+
+impl Workspace {
     /// Replaces the workspace with `preset` as the core applies it (LT-37):
     /// the room being read is carried into the preset's first centre group.
     /// A refusal keeps the workspace and names the reason.
@@ -192,7 +224,7 @@ impl Workspace {
         // once the shell interns profiles; the plain loader is the one
         // every other edit here still uses.
         match self.layout.apply_layout(&preset.desc()) {
-            Ok(layout) => self.replace_layout(layout, window, cx),
+            Ok(layout) => self.swap_layout(layout, TimelineState::default(), None, window, cx),
             Err(err) => {
                 self.status = Some(format!("Refused: {err:?}").into());
                 cx.notify();
@@ -200,57 +232,70 @@ impl Workspace {
         }
     }
 
-    /// Swaps in a loaded workspace. Its panels are numbered afresh (LT-12),
-    /// so no panel number of the old workspace means anything in it: the
-    /// state the shell keeps by panel number is dropped, except that the
-    /// focused timeline's composer, selection, and open edit or deletion go
-    /// to the panel the core carried it into, so its draft survives.
+    /// Swaps in a loaded workspace, with the `state` its timelines had, and
+    /// answers the one it replaced and the state of its timelines. Panels are
+    /// numbered afresh by a load (LT-12), so no panel number of the old
+    /// workspace means anything in it: what the shell keeps by panel number is
+    /// dropped, except that the focused timeline's composer, selection, and
+    /// open edit or deletion go to the panel the core carried it into, so its
+    /// draft survives; one that has a draft of its own there keeps it. An edit
+    /// in any other panel ends, which puts the draft it had put aside back: a
+    /// workspace that is not shown never holds the text of an edit, which it
+    /// could give back as a new message.
     pub(super) fn replace_layout(
         &mut self,
         layout: Layout,
+        mut state: TimelineState,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) {
+    ) -> (Layout, TimelineState) {
         let old = self.layout.focused_panel();
-        let carried = match self.panel_kind(old) {
-            PanelKind::Timeline(..) => self.layout.facts(old).map(|facts| {
-                (
-                    facts,
-                    self.composers.remove(&old.raw()),
-                    self.timeline_ui.remove(&old.raw()),
-                    self.edits.take(old.raw()),
-                )
-            }),
-            _ => None,
+        let read = self.layout.facts(old).filter(|_| {
+            let kind = self.panel_kind(old);
+            matches!(kind, PanelKind::Timeline(..) | PanelKind::Thread(..))
+        });
+        let now = layout.focused_panel();
+        let carries = read.is_some() && layout.facts(now) == read && state.is_free(now.raw(), cx);
+        let mut ended = false;
+        for panel in self.edits.open() {
+            if !carries || panel != old.raw() {
+                self.end_edit(panel, window, cx);
+                ended = true;
+            }
+        }
+        let edits = self.edits.take(old.raw());
+        let mut left = TimelineState {
+            composers: std::mem::take(&mut self.composers),
+            ui: std::mem::take(&mut self.timeline_ui),
+            threads: self.threads.take_state(),
         };
-        self.layout = layout;
+        let replaced = std::mem::replace(&mut self.layout, layout);
         // A loaded workspace has no jump list yet. Focusing its focused group
         // again changes nothing else and records the room it shows, so that
         // back leads there (LT-35, D205).
         let focus = self.layout.focus();
         let _live = self.layout.focus_group(focus);
+        let dropped = self.broadcasts.forget_panels();
         self.forget_panels(cx);
         let now = self.layout.focused_panel();
-        if let Some((facts, composer, ui, edits)) = carried
-            && self.layout.facts(now) == Some(facts)
-        {
-            if let Some(composer) = composer {
-                self.composers.insert(now.raw(), composer);
-            }
-            if let Some(mut ui) = ui {
-                if let Some(PendingSend::Change { at, .. }) = &mut ui.send_confirm {
-                    at.panel = now;
-                }
-                self.timeline_ui.insert(now.raw(), ui);
-            }
+        if carries {
+            state.carry(&mut left, old.raw(), now);
             self.edits.put(now, edits, cx);
         }
+        self.composers = state.composers;
+        self.timeline_ui = state.ui;
+        self.threads.put_state(state.threads);
         self.layout_changed(cx);
-        self.status = None;
+        self.status = if dropped {
+            Some(StatusLine::failed(ROOMS_DROPPED))
+        } else {
+            ended.then(|| EDIT_ENDED.into())
+        };
         self.notice = None;
         self.reconcile_composers(window, cx);
         self.sync_focus(window, cx);
         cx.notify();
+        (replaced, left)
     }
 
     /// Drops the state kept by panel number for every panel, so that none
@@ -275,14 +320,18 @@ impl Workspace {
         self.keep_poll_dialogs(&none);
         self.text_dialogs.keep(&none);
         self.keep_review_dialogs(&none);
+        self.keep_paste(&[]);
         self.keep_manager(&none);
         self.keep_add_forms(&none);
         self.keep_removal(&none);
+        self.keep_invites(&none);
+        self.membership.forget_question();
+        self.keep_create_join(&none);
+        self.log.forget_panels();
+        self.quiet.dialog = None;
+        // Its entries act on a row or a panel by number.
+        self.menu = None;
         self.data_revision += 1;
         cx.notify();
     }
 }
-
-/// The palette query that `workspace::OpenLayout` without a name opens the
-/// palette with: it lists the layouts first.
-const LAYOUT_QUERY: &str = "workspace::OpenLayout";
