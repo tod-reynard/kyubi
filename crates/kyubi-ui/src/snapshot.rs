@@ -261,6 +261,10 @@ pub enum ModelSnap {
         unsent: Option<UnsentSnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
+        /// The slash command the composer holds, while it holds one.
+        command: Option<Box<crate::workspace::CommandSnap>>,
+        /// The question before rooms are joined or left by a command.
+        rooms: Option<Box<crate::workspace::RoomsSnap>>,
         /// The emoji picker, while it is open over this panel.
         emoji_picker: Option<Box<EmojiPickerSnap>>,
         /// The pinned-events list above the rows, while it is shown.
@@ -394,6 +398,10 @@ pub enum ModelSnap {
         unsent: Option<UnsentSnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
+        /// The slash command the composer holds, while it holds one.
+        command: Option<Box<crate::workspace::CommandSnap>>,
+        /// The question before rooms are joined or left by a command.
+        rooms: Option<Box<crate::workspace::RoomsSnap>>,
         /// The emoji picker, while it is open over this panel.
         emoji_picker: Option<Box<EmojiPickerSnap>>,
         /// The confirmation `composer.confirm_send` asks for, while a reply
@@ -1204,7 +1212,7 @@ pub struct EmojiPickerSnap {
 /// The composer's open completion menu (`completion.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionSnap {
-    /// `people`, `rooms`, `emoji` or `commands`.
+    /// `people`, `rooms`, `emoji`, `commands`, `flags` or `values`.
     pub kind: &'static str,
     /// The entries' labels, which hold no user ID.
     pub entries: Vec<String>,

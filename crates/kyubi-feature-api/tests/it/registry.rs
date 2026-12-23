@@ -8,7 +8,8 @@
 
 use kyubi_core::egress::Transport;
 use kyubi_feature_api::actions::{ActionRegistry, PaletteEntry};
-use kyubi_feature_api::composer::{ArgError, SlashCommand};
+use kyubi_feature_api::command_line::Parsed;
+use kyubi_feature_api::composer::{ArgError, CommandSpec, SlashCommand};
 use kyubi_feature_api::events::{EventKind, EventRole, EventTypeSpec};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, RoomPredicate, ServerRequirement, TransportNeeds,
@@ -544,14 +545,16 @@ fn a_renderer_clash_refuses_every_build() {
     }
 }
 
-fn no_action(_: &str) -> Result<Box<dyn gpui::Action>, ArgError> {
+fn no_action(_: &Parsed) -> Result<Box<dyn gpui::Action>, ArgError> {
     Err(ArgError("a test command dispatches nothing"))
 }
 
 static POLL_COMMAND: [SlashCommand; 1] = [SlashCommand {
-    name: "poll",
-    usage: "/poll",
-    summary: "A test command.",
+    spec: CommandSpec {
+        name: "poll",
+        summary: "A test command.",
+        ..CommandSpec::PLAIN
+    },
     keeps_draft: false,
     parse: no_action,
 }];
@@ -653,7 +656,7 @@ fn a_command_or_binding_registered_twice_is_reported_like_an_action() {
         .modules
         .commands()
         .iter()
-        .map(|(module, command)| (module.as_str(), command.name))
+        .map(|(module, command)| (module.as_str(), command.spec.name))
         .collect();
     assert_eq!(commands, [("delta", "poll")]);
     let bindings: Vec<(&str, &str, &str)> = checked

@@ -26,6 +26,8 @@ pub(super) fn token_id(acct: AcctId, to: &MentionTo) -> String {
         MentionTo::Room(room) => format!("{acct}/r/{}", room.0),
         MentionTo::Everyone => format!("{acct}/a/"),
         MentionTo::Link(href) => format!("{acct}/l/{href}"),
+        // A command makes it for the message it sends; no field holds one.
+        MentionTo::Nobody => format!("{acct}/n/"),
     }
 }
 
@@ -58,6 +60,7 @@ pub(super) fn draft_of(content: &InputContent, acct: AcctId) -> DraftText {
     DraftText {
         mentions: mentions.collect(),
         text: content.text().to_string(),
+        ..DraftText::default()
     }
 }
 
@@ -137,6 +140,7 @@ mod tests {
                 .into_iter()
                 .map(|(range, to)| DraftMention { range, to })
                 .collect(),
+            ..DraftText::default()
         }
     }
 

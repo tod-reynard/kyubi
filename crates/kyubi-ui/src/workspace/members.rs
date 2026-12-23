@@ -606,7 +606,7 @@ impl MembersUi {
 /// The member's display name, if they set one. It is the member's own
 /// text, so its line breaks become spaces: every row of the `uniform_list`
 /// is as high as the next.
-fn member_name(member: &Member) -> Option<String> {
+pub(super) fn member_name(member: &Member) -> Option<String> {
     member
         .display_name
         .as_deref()
@@ -1564,6 +1564,8 @@ impl Workspace {
             pattern: false,
             yes: false,
             choose: act == MemberAct::SetRole,
+            dry: false,
+            typed: None,
         };
         self.act_on_people(wanted, window, cx);
     }
@@ -1602,6 +1604,8 @@ impl Workspace {
             pattern: false,
             yes: false,
             choose: false,
+            dry: false,
+            typed: None,
         };
         self.act_on_people(wanted, window, cx);
     }

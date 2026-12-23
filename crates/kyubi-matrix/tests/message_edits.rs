@@ -606,6 +606,7 @@ async fn a_message_says_whom_it_mentions() {
     let to = |text: &str, mentions| DraftText {
         text: text.to_owned(),
         mentions,
+        ..DraftText::default()
     };
     let both = to(
         "**hi** @Ot*her* @Ot*her* and @room",

@@ -668,39 +668,89 @@ Rules. Status: **proposed**.
 
 ### Composer slash commands
 
+The composer has commands of its own, and a feature module adds more
+([D460, D461 and D462](architecture.md#decision-records); built
+2026-12-23):
+
+| Command | What it does | Flags |
+|---|---|---|
+| `/me`, `/notice` | send the message as an emote or a notice | |
+| `/plain`, `/markdown` | send it as typed or as Markdown, whatever `composer.markdown` says | |
+| `/spoiler` | hide the message until it is clicked | `-r`, `--reason` |
+| `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone | |
+| `/join` | join rooms by address, and open the room where there is one | `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
+| `/leave`, `/part` | leave this room, or the rooms named | `-n`, `--dry-run` |
+| `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
+| `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
+| `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
+| `/invite` | invite people | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/ban`, `/unban` | ban people, or lift their ban | as `/kick` |
+| `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/deop` | give people the power level everyone has | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/topic`, `/roomname` | change what the room is about, or its name | `--clear`, `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+
+`/msg` puts the message in the chat's composer and does not send it: the
+composer's own checks and its hint about encryption stand before a first
+message to somebody. Where there is no direct chat, the question a link
+to a person asks comes first (LA-9). `/leave` always asks, and has no
+`--yes`, since a room may let nobody back in. `/join` asks where it
+names several rooms.
+
+The commands about people take any number of them, each a mention or a
+whole user ID, and all but `/invite` and `/op` take patterns such as
+`@*:spam.example`. `--in`, any number of times, names the rooms to act
+in instead of this one; a space there stands for itself and the joined
+rooms in it, nested ones too. A pattern is held against the members of
+each room, read anew from the homeserver, and means those there is
+something to do to: not the account itself, nor for `/ban` whoever is
+banned already. The list then goes to the moderation question
+([D470](architecture.md#decision-records)), which decides what is asked
+and what `--yes` skips. `/deop` is refused where everyone's level
+differs between the rooms named. Whom the menu offers follows the
+command too: the banned for `/unban`, and the people of the room `--in`
+named last. `/topic` and `/roomname` change one room at once and list
+several first; there `--in` with a space means that space alone, since
+one name for all of its rooms is never meant. The draft of a command
+that could not be carried out stays in the composer.
+
+A command is described by its table, which the core's reader
+([verification.md §114](verification.md#114-the-command-language)), the
+completion menu and the usage line share:
+
 ```rust
 pub struct SlashCommand {
-    pub name: &'static str,             // "poll"
-    pub usage: &'static str,            // "/poll <question> | <answer> | ..."
-    pub summary: &'static str,
-    pub parse: fn(&str) -> Result<Box<dyn gpui::Action>, ArgError>,
+    pub spec: CommandSpec,   // name, aliases, summary, flags, arguments, what follows
+    pub keeps_draft: bool,   // the action takes the draft out itself
+    pub parse: fn(&Parsed) -> Result<Box<dyn gpui::Action>, ArgError>,
 }
 ```
 
-The composer splits `/name rest`, calls the command's `parse` and
-dispatches the returned action. It never sends the text as a message.
-Text starting with `//` is sent literally, with one slash removed. The
-split and the `//` rule are a `kyubi-core` function over the composer's
-text: `kyubi_core::composer::split_draft`
-([verification.md §32](verification.md#32-the-composers-draft),
-verified 2026-12-05), which the composers of timeline and thread panels
-ask before they send (since 2026-12-05 and 2026-12-07; `kyubi-ui`'s
-`workspace/slash.rs`). The action is dispatched from the composer, so it
-reaches the module's handlers on the panel around it, which are
-installed where the module is active for the panel's (account, room). A
-command's `parse` returns a GPUI action, so it is conversion at the
-boundary; any rule it applies to the arguments beyond splitting them is
-a core function it calls. A command name already taken by the core or
-another module is a startup error. Since 2026-12-05 the startup check
-finds a name two modules register (RG-11, reported like an action name:
-a debug build refuses, a release build keeps the first), and since
-2026-12-07 one a module takes from the core, whose commands go to the
-check first; the composer has no command of its own yet. A command whose
-action only opens something and may still be cancelled sets
-`keeps_draft` (2026-12-22), and the composer then keeps its text until
-the action takes it. Commands of inactive modules complete with a "not
-available in this room" hint instead of disappearing, so the user learns
-why. Status: **proposed**.
+`kyubi_core::composer::split_draft`
+([verification.md §32](verification.md#32-the-composers-draft)) says
+whether a draft is a message, an escaped one (`//`, sent with one slash)
+or a command, for the composers of timeline and thread panels alike
+(`kyubi-ui`'s `workspace/slash.rs`).
+`kyubi_feature_api::command_line::read` then gives the core the
+command's table and turns its answer into flags, people, rooms and a
+message. A draft that is a command is never sent as it stands: an
+unknown name, a mistake, and a known name behind a space (` /leave`)
+keep the draft, and the status line says what is wrong, with the name or
+flag that was probably meant. A command of the composer's own makes the
+message that is sent (`workspace/command_table.rs`), acts on rooms
+(`workspace/room_commands.rs`) or hands a list of people to the
+moderation question (`workspace/people_commands.rs`).
+
+A module's `parse` gets what was read and returns a GPUI action,
+dispatched from the composer, so it reaches the module's handlers on the
+panel around it, which are installed where the module is active for the
+panel's (account, room). `parse` is conversion at the boundary; any rule
+it applies beyond that is a core function it calls. A command name
+already taken by the core or another module is a startup error (RG-11,
+reported like an action name: a debug build refuses, a release build
+keeps the first); the composer's own names, aliases included, go to the
+check first. A command of a module that is inactive in the room is
+refused with "not available in this room", so the user learns why.
 
 ### Account lifecycle hooks
 
@@ -2408,9 +2458,10 @@ several. It defines no event type: every message is an ordinary
   and the run reach several accounts and stand over the window, so
   `kyubi-ui` hosts them (`workspace/broadcast.rs`), as it hosts the
   space browser, through the view host's `broadcast`.
-- **`/broadcast <text>`** opens the picker; `--group`, `--shown` and
-  `--open` before the text send to what is open without it, and `--`
-  ends the flags. The core reads them (`read_flags`, BR-13).
+- **`/broadcast <text>`** opens the picker; `--group` (`-g`), `--shown`
+  (`-s`) and `--open` (`-o`) before the text send to what is open
+  without it, and `--` ends the flags. They are read as every command's
+  are ([Composer slash commands](#composer-slash-commands)).
 - **The decisions** are `kyubi_core::broadcast`
   ([verification.md §49](verification.md#49-sending-to-several-rooms)):
   which rooms a relation names, who may receive, what a tick does,

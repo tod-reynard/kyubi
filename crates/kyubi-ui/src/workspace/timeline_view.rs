@@ -66,6 +66,8 @@ pub(super) const HEADER: f32 = 41.;
 /// The least width a sender's display name gives way to, in design pixels
 /// (D125).
 const NAME_LEAST: f32 = 40.;
+/// The room a composer keeps for its text before its buttons give way.
+const COMPOSER_TEXT: f32 = 120.;
 /// The gap between a sender's display name and their user ID, in design
 /// pixels.
 const SENDER_GAP: f32 = 6.;
@@ -369,6 +371,7 @@ impl Workspace {
                                     .children(self.render_confirms(p, model))
                                     .children(self.render_link_ask(p))
                                     .children(self.render_leaving(p, "timeline"))
+                                    .children(self.render_rooms_question(p, "timeline"))
                                     .children(self.render_acting(p, "timeline", cx))
                                     .children(self.render_failed_invites(p, account, room))
                                     .children(self.render_report(p, &room_name))
@@ -1059,6 +1062,25 @@ impl Workspace {
                 .hover(|d| d.bg(t.hover))
                 .child(icon(which, 15.).text_color(t.text_muted))
         };
+        // In a panel too narrow for the text and every button, this button
+        // goes, the ones with the greater `first` before the others: it
+        // wraps to a second line, which is not drawn (B359). Its action and
+        // the composer's menu stay.
+        let gives_way = |button: Stateful<Div>, first: f32| {
+            div()
+                .flex_shrink(first)
+                .w(scaled(26.))
+                .min_w_0()
+                .h(scaled(26.))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .overflow_hidden()
+                .child(div().flex_none().w(px(0.5)).h_full())
+                // Its margins let the holder lose a pixel or two, its share
+                // while another button gives way, before it wraps.
+                .child(button.ml(px(-0.5)).mr(px(-2.)))
+        };
         div()
             .id(SharedString::from(format!("composer-{p}")))
             .role(Role::Group)
@@ -1108,23 +1130,31 @@ impl Workspace {
                                     state,
                                     cx,
                                 )
-                                .children(self.render_completion(p, "timeline"))
+                                .children(self.render_completion(p, "timeline", cx))
                                 .debug_selector(|| format!("composer-input-{p}"))
-                                .flex_1()
+                                .flex_grow(1.)
+                                .flex_shrink(1.)
+                                .flex_basis(scaled(COMPOSER_TEXT))
                                 .min_w_0()
                                 .text_size(scaled(13.5)),
                             )
-                            .child(button(
-                                "emoji",
-                                Icon::React,
-                                "Insert an emoji",
-                                vec![Box::new(composer::PickEmoji)],
+                            .child(gives_way(
+                                button(
+                                    "emoji",
+                                    Icon::React,
+                                    "Insert an emoji",
+                                    vec![Box::new(composer::PickEmoji)],
+                                ),
+                                10_000.,
                             ))
-                            .child(button(
-                                "attach",
-                                Icon::Attach,
-                                "Attach a file",
-                                vec![Box::new(composer::Attach::default())],
+                            .child(gives_way(
+                                button(
+                                    "attach",
+                                    Icon::Attach,
+                                    "Attach a file",
+                                    vec![Box::new(composer::Attach::default())],
+                                ),
+                                100.,
                             ))
                             .child(button(
                                 "send",

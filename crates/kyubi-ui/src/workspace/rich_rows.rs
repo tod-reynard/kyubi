@@ -2094,11 +2094,16 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
+                let opens = matches!(outcome, Ok(Ok(LinkTarget::Room { .. })));
+                let message = this.chat_answered((panel, account, &href), opens, window, cx);
                 match outcome {
                     Ok(Ok(LinkTarget::Room { room, event })) => {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                         this.go_to_linked(account, room, event, window, cx);
+                        if let Some(message) = message {
+                            this.carry(account, room, message, cx);
+                        }
                     }
                     // The panel's question is answered for the panel's
                     // account, which has to be the one asked here.

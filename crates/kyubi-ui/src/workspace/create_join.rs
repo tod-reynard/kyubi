@@ -267,7 +267,7 @@ pub struct CreateJoinSnap {
 /// becomes the `matrix.to` link that names it, with the characters that end
 /// or escape a part of a link escaped; anything else is taken for a link.
 /// Whether it names anything is the core's parser's answer (ID-9, ID-12).
-fn address_link(typed: &str) -> String {
+pub(super) fn address_link(typed: &str) -> String {
     let typed = typed.trim();
     if !typed.starts_with(['#', '@', '!']) {
         return typed.to_owned();

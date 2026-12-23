@@ -428,6 +428,7 @@ fn a_broadcast_mention_calls_nobody_and_its_draft_goes(cx: &mut TestAppContext) 
             range: 4..10,
             to: MentionTo::User(UserKey(1)),
         }],
+        ..DraftText::default()
     };
     let panel = home.panel;
     home.workspace.update_in(home.cx, |ws, window, cx| {

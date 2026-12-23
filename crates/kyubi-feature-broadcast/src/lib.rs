@@ -11,7 +11,7 @@
 //! confirmation and the run stand over the window and reach several
 //! accounts, so `kyubi-ui` hosts them (`workspace/broadcast.rs`), with the
 //! other `broadcast::` actions. How `/broadcast`'s flags are read is the
-//! core's (`kyubi_core::broadcast::read_flags`, BR-13), as is every rule of
+//! core's (`kyubi_core::command`, D460), as is every rule of
 //! which rooms receive and when the user is asked.
 //!
 //! **Egress.** Each message goes through its account's client to its own
@@ -23,10 +23,12 @@
 #![forbid(unsafe_code)]
 
 use gpui::{Action, App, Window};
-use kyubi_core::broadcast::{Flags, Relations, read_flags};
+use kyubi_core::broadcast::Relations;
+use kyubi_core::command::Follows;
 use kyubi_core::egress::Transport;
 use kyubi_feature_api::actions::{ActionCx, ActionRegistry, PaletteEntry};
-use kyubi_feature_api::composer::{ArgError, SlashCommand};
+use kyubi_feature_api::command_line::Parsed;
+use kyubi_feature_api::composer::{ArgError, CommandSpec, FlagSpec, FlagTakes, SlashCommand};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
 };
@@ -141,43 +143,59 @@ impl Open {
 
 /// Why `/broadcast` with nothing to send is refused.
 const NO_TEXT: ArgError = ArgError("write the message after it, as in /broadcast Hello");
-/// Why a flag that is none of the three is refused.
-const BAD_FLAG: ArgError = ArgError(
-    "the flags are --group, --shown and --open; put -- before a message that begins with dashes",
-);
+const GROUP: &str = "group";
+const SHOWN: &str = "shown";
+const OPEN: &str = "open";
 
-/// `/broadcast [--group] [--shown] [--open] [--] <message>`: the flags as the
-/// core reads them (BR-13), and the rest, line breaks included, as the
-/// message.
+/// `/broadcast [--group] [--shown] [--open] <message>`: the flags as the
+/// core's command language reads them, and the message, line breaks
+/// included. No flag opens the list.
 ///
 /// # Errors
 ///
-/// A flag the core does not know, or no message.
-fn parse(rest: &str) -> Result<Box<dyn Action>, ArgError> {
-    let (to, at) = match read_flags(rest.as_bytes()) {
-        Flags::Pick { text } => (None, text),
-        Flags::Relations { wanted, text } => (Some(wanted), text),
-        Flags::Bad { .. } => return Err(BAD_FLAG),
-    };
-    let text = rest.get(at..).unwrap_or_default();
-    if text.trim().is_empty() {
+/// No message.
+fn parse(given: &Parsed) -> Result<Box<dyn Action>, ArgError> {
+    if given.rest.text.trim().is_empty() {
         return Err(NO_TEXT);
     }
-    let on = |flag: fn(&Relations) -> bool| to.as_ref().is_some_and(flag);
     Ok(Box::new(Open {
-        text: Some(text.to_owned()),
-        group: on(|to| to.group),
-        shown: on(|to| to.shown),
-        open: on(|to| to.open),
+        text: Some(given.rest.text.clone()),
+        group: given.has(GROUP),
+        shown: given.has(SHOWN),
+        open: given.has(OPEN),
     }))
 }
 
 /// The module's composer command. The draft stays until the message goes
 /// out, so that closing the picker loses nothing.
 static COMMANDS: [SlashCommand; 1] = [SlashCommand {
-    name: "broadcast",
-    usage: "/broadcast [--group] [--shown] [--open] <message>",
-    summary: "Send one message to several rooms",
+    spec: CommandSpec {
+        name: "broadcast",
+        summary: "Send one message to several rooms",
+        flags: &[
+            FlagSpec {
+                long: GROUP,
+                short: Some('g'),
+                takes: FlagTakes::Nothing,
+                help: "To the rooms open in this tab group, without the list",
+            },
+            FlagSpec {
+                long: SHOWN,
+                short: Some('s'),
+                takes: FlagTakes::Nothing,
+                help: "To the rooms on screen, without the list",
+            },
+            FlagSpec {
+                long: OPEN,
+                short: Some('o'),
+                takes: FlagTakes::Nothing,
+                help: "To every room open in the window, without the list",
+            },
+        ],
+        follows: Follows::Message { needed: true },
+        rest: "<message>",
+        ..CommandSpec::PLAIN
+    },
     keeps_draft: true,
     parse,
 }];

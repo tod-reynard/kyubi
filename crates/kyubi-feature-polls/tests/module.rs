@@ -354,14 +354,20 @@ fn the_hook_tells_the_actor_per_room(cx: &mut gpui::TestAppContext) {
 /// keeps it.
 #[test]
 fn the_poll_command_makes_a_create_the_core_allows() {
+    use kyubi_feature_api::command_line;
     use kyubi_feature_api::composer::ArgError;
 
     let commands = Polls.composer_commands();
     assert_eq!(
-        commands.iter().map(|c| c.name).collect::<Vec<_>>(),
+        commands.iter().map(|c| c.spec.name).collect::<Vec<_>>(),
         ["poll"]
     );
-    let parse = commands.first().expect("the command").parse;
+    let command = commands.first().expect("the command");
+    // As the composer reads a draft whose name ends behind `/poll`.
+    let parse = |rest: &str| {
+        let given = command_line::read(&command.spec, &rest.into(), 0).expect("no mistake");
+        (command.parse)(&given)
+    };
     let create = |question: &str, answers: &[&str]| Create {
         question: question.to_owned(),
         answers: answers.iter().map(|a| (*a).to_owned()).collect(),
@@ -394,5 +400,17 @@ fn the_poll_command_makes_a_create_the_core_allows() {
     assert_eq!(
         refused(&many),
         Some(ArgError("a poll needs 1 to 20 answers"))
+    );
+    // The flags stand before the question, and a letter does for each.
+    let both = Create {
+        undisclosed: true,
+        max_selections: 2,
+        ..create("Tea?", &["Yes", "No"])
+    };
+    assert!(made("--undisclosed --select 2 Tea? | Yes | No", &both));
+    assert!(made("-us2 Tea? | Yes | No", &both));
+    assert_eq!(
+        refused("-s two Tea? | Yes"),
+        Some(ArgError("--select needs a whole number"))
     );
 }

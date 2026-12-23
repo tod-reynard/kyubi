@@ -13,8 +13,8 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, NodeSnapshot, PanelModel,
-    PanelSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
+    CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, NodeSnapshot,
+    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -331,6 +331,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             deletion,
             unsent,
             completion,
+            command,
+            rooms,
             emoji_picker,
             send_as,
             read_only,
@@ -407,6 +409,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(completion) = completion {
                 panel = panel.child(completion_node(completion));
+            }
+            if let Some(command) = command {
+                panel = panel.child(command_node(command));
+            }
+            if let Some(rooms) = rooms {
+                panel = panel.child(rooms_node(rooms));
             }
             if let Some(picker) = emoji_picker {
                 panel = panel.child(emoji_picker_node(picker));
@@ -648,6 +656,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             deletion,
             unsent,
             completion,
+            command,
+            rooms,
             emoji_picker,
             send_as,
             read_only,
@@ -696,6 +706,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(completion) = completion {
                 panel = panel.child(completion_node(completion));
+            }
+            if let Some(command) = command {
+                panel = panel.child(command_node(command));
+            }
+            if let Some(rooms) = rooms {
+                panel = panel.child(rooms_node(rooms));
             }
             if let Some(picker) = emoji_picker {
                 panel = panel.child(emoji_picker_node(picker));
@@ -1664,6 +1680,21 @@ fn completion_node(menu: &CompletionSnapshot) -> Node {
             list.child(Node::new("option", entry.clone()).flag("selected", n + 1 == menu.selected));
     }
     list
+}
+
+/// The slash command a composer holds.
+fn command_node(command: &CommandSnapshot) -> Node {
+    Node::new("command", command.usage.clone())
+        .attr_opt("here", command.here.clone())
+        .attr_opt("problem", command.problem.clone())
+}
+
+/// The question before rooms are joined or left by a command.
+fn rooms_node(question: &RoomsSnapshot) -> Node {
+    Node::new("alertdialog", format!("{} rooms", question.act))
+        .attr("stage", question.stage.clone())
+        .attr("rooms", question.rooms.join(" "))
+        .flag("dry_run", question.dry_run)
 }
 
 /// What holds back the sends of a panel's room.

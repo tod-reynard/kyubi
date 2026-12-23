@@ -156,7 +156,8 @@ impl std::fmt::Display for Owner {
 /// registrations. `kyubi-ui` gives them, for the keymap preset in force.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CoreDefaults {
-    /// Every slash command name of the composer's own, without the slash.
+    /// Every slash command name of the composer's own, without the slash,
+    /// and every other name one answers to.
     pub commands: Vec<&'static str>,
     /// Every default binding, as (context, keystrokes), each as the
     /// default keymap writes it.
@@ -424,7 +425,7 @@ impl Modules {
         for (at, (module, command)) in self.commands.iter().enumerate() {
             out.push(Registration {
                 owner: Owner::Module(*module),
-                what: Registered::Command(command.name),
+                what: Registered::Command(command.spec.name),
                 at,
             });
         }
@@ -756,7 +757,7 @@ impl Modules {
         claims.commands = self
             .commands
             .iter()
-            .map(|(id, c)| (id.as_str(), c.name))
+            .map(|(id, c)| (id.as_str(), c.spec.name))
             .collect();
         claims.bindings = self
             .bindings

@@ -624,7 +624,7 @@ impl Workspace {
     /// Closes every panel of `at`, whose room the account is no longer in
     /// (D280). The keys stay where the user has them, unless a panel that
     /// closed had them.
-    fn close_room(
+    pub(super) fn close_room(
         &mut self,
         (account, room): AccountRoom,
         window: &mut Window,

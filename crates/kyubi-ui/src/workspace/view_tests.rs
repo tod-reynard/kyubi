@@ -1998,6 +1998,8 @@ mod message_edit;
 /// (`view_tests/drafts.rs`).
 mod drafts;
 
+/// The slash commands (`slash.rs`, `room_commands.rs`, `command_line.rs`).
+mod commands;
 /// The completion menu and the emoji picker, with a fake account that says
 /// whom it may mention (`view_tests/completion.rs`).
 mod completion;
@@ -2029,9 +2031,11 @@ mod probe {
     use std::cell::RefCell;
 
     use gpui::{App, Window};
+    use kyubi_core::command::Follows;
     use kyubi_core::egress::Transport;
     use kyubi_feature_api::actions::{ActionCx, ActionRegistry, PaletteEntry};
-    use kyubi_feature_api::composer::{ArgError, SlashCommand};
+    use kyubi_feature_api::command_line::Parsed;
+    use kyubi_feature_api::composer::{ArgError, CommandSpec, SlashCommand};
     use kyubi_feature_api::gate::{
         DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, TransportNeeds,
     };
@@ -2070,17 +2074,24 @@ mod probe {
         pub(super) static PROBED: RefCell<Vec<Probed>> = const { RefCell::new(Vec::new()) };
     }
 
-    fn parse(rest: &str) -> Result<Box<dyn gpui::Action>, ArgError> {
-        rest.trim()
+    fn parse(given: &Parsed) -> Result<Box<dyn gpui::Action>, ArgError> {
+        given
+            .rest
+            .text
+            .trim()
             .parse()
             .map(|n| Box::new(Probe { n }) as Box<dyn gpui::Action>)
             .map_err(|_unparsed| ArgError("a number is needed"))
     }
 
     static COMMANDS: [SlashCommand; 1] = [SlashCommand {
-        name: "probe",
-        usage: "/probe <n>",
-        summary: "Record where the probe ran",
+        spec: CommandSpec {
+            name: "probe",
+            summary: "Record where the probe ran",
+            follows: Follows::Message { needed: true },
+            rest: "<n>",
+            ..CommandSpec::PLAIN
+        },
         keeps_draft: false,
         parse,
     }];
@@ -2324,7 +2335,11 @@ fn a_slash_command_runs_from_either_composer(cx: &mut TestAppContext) {
         send(cx, thread, true, "/nope"),
         (
             "/nope".to_owned(),
-            Some("Refused: there is no command /nope".to_owned()),
+            Some(
+                "Refused: there is no command /nope. Start with // to send a message that begins \
+                 with a slash"
+                    .to_owned()
+            ),
             Vec::new()
         ),
         "an unknown name keeps the draft"

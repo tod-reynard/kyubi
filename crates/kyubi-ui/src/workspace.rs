@@ -78,6 +78,10 @@ mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
 mod chrome;
+mod command_line;
+mod command_table;
+pub use command_line::CommandSnap;
+pub(crate) use command_table::names as own_command_names;
 mod commands;
 mod completion;
 mod composer_marks;
@@ -181,12 +185,16 @@ mod read_only;
 mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
+mod people_commands;
 mod quiet;
 #[cfg(test)]
 mod removal_tests;
 mod reporting;
 mod require_tor;
 mod rich_rows;
+mod room_commands;
+pub use room_commands::RoomsSnap;
+pub use room_commands::actions as room_commands_actions;
 mod room_info;
 mod room_picker;
 mod room_settings;
@@ -233,6 +241,7 @@ mod threads;
 mod timeline_list;
 mod timeline_view;
 mod trust_mark;
+mod typed_in;
 mod typing;
 mod unread;
 mod verification;
@@ -494,6 +503,12 @@ pub struct Workspace {
     drafts: drafts::DraftsUi,
     /// The composers' completion menu (D410).
     completion: completion::CompletionUi,
+    /// The question before rooms are joined or left, and what `/msg`
+    /// carries to a chat (`room_commands.rs`).
+    room_commands: room_commands::RoomCommandsUi,
+    /// The commands about people whose list is still made
+    /// (`people_commands.rs`).
+    people_commands: people_commands::PeopleCommandsUi,
     /// Each timeline panel's selection, reply target and pending
     /// confirmation, by `PanelId`.
     timeline_ui: HashMap<u64, TimelineUi>,
@@ -754,6 +769,8 @@ impl Workspace {
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
             completion: completion::CompletionUi::default(),
+            room_commands: room_commands::RoomCommandsUi::default(),
+            people_commands: people_commands::PeopleCommandsUi::default(),
             timeline_ui: HashMap::new(),
             sends: 0,
             lists: timeline_list::TimelineLists::default(),
@@ -1060,6 +1077,8 @@ impl Workspace {
             + self.members.pending()
             + self.invites.pending()
             + self.membership.pending()
+            + self.room_commands.pending()
+            + self.people_commands.pending()
             + self.acting.pending()
             + self.manage.pending()
             + self.manager.pending
@@ -1914,6 +1933,7 @@ impl Workspace {
         self.keep_reports(&live);
         self.keep_invites(&live);
         self.keep_membership(&live, cx);
+        self.room_commands.keep(&live);
         self.acting.keep(&live);
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
@@ -2088,6 +2108,7 @@ impl Workspace {
         all.extend(self.reports.panel_keys());
         all.extend(self.invites.panel_keys());
         all.extend(self.membership.panel_keys());
+        all.extend(self.room_commands.panel_keys());
         all.extend(self.acting.panel_keys());
         all.extend(self.manage.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
@@ -2149,6 +2170,7 @@ impl Workspace {
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
             || self.membership.question(panel).is_some()
+            || self.room_commands.asks(panel)
             || self.acting.question(panel).is_some()
     }
 
@@ -2647,6 +2669,8 @@ impl Workspace {
                     deletion: self.deletion_snap(panel.raw(), cx),
                     unsent: self.held_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
+                    command: self.command_snap(panel, cx).map(Box::new),
+                    rooms: self.rooms_snap(panel.raw()).map(Box::new),
                     emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
                     confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
                         let (by, by_label) = self.decrypter(Reader::Tree, c.by);
@@ -2896,6 +2920,7 @@ impl Workspace {
             let key_context = match kind {
                 // Before a room is left, its question alone takes keys.
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
+                _ if self.room_commands.asks(panel.raw()) => "RoomsQuestion",
                 _ if self.acting.question(panel.raw()).is_some() => "Acting",
                 PanelKind::Timeline(account, room) if self.not_joined_yet(account, room) => {
                     "Invitation"
@@ -3067,6 +3092,12 @@ impl Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &composer::Complete, w, cx| {
                     this.complete(w, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::StartCommand, w, cx| {
+                    this.start_command(w, cx);
+                }))
+                .on_action(cx.listener(|this, a: &composer::RunCommand, w, cx| {
+                    this.run_line(&a.line, w, cx);
                 }))
                 .on_action(cx.listener(|this, a: &composer::Accept, w, cx| {
                     // A menu's places count from 1, the core's from 0; 0 is
@@ -3523,6 +3554,7 @@ impl Render for Workspace {
         self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
         self.mirror_drafts(window, cx);
+        self.place_carried(window, cx);
         self.update_completion(window, cx);
         self.keep_emoji_picker(window, cx);
         self.leave_read_only(window, cx);
@@ -4502,12 +4534,12 @@ impl Render for Workspace {
                     this.link_confirm(w, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &link_opener::actions::Copy, _, cx| {
-                this.link_copy(cx);
+            .on_action(cx.listener(|this, _: &link_opener::actions::Copy, w, cx| {
+                this.link_copy(w, cx);
             }))
             .on_action(
-                cx.listener(|this, _: &link_opener::actions::Cancel, _, cx| {
-                    this.link_cancel(cx);
+                cx.listener(|this, _: &link_opener::actions::Cancel, w, cx| {
+                    this.link_cancel(w, cx);
                 }),
             )
             .on_action(
@@ -4736,6 +4768,7 @@ impl Render for Workspace {
                 }),
             )
             .map(|d| membership::on_actions(d, cx))
+            .map(|d| room_commands::on_actions(d, cx))
             .map(|d| acting::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))

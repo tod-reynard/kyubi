@@ -10,7 +10,8 @@
 //! formatting goes out as typed, that a formatted one is within the size
 //! limit and says so in `body` when it hides something, and that every
 //! coloured stretch is whole characters of the draft. Then the same draft
-//! with its words behind `@` and `#` as mentions, with and without Markdown.
+//! with its words behind `@` and `#` as mentions, with and without Markdown,
+//! and hidden whole, as `/spoiler` sends it.
 
 #![no_main]
 
@@ -46,6 +47,17 @@ fuzz_target!(|data: &[u8]| {
     check(draft, &typed);
     for (range, _) in markdown::marks_with(draft, &named) {
         assert!(draft.get(range).is_some_and(|text| !text.is_empty()));
+    }
+
+    // Hidden whole, with its first word as the reason: what plain clients
+    // show is what they would of any other text.
+    let reason = draft.split_whitespace().next().unwrap_or_default();
+    if let Ok(message) = markdown::hidden_with(draft, &named, reason) {
+        let html = message.html.expect("a spoiler is formatted");
+        assert!(html.contains("<span data-mx-spoiler"), "nothing is hidden");
+        assert!(html.len() + message.body.len() <= markdown::MAX_FORMATTED);
+        let other = markdown::hidden_with("text", &[], reason).expect("a short one");
+        assert_eq!(message.body, other.body, "the body tells of the text");
     }
 });
 

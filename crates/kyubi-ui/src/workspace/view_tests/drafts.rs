@@ -351,6 +351,7 @@ fn a_stored_draft_comes_back_unless_something_was_typed(cx: &mut TestAppContext)
             range: 4..10,
             to: MentionTo::User(UserKey(9)),
         }],
+        ..DraftText::default()
     };
     let stored = Draft {
         text: mention.clone(),

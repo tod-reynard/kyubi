@@ -845,13 +845,23 @@ impl Workspace {
         let held = self.broadcast_draft(panel, cx).unwrap_or_default();
         // The draft this message was read from; one given another way leaves
         // what the composer holds alone.
-        let own_command = slash::split(&held).is_err_and(|(name, _)| name == "broadcast");
+        let own_command = slash::split(&held).is_err_and(|typed| typed.name == "broadcast");
         let (text, draft) = match asked.text {
-            Some(text) => (text, own_command.then_some(held)),
+            Some(text) => {
+                // A command's message is the end of its draft.
+                let from_it = own_command && held.text.ends_with(&text);
+                (text, from_it.then_some(held))
+            }
             None => match slash::split(&held) {
                 // A mention goes out as its name and calls nobody: whom it
                 // names is one of this account's room (D410).
-                Ok(message) => (message.text, Some(held)),
+                Ok(message) => {
+                    if let Some(why) = self.slipped(&held, account, room, cx) {
+                        self.broadcast_says(why, cx);
+                        return Ok(());
+                    }
+                    (message.text, Some(held))
+                }
                 Err(_) if own_command => {
                     let _ran = self.compose(account, room, &held, window, cx);
                     return Ok(());

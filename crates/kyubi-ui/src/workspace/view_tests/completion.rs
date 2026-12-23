@@ -143,6 +143,7 @@ impl<'a> Window<'a> {
         let people = Mentionable {
             people: people(),
             everyone,
+            banned: Vec::new(),
             whole: true,
         };
         Self::new(cx, people)
@@ -292,6 +293,7 @@ fn an_at_sign_completes_a_person(cx: &mut TestAppContext) {
             mention(11..28, MentionTo::User(UserKey(3))),
             mention(29..34, MentionTo::Everyone),
         ],
+        ..DraftText::default()
     };
     assert_eq!(w.asked().sent, [sent]);
     assert_eq!(w.text(), "");
@@ -414,6 +416,7 @@ fn the_homeserver_completes_the_people(cx: &mut TestAppContext) {
     let known = Mentionable {
         people: people()[..2].to_vec(),
         everyone: false,
+        banned: Vec::new(),
         whole: false,
     };
     let mut w = Window::new(cx, known);
@@ -426,6 +429,7 @@ fn the_homeserver_completes_the_people(cx: &mut TestAppContext) {
     let _gone = full.send(Some(Mentionable {
         people: people(),
         everyone: true,
+        banned: Vec::new(),
         whole: true,
     }));
     w.cx.run_until_parked();

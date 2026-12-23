@@ -32,7 +32,7 @@ use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelat
 use matrix_sdk::{Client, RoomState};
 
 use super::actor::SendError;
-use super::mentions::{self, DraftText};
+use super::mentions::{self, DraftText, ReadAs, SentAs};
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::markdown::{self, Outgoing};
@@ -44,12 +44,17 @@ pub const CONFIRM_SEND: &str = "composer.confirm_send";
 /// The setting that has a room's messages read as Markdown (D180).
 pub const MARKDOWN: &str = "composer.markdown";
 
-impl From<Outgoing> for RoomMessageEventContentWithoutRelation {
-    fn from(message: Outgoing) -> Self {
-        match message.html {
-            Some(html) => Self::text_html(message.body, html),
-            None => Self::text_plain(message.body),
-        }
+/// The event content of `text`, sent as `kind`.
+pub(super) fn content(text: Outgoing, kind: SentAs) -> RoomMessageEventContentWithoutRelation {
+    type Content = RoomMessageEventContentWithoutRelation;
+    let Outgoing { body, html } = text;
+    match (kind, html) {
+        (SentAs::Text, Some(html)) => Content::text_html(body, html),
+        (SentAs::Text, None) => Content::text_plain(body),
+        (SentAs::Emote, Some(html)) => Content::emote_html(body, html),
+        (SentAs::Emote, None) => Content::emote_plain(body),
+        (SentAs::Notice, Some(html)) => Content::notice_html(body, html),
+        (SentAs::Notice, None) => Content::notice_plain(body),
     }
 }
 
@@ -130,17 +135,20 @@ pub struct Message {
     pub text: Outgoing,
     /// Its `m.mentions`, which every message has (D410).
     pub mentions: Mentions,
+    /// Its `msgtype`.
+    pub sent_as: SentAs,
 }
 
 impl From<Message> for RoomMessageEventContentWithoutRelation {
     fn from(message: Message) -> Self {
-        let mut content = Self::from(message.text);
+        let mut content = content(message.text, message.sent_as);
         content.mentions = Some(message.mentions);
         content
     }
 }
 
-/// What `draft` is sent as, read as Markdown or as typed.
+/// What `draft` is sent as, read as Markdown or as typed, or hidden where
+/// the draft says so ([`ReadAs::Hidden`]).
 ///
 /// # Errors
 ///
@@ -152,14 +160,15 @@ pub(crate) async fn read_as(
     draft: &DraftText,
 ) -> Result<Message, SendError> {
     let resolved = mentions::resolve(client, keys, draft).await;
-    let text = if markdown {
-        markdown::render_with(&draft.text, &resolved.named)?
-    } else {
-        markdown::typed_with(&draft.text, &resolved.named)
+    let text = match &draft.read_as {
+        ReadAs::Hidden { reason } => markdown::hidden_with(&draft.text, &resolved.named, reason)?,
+        _ if markdown => markdown::render_with(&draft.text, &resolved.named)?,
+        _ => markdown::typed_with(&draft.text, &resolved.named),
     };
     Ok(Message {
         text,
         mentions: resolved.mentions,
+        sent_as: draft.sent_as,
     })
 }
 
@@ -290,7 +299,8 @@ impl SendChecks {
     /// What the message `draft` is sent to `room`, or to a thread of it, as,
     /// with its mentions: read as Markdown when
     /// the room's `composer.markdown` is on, and as typed when it is off
-    /// (D180).
+    /// (D180), unless the draft itself says how (D461), which reads no
+    /// setting.
     ///
     /// # Errors
     ///
@@ -305,7 +315,11 @@ impl SendChecks {
         target: LookupFor,
         draft: &DraftText,
     ) -> Result<Message, SendError> {
-        let markdown = self.markdown(client, keys, room, target).await?;
+        let markdown = match &draft.read_as {
+            ReadAs::Setting => self.markdown(client, keys, room, target).await?,
+            ReadAs::Markdown => true,
+            ReadAs::Typed | ReadAs::Hidden { .. } => false,
+        };
         read_as(markdown, client, keys, draft).await
     }
 

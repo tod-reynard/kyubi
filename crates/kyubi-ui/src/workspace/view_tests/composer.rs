@@ -43,6 +43,8 @@ use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState};
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::RoomKey;
+
+use crate::a11y::Pressables;
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
@@ -751,4 +753,38 @@ fn a_composer_grows_with_its_draft(cx: &mut TestAppContext) {
     assert!(ten > four, "{four:?} {ten:?}");
     assert_eq!(height(cx, 30), ten, "it scrolls past ten lines");
     assert_eq!(height(cx, 1), one);
+}
+
+/// In a panel too narrow for all of it, the composer's buttons go before its
+/// text does, the one for emoji first: the text can still be read, and hint
+/// mode labels it. What is not drawn is no target either.
+#[gpui::test]
+fn a_narrow_composer_keeps_its_text(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Queuing {
+        acct: AcctId::new_random(),
+        bodies: Bodies::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let id = |part: &str| format!("kyubi.panel.timeline.{}.{part}", panel.raw());
+    let area: &'static str = format!("composer-input-{}", panel.raw()).leak();
+    let mut buttons = Vec::new();
+    for width in (200..1100_u16).rev().step_by(10) {
+        cx.simulate_resize(gpui::size(gpui::px(f32::from(width)), gpui::px(700.)));
+        cx.run_until_parked();
+        let drawn = cx.update(|window, cx| Pressables::drawn(window, cx));
+        let has = |part: &str| drawn.iter().any(|d| d.id == id(part));
+        let text = cx.debug_bounds(area).expect("the composer").size.width;
+        assert!(text >= gpui::px(60.), "{text:?} in a window of {width}");
+        assert!(has("composer") && has("send"), "in a window of {width}");
+        let now = (has("emoji"), has("attach"));
+        if buttons.last() != Some(&now) {
+            buttons.push(now);
+        }
+    }
+    assert_eq!(buttons, [(true, true), (false, true), (false, false)]);
 }

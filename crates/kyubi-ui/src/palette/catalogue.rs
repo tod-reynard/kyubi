@@ -370,6 +370,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     found_by(
         ROOM,
+        "Timeline || ThreadPanel || Composer",
+        "composer::StartCommand",
+        "Run a slash command",
+        "slash commands me shrug join leave invite kick ban",
+    ),
+    found_by(
+        ROOM,
         ANYWHERE,
         "broadcast::Stop",
         "Stop sending to several rooms",

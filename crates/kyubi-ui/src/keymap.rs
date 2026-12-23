@@ -1087,7 +1087,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     {
         use crate::workspace::membership_actions as room;
         const PAGE: &str = "Invitation && !Input";
+        use crate::workspace::room_commands_actions as rooms;
         const ASKING: &str = "LeavingRoom && !Input";
+        const ROOMS: &str = "RoomsQuestion && !Input";
         rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
             [
                 vim("space i a", room::AcceptInvitation, at),
@@ -1107,6 +1109,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", room::leave_question::Confirm, ASKING),
             bare("n", room::leave_question::Cancel, ASKING),
             all("escape", room::leave_question::Cancel, ASKING),
+            bare("y", rooms::Confirm, ROOMS),
+            all("secondary-enter", rooms::Confirm, ROOMS),
+            bare("n", rooms::Cancel, ROOMS),
+            all("escape", rooms::Cancel, ROOMS),
         ]);
     }
     // Acts on people (ui-and-keyboard.md, Removing, banning and roles;

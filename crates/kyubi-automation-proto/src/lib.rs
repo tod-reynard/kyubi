@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 51;
+pub const PROTOCOL_VERSION: u32 = 60;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -333,6 +333,10 @@ pub struct ActingSnapshot {
     pub people: Vec<ActedOnSnapshot>,
     /// How many agreeing would act on.
     pub going: usize,
+    /// Whether it only shows what would happen, as `--dry-run` asks for
+    /// (protocol 60).
+    #[serde(default)]
+    pub dry_run: bool,
     /// Whether the rooms of the space are taken in; none where the question
     /// is not about a space.
     pub space_rooms: Option<bool>,
@@ -702,6 +706,14 @@ pub enum PanelModel {
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
+        /// The slash command the composer holds, while it holds one
+        /// (protocol 60).
+        #[serde(default)]
+        command: Option<Box<CommandSnapshot>>,
+        /// The question before rooms are joined or left by a command
+        /// (protocol 60).
+        #[serde(default)]
+        rooms: Option<Box<RoomsSnapshot>>,
         /// The emoji picker, while it is open over this panel (protocol 51).
         #[serde(default)]
         emoji_picker: Option<Box<EmojiPickerSnapshot>>,
@@ -871,6 +883,14 @@ pub enum PanelModel {
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
+        /// The slash command the composer holds, while it holds one
+        /// (protocol 60).
+        #[serde(default)]
+        command: Option<Box<CommandSnapshot>>,
+        /// The question before rooms are joined or left by a command
+        /// (protocol 60).
+        #[serde(default)]
+        rooms: Option<Box<RoomsSnapshot>>,
         /// The emoji picker, while it is open over this panel (protocol 51).
         #[serde(default)]
         emoji_picker: Option<Box<EmojiPickerSnapshot>>,
@@ -2138,10 +2158,34 @@ pub struct EmojiPickerSnapshot {
     pub selected: Option<String>,
 }
 
+/// The slash command a composer holds (protocol 60).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CommandSnapshot {
+    /// How the command is written.
+    pub usage: String,
+    /// The piece of the usage line the caret stands in, if any.
+    pub here: Option<String>,
+    /// What is wrong with it so far, if anything.
+    pub problem: Option<String>,
+}
+
+/// The question before rooms are joined or left (protocol 60).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RoomsSnapshot {
+    /// `join`, `leave`, `name` or `topic`.
+    pub act: String,
+    /// `checking`, `asked`, `acting` or `finished`.
+    pub stage: String,
+    /// Whether it only shows what would happen.
+    pub dry_run: bool,
+    /// How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.
+    pub rooms: Vec<String>,
+}
+
 /// The composer's open completion menu (protocol 51).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CompletionSnapshot {
-    /// `people`, `rooms`, `emoji` or `commands`.
+    /// `people`, `rooms`, `emoji`, `commands`, `flags` or `values`.
     pub kind: String,
     /// The entries' labels, or length markers. None holds a user ID.
     pub entries: Vec<String>,

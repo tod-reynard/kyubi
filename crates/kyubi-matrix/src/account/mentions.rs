@@ -37,6 +37,9 @@ pub enum MentionTo {
     Everyone,
     /// Whom a Matrix link names that a message already had.
     Link(String),
+    /// Nobody: the text goes out as it stands, whatever Markdown would make
+    /// of it, such as the face `/shrug` puts behind a message.
+    Nobody,
 }
 
 impl std::fmt::Debug for MentionTo {
@@ -47,6 +50,7 @@ impl std::fmt::Debug for MentionTo {
             Self::Room(key) => f.debug_tuple("Room").field(key).finish(),
             Self::Everyone => f.write_str("Everyone"),
             Self::Link(_) => f.write_str("Link(..)"),
+            Self::Nobody => f.write_str("Nobody"),
         }
     }
 }
@@ -60,6 +64,47 @@ pub struct DraftMention {
     pub to: MentionTo,
 }
 
+/// Which kind of message a draft is sent as.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SentAs {
+    /// An ordinary message (`m.text`).
+    #[default]
+    Text,
+    /// What the sender does, as `/me` has it (`m.emote`).
+    Emote,
+    /// A message no program answers (`m.notice`).
+    Notice,
+}
+
+/// How a draft's text is read.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum ReadAs {
+    /// As the room's `composer.markdown` says (D180).
+    #[default]
+    Setting,
+    /// As Markdown, whatever the setting says.
+    Markdown,
+    /// As it was typed, whatever the setting says.
+    Typed,
+    /// As it was typed, and hidden until it is clicked.
+    Hidden {
+        /// Why, for the reader to see first; empty for none.
+        reason: String,
+    },
+}
+
+impl std::fmt::Debug for ReadAs {
+    /// The reason is what a person wrote, and is never printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Setting => "Setting",
+            Self::Markdown => "Markdown",
+            Self::Typed => "Typed",
+            Self::Hidden { .. } => "Hidden(..)",
+        })
+    }
+}
+
 /// A draft: its text, and the mentions in it, in order and apart.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct DraftText {
@@ -67,6 +112,10 @@ pub struct DraftText {
     pub text: String,
     /// The mentions.
     pub mentions: Vec<DraftMention>,
+    /// Which kind of message it is sent as.
+    pub sent_as: SentAs,
+    /// How its text is read.
+    pub read_as: ReadAs,
 }
 
 impl std::fmt::Debug for DraftText {
@@ -75,6 +124,8 @@ impl std::fmt::Debug for DraftText {
         f.debug_struct("DraftText")
             .field("bytes", &self.text.len())
             .field("mentions", &self.mentions.len())
+            .field("sent_as", &self.sent_as)
+            .field("read_as", &self.read_as)
             .finish()
     }
 }
@@ -83,7 +134,7 @@ impl From<String> for DraftText {
     fn from(text: String) -> Self {
         Self {
             text,
-            mentions: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -129,6 +180,7 @@ pub(crate) async fn resolve(client: &Client, keys: &Keys, draft: &DraftText) -> 
                 resolved.mentions.user_ids.extend(linked_user(href));
                 MatrixUri::parse_link(href).map(|_read| href.clone())
             }
+            MentionTo::Nobody => None,
         };
         resolved.named.push(Named {
             range: mention.range.clone(),
