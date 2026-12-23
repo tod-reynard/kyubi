@@ -2684,9 +2684,9 @@ selection on the newest row stays there as messages arrive
 | `shift-g`, `end` | select the newest event and resume following the tail | yes |
 | `g g`, `home` | select the oldest loaded event and paginate backwards | yes |
 | `g u` | jump to the first unread message (`timeline::GoToUnread`) | yes |
-| `alt-end` (`ctrl-alt-end` on macOS) | go to the newest message and follow new ones (`timeline::GoToNewest`, [D521](architecture.md#decision-records)) | no |
+| `alt-end` (`ctrl-alt-end` on macOS) | go to the newest message and follow new ones (`timeline::SelectNewestRow`, [D521](architecture.md#decision-records)) | no |
 | `g m`, `alt-a` (`ctrl-alt-a` on macOS) | go to the next mention that has not been on screen (`timeline::GoToNextMention`, D521) | yes for `g m` |
-| `ctrl-o`; `alt-left` in the `kyubi` preset | go back to the message a jump was made from, and with none to the panel before (`workspace::JumpBack`, D521, D205) | yes |
+| `alt-left`; `cmd-[` on macOS; `ctrl-o` in the `vim-like` preset | go back to the message a jump was made from, and with none to the panel before (`workspace::JumpBack`, D521, D205) | yes |
 | `i`, `a` | focus the composer | yes |
 | `/` | search this room (`search::InRoom`; [Search](#search)) | yes |
 | `space o p` | show or hide the room's pinned events above the rows (`timeline::ShowPinned`; where the pins module is active for the account) | yes |
@@ -4853,19 +4853,23 @@ messages, and a strip of thumbnails.
 [D520](architecture.md#decision-records) has a room open at the first
 message the user has not read, under a line that says "New messages",
 and [D521](architecture.md#decision-records) puts up to three buttons
-over the lower right of the messages:
+over the lower edge of the messages, in the middle:
 
 | Button | Shows while | Does |
 |---|---|---|
 | Back | the message a jump up was made from is below the view | `workspace::JumpBack` |
 | Next mention, with a number | mentions after the unread mark have not been on screen | `timeline::GoToNextMention` |
-| Newest, with a number where something new is below | the newest message is below the view | `timeline::GoToNewest` |
+| Newest, with a number where something new is below | the newest message is below the view | `timeline::SelectNewestRow` |
 
 - **IDs.** `kyubi.panel.timeline.<p>.go_back`, `.next_mention` and
   `.newest`; the button at the top that leads to a first new message the
   room did not open at is `.first_unread` (`timeline::GoToUnread`). Each
   says its number in its label ("Newest message, 5 new"), and its
   tooltip names its key. The line is a `Status` labelled "New messages".
+  The quote over a reply is a `Link` labelled "Go to the message this
+  replies to", `.row.<k>.quote`.
+- **The message gone to** is drawn as selected also while the composer
+  has the keys. Its buttons name their keys only while those act on it.
 - **They keep the focus where it is.** A click on one makes its panel
   the focused one, as a click anywhere in a panel does, and leaves the
   keys in the composer if they were there. They lie over the messages,
@@ -4873,10 +4877,19 @@ over the lower right of the messages:
 - **While the mark is looked for**, a line at the top of the messages
   says "Looking for where you stopped reading". Scrolling, selecting,
   sending or going to a message ends the search; what was loaded stays.
+- **The line** belongs to the message below it, which always has its
+  head ([D264](architecture.md#decision-records)): what is new does not
+  start in the middle of somebody's messages.
 - **On screen** is what the list drew in its latest layout
   ([verification.md §36](verification.md#36-timeline-list), reading 38),
   in an active window. A room that scrolls by in a window without the
   focus of the system does not count as seen.
+
+*Built (2026-12-23):* `workspace/reading.rs`, over
+`kyubi_core::reading`; `kyubi-matrix`'s `account/unread.rs` says where
+the receipt stands and `account/heard.rs` waits for the first sync
+answer. Tried in the running app by mouse alone and by keys alone.
+Thread and event panels have neither the line nor the buttons.
 
 ### Successive messages of one person
 

@@ -7683,3 +7683,61 @@ found is answered under I or V, which would have come before it.
   there. That showed two smaller faults, fixed too: the thread list's
   chosen filter was a button nothing could press, and a space browser
   still named its selected row while a question held the keys.
+
+### B520. 2026-12-23, a jump over messages that were never drawn does not show the message
+
+- **Found by**: a view test written with D520 (a jump up to a reply's
+  original).
+- **Where**: `kyubi-ui`'s scrolling to a selected row, unverified shell,
+  over GPUI's `ListState::scroll_to_reveal_item`.
+- **What goes wrong**: the list counts a row it has not measured as
+  having no height. A jump down over such rows therefore stops short,
+  and the message gone to stays below the view.
+- **Since**: the first jumps to a loaded message (M2).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "after a selection
+  moves, the selected row is on screen".
+- **Regression test**: `kyubi-ui`'s `view_tests::reading`, whose jumps
+  each ask which messages are on screen.
+- **Fixed by**: this entry's commit: a row that is not measured is
+  placed in the view, not revealed.
+
+### B521. 2026-12-23, an event panel loads a room back to its first message
+
+- **Found by**: an agent looking at the running app, after a click on
+  the quote of a message that was not loaded.
+- **Where**: `kyubi-ui`'s `FocusedPanel`, unverified shell.
+- **What goes wrong**: where the panel's messages fit its view, the list
+  held the day divider at the top in its place when older messages came
+  in below it. The view therefore stayed at the start, which asks for
+  older messages, page after page, until the room had no more. The
+  message the panel was opened for was far below by then.
+- **Since**: event panels (D68).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over a room of many pages, judged
+  by "an app nobody touches stops asking the homeserver".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::focused::older_rows_do_not_move_a_panel_its_rows_fit`.
+- **Fixed by**: this entry's commit: the panel keeps the first message
+  in its place, not the divider.
+
+### B522. 2026-12-23, `g u` overlooks what another client marked as read
+
+- **Found by**: an agent looking at the running app: a room read in
+  another client opened at its end, as if it had no receipt.
+- **Where**: `kyubi-matrix`'s `account/unread.rs`, unverified shell, as
+  it used matrix-sdk-ui 0.20.1.
+- **What goes wrong**: a timeline that leaves out thread replies looks
+  for the account's receipt among those of the main timeline alone.
+  Clients also send receipts for all threads at once. One of those on a
+  message that is not loaded was not found, and the account seemed to
+  have read nothing.
+- **Since**: `g u` (2026-12-22).
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)): random receipts of the account,
+  public and private, for the main timeline and for all threads, on
+  loaded messages and others, judged by "the later one counts".
+- **Regression test**: `kyubi-matrix`'s `account::unread::tests`, a
+  receipt for all threads.
+- **Fixed by**: this entry's commit, which reads the store's receipts of
+  both kinds.

@@ -5600,6 +5600,8 @@ message, at the right beside it, under its time.
   never moves that marker, so the line would stand where another client
   left it. The row is drawn as nothing until
   [Q470](open-questions.md#for-the-user) is answered.
+  *Answered 2026-12-23:* [D520](#decision-records) draws a line of
+  kyubi's own.
 - **The core decides** which row a reader stands at, the order, and how
   many are avatars (`kyubi-core::readers`, verification.md section 78).
 
@@ -8607,7 +8609,7 @@ on the screen. The rule looks at the row above and not at the run's
 first message, so that a person who keeps writing is not named again in
 the middle of what they say.
 
-### D265. A button leads back to the newest message (accepted)
+### D265. A button leads back to the newest message (accepted, extended by D521)
 
 Seen in the running app on 2026-12-22: whoever scrolled up in a room had
 `shift-g`, `end` and the wheel to come back to its end, and nothing in
@@ -9675,6 +9677,17 @@ they began.
   ends the search by hand has chosen the room's end, so the receipt goes
   out from there as it did before this record, and the button to the
   first new message stays.
+- **Any receipt of the account counts,** public or private, for the main
+  timeline or for all threads at once, whichever client sent it. Of two
+  on messages that are not loaded, the later one does.
+- **A room waits for the account's first sync answer.** A window that
+  comes back with a room open knows the room as it was when the
+  application was closed: nothing would be new in it, and what came in
+  the night would be followed as if it had just arrived. So where the
+  receipt stands is not asked before the first answer is in the room's
+  timeline, for at most ten seconds (**proposed**), and meanwhile no
+  receipt goes out. A computer that wakes with Kyubi running has no such
+  wait yet ([TODO.md](../TODO.md)).
 - **What counts as opening.** A timeline panel that was not there
   before: a room opened by click, key, palette or link, peeked at from
   the navigator (D99), or brought back by a restored window, a saved
@@ -9702,10 +9715,11 @@ and to the next mention, and for the "back" they had met in Sable. There
 click on the quote over a reply goes to the message it answers, and a
 button then leads back to the reply.
 
-- **Where they are.** At the lower right of a timeline's messages, over
-  them, one above the other: Back, the next mention, the newest message.
-  Each is there only while it leads somewhere, and none takes the
-  keyboard's focus from the composer.
+- **Where they are.** Side by side over the lower edge of a timeline's
+  messages, in the middle, where the button of [D265](#decision-records)
+  stood: Back, the next mention, the newest message. This extends D265,
+  whose button the last of them is. Each is there only while it leads
+  somewhere, and none takes the keyboard's focus from the composer.
 - **Newest** shows while the newest message is below the view, with the
   number of new messages down there that are newer than every new one
   that has been on screen. It goes there and follows new messages again.
@@ -9725,17 +9739,21 @@ button then leads back to the reply.
   another are gone back one at a time, up to 32 (**proposed**). A place
   that is on screen or above the view by then is passed over, and
   reaching the newest message forgets them all, as in Sable.
-- **One back.** `workspace::JumpBack` (`ctrl-o`, `alt-left`, the mouse's
-  back button; D205) first goes back within the focused timeline where
-  Back would show, and only then to the panel before (**proposed**).
-  `JumpForward` stays among panels.
+- **One back.** `workspace::JumpBack` (`alt-left`, `cmd-[` on macOS, the
+  mouse's back button; D205, D494) first goes back within the focused
+  timeline where Back would show, and only then to the panel before
+  (**proposed**). `JumpForward` stays among panels.
 - **A reply leads to what it answers** (`timeline::GoToReplied`, `g o`,
   and a click on the quote): in the timeline where it is loaded,
   otherwise in an event panel (D68).
-- **Keys** (D25, D200). `timeline::GoToNewest` is on `alt-end` and
+- **The message gone to is pointed out.** It is drawn as the selected
+  one though the composer has the keys, until another is selected or a
+  message is sent. Nothing would say which it is otherwise.
+- **Keys** (D25, D200). `timeline::SelectNewestRow` is on `alt-end`, and
   `timeline::GoToNextMention` on `alt-a` (with `ctrl` as well on macOS,
-  as D119's chords), both in the composer too, and the latter on `g m`
-  as well. `shift-g` and `end` select the newest message, as before.
+  as D119's chords), both in the composer too. Among the messages
+  `shift-g` and `end` lead to the newest one, as before, and `g m` to
+  the next mention.
 - **Sending keeps the place while something new is below**
   (**proposed**). Otherwise a message sent from further up goes to the
   newest one, where it appears. Going there past unread messages would

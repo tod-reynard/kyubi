@@ -30505,8 +30505,8 @@ panel's mirror, in order:
   that lists the rows the selection rests on, and a day divider and the
   start of the room are drawn and are not among them. Taken from there,
   a run would go on through a day divider. The read marker is drawn as
-  nothing today ([Q470](open-questions.md#for-the-user)), so its row is
-  not drawn.
+  nothing, since the line is kyubi's own
+  ([D520](architecture.md#decision-records)), so its row is not drawn.
 - `message`: `None` for a drawn row that is no message with a known
   sender, and otherwise its facts. What it holds for a row that is not
   drawn is not read.
@@ -32539,6 +32539,11 @@ What the shell is to do:
   would never be found again.
 - **It calls `opened` once the timeline has rows,** since a missing
   receipt is stood for by the newest of them (RR-3).
+- **The actor's answer names the newest row it knew of,** and is handed
+  on once the panel has that row. Before the account's first sync answer
+  the actor does not say (D520): the rows are those of the last run, and
+  all that came since would stand after a mark that was looked for among
+  them.
 - **The way to the first new message** leads to the line's row, and
   while there is no line to the event of `held`: in an event panel.
 - **On `Older` it asks for one page,** through the timeline's one

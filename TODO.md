@@ -699,9 +699,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     would give how many messages a search found with the words redacted,
     so guesses typed one letter after another would tell what they say.
     The same holds for the member list's filter;
-  - the place where reading stopped in a thread panel, and the line
-    above the first unread message
-    ([Q470](docs/open-questions.md#for-the-user));
+  - the line "New messages" and the buttons to the newest message, the
+    next mention and back in a thread panel and in an event panel, which
+    a room's timeline has
+    ([D520, D521](docs/architecture.md#decision-records)). A thread has
+    a receipt of its own to open at. Done when both panels have what
+    `view_tests/reading.rs` asks of a room;
+  - a line above what came in while the computer slept with the room at
+    its end. The rows come in as if they had just been written, and the
+    room follows them (D520 waits for the first sync answer only at the
+    start). Done when a room that was at its end before a resume stands
+    at its first new message after it;
   - changing a room's avatar, where the account may. Its name and topic
     are in the Manage view (D471), which room info has a button to.
 
@@ -11226,8 +11234,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       closes) and `kyubi-ui`'s `view_tests::readers`, `row_readers` and
       `typing` (the column under the time at two widths, no row or
       composer moved, no user ID said). The independent test of the core
-      is open under *Verified core*, and the "New messages" line is
-      [Q470](docs/open-questions.md#for-the-user).
+      is open under *Verified core*, and the "New messages" line came
+      with [D520](docs/architecture.md#decision-records).
 
 - [x] A message's `details` collapsed until opened
       ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:
