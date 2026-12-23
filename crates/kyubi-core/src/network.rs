@@ -5,7 +5,7 @@
 //! and whether kyubi runs on Tails or Whonix.
 //!
 //! Component 13 of [verification.md](../../../docs/verification.md), "Account
-//! policy and accepted URLs", properties NP-1 to NP-9. The shell splits each
+//! policy and accepted URLs", properties NP-1 to NP-10. The shell splits each
 //! URL into scheme, host and port with a URL library (EX-5) and passes them as
 //! [`UrlParts`]; it reads the marker files and passes what it found as
 //! [`EnvFindings`]. It calls [`policy_check`] and [`classify_environment`] and
@@ -26,7 +26,10 @@
 //! Schemes and hosts are compared as UTF-8 bytes with `A` to `Z` folded to
 //! `a` to `z`, which is ASCII case-insensitive comparison of the strings. A
 //! host is read without its trailing dots, so `name.onion.` is the host
-//! `name.onion` for every rule.
+//! `name.onion` for every rule but one: NP-10 refuses a homeserver whose
+//! host is an onion host written with trailing dots, whatever the policy
+//! (D822). Nothing takes the dots off. The other rules still read such a
+//! host as an onion host, so none of them grows laxer by it.
 //!
 //! The submodule `restart` holds the section's "Tor helper restart",
 //! properties RS-1 to RS-10: [`restart_step`] says what the supervisor does
@@ -119,6 +122,14 @@ pub closed spec fn onion_host(host: Seq<u8>) -> bool {
     ends_folded(dotless(host), dot_onion())
 }
 
+/// NP-10, EG-28. Whether a host is an onion host written with one or more
+/// trailing dots: `name.onion.`, not `name.onion`. Kyubi's rules read it as
+/// an onion host, while C tor reads it as an ordinary name for an exit relay
+/// (D822), so it is refused rather than read.
+pub closed spec fn dotted_onion(host: Seq<u8>) -> bool {
+    onion_host(host) && host.last() == 0x2eu8
+}
+
 /// NP-1. The port of a URL: the one it names, or else its scheme's default,
 /// 443 for `https` and 80 for `http`. A URL of another scheme that names no
 /// port has none.
@@ -172,7 +183,8 @@ pub closed spec fn on_harness(homeserver: UrlModel, harness: Seq<UrlModel>) -> b
 /// NP-1. Homeserver URLs. With an empty harness list a homeserver is accepted
 /// exactly when its scheme is `https`, or its scheme is `http` and its host
 /// ends in `.onion`. With a non-empty list it is accepted exactly when an
-/// entry of scheme `http` or `https` names it.
+/// entry of scheme `http` or `https` names it. This is NP-1's rule alone; the
+/// answer of [`policy_check`] accepts a homeserver only when NP-10 does too.
 pub closed spec fn spec_homeserver_accepted(homeserver: UrlModel, harness: Seq<UrlModel>) -> bool {
     if harness.len() == 0 {
         same_folded(homeserver.scheme, https()) || (same_folded(homeserver.scheme, http())
@@ -238,7 +250,7 @@ pub closed spec fn spec_preselection(
     }
 }
 
-/// NP-1 to NP-5, NP-7, NP-8. Every rule that can refuse an account, one flag
+/// NP-1 to NP-5, NP-7, NP-8, NP-10. Every rule that can refuse an account, one flag
 /// for each, set exactly when its rule fails. The rules are independent: an
 /// account that fails several has several flags set.
 pub closed spec fn spec_refusals(
@@ -262,6 +274,7 @@ pub closed spec fn spec_refusals(
         require_tor: require_tor && !over_tor,
         tor_over_tor: !(env is Plain) && policy is Tor,
         proxy_port: policy is TorExternal && proxy is Some && proxy->0.port is None,
+        onion_trailing_dot: dotted_onion(homeserver.host),
     }
 }
 
@@ -269,10 +282,10 @@ pub closed spec fn spec_refusals(
 pub closed spec fn refuses(refusals: PolicyRefusals) -> bool {
     refusals.homeserver_scheme || refusals.not_on_harness || refusals.onion_needs_tor
         || refusals.proxy_missing || refusals.proxy_scheme || refusals.require_tor
-        || refusals.tor_over_tor || refusals.proxy_port
+        || refusals.tor_over_tor || refusals.proxy_port || refusals.onion_trailing_dot
 }
 
-/// NP-1 to NP-5, NP-7, NP-8. The whole answer. The account may start exactly
+/// NP-1 to NP-5, NP-7, NP-8, NP-10. The whole answer. The account may start exactly
 /// when no rule of [`spec_refusals`] fails; verification.md states only the
 /// refusals, and that nothing else refuses is this function's reading.
 pub closed spec fn spec_policy(
@@ -287,7 +300,9 @@ pub closed spec fn spec_policy(
     let refusals = spec_refusals(homeserver, policy, proxy, require_tor, env, harness);
     let allowed = spec_allowed_policies(homeserver.host, require_tor, env);
     PolicyAnswer {
-        homeserver_accepted: spec_homeserver_accepted(homeserver, harness),
+        homeserver_accepted: spec_homeserver_accepted(homeserver, harness) && !dotted_onion(
+            homeserver.host,
+        ),
         allowed,
         may_start: !refuses(refusals),
         preselection: spec_preselection(env, default_policy, allowed),
@@ -319,7 +334,7 @@ pub open spec fn spec_env_in_force(env: Environment, detect_environment: bool) -
     }
 }
 
-/// NP-1 to NP-5, NP-7 to NP-9. The answer of [`policy_check`]: the answer of
+/// NP-1 to NP-5, NP-7 to NP-10. The answer of [`policy_check`]: the answer of
 /// [`spec_policy`] for the system in force.
 pub closed spec fn spec_policy_check(
     homeserver: UrlModel,
@@ -372,8 +387,9 @@ pub ghost struct UrlModel {
 pub struct UrlParts {
     /// The scheme, without the colon. Compared ASCII case-insensitively.
     pub scheme: String,
-    /// The host. Compared ASCII case-insensitively, without its trailing
-    /// dots.
+    /// The host, with the trailing dots it was written with. Compared ASCII
+    /// case-insensitively, without its trailing dots; an onion homeserver
+    /// written with any is refused (NP-10).
     pub host: String,
     /// The port the URL names, or `None` when it names none. The decision
     /// supplies the scheme's default for a homeserver or a harness entry
@@ -458,12 +474,15 @@ pub struct PolicyRefusals {
     pub tor_over_tor: bool,
     /// NP-8. The policy is `tor-external` and its SOCKS URL names no port.
     pub proxy_port: bool,
+    /// NP-10. The homeserver host ends in `.onion` and one or more dots after
+    /// it.
+    pub onion_trailing_dot: bool,
 }
 
 /// The answer of [`policy_check`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PolicyAnswer {
-    /// NP-1. Whether the homeserver URL is accepted.
+    /// NP-1, NP-10. Whether the homeserver URL is accepted.
     pub homeserver_accepted: bool,
     /// NP-2, NP-4, NP-5. The policies the account may have, and so the ones
     /// onboarding offers.
@@ -663,6 +682,14 @@ pub(crate) fn is_onion(host: &[u8]) -> (r: bool)
     ends_with_folded(host, dotless_len(host), word.as_slice())
 }
 
+/// Whether a host is an onion host written with trailing dots.
+pub(crate) fn is_dotted_onion(host: &[u8]) -> (r: bool)
+    ensures
+        r == dotted_onion(host@),
+{
+    false
+}
+
 /// Whether two hosts are the same host.
 pub(crate) fn is_same_host(a: &[u8], b: &[u8]) -> (r: bool)
     ensures
@@ -752,7 +779,7 @@ pub(crate) fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: 
 ///   its scheme is `https`, or `http` with a host ending in `.onion`. With a
 ///   non-empty one it is accepted exactly when its scheme, host and port equal
 ///   those of an entry whose scheme is `http` or `https`. A host is read
-///   without its trailing dots.
+///   without its trailing dots. NP-10 refuses some of what this accepts.
 /// - NP-2: a homeserver whose host ends in `.onion` may have only `tor` or
 ///   `tor-external`.
 /// - NP-3: `tor-external` accepts only a `socks5h` proxy URL; `proxy` accepts
@@ -773,9 +800,14 @@ pub(crate) fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: 
 /// - NP-8: a `tor-external` account whose SOCKS URL names no port is refused.
 ///   So a `tor-external` account that may start has a `socks5h` URL with a
 ///   port. No other policy's proxy URL is asked for one.
+/// - NP-10: a homeserver whose host is an onion host written with one or more
+///   trailing dots is not accepted and the account does not start, under
+///   every policy, whatever the scheme and the harness list. Which policies
+///   are allowed and which one is preselected do not change by the dots, and
+///   a host that is no onion host is read without them as before.
 #[expect(
     clippy::too_many_arguments,
-    reason = "each argument is one fact the rules NP-1 to NP-9 read, passed as the shell holds it"
+    reason = "each argument is one fact the rules NP-1 to NP-10 read, passed as the shell holds it"
 )]
 pub fn policy_check(
     homeserver: &UrlParts,
@@ -818,10 +850,20 @@ pub fn policy_check(
             default_policy,
             harness_model(harness@),
         ),
-        // NP-1. Homeserver URLs.
-        harness@.len() == 0 ==> (r.homeserver_accepted <==> same_folded(homeserver@.scheme, https())
-            || (same_folded(homeserver@.scheme, http()) && onion_host(homeserver@.host))),
-        harness@.len() > 0 ==> (r.homeserver_accepted <==> exists|i: int|
+        // NP-10. An onion host written with trailing dots is refused, under
+        // every policy, with a flag of its own.
+        r.refusals.onion_trailing_dot <==> onion_host(homeserver@.host) && homeserver@.host.last()
+            == 0x2eu8,
+        r.refusals.onion_trailing_dot ==> !r.homeserver_accepted && !r.may_start,
+        // NP-1. Homeserver URLs, of those NP-10 does not refuse.
+        harness@.len() == 0 && !r.refusals.onion_trailing_dot ==> (r.homeserver_accepted
+            <==> same_folded(homeserver@.scheme, https()) || (same_folded(
+            homeserver@.scheme,
+            http(),
+        ) && onion_host(homeserver@.host))),
+        harness@.len() > 0 && !r.refusals.onion_trailing_dot ==> (r.homeserver_accepted <==> exists|
+            i: int,
+        |
             0 <= i < harness@.len() && (same_folded(harness@[i]@.scheme, http()) || same_folded(
                 harness@[i]@.scheme,
                 https(),
@@ -853,10 +895,21 @@ pub fn policy_check(
         // NP-7. The account may start exactly when no rule refuses it.
         r.may_start <==> !(r.refusals.homeserver_scheme || r.refusals.not_on_harness
             || r.refusals.onion_needs_tor || r.refusals.proxy_missing || r.refusals.proxy_scheme
-            || r.refusals.require_tor || r.refusals.tor_over_tor || r.refusals.proxy_port),
-        // NP-1.
-        r.refusals.homeserver_scheme <==> harness@.len() == 0 && !r.homeserver_accepted,
-        r.refusals.not_on_harness <==> harness@.len() > 0 && !r.homeserver_accepted,
+            || r.refusals.require_tor || r.refusals.tor_over_tor || r.refusals.proxy_port
+            || r.refusals.onion_trailing_dot),
+        // NP-1, NP-10. The homeserver is accepted exactly when none of the
+        // three rules on its URL fails.
+        r.refusals.homeserver_scheme <==> harness@.len() == 0 && !(same_folded(
+            homeserver@.scheme,
+            https(),
+        ) || (same_folded(homeserver@.scheme, http()) && onion_host(homeserver@.host))),
+        r.refusals.not_on_harness <==> harness@.len() > 0 && !exists|i: int|
+            0 <= i < harness@.len() && (same_folded(harness@[i]@.scheme, http()) || same_folded(
+                harness@[i]@.scheme,
+                https(),
+            )) && same_server(#[trigger] harness@[i]@, homeserver@),
+        r.homeserver_accepted <==> !(r.refusals.homeserver_scheme || r.refusals.not_on_harness
+            || r.refusals.onion_trailing_dot),
         // NP-2.
         r.refusals.onion_needs_tor <==> onion_host(homeserver@.host) && (policy is Proxy
             || policy is Direct),
@@ -924,6 +977,7 @@ pub fn policy_check(
         require_tor: require_tor && !over_tor,
         tor_over_tor: !plain && matches!(policy, NetworkPolicy::Tor),
         proxy_port,
+        onion_trailing_dot: false,
     };
     let tor_only = onion || require_tor;
     let preselection = if plain {
@@ -1098,7 +1152,7 @@ pub proof fn lemma_np1_words_are_their_ascii_bytes()
 /// dots, it has at least six bytes and its last six are `.onion`, compared
 /// ASCII case-insensitively. So the host `.onion` itself counts, and a host
 /// with a dot after the suffix counts exactly when the host without it does:
-/// `name.onion.` is an onion host.
+/// `name.onion.` is an onion host, and one that NP-10 refuses.
 pub proof fn lemma_np1_onion_host_ends_in_dot_onion(host: Seq<u8>)
     ensures
         onion_host(host) <==> dotless(host).len() >= 6 && same_folded(
@@ -1143,10 +1197,11 @@ pub proof fn lemma_np1_trailing_dots_are_ignored(host: Seq<u8>)
     assert(host.push(0x2eu8).drop_last() =~= host);
 }
 
-/// NP-1, NP-2. A trailing dot on the homeserver's host changes no part of the
-/// answer: `name.onion.` is accepted, bound to Tor and matched against the
-/// harness list exactly as `name.onion` is.
-pub proof fn lemma_np1_trailing_dot_changes_no_answer(
+/// NP-1, NP-10. One more trailing dot on a homeserver's host that is no onion
+/// host changes no part of the answer, nor does one on an onion host that
+/// ends in a dot already: `example.org.` is matched against the harness list
+/// exactly as `example.org` is.
+pub proof fn lemma_np1_trailing_dot_changes_no_other_answer(
     homeserver: UrlModel,
     policy: NetworkPolicy,
     proxy: Option<UrlModel>,
@@ -1155,6 +1210,8 @@ pub proof fn lemma_np1_trailing_dot_changes_no_answer(
     default_policy: NetworkPolicy,
     harness: Seq<UrlModel>,
 )
+    requires
+        !onion_host(homeserver.host) || homeserver.host.last() == 0x2eu8,
     ensures
         spec_policy(
             UrlModel {
@@ -1180,9 +1237,160 @@ pub proof fn lemma_np1_trailing_dot_changes_no_answer(
     assert(on_harness(dotted, harness) == on_harness(homeserver, harness));
 }
 
+/// NP-10. What the first trailing dot does to an onion homeserver: with the
+/// dot the URL is not accepted and the account does not start, under every
+/// policy and whatever the harness list says, and the refusal says so.
+/// Nothing else of the answer moves: the policies the account may have, the
+/// preselection and every other flag are those of the host without the dot.
+pub proof fn lemma_np10_a_trailing_dot_refuses_an_onion_homeserver(
+    homeserver: UrlModel,
+    policy: NetworkPolicy,
+    proxy: Option<UrlModel>,
+    require_tor: bool,
+    env: Environment,
+    default_policy: NetworkPolicy,
+    harness: Seq<UrlModel>,
+)
+    requires
+        onion_host(homeserver.host),
+        homeserver.host.last() != 0x2eu8,
+    ensures
+        ({
+            let dotted = UrlModel {
+                scheme: homeserver.scheme,
+                host: homeserver.host.push(0x2eu8),
+                port: homeserver.port,
+            };
+            let plain = spec_policy(
+                homeserver,
+                policy,
+                proxy,
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
+            let refused = spec_policy(
+                dotted,
+                policy,
+                proxy,
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
+            &&& !plain.refusals.onion_trailing_dot
+            &&& refused == PolicyAnswer {
+                homeserver_accepted: false,
+                may_start: false,
+                refusals: PolicyRefusals { onion_trailing_dot: true, ..plain.refusals },
+                ..plain
+            }
+        }),
+{
+    let dotted = UrlModel {
+        scheme: homeserver.scheme,
+        host: homeserver.host.push(0x2eu8),
+        port: homeserver.port,
+    };
+    assert(dotted.host.drop_last() =~= homeserver.host);
+    assert(dotless(dotted.host) == dotless(homeserver.host));
+    assert(on_harness(dotted, harness) == on_harness(homeserver, harness));
+}
+
+/// NP-10, EG-28. The hosts themselves, byte for byte: a name of any length
+/// with `.onion` in any case after it and one dot or two is what the rule
+/// refuses. The same name without the dot is not, nor is a clear-web name
+/// with a dot, `onion.` with no name and no dot before it, nor a name that
+/// only holds `.onion` in the middle.
+pub proof fn lemma_np10_dotted_onion_cases(name: Seq<u8>)
+    ensures
+// `<name>.onion.`, `<name>.onion..` and `<name>.ONION.`
+
+        dotted_onion(name + seq![0x2eu8, 0x6f, 0x6e, 0x69, 0x6f, 0x6e, 0x2e]),
+        dotted_onion(name + seq![0x2eu8, 0x6f, 0x6e, 0x69, 0x6f, 0x6e, 0x2e, 0x2e]),
+        dotted_onion(name + seq![0x2eu8, 0x4f, 0x4e, 0x49, 0x4f, 0x4e, 0x2e]),
+        // `<name>.onion`
+        onion_host(name + seq![0x2eu8, 0x6f, 0x6e, 0x69, 0x6f, 0x6e]),
+        !dotted_onion(name + seq![0x2eu8, 0x6f, 0x6e, 0x69, 0x6f, 0x6e]),
+        // `<name>.org.`
+        !dotted_onion(name + seq![0x2eu8, 0x6f, 0x72, 0x67, 0x2e]),
+        // `<name>.onion.org.`
+        !dotted_onion(
+            name + seq![0x2eu8, 0x6f, 0x6e, 0x69, 0x6f, 0x6e, 0x2e, 0x6f, 0x72, 0x67, 0x2e],
+        ),
+        // `onion.`
+        !dotted_onion(seq![0x6fu8, 0x6e, 0x69, 0x6f, 0x6e, 0x2e]),
+        // The empty host, and one of dots alone.
+        !dotted_onion(Seq::<u8>::empty()),
+        !dotted_onion(seq![0x2eu8, 0x2e]),
+{
+    reveal_with_fuel(dotless, 4);
+    let onion = seq![0x2eu8, 0x6fu8, 0x6eu8, 0x69u8, 0x6fu8, 0x6eu8];
+    let upper = seq![0x2eu8, 0x4fu8, 0x4eu8, 0x49u8, 0x4fu8, 0x4eu8];
+    // Each host without its trailing dots, and the six bytes it then ends in.
+    let bare = name + onion;
+    let shout = name + upper;
+    assert((name + seq![0x2eu8, 0x6f, 0x6e, 0x69, 0x6f, 0x6e, 0x2e]).drop_last() =~= bare);
+    assert((name + seq![0x2eu8, 0x6f, 0x6e, 0x69, 0x6f, 0x6e, 0x2e, 0x2e]).drop_last() =~= name
+        + seq![0x2eu8, 0x6f, 0x6e, 0x69, 0x6f, 0x6e, 0x2e]);
+    assert((name + seq![0x2eu8, 0x4f, 0x4e, 0x49, 0x4f, 0x4e, 0x2e]).drop_last() =~= shout);
+    assert(dotless(bare) == bare);
+    assert(dotless(shout) == shout);
+    assert(bare.subrange(bare.len() - 6, bare.len() as int) =~= onion);
+    assert(shout.subrange(shout.len() - 6, shout.len() as int) =~= upper);
+    // A clear-web name ends in another byte than the `n` of `.onion`.
+    let org = name + seq![0x2eu8, 0x6f, 0x72, 0x67];
+    let middle = name + seq![0x2eu8, 0x6f, 0x6e, 0x69, 0x6f, 0x6e, 0x2e, 0x6f, 0x72, 0x67];
+    assert((name + seq![0x2eu8, 0x6f, 0x72, 0x67, 0x2e]).drop_last() =~= org);
+    assert((name + seq![
+        0x2eu8,
+        0x6f,
+        0x6e,
+        0x69,
+        0x6f,
+        0x6e,
+        0x2e,
+        0x6f,
+        0x72,
+        0x67,
+        0x2e,
+    ]).drop_last() =~= middle);
+    assert(dotless(org) == org);
+    assert(dotless(middle) == middle);
+    if onion_host(org) {
+        let tail = org.subrange(org.len() - 6, org.len() as int);
+        assert(fold(tail[5]) == fold(onion[5]));
+        assert(tail[5] == 0x67u8);
+    }
+    if onion_host(middle) {
+        let tail = middle.subrange(middle.len() - 6, middle.len() as int);
+        assert(fold(tail[5]) == fold(onion[5]));
+        assert(tail[5] == 0x67u8);
+    }
+    assert(seq![0x6fu8, 0x6e, 0x69, 0x6f, 0x6e, 0x2e].drop_last() =~= seq![
+        0x6fu8,
+        0x6e,
+        0x69,
+        0x6f,
+        0x6e,
+    ]);
+    assert(seq![0x2eu8, 0x2e].drop_last() =~= seq![0x2eu8]);
+    assert(seq![0x2eu8].drop_last() =~= Seq::<u8>::empty());
+}
+
+/// NP-10, EG-28. What the rule reads, for proofs in other modules, which do
+/// not see its body: an onion host whose last byte is a dot.
+pub(crate) proof fn lemma_dotted_onion(host: Seq<u8>)
+    ensures
+        dotted_onion(host) <==> onion_host(host) && host.last() == 0x2eu8,
+{
+}
+
 /// NP-1. Homeserver URLs with no harness list: a homeserver is accepted
 /// exactly when its scheme is `https`, or its scheme is `http` and its host
-/// ends in `.onion`. The port plays no part.
+/// ends in `.onion`. The port plays no part. This is NP-1's rule; NP-10
+/// refuses an onion host that ends in a dot after it.
 pub proof fn lemma_np1_empty_harness_accepts_https_or_onion_http(homeserver: UrlModel)
     ensures
         spec_homeserver_accepted(homeserver, Seq::empty()) <==> same_folded(
@@ -1721,7 +1929,9 @@ pub proof fn lemma_np7_refusal_lists_every_failed_rule(
             let refusals = answer.refusals;
             let accepted = spec_homeserver_accepted(homeserver, harness);
             &&& refusals == spec_refusals(homeserver, policy, proxy, require_tor, env, harness)
-            &&& answer.homeserver_accepted == accepted
+            &&& answer.homeserver_accepted <==> accepted && !refusals.onion_trailing_dot
+            &&& refusals.onion_trailing_dot <==> onion_host(homeserver.host)
+                && homeserver.host.last() == 0x2eu8
             &&& refusals.homeserver_scheme <==> harness.len() == 0 && !accepted
             &&& refusals.not_on_harness <==> harness.len() > 0 && !accepted
             &&& refusals.onion_needs_tor <==> onion_host(homeserver.host) && (policy is Proxy
@@ -1736,7 +1946,8 @@ pub proof fn lemma_np7_refusal_lists_every_failed_rule(
                 && proxy->0.port is None
             &&& answer.may_start <==> !(refusals.homeserver_scheme || refusals.not_on_harness
                 || refusals.onion_needs_tor || refusals.proxy_missing || refusals.proxy_scheme
-                || refusals.require_tor || refusals.tor_over_tor || refusals.proxy_port)
+                || refusals.require_tor || refusals.tor_over_tor || refusals.proxy_port
+                || refusals.onion_trailing_dot)
             &&& answer.may_start ==> accepted && policy_in(answer.allowed, policy)
             &&& answer.allowed == spec_allowed_policies(homeserver.host, require_tor, env)
         }),

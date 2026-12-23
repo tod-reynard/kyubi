@@ -3,10 +3,10 @@
 //! Redirect hops: whether a client follows a redirect.
 //!
 //! Component 13 of [verification.md](../../../../docs/verification.md),
-//! "Redirect hops", properties EG-16 to EG-20 with EG-25 and EG-26, which
-//! state egress property 7 of privacy-and-security.md. reqwest follows
-//! redirects inside the client,
-//! where neither matrix-sdk nor `kyubi-net` sees the hop. So every client
+//! "Redirect hops", properties EG-16 to EG-20 with EG-25, EG-26 and EG-28,
+//! which state egress property 7 of privacy-and-security.md. reqwest follows
+//! redirects inside the client, where neither matrix-sdk nor `kyubi-net`
+//! sees the hop. So every client
 //! gets a custom redirect policy whose closure asks [`redirect_hop`] and
 //! follows the hop exactly when the answer says so. The closure keeps the
 //! [`EgressPermit`] the client was built with and passes, for each attempt:
@@ -22,7 +22,7 @@
 //! nothing. A URL that does not split, because it has no host, is passed as
 //! `None`, and so is a `from` that does not exist.
 //!
-//! A hop is followed exactly when it fails none of five rules. Each has its
+//! A hop is followed exactly when it fails none of six rules. Each has its
 //! flag in [`HopRefusals`], and a hop that fails several has several set:
 //!
 //! 1. EG-16: a hop from `https` to `http` is refused, unless the next host
@@ -41,18 +41,21 @@
 //! 4. EG-18: a hop is refused once the chain has requested more than
 //!    [`MAX_REDIRECT_HOPS`] URLs, so a chain follows at most that many hops.
 //! 5. EG-19: a hop one of whose URLs did not split is refused.
+//! 6. EG-28: a hop from or to an onion host written with trailing dots is
+//!    refused, on every route and whatever the schemes (D822).
 //!
 //! Schemes and hosts are compared as the account policy compares them
 //! (NP-1): as UTF-8 bytes with `A` to `Z` folded to `a` to `z`, a host
 //! without its trailing dots. So `Example.ORG.` and `example.org` are one
-//! host, and `name.onion.` ends in `.onion`. The rule of an isolated slot
+//! host, and `name.onion.` ends in `.onion`: rules 1 and 2 still read it as
+//! an onion host, and rule 6 refuses the hop. The rule of an isolated slot
 //! alone counts the trailing dots (EG-26): to it `example.org.` and
 //! `example.org` are two hosts, and `Example.ORG` and `example.org` one.
 use super::{EgressPermit, Route, Slot};
 #[cfg(verus_only)]
 use super::{PermitFacts, permit_safe};
 #[cfg(verus_only)]
-use crate::network::{UrlModel, http, https, onion_host, same_folded, same_host};
+use crate::network::{UrlModel, dotted_onion, http, https, onion_host, same_folded, same_host};
 use crate::network::{UrlParts, eq_folded, is_http, is_https, is_onion, is_same_host, utf8};
 use vstd::prelude::*;
 
@@ -91,8 +94,14 @@ pub closed spec fn same_slot_host(a: Seq<u8>, b: Seq<u8>) -> bool {
     same_folded(a, b)
 }
 
-/// EG-16 to EG-19, EG-25, EG-26. Every rule a hop can fail, one flag for
-/// each, set exactly when its rule fails. `route` is the route of the
+/// EG-28. Whether a hop touches an onion host written with trailing dots:
+/// the current host, the next one or both. The schemes play no part.
+pub closed spec fn spec_onion_trailing_dot(from: UrlModel, to: UrlModel) -> bool {
+    dotted_onion(from.host) || dotted_onion(to.host)
+}
+
+/// EG-16 to EG-19, EG-25, EG-26, EG-28. Every rule a hop can fail, one flag
+/// for each, set exactly when its rule fails. `route` is the route of the
 /// client's permit, `from` and `to` are the current and the next URL, `None`
 /// where the URL did not split, and `chain_len` is the number of URLs the
 /// chain has requested.
@@ -111,16 +120,17 @@ pub closed spec fn spec_hop_refusals(
             to->0.host,
         ),
         too_many: chain_len > MAX_REDIRECT_HOPS,
+        onion_trailing_dot: from is Some && to is Some && spec_onion_trailing_dot(from->0, to->0),
     }
 }
 
 /// Whether `refusals` names at least one failed rule.
 pub closed spec fn refuses_hop(refusals: HopRefusals) -> bool {
     refusals.unsplit || refusals.downgrade || refusals.off_onion || refusals.other_host
-        || refusals.too_many
+        || refusals.too_many || refusals.onion_trailing_dot
 }
 
-/// EG-16 to EG-20, EG-25, EG-26. The whole answer: the hop is followed
+/// EG-16 to EG-20, EG-25, EG-26, EG-28. The whole answer: the hop is followed
 /// exactly when no rule of [`spec_hop_refusals`] fails.
 /// privacy-and-security.md states only the refusals; that nothing else is
 /// refused is this function's reading, and the owner's answer to Q119 names
@@ -175,6 +185,9 @@ pub struct HopRefusals {
     pub other_host: bool,
     /// EG-18. The chain has requested more than [`MAX_REDIRECT_HOPS`] URLs.
     pub too_many: bool,
+    /// EG-28. The current or the next host ends in `.onion` and one or more
+    /// dots after it.
+    pub onion_trailing_dot: bool,
 }
 
 /// The answer of [`redirect_hop`].
@@ -209,10 +222,12 @@ pub struct HopAnswer {
 /// - EG-20: the function has no precondition and never panics, its answer
 ///   depends only on its arguments, the hop is followed exactly when no
 ///   refusal flag is set, and each flag is set exactly when its rule fails.
-/// - Q119, as answered: within the hop limit and off an isolated slot, a hop
-///   to a host that ends in `.onion` from one that does not is followed, and
-///   so is a hop from `http` to `http` that starts on a host that does not
-///   end in `.onion`, to another host too.
+/// - EG-28: a hop from or to a host that ends in `.onion` and one or more
+///   dots after it is refused, on every route and whatever the schemes.
+/// - Q119, as answered, less what EG-28 refuses: within the hop limit and off
+///   an isolated slot, a hop to a host that ends in `.onion` from one that
+///   does not is followed, and so is a hop from `http` to `http` that starts
+///   on a host that does not end in `.onion`, to another host too.
 ///
 /// Schemes and hosts compare ASCII case-insensitively, a host without its
 /// trailing dots, but for the rule of an isolated slot, which counts them.
@@ -259,23 +274,31 @@ pub fn redirect_hop(
             // EG-18. The hop limit.
             &&& r.refusals.too_many <==> chain_len
                 > MAX_REDIRECT_HOPS
+            // EG-28. No onion host written with trailing dots, before the hop
+            // or after it, on any route.
+            &&& r.refusals.onion_trailing_dot <==> split && ((onion_host(from->0@.host)
+                && from->0@.host.last() == 0x2eu8) || (onion_host(to->0@.host) && to->0@.host.last()
+                == 0x2eu8))
             // EG-20. Followed exactly when no rule refuses.
             &&& r.follow <==> !(r.refusals.unsplit || r.refusals.downgrade || r.refusals.off_onion
-                || r.refusals.other_host || r.refusals.too_many)
+                || r.refusals.other_host || r.refusals.too_many || r.refusals.onion_trailing_dot)
             &&& r.follow ==> split && chain_len
                 <= MAX_REDIRECT_HOPS
             // Q119, as answered. A hop to an onion host from another kind
-            // of host stays followed off an isolated slot.
+            // of host stays followed off an isolated slot, unless the onion
+            // host is written with trailing dots (EG-28).
             &&& split && chain_len <= MAX_REDIRECT_HOPS && facts.route != Route::Tor(
                 Slot::PerDestination,
-            ) && onion_host(to->0@.host) && !onion_host(from->0@.host)
+            ) && onion_host(to->0@.host) && !onion_host(from->0@.host) && to->0@.host.last()
+                != 0x2eu8
                 ==> r.follow
             // Q119, as answered. So does a hop from `http` to `http` that
             // does not start on an onion host.
             &&& split && chain_len <= MAX_REDIRECT_HOPS && facts.route != Route::Tor(
                 Slot::PerDestination,
             ) && same_folded(from->0@.scheme, http()) && same_folded(to->0@.scheme, http())
-                && !onion_host(from->0@.host) ==> r.follow
+                && !onion_host(from->0@.host) && !(onion_host(to->0@.host) && to->0@.host.last()
+                == 0x2eu8) ==> r.follow
         }),
 {
     let facts = permit.facts();
@@ -313,7 +336,14 @@ pub fn redirect_hop(
     }
     HopAnswer {
         follow: !(unsplit || downgrade || off_onion || other_host || too_many),
-        refusals: HopRefusals { unsplit, downgrade, off_onion, other_host, too_many },
+        refusals: HopRefusals {
+            unsplit,
+            downgrade,
+            off_onion,
+            other_host,
+            too_many,
+            onion_trailing_dot: false,
+        },
     }
 }
 
@@ -582,7 +612,7 @@ pub proof fn lemma_eg18_followed_chain_has_at_most_ten_hops(route: Route, urls: 
 
 /// EG-19. A URL that did not split: a hop whose current or next URL is
 /// missing is refused on every route and wherever it stands in its chain, and
-/// the refusal says so. The two rules that read the URLs then say nothing.
+/// the refusal says so. The rules that read the URLs then say nothing.
 pub proof fn lemma_eg19_unsplit_url_is_refused(
     route: Route,
     from: Option<UrlModel>,
@@ -595,6 +625,7 @@ pub proof fn lemma_eg19_unsplit_url_is_refused(
             &&& answer.refusals.unsplit <==> from is None || to is None
             &&& from is None || to is None ==> !answer.follow && !answer.refusals.downgrade
                 && !answer.refusals.off_onion && !answer.refusals.other_host
+                && !answer.refusals.onion_trailing_dot
         }),
 {
 }
@@ -623,11 +654,20 @@ pub proof fn lemma_eg20_refusal_lists_every_failed_rule(
             &&& refusals.other_host <==> route == Route::Tor(Slot::PerDestination) && split
                 && !same_folded(from->0.host, to->0.host)
             &&& refusals.too_many <==> chain_len > MAX_REDIRECT_HOPS
+            &&& refusals.onion_trailing_dot <==> split && ((onion_host(from->0.host)
+                && from->0.host.last() == 0x2eu8) || (onion_host(to->0.host) && to->0.host.last()
+                == 0x2eu8))
             &&& answer.follow <==> !(refusals.unsplit || refusals.downgrade || refusals.off_onion
-                || refusals.other_host || refusals.too_many)
+                || refusals.other_host || refusals.too_many || refusals.onion_trailing_dot)
             &&& refuses_hop(refusals) <==> !answer.follow
         }),
 {
+    if let Some(a) = from {
+        crate::network::lemma_dotted_onion(a.host);
+    }
+    if let Some(b) = to {
+        crate::network::lemma_dotted_onion(b.host);
+    }
 }
 
 /// EG-20. The decision refuses nothing else. Within the hop limit, a hop
@@ -635,7 +675,8 @@ pub proof fn lemma_eg20_refusal_lists_every_failed_rule(
 /// So is one between two `http` URLs, to another host too, unless it starts
 /// on a host that ends in `.onion` and goes to another host (EG-25). On an
 /// isolated slot each is followed exactly when it also stays on its host, a
-/// trailing dot counted (EG-26).
+/// trailing dot counted (EG-26). None is followed from or to an onion host
+/// written with trailing dots (EG-28).
 pub proof fn lemma_eg20_plain_hops_are_followed(
     route: Route,
     from: UrlModel,
@@ -651,8 +692,11 @@ pub proof fn lemma_eg20_plain_hops_are_followed(
             Slot::PerDestination,
         ) || same_folded(from.host, to.host)) && !(same_folded(to.scheme, http()) && onion_host(
             from.host,
-        ) && !same_host(from.host, to.host)),
+        ) && !same_host(from.host, to.host)) && !(onion_host(from.host) && from.host.last()
+            == 0x2eu8) && !(onion_host(to.host) && to.host.last() == 0x2eu8),
 {
+    crate::network::lemma_dotted_onion(from.host);
+    crate::network::lemma_dotted_onion(to.host);
     lemma_eg16_no_downgrade_except_to_onion(route, from, to, chain_len);
     crate::network::lemma_np1_comparison_is_an_equivalence(from.scheme, to.scheme, http());
 }
@@ -734,7 +778,9 @@ pub proof fn lemma_eg25_off_onion_reads_schemes_and_hosts(
 /// `.onion` from a host that does not is followed, whatever the schemes: a
 /// `direct` or `proxy` client's request then fails at resolution. And a hop
 /// from `http` to `http` that starts on a host that does not end in `.onion`
-/// is followed, to another host too, which the leak harness relies on.
+/// is followed, to another host too, which the leak harness relies on. Since
+/// D822 neither is, when the next host is an onion host written with trailing
+/// dots (EG-28).
 pub proof fn lemma_eg25_hops_the_answer_keeps_followed(
     route: Route,
     from: UrlModel,
@@ -745,21 +791,93 @@ pub proof fn lemma_eg25_hops_the_answer_keeps_followed(
         chain_len <= MAX_REDIRECT_HOPS,
         route != Route::Tor(Slot::PerDestination),
     ensures
-        onion_host(to.host) && !onion_host(from.host) ==> spec_hop(
+        onion_host(to.host) && to.host.last() != 0x2eu8 && !onion_host(from.host) ==> spec_hop(
             route,
             Some(from),
             Some(to),
             chain_len,
         ).follow,
         same_folded(from.scheme, http()) && same_folded(to.scheme, http()) && !onion_host(from.host)
-            ==> spec_hop(route, Some(from), Some(to), chain_len).follow,
+            && !(onion_host(to.host) && to.host.last() == 0x2eu8) ==> spec_hop(
+            route,
+            Some(from),
+            Some(to),
+            chain_len,
+        ).follow,
 {
+    crate::network::lemma_dotted_onion(from.host);
+    crate::network::lemma_dotted_onion(to.host);
     // `http` and `https` differ in length, so no scheme is both.
     crate::network::lemma_np1_words_are_their_ascii_bytes();
     crate::network::lemma_np1_comparison_is_ascii_case_insensitive(from.scheme, http());
     crate::network::lemma_np1_comparison_is_ascii_case_insensitive(from.scheme, https());
     crate::network::lemma_np1_comparison_is_ascii_case_insensitive(to.scheme, http());
     crate::network::lemma_np1_comparison_is_ascii_case_insensitive(to.scheme, https());
+}
+
+/// EG-28. No hop from or to an onion host written with trailing dots: put one
+/// more dot after an onion host, and a hop to it and a hop from it are both
+/// refused, whatever the other URL, the schemes, the route and the place in
+/// the chain, and the refusal says so. The onion host without the dot is none
+/// of the rule's business, going to a clear-web host, dots or not, or to an
+/// onion host written without.
+pub proof fn lemma_eg28_no_hop_touches_a_dotted_onion(
+    route: Route,
+    onion: UrlModel,
+    other: UrlModel,
+    chain_len: int,
+)
+    requires
+        onion_host(onion.host),
+    ensures
+        ({
+            let dotted = UrlModel {
+                scheme: onion.scheme,
+                host: onion.host.push(0x2eu8),
+                port: onion.port,
+            };
+            let there = spec_hop(route, Some(other), Some(dotted), chain_len);
+            let back = spec_hop(route, Some(dotted), Some(other), chain_len);
+            &&& there.refusals.onion_trailing_dot && !there.follow
+            &&& back.refusals.onion_trailing_dot && !back.follow
+        }),
+        onion.host.last() != 0x2eu8 && (!onion_host(other.host) || other.host.last() != 0x2eu8)
+            ==> !spec_hop(route, Some(onion), Some(other), chain_len).refusals.onion_trailing_dot,
+{
+    crate::network::lemma_dotted_onion(onion.host);
+    crate::network::lemma_dotted_onion(other.host);
+    crate::network::lemma_dotted_onion(onion.host.push(0x2eu8));
+    crate::network::lemma_np1_onion_host_ends_in_dot_onion(onion.host);
+}
+
+/// EG-28. The rule refuses more and changes nothing else: two hops that differ
+/// only in a dot after the next host, an onion host, get the same downgrade,
+/// off-onion, split and hop-limit flags. So a hop the rules refused with the
+/// dots is still refused, and by the same rules.
+pub proof fn lemma_eg28_a_dot_moves_no_other_onion_rule(
+    route: Route,
+    from: UrlModel,
+    to: UrlModel,
+    chain_len: int,
+)
+    requires
+        onion_host(to.host),
+    ensures
+        ({
+            let dotted = UrlModel { scheme: to.scheme, host: to.host.push(0x2eu8), port: to.port };
+            let plain = spec_hop(route, Some(from), Some(to), chain_len).refusals;
+            let hop = spec_hop(route, Some(from), Some(dotted), chain_len);
+            &&& hop.refusals == HopRefusals {
+                onion_trailing_dot: true,
+                other_host: hop.refusals.other_host,
+                ..plain
+            }
+            &&& !hop.follow
+        }),
+{
+    crate::network::lemma_dotted_onion(to.host.push(0x2eu8));
+    crate::network::lemma_np1_onion_host_ends_in_dot_onion(to.host);
+    crate::network::lemma_np1_same_host_is_an_equivalence(from.host, to.host, to.host);
 }
 
 } // verus!
