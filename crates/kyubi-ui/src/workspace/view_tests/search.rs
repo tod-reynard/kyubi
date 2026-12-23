@@ -17,7 +17,7 @@ use kyubi_matrix::account::avatars::{AvatarKey, Face};
 use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::members::{Power, Role};
 use kyubi_matrix::account::room_info::{History, RoomDetails, RoomInfoCommand, RoomInfoEvent};
-use kyubi_matrix::account::rows::{Person, RoomKey, RowKey, UserKey};
+use kyubi_matrix::account::rows::{Membership, Person, RoomKey, RowKey, UserKey};
 use kyubi_matrix::account::search::{
     Found, Older, SearchCommand, SearchEvent, SearchResults, SearchScope,
 };
@@ -26,10 +26,12 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
+use super::super::context_menu_tests::drawn;
 use super::super::room_info::actions as info;
 use super::super::search::actions as search;
-use super::super::{PanelKind, Workspace};
+use super::super::{PanelKind, SettingsOf, Workspace};
 use super::{workspace, workspace_in, workspace_of};
+use crate::a11y::Pressables;
 use crate::snapshot::ModelSnap;
 
 /// What the fake heard: each search and room info command, written out.
@@ -434,6 +436,52 @@ fn the_room_info_follows_its_room_and_names_it_nowhere(cx: &mut TestAppContext) 
         PanelKind::Search(0, Some(RoomKey(1)))
     );
     assert_eq!(said(&heard), ["search room 1"]);
+}
+
+/// The settings button of a room info opens the room's own settings, and
+/// is not there for an invitation, which has none yet.
+#[gpui::test]
+fn a_room_info_leads_to_the_rooms_settings(cx: &mut TestAppContext) {
+    let (handle, _heard) = fake();
+    let (workspace, cx) = workspace(cx, handle);
+    in_room(&workspace, cx);
+    cx.simulate_keystrokes("space o i");
+    cx.run_until_parked();
+    workspace.update(cx, |ws, cx| {
+        ws.room_info_event(
+            0,
+            RoomInfoEvent::Read {
+                room: RoomKey(1),
+                details: Some(Box::new(details())),
+            },
+            cx,
+        );
+    });
+    let mut join = |to: Membership| {
+        workspace.update(cx, |ws, cx| {
+            let rooms = &mut ws.accounts[0].rooms;
+            let at = rooms.iter().position(|r| r.room == RoomKey(1));
+            rooms
+                .get_mut(at.expect("listed"))
+                .expect("there")
+                .membership = to;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            Pressables::drawn(window, cx)
+                .iter()
+                .any(|d| d.id.starts_with("kyubi.panel.room_info.") && d.id.ends_with(".settings"))
+        })
+    };
+    assert!(!join(Membership::Invited));
+    assert!(join(Membership::Joined));
+
+    let at = drawn(cx, "kyubi.panel.room_info.", ".settings");
+    cx.simulate_click(at, gpui::Modifiers::default());
+    cx.run_until_parked();
+    let of_room = PanelKind::Settings(SettingsOf::Room(0, RoomKey(1)));
+    assert_eq!(focused(&workspace, cx), of_room);
 }
 
 /// A room info longer than its panel scrolls by key, to its end and back.

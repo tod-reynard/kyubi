@@ -4380,6 +4380,26 @@ Backfilled on 2026-12-19 (issue 2).
   "Mock servers dropped in a fresh poll".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, a test of the first unread message that never ends, wrong check
+
+- **Check**: `kyubi-matrix`'s
+  `account::unread::tests::the_place_stays_when_the_receipt_moves_on`,
+  run in the cloud container on the commit CI was checking.
+- **Change under test**: message search and room info (D360 to D362),
+  which brought the test.
+- **What failed**: the test's own checks passed, and then it used a
+  whole core without end: 4 of 52 runs of the library's tests with six
+  at a time, and none of 3,152 runs of the test by itself.
+- **Cause**: the one of the space edit's test (2026-12-22, above), as a
+  stack of the hung process shows: `wiremock`'s `MockServer` waits for a
+  lock in `drop`, in a poll that has used tokio's budget up.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test begins a new poll before it ends; 0 of 403
+  loaded runs hung after that. A new test over a mock server is to be
+  run with others beside it, since by itself it hides this. The rest is
+  in `TODO.md`, "Mock servers dropped in a fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, a poll asked for again after an outage, wrong check
 
 - **Check**:

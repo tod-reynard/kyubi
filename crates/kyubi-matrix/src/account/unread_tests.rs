@@ -118,6 +118,10 @@ async fn the_place_stays_when_the_receipt_moves_on() {
     )
     .await;
     assert!(answer.await.expect("answered").is_none());
+
+    // The mock server waits for a lock as it is dropped, which never ends in
+    // a poll that has used tokio's budget up. This begins a new poll.
+    tokio::task::yield_now().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

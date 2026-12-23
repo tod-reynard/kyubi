@@ -6657,12 +6657,12 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Mock servers dropped in a fresh poll. An async test that drops a
       `MatrixMockServer` when tokio's budget for the current poll is
       used up spins for ever ([check-ledger.md](docs/check-ledger.md),
-      2026-12-22). One test did in about 1 % of its runs and is mended;
-      the 40 or so other files of `kyubi-matrix` tests that start one
-      are not looked at. Intended: one helper that owns the server and
-      drops it with a budget of its own, used by all of them, or a fix
-      in `wiremock`. Done when no test drops a mock server by itself and
-      a loop of the suite shows no hang.
+      2026-12-22 and 2026-12-23). Three tests did and are mended; the 40
+      or so other files of `kyubi-matrix` tests that start one are not
+      looked at. Intended: one helper that owns the server and drops it
+      with a budget of its own, used by all of them, or a fix in
+      `wiremock`. Done when no test drops a mock server by itself and a
+      loop of the suite shows no hang.
 
 ## Feature modules
 
