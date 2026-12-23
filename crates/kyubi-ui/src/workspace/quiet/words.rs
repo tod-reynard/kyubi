@@ -192,7 +192,7 @@ pub(super) const fn fix(fix: &Run) -> (&'static str, &'static str) {
         Run::Unmute => ("unmute", "Take the mute off"),
         Run::UnmuteAccount => ("unmute_account", "Take the account's mute off"),
         Run::EndDoNotDisturb => ("end_dnd", "Turn do not disturb off"),
-        Run::OpenSetting(_) | Run::OpenAccountSetting(_) => ("settings", "Open the setting"),
+        Run::OpenSetting(_) => ("settings", "Open the setting"),
         Run::Levels => ("levels", "Change the level…"),
         Run::Mute(_) | Run::Level(_) | Run::Close => ("close", "Close"),
     }

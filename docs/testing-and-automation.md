@@ -763,14 +763,13 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 The SOCKS bridge glue around `feed` in `kyubi-tor` is not a `fuzz/`
 target. `kyubi-tor` is a binary that depends on arti, and a fuzz
 workspace that held it beside the `kyubi-ui` and `kyubi-settings`
-targets would also pull in matrix-sdk: the two `libsqlite3-sys` versions
-that [D5](architecture.md#decision-records) keeps in separate workspaces
-both declare `links = "sqlite3"`. Fuzzing the bridge needs a library
-target in `kyubi-tor` and a separate `tor/fuzz/` workspace; until then
-the bridge is covered by its recorded-handshake tests. The step between
-`kyubi-socks` and arti is D18's SOCKS-handshake island candidate
-([verification.md](verification.md#verified-islands)); those tests cover
-what its ledger entry leaves unverified.
+targets would also pull in matrix-sdk, whose patched SQLite cannot serve
+arti too ([D761](architecture.md#decision-records)). Fuzzing the bridge
+needs a library target in `kyubi-tor` and a separate `tor/fuzz/`
+workspace; until then the bridge is covered by its recorded-handshake
+tests. The step between `kyubi-socks` and arti is D18's SOCKS-handshake
+island candidate ([verification.md](verification.md#verified-islands));
+those tests cover what its ledger entry leaves unverified.
 
 Corpora are seeded from recorded fixtures (handshakes from reqwest's
 SOCKS5 client, real-shaped settings files, Matrix spec examples) with
@@ -3645,13 +3644,14 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` on `kyubi-core`, `kyubi-socks` and, since 2026-12-07, the island crates `kyubi-settings` and `kyubi-media` ([verification.md](verification.md#ci)) | Verus release |
 | `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it on Linux (passing on master, run 49137744976, 2026-12-13) and on Windows, where it sets cargo's layout opt-out because the Verus driver misreads the argument file cargo passes for a long command line, passing there since CI run 49147685512 (2026-12-13) ([verus.md](implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)); `just check` and `just ci` do not run it ([verification.md](verification.md#verified-islands)) | Verus release |
-| `just ci` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
-| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
+| `just ci` | `sweep`, `md-check`, `skills-check`, `reuse`, `upstream-lint`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
+| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, `upstream-lint` (D760), the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
 | `just check` | the checks `check.yml` and `check-verus.yml` make of a branch, here ([CI while you work](#ci-while-you-work)): `just lint`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/check-plan.py`, D83, since 2026-12-12; `just check all` runs every stage), all built into the worktree's own `<worktree>/target/check` (`scripts/check-target.sh`; `KYUBI_CHECK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/check-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
 | `just check-plan-test` | checks which cargo stages and which files' format check `just check` and `just lint` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/check-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
 | `just check-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just check`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
 | `just land -F <file>` | checks HEAD on CI as one commit on the latest master, updates local master, then pushes it ([CI as the gate](#ci-as-the-gate)); exists since 2026-12-17, amended 2026-12-18 (D103) | `gh`, logged in, with the right to push |
 | `just land-test` | tests landing and installing in throwaway directories; CI's verify jobs run it; exists since 2026-12-17 | git |
+| `just upstream [<name>..]`, `just upstream-lint`, `just upstream-test` | [what kyubi waits for in other projects](#what-kyubi-waits-for-in-other-projects): check it, check the list offline, test the check; exist since 2026-12-23 | network for the first |
 | `just gh <args>` | `gh` on this clone's `origin` (`scripts/origin_repo.py`); exists since 2026-12-17 | `gh`, logged in |
 | `just app-install [--wait, --rollback]` | installs the app CI built from master for this user ([The installed app](#the-installed-app)); exists since 2026-12-17 | `gh`, logged in; Windows or Linux |
 | `just ctl-fetch [<commit>]` | downloads CI's automation build of a pushed commit for this system and installs it in `target/kyubi-ctl/bin/dev/` ([CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)); exists since 2026-12-06 | `gh`, logged in; Windows or Linux |
@@ -3884,11 +3884,12 @@ checked together with those above it: another feature of the batch
 (D220), or a Verus feature's frozen spec, which lands right under its
 proof (D71). Local `master` is updated before `origin/master` is pushed.
 
-Until 2026-12-25, 00:00 UTC, features that wait share a run, as the
-owner allowed for those days (D220). From then on `just land` gives each
-feature a run of its own again, by itself: what the steps below say of
-requests, of other features and of halving a run no longer applies, and
-every commit on master has passed `gate` as itself, a frozen spec aside.
+Until 2027-01-04, 00:00 UTC, features that wait share a run, as the
+owner allowed for those days (D220, D229). From then on `just land`
+gives each feature a run of its own again, by itself: what the steps
+below say of requests, of other features and of halving a run no longer
+applies, and every commit on master has passed `gate` as itself, a
+frozen spec aside.
 
 `just land -F <message file>` (`scripts/land.py`, and
 `scripts/land_together.py` while features share a run) lands HEAD:
@@ -4165,6 +4166,50 @@ Asked to clear the list, take each entry in turn:
   a false one only with the user's go-ahead, with the reason as its
   comment. The repository is public: describe an unfixed vulnerability
   in no issue, commit message or file.
+
+### What kyubi waits for in other projects
+
+*Built, 2026-12-23* ([D760](architecture.md#decision-records)).
+[docs/upstream.toml](upstream.toml) lists every release, fix or decision
+of another project that kyubi waits for: what has to happen there, what
+is held up here, what to do then, and a check that a script can run. The
+file's head explains the fields.
+
+`just upstream` runs the checks. `upstream.yml` does so each Monday, and
+when the list changes on master. What has come, or will not come in the
+way expected, stands in one issue of this repository, which
+`just attention` lists too. The issue gets a comment only when something
+is new, and closes itself when nothing on the list needs a look. The
+check reads and never writes elsewhere, and changes no dependency.
+
+For a crate, only a release counts, once it is as old as
+`.cargo/config.toml` asks. A fix that is merged but not released is no
+reason to look.
+
+**When a wait is over**, take the entry's `then`:
+
+1. Read the change itself first. A check sees that a line of source or a
+   version has changed, not that the change does what kyubi needs.
+2. If it does, do the work, take the entry out of the list, and take its
+   name out of the item, question or comment that waited.
+3. If it does not, or only a first step has come, change the check to
+   what is awaited now, for example the next release.
+
+**To add a wait**, write an entry, and write "upstream wait" with its
+name in backquotes where the work waits: an open item of
+[TODO.md](../TODO.md), a question, or a comment in the code.
+`just upstream-lint`, part of `just lint`, fails when the two do not
+match. It also fails for an open item, a question under "Waiting on
+upstream" or an exception in `deny.toml` that waits on another project
+without naming an entry or linking to an issue that an entry checks. It
+knows the usual phrases and links only, so a wait in other words can
+still slip past.
+
+An entry with `report = "not sent"` waits for something that nobody has
+told the project. Look for a report there before writing that. The owner
+sends reports. What the owner arranges, such as a domain
+([Q18](open-questions.md#for-the-user)) or a Mac to test on, is not on
+the list.
 
 ### The installed app
 

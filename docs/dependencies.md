@@ -164,7 +164,7 @@ higher `rust-version`, and Cargo refuses to build a crate whose
 | Crate | Version | `rust_version` | Evidence |
 |---|---|---|---|
 | `matrix-sdk`, `-ui`, `-crypto`, `-sqlite`, `-base` | 0.20.1 | 1.96 | API |
-| `arti-client`, `tor-dirmgr` | 0.48.0 | 1.92 | API |
+| `arti-client`, `tor-dirmgr` | 0.49.0 | 1.92 | API |
 | `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | 1.91 | API |
 | `cargo-deny` (tool) | 0.22.2 | 1.95 | API |
 | `cargo-nextest` (tool) | 0.9.152 | 1.91 | API |
@@ -1005,11 +1005,11 @@ workspace with its own `Cargo.lock`.
 
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `arti-client` | `0.48.0` | 2026-11-04 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` only | `default-features = false`, then `tokio`, `rustls`, `compression`, `onion-service-client`, `vanguards`, `static-sqlite`, `bridge-client`, `pt-client`. Never `experimental-api` | API for the feature table; the list follows [privacy-and-security.md](privacy-and-security.md#tor) |
-| `tor-dirmgr` and the other `tor-*` crates | `0.48.0`, transitive | 2026-11-04 | MIT OR Apache-2.0 | 1.92 | through `arti-client` | via arti-client features | API |
-| `rustls` | `0.23.46` | 2026-10-14 | Apache-2.0 OR ISC OR MIT | 1.71 | `kyubi-tor` (installs the crypto provider at startup) | defaults: `aws_lc_rs`, `logging`, `prefer-post-quantum`, `std`, `tls12`. Not `ring` | API for the version and features. tor-rtcompat 0.48.0 requires `rustls 0.23.46` (src) |
-| `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-tor` | `rt-multi-thread`, `net`, `io-util`, `io-std` (stdin and stdout, M4), `macros`, `sync`, `time`; `test-util` for the tests' paused clock | API; tor-rtcompat 0.48.0 requires `tokio 1.54.1` (src) |
-| `tor-rtcompat` | `0.48.0` | 2026-11-04 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (M4, 2026-12-01): names `PreferredRuntime`, the runtime type of the helper's `TorClient`, which arti-client does not re-export | `default-features = false`; arti-client's `tokio` and `rustls` unify into it | API; already in the lockfile through arti-client |
+| `arti-client` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` only | `default-features = false`, then `tokio`, `rustls`, `compression`, `onion-service-client`, `vanguards`, `static-sqlite`, `bridge-client`, `pt-client`. Never `experimental-api` | API for the feature table; the list follows [privacy-and-security.md](privacy-and-security.md#tor) |
+| `tor-dirmgr` and the other `tor-*` crates | `0.49.0`, transitive | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | through `arti-client` | via arti-client features | API |
+| `rustls` | `0.23.46` | 2026-10-14 | Apache-2.0 OR ISC OR MIT | 1.71 | `kyubi-tor` (installs the crypto provider at startup) | defaults: `aws_lc_rs`, `logging`, `prefer-post-quantum`, `std`, `tls12`. Not `ring` | API for the version and features. tor-rtcompat 0.49.0 requires `rustls 0.23.46` (src) |
+| `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-tor` | `rt-multi-thread`, `net`, `io-util`, `io-std` (stdin and stdout, M4), `macros`, `sync`, `time`; `test-util` for the tests' paused clock | API; tor-rtcompat 0.49.0 requires `tokio 1.54.1` (src) |
+| `tor-rtcompat` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (M4, 2026-12-01): names `PreferredRuntime`, the runtime type of the helper's `TorClient`, which arti-client does not re-export | `default-features = false`; arti-client's `tokio` and `rustls` unify into it | API; already in the lockfile through arti-client |
 | `futures` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-tor` (M4): `StreamExt` over `TorClient::bootstrap_events()` | `default-features = false`, `std` | API; already in the lockfile through arti |
 | `serde`, `serde_json` | `1.0.229`, `1.0.154` | as in the root workspace | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-tor` (M4): the protocol-v1 lines, and the `configure` and test-network configuration in the builder's serde form | `serde/derive` | API; already in the lockfile through arti |
 | `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: `kyubi-tor`'s property tests of `kyubi-socks` (M4) | default | API; new to `tor/Cargo.lock` (2026-12-01) with its own dependencies |
@@ -1020,7 +1020,8 @@ workspace with its own `Cargo.lock`.
 `main` returns an `ExitCode`, and each failure is a named log event.
 `kyubi-tor`'s `test-network` feature adds no crate (D45).
 
-What the arti-client features do, from its 0.48.0 feature table (API):
+What the arti-client features do, from its feature table (API, read at
+0.48.0; 0.49.0 has the same):
 
 - The defaults are `tokio`, **`native-tls`** and `compression`. Turning
   defaults off removes native-tls (OpenSSL or SChannel), so `rustls`
@@ -1098,7 +1099,9 @@ Both workspaces compile SQLite from source:
 Windows has no system `sqlite3` library for `libsqlite3-sys` to link,
 and bundling gives every platform the same SQLite version, pinned by the
 lockfile. The two workspaces compile different SQLite versions, which is
-fine because they are different processes.
+fine because they are different processes. Since 2026-12-23 both hold
+SQLite 3.54.1: `tor/` through `libsqlite3-sys` 0.40.0 from crates.io,
+which the patch of the root workspace does not reach.
 
 ## Rejected crates
 
@@ -1112,7 +1115,7 @@ fine because they are different processes.
 | `serde_norway` | 0.9.42, 2024-12-21 | No release in 23 months. Built on `unsafe-libyaml-norway`. It also does not preserve comments, and lossless editing is what kyubi needs ([D9](architecture.md#decision-records)) | API; (R) |
 | `figment` | 0.10.19, 2024-05-17 | No release in 30 months. It has no scope allow-lists, no conditional blocks and no lossless write-back. kyubi's resolver is custom and verified (D9) | API; [research/config.md](research/config.md) (R) |
 | `arti-hyper` | 0.19.0, 2024-06-05, still listed | Arti stopped publishing it in Arti 1.2.5 (2024-06-27). In any case reqwest cannot take an arti stream as a connector ([D5](architecture.md#decision-records)) | API; [research/tor-privacy.md](research/tor-privacy.md#1-three-findings-that-block-the-design) (R) |
-| `arti` (the binary crate) and arti-client's `experimental-api` | `arti` 2.8.0, 2026-11-04 | Since Arti 2.0.0 every `arti` crate API except `main()` is behind `experimental-api`, so `arti::run_proxy` is not a stable API. `kyubi-tor` writes its own SOCKS bridge on `arti-client` | API; (R) |
+| `arti` (the binary crate) and arti-client's `experimental-api` | `arti` 2.9.0, 2026-12-01 | Since Arti 2.0.0 every `arti` crate API except `main()` is behind `experimental-api`, so `arti::run_proxy` is not a stable API. `kyubi-tor` writes its own SOCKS bridge on `arti-client` | API; (R) |
 | `tor-socksproto` | 0.48.0 | Lower-level and less stable than arti-client. kyubi's SOCKS5 subset is a small verified parser in `kyubi-socks` instead | [research/tor-privacy.md](research/tor-privacy.md#22-how-the-socks-bridge-works) (R) |
 | `keyring` as a direct dependency | 4.2.0, 2026-08-29 | Now a sample and compatibility wrapper. Its README directs applications to `keyring-core` plus store crates | API; [research/tor-privacy.md](research/tor-privacy.md#6-local-protection-at-rest) (R) |
 | `linux-keyutils-keyring-store` for keys | 1.0.0 | Kernel keyring does not persist across reboot | (R) |
@@ -1128,17 +1131,17 @@ has two Cargo workspaces: the root (all of `crates/`) and `tor/`
 (`kyubi-tor`, `kyubi-socks`). Each has its own `Cargo.lock`. One
 `rust-toolchain.toml` at the root governs both.
 
-The conflict, with each requirement as published:
+Each brings a SQLite of its own, with each requirement as published:
 
 ```mermaid
 flowchart LR
     subgraph root["root workspace"]
         msdk["matrix-sdk-sqlite 0.20.0"] --> rq41["rusqlite 0.41.1"]
-        rq41 --> l39["libsqlite3-sys 0.39<br/>links sqlite3"]
+        rq41 --> l39["libsqlite3-sys 0.39, patched<br/>links sqlite3"]
     end
     subgraph tor["tor/ workspace"]
-        dm["tor-dirmgr 0.48.0"] --> rq40["rusqlite 0.40.2"]
-        rq40 --> l38["libsqlite3-sys 0.38<br/>links sqlite3"]
+        dm["tor-dirmgr 0.49.0"] --> rq42["rusqlite 0.42.0"]
+        rq42 --> l40["libsqlite3-sys 0.40<br/>links sqlite3"]
     end
 ```
 
@@ -1146,25 +1149,23 @@ flowchart LR
 |---|---|---|
 | matrix-sdk-sqlite 0.20.0 → rusqlite | `^0.41.1`, features `limits`, `fallible_uint`, `cache` | API |
 | rusqlite 0.41.1 → libsqlite3-sys | `^0.39.0` | API |
-| tor-dirmgr 0.48.0 → rusqlite | `>=0.36.0, <0.41.0`, feature `time`. The newest match is 0.40.2 (2026-08-08) | API |
-| rusqlite 0.40.2 → libsqlite3-sys | `^0.38.2` on every target except `wasm`/`unknown` (`^0.38.1` there) | API |
-| libsqlite3-sys 0.38.2 and 0.39.1 manifests | both `links = "sqlite3"` | src (read from both `.crate` tarballs) |
+| tor-dirmgr 0.49.0 → rusqlite | `>=0.36.0, <0.43.0`, feature `time`. The newest match is 0.42.0 (2026-11-11) | API |
+| rusqlite 0.42.0 → libsqlite3-sys | `^0.40.0` | API |
+| libsqlite3-sys 0.39.1 and 0.40.0 manifests | both `links = "sqlite3"` | src (read from both `.crate` tarballs) |
 
-Cargo allows at most one package per `links` value in a graph. `^0.41.1`
-means `>=0.41.1, <0.42.0`, and it does not overlap `<0.41.0`. No
-resolution exists, and the research reproduced the failure with
-`cargo generate-lockfile`
+Cargo allows at most one package per `links` value in a graph. Until
+arti 0.48 the two requirements did not overlap (`^0.41.1` against
+`<0.41.0`), so no resolution existed
 ([research/tor-privacy.md](research/tor-privacy.md#1-three-findings-that-block-the-design),
-R).
-
-**When it goes away.** Arti `main` widened the range to
-`>=0.36.0, <0.43.0` on 2026-11-26 (R). That range contains rusqlite
-0.41.1, which satisfies both sides. The newer rusqlite 0.42.0 and 0.43.0
-(2026-11-11, 2026-11-15) require `libsqlite3-sys ^0.40.0` (API), so
-matrix-sdk-sqlite's `^0.41.1` keeps the shared graph on 0.41.x. Even
-after an arti release with the wider range, D5 keeps the helper process,
-because of arti's `exit(1)` on an obsolete consensus
-([Q6](open-questions.md#waiting-on-upstream)).
+R). Since tor-dirmgr 0.49.0 (2026-12-01) both sides allow rusqlite
+0.41.1, and one graph would resolve. The workspaces stay apart all the
+same ([D761](architecture.md#decision-records)): the root's SQLite is
+patched to encrypt matrix-sdk's databases (D630), and the helper process
+stays because of arti's `exit(1)` on an obsolete consensus
+([Q6](open-questions.md#waiting-on-upstream)). matrix-sdk-sqlite 0.21.0
+requires rusqlite `^0.43.0`, which arti's range leaves out. One graph
+resolves all the same, with two rusqlites on one libsqlite3-sys 0.40.0
+(tried with `cargo generate-lockfile`, 2026-12-23).
 
 What the two workspaces share, and how drift is prevented
 (**proposed**):
@@ -1340,7 +1341,7 @@ The replacement candidates and the audits this calls for are TODO items
   - `vstd =0.0.0-2026-11-22-0344` in both workspaces (**decided**, D1).
 - Every other dependency uses Cargo's default caret requirement at the
   version in the tables above. For 0.x crates (`matrix-sdk 0.20`,
-  `arti-client 0.48`, `ruma 0.18`), a caret already excludes the next
+  `arti-client 0.49`, `ruma 0.18`), a caret already excludes the next
   minor, which is where those crates put breaking changes.
 - `[patch.crates-io]` and git dependencies are not used. A patch needs a
   decision record that names the reason and the exit condition. Zed's
@@ -1428,7 +1429,7 @@ it for libfuzzer-sys alone through a `[[licenses.exceptions]]` entry.
 nom-exif declares its licence by file only, so it gets a
 `[[licenses.clarify]]` entry ([kyubi-media](#kyubi-media-attachments)).
 
-**OpenSSL licence text.** tor-rtcompat 0.48.0's manifest still marks its
+**OpenSSL licence text.** tor-rtcompat 0.49.0's manifest still marks its
 `rustls` feature non-additive because the TLS stack once carried code
 under the old OpenSSL licence, which is GPL-incompatible. Its source
 says aws-lc was relicensed in March 2026 (src). The `aws-lc-sys`
@@ -1539,9 +1540,9 @@ Recorded on 2026-11-29 from the M0 workspace commit.
   with the LICENSE file's CRC-32 `0x96600c02`. `self_cell` is
   `Apache-2.0 OR GPL-2.0-only` and passes through Apache-2.0.
 - **Advisories in `tor/`.** RUSTSEC-2023-0071 (`rsa` 0.9.10, through
-  arti) and RUSTSEC-2026-0459 (`libsqlite3-sys` 0.38.2, the D5 conflict)
-  are ignored with reasons and expiry dates in `deny.toml`. The root
-  graph has none.
+  arti) is ignored with a reason and an expiry date in `deny.toml`.
+  RUSTSEC-2026-0459 (`libsqlite3-sys` 0.38.2) was too, until arti 0.49
+  (2026-12-23) allowed the fixed version. The root graph has none.
 - **wasm-only crates.** gpui-kit-assets 0.11.0, under gpui-component,
   depended on `gpui-pre-reqwest` 0.12.15 (an HTTP client, with rustls on
   ring) only for `cfg(target_family = "wasm")`. gpui-kit-assets 1.0.0
@@ -1613,7 +1614,7 @@ job.
 | Dependency | Upstream cadence (observed) | kyubi policy |
 |---|---|---|
 | matrix-sdk family (and ruma with it) | A breaking minor every one to five months, about every three on average: 0.16.0 2025-12-04, 0.17.0 2026-05-08, 0.18.0 2026-06-02, 0.19.0 2026-09-16, 0.20.0 2026-11-25 (API) | Bump within a few weeks of each release, in one PR that moves every matrix-sdk crate, ruma and the ruma features together. Read the CHANGELOGs. Re-run the integration tests ([accounts-and-crypto.md](accounts-and-crypto.md)) and re-check the facts other documents cite at the old tag |
-| arti-client and `tor-*` | Monthly: 0.45.0 2026-08-03, 0.46.0 2026-09-02, 0.47.0 2026-10-01, 0.48.0 2026-11-04 (API). Releases carry RUSTSEC fixes, and an obsolete arti can stop working | Bump `tor/` every release, promptly. A security fix triggers a kyubi release, because users run the `kyubi-tor` binary kyubi ships |
+| arti-client and `tor-*` | Monthly: 0.45.0 2026-08-03, 0.46.0 2026-09-02, 0.47.0 2026-10-01, 0.48.0 2026-11-04, 0.49.0 2026-12-01 (API). Releases carry RUSTSEC fixes, and an obsolete arti can stop working | Bump `tor/` every release, promptly. A security fix triggers a kyubi release, because users run the `kyubi-tor` binary kyubi ships |
 | gpui | One release of the new line so far: 0.3.0 2026-12-09 (API); before it, `gpui-pre` snapshots weekly until 0.3.16 2026-12-07 | Never on its own. Only when gpui-component publishes a release that pins a new one, with gpui-component, gpui-base, every `gpui*` crate and the vendored `gpui_tokio` checked in one commit, after the source check above |
 | gpui-component, gpui-base | Weekly: 0.8.0 2026-10-19 to 0.13.0 2026-12-07, then 1.0.0 2026-12-14 and 1.1.0 2026-12-21 (API) | Monthly at most unless a fix is needed. Each bump includes the GPUI bump it implies |
 | Verus, vstd | Weekly releases | Deliberate, as its own PR ([verification.md](verification.md#updating-verus)) |

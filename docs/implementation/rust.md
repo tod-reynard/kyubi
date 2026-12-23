@@ -214,17 +214,14 @@ Versions as read on 2026-11-28 for
 
 The root workspace holds `crates/`; `tor/` holds `kyubi-tor` and
 `kyubi-socks` (**decided**, [D5](../architecture.md#decision-records)),
-because arti-client 0.48 and matrix-sdk 0.20 link incompatible
-`libsqlite3-sys` versions
+because arti-client and matrix-sdk each bring a SQLite of their own
 ([dependencies.md](../dependencies.md#two-workspaces-and-the-libsqlite3-sys-conflict)).
 So, while D5 stands:
 
-- Never add matrix-sdk, matrix-sdk-sqlite or anything else that pulls
-  rusqlite 0.41 to `tor/`, and never add arti-client or a `tor-*` crate
-  to the root workspace. Either one puts two `libsqlite3-sys` versions
-  that both declare `links = "sqlite3"` in one graph, which Cargo
-  refuses to resolve. D5 says when to revisit this: once arti releases
-  its widened rusqlite range (the helper process stays either way).
+- Never add matrix-sdk or matrix-sdk-sqlite to `tor/`, and never add
+  arti-client or a `tor-*` crate to the root workspace. Both link
+  `sqlite3`, of which a graph can hold one alone, and the root's is
+  patched to encrypt ([D761](../architecture.md#decision-records)).
 - Each workspace has its own `Cargo.lock` (both committed), its own
   `[workspace.lints]` block (`tor/Cargo.toml` repeats the root's) and
   its own complete `clippy.toml`. Workspace lints do not cross

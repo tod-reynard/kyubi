@@ -1699,9 +1699,11 @@ kyubi clears its toast history on exit and when notifications are turned
 off (decided, [D62](architecture.md#decision-records)). Marking toasts
 to expire on reboot is an open gap: kyubi posts through GPUI's
 `SystemNotification`, whose Windows code does not set `ExpiresOnReboot`
-(checked in `gpui-pre-windows` 0.3.14, 2026-12-05).
-*Built (2026-12-05):* each window's notifier posts what
-`kyubi_core::notify::decide_notification` returns
+(checked in `gpui-pre-windows` 0.3.14, 2026-12-05; upstream wait
+`gpui-notification-reboot`). Nor does it tell of a toast that was
+dismissed or has expired, so its record here stays (upstream wait
+`gpui-notification-dismissed`). *Built (2026-12-05):* each window's
+notifier posts what `kyubi_core::notify::decide_notification` returns
 ([TODO.md](../TODO.md), desktop notifications), and kyubi clears its
 toast history with `ToastNotificationHistory::ClearWithId` on exit and
 after a settings write leaves `notifications.enabled` off. A
@@ -1763,6 +1765,8 @@ off does, on Windows (item 15).
   title names the room, by its `m.room.name` alone, at every level.
 - `notifications.images` (room scope, default `false`). Showing an
   avatar would mean writing a decrypted image file for the OS to read.
+  It does nothing yet, since GPUI's notifications take no image
+  (upstream wait `gpui-notification-image`).
 - The OS is never handed a URL to fetch.
 
 **Settings sync.** Off by default. Application-scope settings are never
@@ -3117,8 +3121,9 @@ becomes `AttachmentSource::File`.
 file pasted into the composer, and a file dropped on the timeline, open
 the review panel. A pasted picture has no name to keep. A Windows
 screenshot arrives as a bitmap and is made a PNG before the pipeline
-sees it. GPUI 0.3.0 gives no copied file on Linux, only the text beside
-it (its X11 and Wayland clipboards, read 2026-12-22).
+sees it. GPUI 0.3.0 gives no copied file on Linux (upstream wait
+`gpui-clipboard-types`), only the text beside it (its X11 and Wayland
+clipboards, read 2026-12-22).
 
 ### The pre-send review panel
 

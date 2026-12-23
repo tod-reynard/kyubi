@@ -1069,8 +1069,9 @@ the core's `do_not_disturb`, and the loop that serves the actors'
 settings lookups ends a timed one whose minutes are over before it
 resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
-line says when a timed one has ended. GPUI has no taskbar badge, and
-mute has no setting yet ([Q148](open-questions.md#for-the-user)).
+line says when a timed one has ended. GPUI has no taskbar badge
+(upstream wait `gpui-taskbar-badge`), and mute has no setting yet
+([Q148](open-questions.md#for-the-user)).
 *Built (2026-12-23, [D432][dr]):* where several messages of a room
 arrive at once, the sync brings the newest alone and says that it was
 cut short. The account then asks for the others

@@ -669,7 +669,7 @@ def test_last_day() -> None:
     expect("features share a run until the day the owner set, and not after it", ran, ["together", "alone"])
     importlib.reload(land)
     importlib.reload(land_together)
-    expect("which is 25 December", str(land.TOGETHER_UNTIL), "2026-12-25 00:00:00+00:00")
+    expect("which is 4 January", str(land.TOGETHER_UNTIL), "2027-01-04 00:00:00+00:00")
     for together in (True, False):
         with sandbox() as box:
             box.commit("mine", b="b\n")
@@ -736,6 +736,58 @@ def test_records() -> None:
             status, box.git("show", "origin/master:docs/bug-ledger.md")), (0, merged(ours, theirs).strip()))
         expect("and holds both sides' other files", box.git("ls-tree", "--name-only", "origin/master").split(),
                ["a", "b", "c", "docs"])
+
+
+def test_shared_entry() -> None:
+    """An entry two features both carry lands once (B174)."""
+    first, last, one, two = (f"### Check {n}\n\n- **What failed**: {n}.\n\n" for n in ("first", "last", "one", "two"))
+    base = f"# Checks\n\n{first}{last}".strip() + "\n"
+
+    def merged(ours: str, theirs: str) -> str:
+        try:
+            return merge_records.merge("docs/check-ledger.md", *(
+                f"# Checks\n\n{side}".strip().encode() + b"\n" for side in (ours, first + last, theirs))).decode()
+        except merge_records.Unsettled:
+            return "unsettled"
+
+    def text(*entries: str) -> str:
+        return "# Checks\n\n" + "".join(entries).strip() + "\n"
+
+    expect("one that both added at the end stands once",
+           merged(first + last + one, first + last + two + one), text(first, last, one, two))
+    expect("and where it was the first of one side's",
+           merged(first + last + one, first + last + one + two), text(first, last, one, two))
+    changed = one.replace("failed**: one", "failed**: other")
+    expect("one heading over two texts is a conflict", merged(first + last + one, first + last + two + changed), "unsettled")
+    code = "```sh\n# Run it\n```\n\n"
+    expect("a comment in a code block is no heading",
+           merged(first + last + one + code, first + last + two + code), text(first, last, one, code, two, code))
+
+    for copy, wanted in ((one, (0, text(first, one, last, two))), (changed, (2, None))):
+        with sandbox() as box:
+            (box.clone / "docs").mkdir()
+            record = box.clone / "docs" / "check-ledger.md"
+
+            def write(text: str) -> None:
+                record.write_text(text, encoding="utf-8", newline="\n")
+                box.git("add", "docs")
+
+            write(base)
+            box.git("commit", "-q", "-m", "the record")
+            box.git("push", "-q", "origin", "HEAD:master")
+            box.git("branch", "-f", "master", "HEAD")
+            write(text(first, last, two, one))
+            box.commit("mine", b="b\n")
+            box.git("checkout", "-q", "--detach", "master")
+            write(text(first, copy, last))
+            box.commit("theirs", c="c\n")
+            box.git("push", "-q", "origin", "HEAD:master")
+            box.git("checkout", "-q", "t3/work")
+            status, _ = box.land()
+            box.git("fetch", "-q", "origin")
+            there = box.git("show", "origin/master:docs/check-ledger.md") + "\n"
+            expect("git sees no conflict in two copies at two places, and a landing does",
+                   (status, there if status == 0 else None), wanted)
 
 
 def test_additions() -> None:
@@ -1135,8 +1187,8 @@ def test_local_master() -> None:
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
 TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_prepared, test_batch_of_others,
-                                   test_leases, test_last_day, test_additions, test_protocol, test_removals,
-                                   test_install, test_urls)] + [(test, False) for test in BOTH]
+                                   test_leases, test_last_day, test_shared_entry, test_additions, test_protocol,
+                                   test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:

@@ -6172,3 +6172,38 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `key_verification.rs` exports it with the module's
   other types, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
+
+- **Check**: the 50-seed view tests on Windows (`test-ui`), in a shared
+  landing, run 51399882474.
+- **Change under test**: six features, none of which touches a quit.
+- **What failed**: "the profiles apart": both profiles stopped at 0 ms,
+  in one of the 50 rounds.
+- **Cause**: the test asked two random delays to differ. Each is a whole
+  number of milliseconds up to 10,000 (PF-10), so they are equal once in
+  10,001 quits, about once in 200 runs of the job that holds the test.
+- **Bug**: none; the design accepts that two profiles draw one moment.
+- **Follow-up**: the test gives the quit its draws and asks for the
+  exact moments, and asks that the draws of the OS differ as whole
+  64-bit numbers, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_list_at_a_new_width_keeps_its_scroll_bar`, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests, whose walks judge every frame by
+  the paint order (`paint.rs`), in a cloud container.
+- **Change under test**: the settings' tabs for each account (D660) and
+  their list of sections (D661), which move the settings by a few
+  pixels.
+- **What failed**: "3 border(s) painted over a fill that overhangs their
+  element", for a field of the settings whose bottom border the end of
+  the list cut in half.
+- **Cause**: GPUI draws the field's fill and its border in strips, each
+  clipped on its own. The check took the strip of the border that was
+  left for the whole element, so the element's own fill reached out of
+  it.
+- **Bug**: none.
+- **Follow-up**: the check passes over a fill with the bounds of the
+  border's own element; `paint.rs` has a test of this shape.
+- **Model**: Claude Opus 5.6 in Claude Code.

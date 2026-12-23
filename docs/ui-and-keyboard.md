@@ -1640,7 +1640,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
 | Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; built 2026-12-22 ([Profile](#profile), D440, D441) | `kyubi-ui` | yes; opens a room both are in, and the direct chat |
 | Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
-| Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
+| Settings editor | `SettingsEditor` | The window, with a tab for all profiles, its profile and each of the profile's accounts (D660); or one room or space through an account | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
 | Log viewer | `LogViewer` | none; optional filter by `acct-id` | the in-memory log, unredacted (D155) | `kyubi-ui` | |
@@ -2132,7 +2132,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-j` | `hint::Start`: label every element on screen that can be pressed and every tab group; a label does what a click on its target does, and one finished with `shift` opens its target in a split where it can be ([Hint mode](#hint-mode), D122) | |
 | `f` / `shift-f` | the vim-like preset alone: `hint::Start` / `hint::StartSplit` (every label opens its target in a split where it can be); `standard` and `kyubi` reach `hint::StartSplit` from the palette | yes |
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
-| `secondary-,` | `workspace::OpenSettings`, the settings editor for the focused panel's context ([SettingsEditor](#settingseditor)) | |
+| `secondary-,` | `workspace::OpenSettings`, the window's settings ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
 | `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
@@ -2146,6 +2146,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space o m` / `o i` / `o h` / `o b` | open members / room info / thread list / space browser for the focused room | yes |
 | `space o /` | search every room of the focused account (`search::InAccount`); `/` in a timeline searches that room ([Search](#search)) | yes |
 | `space o v` | `verification::Open`: the verification panel of the focused panel's account, of the one selected in the account manager, or of the only account (built 2026-12-07; [Verification](#verification-panel)) | yes |
+| `space o c` | `account::OpenSettings`: the settings on the tab of the focused panel's account, of the one selected in the account manager, or of the only account; with `account`, of that one by its place on the rail (built 2026-12-23, D660). The other presets reach it through the account's menu and the palette | yes |
 | `space o f` | `features::Open`: the Features view, each account's feature modules and why each is active or not (built 2026-12-13; [Features view](#features-view)); the `standard` preset reaches it through the palette | yes |
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
 | `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
@@ -2532,23 +2533,31 @@ Context `SettingsEditor`
 *Built, 2026-12-01 (M3); rebuilt 2026-12-21
 ([D150](architecture.md#decision-records)):* `workspace::OpenSettings`
 (`secondary-,`, `space o s`, and the settings button in the window bar,
-`kyubi.bar.settings`) opens the editor for the focused panel's context
-(D11): its account for a timeline or an account's editor, the browsed
-account for the navigator, and the window, with its profile, otherwise.
-Each context is a panel of its own, kept for life, and opening it again
-focuses it.
+`kyubi.bar.settings`) opens the window's settings, called "Settings"
+whatever has the focus, and opening them again focuses them as they are.
+Since 2026-12-23 they belong to no account
+([D660](architecture.md#decision-records)): `account::OpenSettings`
+(`space o c`, "Settings" in an account's menu, and the palette) opens
+the same panel on that account's tab. The panel's tab has the settings
+icon and no account's avatar or colour.
 
 From the top: the heading and how many settings are listed, the search
-field, and the scope tabs ("All profiles", "Profile: <name>" and, for an
-account, the account). An editor opens on the profile. Below them is one
+field, and the scope tabs: "All profiles", "Profile: <name>" and one for
+each account of the profile, with its avatar and its user ID, in the
+rail's order. The tabs go on in further lines where they need to, and
+scroll past four. The editor opens on the profile. Below them is one
 scrolling list of every registered setting under a heading for each
 section, and at its left, where the panel is at least 640 px wide, the
-sections. The list keeps the selected setting in view. A row has the
-setting's title, description, widget and key, and notes in plain words:
-whom a change applies to where that is not the tab's scope, the default,
-and what overrides, limits or manages it, from `inspect`, `occurrences`
-and the core's `permits`. A bar at its left edge and a reset button mark
-a setting the edited file sets. The widget follows the value's type
+sections. The one in view is marked there as the settings are scrolled,
+and the selected setting's after a move or a press
+([D661](architecture.md#decision-records)). The list keeps the selected
+setting in view. A row has the setting's title, description, widget and
+key, and notes in plain words: whom a change applies to where that is
+not the tab's scope, the default, and what overrides, limits or manages
+it, on the first two tabs each account of the profile that has a value
+of its own among them, from `inspect`, `occurrences` and the core's
+`permits`. A bar at its left edge and a reset button mark a setting the
+edited file sets. The widget follows the value's type
 ([configuration.md](configuration.md#the-settings-ui)). The search's
 words and filters are D150's, and the core decides which settings it
 lists (SE-1 to SE-8).
@@ -2556,24 +2565,27 @@ lists (SE-1 to SE-8).
 A write goes through `Settings::write`, and a refusal shows the
 `WriteError`'s text, which names the step and never the value. A YAML
 file being edited shows D40's style notice. A move closes the value
-field and the list of choices, so what was typed for one setting is
-never applied to another. A feature module's settings name it; an
+field and the list of choices, and so does another scope tab, so what
+was typed for one setting or account is never applied to another. When
+the account of the tab shown leaves the profile, the editor lists
+nothing and says to choose another tab, and until then no key or press
+changes a setting. A feature module's settings name it; an
 `Experimental` module's come last, under "Experimental"
 (`kyubi.panel.settings.<p>.heading.experimental`); a setting read when
 an account's client is built says that it takes effect at the account's
 next start; `network.direct.ipv4_only`, read when kyubi starts, that it
 takes effect when kyubi is restarted; and `network.require_tor`, which
 stops the accounts it rules out as soon as it is on, that turning it off
-waits for a restart. In an account's editor a module whose gate is
-closed for the account marks its settings "inactive here"
+waits for a restart. On an account's tab a module whose gate is closed
+for the account marks its settings "inactive here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
 | Keys | Action | Not in text |
 |---|---|---|
 | `j` / `down`, `k` / `up` | next / previous setting, or choice while a list of choices is open (`settings_editor::SelectNext`, `SelectPrev`); `settings_editor::Select {key}` selects one by key | letters only |
 | `g g` / `home`, `shift-g` / `end` | first / last (`settings_editor::SelectFirst`, `SelectLast`) | letters only |
-| `}` / `pagedown`, `{` / `pageup` | the first setting of the next / previous section (`settings_editor::NextSection`, `PrevSection`); `settings_editor::SelectSection {section}` goes to one by name, as a click in the list of sections does | brackets only |
-| `]` / `[` | the next, narrower / previous, broader scope tab (`settings_editor::NextTarget`, `PrevTarget`); `settings_editor::SetTarget {scope}` picks `application`, `profile` or `account` | yes |
+| `}` / `pagedown`, `{` / `pageup` | the first setting of the section after / before the marked one (`settings_editor::NextSection`, `PrevSection`); `settings_editor::SelectSection {section}` goes to one by name, as a click in the list of sections does | brackets only |
+| `]` / `right`, `[` / `left` | the next / previous scope tab (`settings_editor::NextTarget`, `PrevTarget`; the arrow keys since 2026-12-23, B661); `settings_editor::SetTarget {scope, account}` picks `application`, `profile`, or `account` with the account's place on the rail, which may be left out where there is only one | brackets only |
 | `enter`, `e` | change the selected setting (`settings_editor::Edit`): turn a checkbox over, open a list of choices, or open the value field; `settings_editor::Set {key, value}` gives a setting a value by its text | `e` only |
 | `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
 | `/` / `secondary-f` | search (`settings_editor::FocusSearch`) | `/` only |
@@ -4191,7 +4203,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A subspace | fold or unfold; notifications; settings, reset settings; leave |
 | A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |
 | The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
-| An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts, move to another profile |
+| An account of the rail | show its rooms, verification and recovery, settings, mute or take the mute off, manage accounts, move to another profile |
 | The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
@@ -6391,8 +6403,9 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   editor (built M3, 2026-12-01) names its rows
   `kyubi.panel.settings.<p>.setting.<key>`, with `<key>` the setting's
   registered key, which is a public name and no identifier; its scope
-  tabs `.target.application`, `.target.profile` and `.target.account`;
-  and its value field, YAML notice and message `.value`, `.notice` and
+  tabs `.target.application`, `.target.profile` and
+  `.target.account.<n>`, with `<n>` the account's place on the rail; and
+  its value field, YAML notice and message `.value`, `.notice` and
   `.message`. Timeline rows append a per-process interned integer too
   (`.row.<k>`), not the `TimelineRow` stable ID their element IDs use,
   because the in-process element ID never leaves the process and this
@@ -6523,12 +6536,12 @@ above, with the gaps listed below. The roles in use:
   (`outside`, `direct` or the space's key),
   `navigator::Select { entry }`, `timeline::SelectRow { row }`,
   `settings_editor::Select { key }` or
-  `settings_editor::SetTarget { scope }`. Their arguments are the keys
-  the elements' IDs carry. The new ones have no default binding, as
-  `settings_editor::Select` has none; `kyubi-ctl do` and the OS tree
-  reach them. A timeline row is an `Article`, on which UIA offers
-  neither SelectionItem nor Invoke, so on Windows the OS tree cannot
-  select one; AT-SPI's `click` can
+  `settings_editor::SetTarget { scope, account }`. Their arguments are
+  the keys the elements' IDs carry. The new ones have no default
+  binding, as `settings_editor::Select` has none; `kyubi-ctl do` and the
+  OS tree reach them. A timeline row is an `Article`, on which UIA
+  offers neither SelectionItem nor Invoke, so on Windows the OS tree
+  cannot select one; AT-SPI's `click` can
   ([Q165](open-questions.md#for-the-user)). Selecting an element inside
   a panel that is already its group's active tab only focuses the group.
   Since 2026-12-13 (M6 task 8A) the other elements with a selected state
