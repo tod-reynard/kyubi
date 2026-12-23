@@ -3281,6 +3281,11 @@ document in brackets at the end of an entry is the one that raised it.
   selection only, or always. [plans/media.md, Image previews; Memory and
   threads]
 
+  *The part on animated images answered 2026-12-23
+  ([D750, D751](architecture.md#decision-records)):* the owner chose
+  that they play under the pointer by default, with a setting for always
+  and never, and always in the media viewer. The limits are open still.
+
   *Proposed 2026-12-21, not answered:* the core's spec of image previews
   ([verification.md §82](verification.md#82-image-previews)) takes 8 MiB
   without a click and 64 MiB on one, for the encrypted image and for its
