@@ -34,7 +34,7 @@ use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
-use crate::settings_editor::{EditorState, Message, RoomWrite, STILL_SAVING, Subject};
+use crate::settings_editor::{self, EditorState, Message, RoomWrite, STILL_SAVING, Subject};
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
@@ -289,7 +289,11 @@ impl Workspace {
                 let _reported = report.await;
             }
             let _updated = this.in_place(cx, |ws, window, cx| {
-                let subject = ws.subject(SettingsOf::Room(account, room), cx);
+                let subject = ws.subject(
+                    SettingsOf::Room(account, room),
+                    settings_editor::Tab::Itself,
+                    cx,
+                );
                 let in_file = matches!(subject, Ok(Subject::Room(report)) if report.in_file());
                 if let Some(editor) = ws.asker(panel, asker) {
                     editor.answered(saved(in_file), answer);
@@ -321,7 +325,7 @@ impl Workspace {
         }
         let panel = self.layout.focused_panel().raw();
         if let Some(editor) = self.editors.get_mut(&panel) {
-            editor.mode = crate::settings_editor::Mode::Rows;
+            editor.mode = settings_editor::Mode::Rows;
             editor.message = None;
             editor.resetting = true;
         }

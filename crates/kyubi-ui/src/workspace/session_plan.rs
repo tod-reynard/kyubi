@@ -225,8 +225,6 @@ pub(super) enum Plan {
     Drop { role: PanelRole, per_room: bool },
     /// A view of one context, made as it is.
     View(ViewKind),
-    /// The settings editor of an account.
-    Settings(usize),
     /// The verification panel of an account.
     Verification(usize),
     /// The search of every room of an account.
@@ -293,7 +291,8 @@ pub(super) fn classify(p: &PanelIn<'_>) -> Plan {
         // Both show one message that the file does not name.
         (source::SOURCE_VIEW | focused::EVENT_VIEW, _) => Plan::Drop { role, per_room },
         (verification::VERIFICATION_VIEW, Some(a)) => Plan::Verification(a),
-        (name, Some(a)) if name == ViewKind::Settings.name() => Plan::Settings(a),
+        // Until D660 a settings editor was one account's.
+        (name, Some(_)) if name == ViewKind::Settings.name() => Plan::View(ViewKind::Settings),
         (name, None) => ViewKind::from_name(name).map_or(keep(Held::NotRebuilt), Plan::View),
         _ => keep(Held::NotRebuilt),
     }
@@ -522,7 +521,7 @@ mod tests {
         );
         assert_eq!(
             classify(&panel("settings", AccountIs::Here(1))),
-            Plan::Settings(1)
+            Plan::View(ViewKind::Settings)
         );
         assert_eq!(
             classify(&panel("verification", AccountIs::Here(1))),

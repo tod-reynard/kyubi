@@ -611,6 +611,7 @@ impl Workspace {
         }
         self.features.account_removed(index, acct, cx);
         self.forget_previous_account(index);
+        self.settle_tabs(cx);
         self.refresh_markers(cx);
     }
 

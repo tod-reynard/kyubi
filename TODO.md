@@ -8738,11 +8738,12 @@ What is left:
 - [ ] The settings editor beyond its second form. Built (M3, 2026-12-01;
       rebuilt 2026-12-21, D150): `kyubi_ui::settings_editor`, opened by
       `workspace::OpenSettings` or the window bar's settings button for
-      the focused panel's context, editing the application, profile and
-      account files through `Settings::write`, with a scrolling list
-      under section headings, search with `@modified`, `@tag:`,
-      `@scope:`, `@id:` and `@feature:`, and a checkbox, drop-down list
-      or text field by the value's type
+      the window, with a tab for each account of its profile since
+      2026-12-23 (D660), editing the application, profile and account
+      files through `Settings::write`, with a scrolling list under
+      section headings, search with `@modified`, `@tag:`, `@scope:`,
+      `@id:` and `@feature:`, and a checkbox, drop-down list or text
+      field by the value's type
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#settingseditor)).
       Left, from
       [configuration.md](docs/configuration.md#the-settings-ui): the

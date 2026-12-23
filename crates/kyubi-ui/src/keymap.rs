@@ -38,6 +38,7 @@ use kyubi_settings::groups::KeymapPreset;
 use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, panel};
 use crate::settings_editor;
+use crate::workspace::account_settings_actions as account_settings;
 use crate::workspace::event_panel_actions as event;
 use crate::workspace::message_text_actions as message_text;
 use crate::workspace::reactions_actions as reactions;
@@ -311,6 +312,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space o r", actions::OpenNavigator, WS),
         vim("space o a", actions::OpenAccountManager, WS),
         vim("space o s", actions::OpenSettings, WS),
+        vim("space o c", account_settings::OpenSettings::default(), WS),
         vim("space o l", actions::OpenLog, WS),
         vim("space o f", crate::features::actions::Open, WS),
         vim("space d h", actions::FocusDock { side: Side::Left }, WS),
@@ -1416,7 +1418,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("{", settings_editor::PrevSection, SET_ROWS),
         all("pageup", settings_editor::PrevSection, SET_ROWS),
         bare("]", settings_editor::NextTarget, SET_ROWS),
+        all("right", settings_editor::NextTarget, SET_ROWS),
         bare("[", settings_editor::PrevTarget, SET_ROWS),
+        all("left", settings_editor::PrevTarget, SET_ROWS),
         all("enter", settings_editor::Edit, SET_ROWS),
         bare("e", settings_editor::Edit, SET_ROWS),
         bare("x", settings_editor::Reset, SET_ROWS),

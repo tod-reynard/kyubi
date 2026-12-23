@@ -28,6 +28,7 @@ use tokio::sync::oneshot;
 use super::actions::{self, For};
 use super::{NO_HOURS, TestClock, next_morning};
 use crate::a11y::Pressables;
+use crate::settings_editor;
 use crate::snapshot::QuietDialogSnap;
 use crate::workspace::context_menu::actions::{Open, Subject};
 use crate::workspace::drag_tests::{press, run, status};
@@ -524,11 +525,10 @@ fn a_room_says_whether_it_notifies(cx: &mut TestAppContext) {
     // The button leads to the setting that decided.
     press(cx, "space q r");
     press(cx, "enter");
-    let focused = cx.update(|_, cx| {
-        let ws = workspace.read(cx);
-        ws.panel_kind(ws.layout.focused_panel())
-    });
-    assert_eq!(focused, PanelKind::Settings(SettingsOf::Account(0)));
+    assert_eq!(
+        settings_tab(&workspace, cx),
+        Some(settings_editor::Tab::Account(0))
+    );
     run(cx, crate::actions::OpenNavigator);
     tell(&workspace, room_muted(Mute::Always), cx);
     press(cx, "space q r");
@@ -608,6 +608,20 @@ fn a_late_answer_leaves_the_keys(cx: &mut TestAppContext) {
     assert!(dialog(&workspace, cx).is_some(), "the keys stayed");
 }
 
+/// The tab of the window's settings, if the focused panel shows them.
+fn settings_tab(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Option<settings_editor::Tab> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panel = ws.layout.focused_panel();
+        let settings = ws.panel_kind(panel) == PanelKind::Settings(SettingsOf::Window);
+        let editor = ws.editors.get(&panel.raw()).filter(|_| settings);
+        editor.map(|editor| editor.tab)
+    })
+}
+
 /// Two accounts number their rooms alike. A mute of one leaves the other's
 /// notifications, total and marks alone, and an answer leads to the settings
 /// of the account it is about, from a panel of any kind. A removed account
@@ -653,11 +667,10 @@ fn accounts_are_quiet_apart(cx: &mut TestAppContext) {
     });
     run(cx, actions::Why { room: true });
     press(cx, "enter");
-    let focused = cx.update(|_, cx| {
-        let ws = workspace.read(cx);
-        ws.panel_kind(ws.layout.focused_panel())
-    });
-    assert_eq!(focused, PanelKind::Settings(SettingsOf::Account(1)));
+    assert_eq!(
+        settings_tab(&workspace, cx),
+        Some(settings_editor::Tab::Account(1))
+    );
 
     let length = None;
     let account = Some(1);

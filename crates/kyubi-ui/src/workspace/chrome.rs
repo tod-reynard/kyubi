@@ -508,8 +508,6 @@ impl Workspace {
             PanelKind::Source(a, r, _) => format!("Source · {}", room(a, r)),
             PanelKind::SpaceBrowser(context) => self.browser_name(context),
             PanelKind::Settings(SettingsOf::Room(a, r)) => format!("Settings · {}", room(a, r)),
-            // An account's: its avatar stands before the words.
-            PanelKind::Settings(SettingsOf::Account(_)) => "Settings".to_owned(),
             PanelKind::Verification(_) => "Verification".to_owned(),
             PanelKind::Search(_, None) => "Search every room".to_owned(),
             PanelKind::View(_) | PanelKind::Settings(SettingsOf::Window) | PanelKind::Kept(_) => {
@@ -522,7 +520,8 @@ impl Workspace {
     /// where it has none, and after it the account's where the group's tabs
     /// are of more than one account (design/README.md, the D92 section).
     /// The tab of a view of an account leads with the account's, and that of
-    /// any other panel that is no room's has none.
+    /// any other panel that is no room's has none, but the settings' has
+    /// their icon.
     fn tab_avatars(&self, panel: PanelId, mixed: bool) -> Option<gpui::Div> {
         let p = panel.raw();
         // A space browser's leads with the space's.
@@ -531,9 +530,17 @@ impl Workspace {
                 .browsers
                 .get(&context)
                 .and_then(|b| b.room.map(|r| (b.account, r, b.name.clone()))),
-            PanelKind::Settings(SettingsOf::Account(account))
-            | PanelKind::Verification(account)
-            | PanelKind::Search(account, None) => {
+            // The window's settings are of no account (D660).
+            PanelKind::Settings(SettingsOf::Window) => {
+                let settings = icon(Icon::Settings, 14.).text_color(self.tokens.text_muted);
+                return Some(
+                    div()
+                        .flex_none()
+                        .child(settings)
+                        .debug_selector(|| format!("tab-{p}-settings")),
+                );
+            }
+            PanelKind::Verification(account) | PanelKind::Search(account, None) => {
                 let avatar = self.account_avatar(account, 16., Element::TabAccountAvatar);
                 let avatar = avatar.debug_selector(|| format!("tab-{p}-account"));
                 return Some(div().flex_none().child(avatar));

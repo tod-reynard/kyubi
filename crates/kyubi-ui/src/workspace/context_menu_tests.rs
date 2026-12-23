@@ -666,7 +666,7 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
     right_click(cx, at);
     assert_eq!(
         entries(&workspace, cx),
-        ["browse", "verify", "mute", "manage"]
+        ["browse", "verify", "settings", "mute", "manage"]
     );
     press(cx, "escape");
     // An account that is not there has none.

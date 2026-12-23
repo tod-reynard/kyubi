@@ -840,7 +840,7 @@ fn saved_window(
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
         ws.preview_room(1, RoomKey(1), false, window, cx);
         let from = ws.layout.focused_panel();
-        let settings = ws.settings_facts(SettingsOf::Account(0)).expect("facts");
+        let settings = ws.settings_facts(SettingsOf::Window).expect("facts");
         ws.edit(window, cx, |l| l.open(from, settings, OpenKind::Target));
         let from = ws.layout.focused_panel();
         let verification = ws.verification_facts(1).expect("facts");
@@ -969,7 +969,7 @@ fn a_restored_window_shows_what_was_on_screen(cx: &mut TestAppContext) {
     assert_eq!(after, (focus, panels, revision), "nothing moved");
     let now = kinds(&workspace, cx);
     assert!(now.contains(&PanelKind::Timeline(1, RoomKey(7))));
-    assert!(now.contains(&PanelKind::Settings(SettingsOf::Account(1))));
+    assert!(now.contains(&PanelKind::Settings(SettingsOf::Window)));
     assert!(now.contains(&PanelKind::Verification(0)));
     // The other account has not answered: its preview still waits.
     assert_eq!(placeholders(&now), 1);
@@ -1142,9 +1142,9 @@ fn a_panel_whose_account_or_room_is_gone_is_dropped(cx: &mut TestAppContext) {
         ws.restore_window(&window, window_, cx)
     });
     cx.run_until_parked();
-    // The first account's timeline and settings.
-    assert_eq!(restored.unavailable, 2);
-    assert_eq!(restored.dropped_panels, 2);
+    // The first account's timeline; the settings are the window's.
+    assert_eq!(restored.unavailable, 1);
+    assert_eq!(restored.dropped_panels, 1);
     assert_eq!(restored.case, SessionCase::AsWritten);
     // Only the account's absence dropped them: the file is as written.
     assert!(restored.as_written());
@@ -1159,11 +1159,38 @@ fn a_panel_whose_account_or_room_is_gone_is_dropped(cx: &mut TestAppContext) {
     assert!(
         after
             .iter()
-            .all(|(view, _)| !["timeline", "settings", "unavailable"].contains(view)),
+            .all(|(view, _)| !["timeline", "unavailable"].contains(view)),
         "{after:?}"
     );
-    assert!(after.contains(&("verification", false)));
-    assert!(after.contains(&("navigator", false)));
+    for view in ["settings", "verification", "navigator"] {
+        assert!(after.contains(&(view, false)), "{view}");
+    }
+}
+
+/// A layout of before D660 may hold settings of accounts beside the
+/// window's, which `saved_window` has: they come back as that one panel,
+/// also where an account is gone.
+#[gpui::test]
+fn an_accounts_settings_come_back_as_the_windows(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let (mut window, _) = saved_window(cx, a, b);
+    let of = |acct: Option<AcctId>| PanelFile {
+        account: acct.map(|acct| acct.to_string()),
+        ..panel("settings")
+    };
+    let gone = AcctId::new_random();
+    window.regions.right = RegionFile {
+        visibility: VisibilityFile::Shown,
+        size: 30,
+        root: Some(tabs(vec![of(Some(b)), of(Some(gone)), of(Some(a))])),
+    };
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let _restored = ws.restore_window(&window, window_, cx);
+    });
+    cx.run_until_parked();
+    let settings = PanelKind::Settings(SettingsOf::Window);
+    assert_eq!(showing(&workspace, cx, settings), 1);
 }
 
 /// What a restore cannot show yet is kept as it was written, never
@@ -1516,7 +1543,7 @@ fn a_removed_accounts_panels_set_nothing_aside(cx: &mut TestAppContext) {
             (restored, ws.session.saving)
         });
         let restored = restored.expect("restored");
-        assert_eq!((restored.unavailable, restored.dropped_panels), (2, 2));
+        assert_eq!((restored.unavailable, restored.dropped_panels), (1, 1));
         assert!(restored.as_written());
         assert_eq!(saving, Saving::On, "nothing was set aside");
     }
@@ -2445,7 +2472,7 @@ fn a_profile_switch_saves_one_entry_and_restores_another(cx: &mut TestAppContext
 /// what the other profile leaves unset is the application's.
 #[gpui::test]
 fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
-    use crate::settings_editor::Subject;
+    use crate::settings_editor::{Subject, Tab};
     use kyubi_core::appearance::ThemeMode;
 
     let config = Config::new(&[(
@@ -2460,7 +2487,8 @@ fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
     let read = |cx: &mut VisualTestContext| {
         let workspace = stage.read_with(cx, |stage, _| stage.workspace().clone());
         workspace.update(cx, |ws, cx| {
-            let Ok(Subject::Window { profile }) = ws.subject(SettingsOf::Window, cx) else {
+            let subject = ws.subject(SettingsOf::Window, Tab::Profile, cx);
+            let Ok(Subject::Window { profile, .. }) = subject else {
                 panic!("the window's editor is for the window");
             };
             let colours = &ws.identity_colours;

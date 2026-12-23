@@ -15,12 +15,12 @@ use kyubi_settings::keymap::KeymapRead;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{AccountInfo, FileId};
 
+use super::Workspace;
 use super::stage_tests::{Config, show, staged};
 use super::user_files::actions as files;
-use super::{SettingsOf, Workspace};
 use crate::a11y::Pressables;
 use crate::settings::SettingsGlobal;
-use crate::settings_editor::{self, SetTarget, TargetArg};
+use crate::settings_editor::{self, SetTarget, Tab, TargetArg};
 use crate::text_editor::{OpenError, Opened, StandIn};
 
 /// The files given to the system, in order.
@@ -90,6 +90,7 @@ fn the_button_opens_the_file_of_the_scope_shown(cx: &mut TestAppContext) {
         cx,
         SetTarget {
             scope: TargetArg::Application,
+            account: None,
         },
     );
     run(cx, settings_editor::OpenFile);
@@ -150,19 +151,16 @@ fn an_accounts_settings_are_not_opened(cx: &mut TestAppContext) {
             .set_account(&account.acct.to_string(), info);
         ws.accounts.push(account);
     });
-    ws.update_in(cx, |ws, window, cx| {
-        ws.open_editor(SettingsOf::Account(0), window, cx);
-    });
-    cx.run_until_parked();
-    let panel = ws.update(cx, |ws, _| ws.layout.focused_panel().raw());
+    let panel = open_editor(&ws, cx);
     run(
         cx,
         SetTarget {
             scope: TargetArg::Account,
+            account: None,
         },
     );
-    let target = ws.update(cx, |ws, _| ws.editors[&panel].target);
-    assert_eq!(target, 2, "the account's scope is shown");
+    let tab = ws.update(cx, |ws, _| ws.editors[&panel].tab);
+    assert_eq!(tab, Tab::Account(0), "the only account's tab is shown");
     assert_eq!(button(cx, panel), None);
     run(cx, settings_editor::OpenFile);
     assert_eq!(*opened.borrow(), Vec::<PathBuf>::new());
@@ -172,6 +170,7 @@ fn an_accounts_settings_are_not_opened(cx: &mut TestAppContext) {
         cx,
         SetTarget {
             scope: TargetArg::Profile,
+            account: None,
         },
     );
     assert!(button(cx, panel).is_some(), "the button is back");

@@ -742,7 +742,7 @@ impl Workspace {
             | PanelKind::Source(account, room, _) => Some((account, room)),
             PanelKind::Person(account, person) => Some((account, person.room)),
             PanelKind::View(_)
-            | PanelKind::Settings(SettingsOf::Window | SettingsOf::Account(_))
+            | PanelKind::Settings(SettingsOf::Window)
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_)
             | PanelKind::Search(_, None)

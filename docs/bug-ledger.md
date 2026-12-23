@@ -7634,3 +7634,39 @@ found is answered under I or V, which would have come before it.
   there. That showed two smaller faults, fixed too: the thread list's
   chosen filter was a button nothing could press, and a space browser
   still named its selected row while a question held the keys.
+
+### B660. 2026-12-23, another account's setting is said to be "this account's"
+
+- **Found by**: an agent reading the settings editor's notes while
+  giving each account a tab (D660).
+- **Where**: `kyubi-ui`'s `settings_editor::section_name`, unverified
+  shell.
+- **What goes wrong**: a row says where else its setting is set. Every
+  account's file was named `account`, which reads "this account", so in
+  one account's editor a value that only another account had was said to
+  be its own, and accounts of other profiles counted in the same way.
+- **Since**: the editor's first form (M3, 2026-12-01).
+- **Would have caught it first**: a property test of the notes over
+  stores with several accounts, judged by the store: "this account" is
+  said exactly when the editor's own account sets it. Each test had one
+  account.
+- **Regression test**: `kyubi-ui`'s
+  `settings_editor::tests::a_shared_tab_names_the_accounts_that_differ`.
+- **Fixed by**: this entry's commit.
+
+### B661. 2026-12-23, the standard keys do not reach the settings' scope tabs
+
+- **Found by**: an agent reading the keymap for the settings' keys in
+  each preset (D660).
+- **Where**: `kyubi-ui`'s `keymap.rs`, unverified shell.
+- **What goes wrong**: the next and the previous scope tab had only the
+  bare keys `]` and `[`, which the `standard` preset leaves out. There
+  the tabs needed a mouse or the palette.
+- **Since**: the editor's first form (M3, 2026-12-01).
+- **Would have caught it first**: a walk of every view in every preset
+  that asks of each control drawn whether some key acts on it.
+- **Regression test**: `kyubi-ui`'s
+  `settings_tabs_tests::the_tabs_are_walked_by_key`, for the keys every
+  preset has.
+- **Fixed by**: this entry's commit: `right` and `left` do it in every
+  preset.

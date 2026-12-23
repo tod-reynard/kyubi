@@ -1024,6 +1024,13 @@ impl Workspace {
             navigator::BrowseAccount { account },
         );
         items.named("verify", "Verification and recovery", verify);
+        items.named(
+            "settings",
+            "Settings",
+            super::settings::actions::OpenSettings {
+                account: Some(account),
+            },
+        );
         let of = Some(account);
         if self.account_mute_holds(account - 1) {
             let unmute = quiet_actions::Unmute { account: of };

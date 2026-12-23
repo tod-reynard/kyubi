@@ -403,6 +403,7 @@ fn a_shared_setting_is_set_from_the_profiles_tab(cx: &mut TestAppContext) {
     assert!(file(&dir, "settings.jsonc").contains("debug"));
     cx.dispatch_action(SetTarget {
         scope: TargetArg::Application,
+        account: None,
     });
     cx.run_until_parked();
     keys(cx, "x");

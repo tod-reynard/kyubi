@@ -9676,3 +9676,63 @@ is still open ([TODO.md](../TODO.md)).
 Reason: how heavy an icon should look depends on the screen, its scale
 and the eyes in front of it, and the stroke was already set in one
 place.
+
+### D660. The settings are the window's, with a tab for each account of its profile (accepted; the choices listed as proposed are proposed)
+
+The owner noted on 2026-12-23 that an editor headed with one account's
+name misleads: accounts share their profile's settings, and profiles
+share those of all profiles, so two of its three tabs were not about
+that account at all. They asked for settings that belong to no account,
+with a tab for each account of the profile in place of "This account",
+and for the panel's tab to carry no account's avatar. This replaces, for
+settings, the first sentence of D150's "an editor opens on the profile"
+as built, by which the focused panel's account chose the editor (D11).
+D150's other rules stand.
+
+- **One editor for the window.** It is called "Settings" whatever has
+  the focus. Its scope tabs are "All profiles", "Profile: " with the
+  profile's name, and one for each account signed in to the profile, in
+  the rail's order. Each profile has a workspace of its own (D240), so
+  its settings never show another profile's accounts. The editor of one
+  room or space (D146) stays apart and is named for its room and
+  account.
+- **What a tab lists.** An account's tab shows the values that account
+  uses. The other two show what holds where no account differs, and a
+  row there names each account of the profile whose own value is used
+  instead ("Overridden by"), or that sets one where the tab's file has
+  none ("Also set for"). An account of another profile is only "an
+  account of another profile": which one is not said, since profiles
+  keep accounts apart (D134).
+- **An account is drawn by its avatar and its user ID**, as in the
+  titles of its other panels, and named by its label to a screen reader.
+  A display name would not do: two accounts may share one.
+- **Many accounts, or a narrow panel.** The tabs go on in further lines,
+  so that every account is in sight, and past four lines they scroll
+  with the tab shown in view (**proposed**).
+- **Straight to an account.** `account::OpenSettings` opens the settings
+  on one account's tab: "Settings" in the account's menu, `space o c`,
+  and an entry for each account in the palette. "Why?" beside a
+  notification leads to the tab of the account it is about.
+  `workspace::OpenSettings` opens them on the profile's, or leaves the
+  tab they show (**proposed**).
+- **A change goes to the tab it was made on, or nowhere.** Another tab
+  closes the open field or list, as D150 has it for another setting.
+  When the account of the tab shown is signed out or moved to another
+  profile, its tab goes, the profile's is shown with a word on why, and
+  an action that was under way is dropped, not carried out for the
+  profile.
+- **The panel's tab has the settings icon** and no other mark: no
+  avatar, no account's badge and no account's colour, whichever scope
+  tab is shown.
+- **Automation.** `settings_editor::SetTarget` takes the account by its
+  place on the rail, and needs it where there are several. A snapshot
+  calls an account `acct:<n>`, never by its `acct-id`.
+- **A saved layout** with an account's editor from before opens the
+  window's settings instead, once.
+
+Which file a change is written to is still the core's (D150, SE-7), and
+so is which tab follows another. No new rule needed a proof.
+
+Reason: the owner's request. A tab for each account says whom a change
+applies to in the place where it is chosen, and nothing in the heading
+can contradict it.

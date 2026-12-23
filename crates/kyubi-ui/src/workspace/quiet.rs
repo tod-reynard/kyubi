@@ -45,7 +45,7 @@ use tokio::sync::oneshot::{self, error::RecvError};
 
 use self::dialog::{Choice, Dialog, Run};
 use super::staged::InPlace as _;
-use super::{PanelKind, SettingsOf, Workspace, labels, notifier};
+use super::{PanelKind, Workspace, labels, notifier};
 use crate::settings_editor::Select;
 use crate::snapshot::QuietSnap;
 use crate::views::ViewKind;
@@ -707,9 +707,11 @@ impl Workspace {
                 }
             }
             Run::OpenSetting(key) => {
-                self.open_editor(SettingsOf::Account(subject.account), window, cx);
-                let key = key.to_owned();
-                window.dispatch_action(Box::new(Select { key }), cx);
+                // What decided for the account, on the account's own tab.
+                if self.open_account_settings(Some(subject.account + 1), window, cx) {
+                    let key = key.to_owned();
+                    window.dispatch_action(Box::new(Select { key }), cx);
+                }
             }
             Run::Close => {}
         }

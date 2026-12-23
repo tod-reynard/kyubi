@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 60;
+pub const PROTOCOL_VERSION: u32 = 61;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -768,9 +768,10 @@ pub enum PanelModel {
         #[serde(default)]
         members: Option<Box<PanelModel>>,
     },
-    /// A settings editor, for one account or for the window.
+    /// A settings editor: the window's, or one of a room or a space.
     Settings {
-        /// `acct:<n>` for an account's editor; none for the window's.
+        /// `acct:<n>` for the account whose tab is shown (protocol 61), or
+        /// whose room or space it is; none for the other tabs.
         account: Option<String>,
         /// `room:<k>` for the editor of a room or a space, where a list or a
         /// panel names it too (protocol 44).
@@ -780,8 +781,9 @@ pub enum PanelModel {
         /// own (protocol 44).
         #[serde(default)]
         resetting: bool,
-        /// The scopes it can edit: `application`, `profile:<name>` and
-        /// `account`, or `room` or `space` alone (protocol 44).
+        /// Its scope tabs: `application`, `profile:<name>` and `acct:<n>`
+        /// for each account of the profile (protocol 61), or `room` or
+        /// `space` alone (protocol 44).
         targets: Vec<SettingsTargetSnapshot>,
         /// The edited file's format: `jsonc`, `toml` or `yaml`.
         format: String,
@@ -1764,13 +1766,17 @@ pub struct SettingRowSnapshot {
     pub set_in: Option<String>,
     /// Why no scope of the editor may hold it, as the core's reason code.
     pub refusal: Option<String>,
-    /// Later layers that win over the edited scope's value.
+    /// Later layers that win over the edited scope's value; on the tabs of
+    /// all profiles and of the profile, also `acct:<n>` for each account
+    /// of the profile whose own value does (protocol 61).
     pub overridden_by: Vec<String>,
     /// Layers that made the value safer or clamped it.
     pub limited_by: Vec<String>,
     /// The policy layer that pins the value, when one does.
     pub managed_by: Option<String>,
-    /// Other file sections that set it.
+    /// Other file sections that set it: `acct:<n>` for another account of
+    /// the profile, and `elsewhere` for accounts of other profiles
+    /// (protocol 61).
     pub also_set_in: Vec<String>,
     /// Whether it is selected.
     pub selected: bool,
