@@ -1539,6 +1539,65 @@ What M6 built is under Done. What is left of the rules in
       the plan and section 82's prose. Done when that is recorded in the
       test's header, its row in verification.md and the ledger.
 
+- [ ] Identity reset, component 106 (IR-1 to IR-19;
+      [verification.md §106](docs/verification.md#106-identity-reset),
+      [D390](docs/architecture.md#decision-records)).
+      `kyubi-core::identity_reset`'s nine functions are specified and
+      frozen (2026-12-22, amended the same day after the audit,
+      [D89](docs/architecture.md#decision-records)), and proved that day
+      without a stub (ledger entry "Identity reset, verified"). The
+      actor and the panel ask them (2026-12-22), and
+      `e2ee::a_reset_that_stops_goes_on_where_it_stopped` drives the
+      actor through a new backup whose answer was lost and the retries
+      after it. Left: the owner's reading of the top-level clauses
+      (high-stakes); and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). After a restart in
+      the middle of a reset nothing tells the user when recovery counts
+      as enabled while secret storage holds the old identity's secrets
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#resetting-the-identity),
+      After a restart): say so, or record that it stays as it is. Done
+      when the owner has read the clauses, the restart is settled and
+      each surviving mutant is fixed or explained.
+
+- [ ] A reset against a server that wants an approval on its own page
+      (`m.oauth`; [D390](docs/architecture.md#decision-records)). The
+      wait, its cancelling and the step after the approval are tested
+      against matrix-sdk's mock server
+      (`e2ee_mock::a_reset_waits_for_the_approval_and_can_be_cancelled`);
+      no real server has given the page, since T1a's tuwunel asks a
+      password account for its password. Done when a T2 test approves a
+      reset on the server's page and it finishes, and another cancels
+      while it waits.
+
+- [ ] A recovered device that still counts as unverified (B336, found
+      2026-12-22). An answer to an older `/keys/query`, handled after
+      the one that shows the device signed, puts the unsigned device
+      back, and nothing asks again until the user's keys change. The
+      account should ask for its own keys once more when its device
+      turns unverified while it holds the self-signing key; whether it
+      asks is a decision for the core. Done when the T1a reset test,
+      which recovers a fourth device, waits for that device to be
+      verified and passes 48 runs six at a time against tuwunel.
+
+- [ ] The identity reset's property test (IR-1 to IR-11, IR-13 to IR-19;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-matrix`, written from
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#resetting-the-identity)
+      and D390 without reading `identity_reset`'s specification
+      functions: every stage under every input, built through a `match`
+      with no wildcard, against the design's table; every run of up to
+      four inputs from `Idle` and random longer ones, against a history
+      the test keeps itself: no deletion before the server took the keys
+      in the same reset, none in a reset that ended unchanged, the three
+      steps in order before the finished end, a backup in the way
+      deleted before another try, one request at a time; every pair of
+      reads behind the safer ways; every end of a call with every pair
+      of reads of the master key, stopped and not, with the private keys
+      held, missing and unread; flows of up to three stages, and several
+      of them; and the gate, the moves and the button over every stage
+      and state. Done when the test exists, fails on the frozen spec's
+      stubs and passes on the proved bodies.
+
 - [ ] The emoji presentation's property test (EP-1 to EP-6 and EP-8;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), in `kyubi-ui`, written from D133 and
@@ -9286,9 +9345,9 @@ What is left:
       `the_window_leads_to_an_unverified_device`; the T1a test
       `e2ee::a_second_device_verified_by_the_first_reads_old_messages`.
 
-      Left: opening the panel when a request arrives (the item below;
+      The panel opens by itself when a request arrives since 2026-12-22;
       the view's attention to a new tab out of sight is open in
-      [Q251](docs/open-questions.md#for-the-user)); the invite dialog's
+      [Q251](docs/open-questions.md#for-the-user). Left: the invite dialog's
       sentence when the invitee is another local account, which needs
       an own-account decision for invites: for the verus-specifier, an
       answer over the account's user ID, the typed user ID and the
@@ -9321,92 +9380,6 @@ What is left:
       verus-specifier: an answer over the steps of the flows with one
       user, whose property is that a request is permitted only when
       every one has ended. Done when it verifies and the actor asks it.
-
-- [ ] An open that leaves focus where it is, for a panel the app opens
-      without the user's action
-      ([accounts-and-crypto.md, Verification](docs/accounts-and-crypto.md#verification)).
-      The design opens an account's verification panel, in the
-      background, when a request arrives; `kyubi_core::layout::open`
-      always focuses for `Target`, and focus moves only on the user's
-      action, so the panel leaves a notice instead. For the
-      verus-specifier: an `OpenKind` (or a separate edit) whose inputs
-      are the workspace, the context's facts and where the account's
-      panels are, and whose property is that the focused panel and group
-      are unchanged and the new panel is in a group of the centre. Done
-      when it verifies and the panel opens through it on an arriving
-      request.
-
-      Specified on 2026-12-12 by the verus-specifier (M6 task 1B),
-      proved the same day by the verus-prover (M6 task 2A), and not yet
-      called: LT-47, `Layout::open_background`
-      ([verification.md §1](docs/verification.md#1-workspace-and-layout-tree)),
-      a separate edit in the new `layout::background`, in the
-      frozen-spec commit "Freeze the spec of an open that leaves focus
-      (LT-47)". It takes the facts, the registry's rows and the window's
-      profile (LT-44), leaves the focused group, the focused panel, the
-      zoom and the focus history as they are, and makes its panel as a
-      tab of the centre's most recently focused group that is not
-      activated, or in the place of a start panel that is not focused.
-      It refuses a focused start panel's group with `NoPlace`. "Where
-      the account's panels are" is not an input.
-
-      The owner confirmed the readings on 2026-12-12
-      ([Q251](docs/open-questions.md#for-the-user)): where the panel
-      lands, that a focused start panel refuses the open (so a request
-      that arrives while the user is on the start panel still gets the
-      notice and no panel), and that the edit is an undo step stand as
-      specified. How the view draws attention to a new tab that is out
-      of sight is still open there.
-
-      Done by the verus-prover (plan task 2A, 2026-12-12): the body of
-      `open_background` and the proofs of its three lemmas, against the
-      frozen spec; the gate on `kyubi-core` has no error, and Verus
-      rejected every planned mutant (ledger entry "Workspace and layout
-      tree (an open that leaves focus)").
-
-      Changed on 2026-12-12 by the verus-specifier (plan task 4S2) for
-      D79: LT-52, in the commit "Freeze the spec change of a background
-      open's profile (LT-52)". `open_background(facts, homes)` takes no
-      profile and asks the workspace's own (LT-48), like the other
-      checked edits. The body changed in one token and the specifier's
-      focused run of `layout::background` gave 16 verified and 0
-      errors; the planned mutants (ledger entry "Workspace and layout
-      tree (a background open reads the workspace's profile)") are not
-      run. Done by the verus-prover (plan task 4P2, 2026-12-13): its
-      focused run gave the same count, the gate on `kyubi-core` has no
-      error in this module, and nothing needed changing; the ledger
-      entry now says verified. The mutants are not run (D84).
-
-      Open for the shell (plan task 12B): an arriving verification
-      request asks `open_background` with the registry's rows, which no
-      call of `kyubi-ui` passes yet (the item on profiles above), and
-      leaves the notice on a refusal. The workspace is made with its
-      window's profile (LT-48); the call hands none. No unconfirmed
-      reading is built in by the call beyond those Q251 confirmed.
-
-      Done by plan task 5T3 (2026-12-13), by neither Verus role
-      ([D77](docs/architecture.md#decision-records)): the independent
-      test in `kyubi-ui`'s layout tests, `tests/layout/background.rs`,
-      its expected arrangements written from
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#where-an-open-lands),
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#verification),
-      this item and the answer to Q251, not from the specification
-      functions: hand-drawn workspaces for each case of LT-47 (the tab
-      after the active one of the focused group, the centre's most
-      recent group with focus in a dock, a zoom, a start panel out of
-      focus replaced, a focused one refusing, an open context left as it
-      is, the open as an undo step and an open after an undo emptying
-      the redo stack); LT-52 in a workspace of each profile with the
-      test's own rows; and sixty random runs of a user's edits with a
-      background open after each, which leaves focus, the focused panel,
-      the zoom and the focus history (every group's `previous_group`) as
-      they were and lands where the test's own record of focus says.
-      Checked 2026-12-13 against the proved body and against the frozen
-      spec's stub, in a scratch crate on `kyubi-core` alone: it passes
-      on the one and fails on the other. Left out, as neither the design
-      nor the item says them: which refusal wins when two apply, an open
-      of a start panel's facts, a spent panel counter, and the links
-      that named a replaced start panel.
 
 - [ ] The per-row backup fetch of `encryption.backup_download =
       once-and-per-message` (KS-25,
@@ -10572,6 +10545,101 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       live run with two accounts in two profiles on the seeded
       homeserver, on Linux. Not looked at yet: the live app on Windows
       and macOS.
+
+- [x] An open that leaves focus where it is, for a panel the app opens
+      without the user's action
+      ([accounts-and-crypto.md, Verification](docs/accounts-and-crypto.md#verification)).
+      The design opens an account's verification panel, in the
+      background, when a request arrives; `kyubi_core::layout::open`
+      always focuses for `Target`, and focus moves only on the user's
+      action, so the panel leaves a notice instead. For the
+      verus-specifier: an `OpenKind` (or a separate edit) whose inputs
+      are the workspace, the context's facts and where the account's
+      panels are, and whose property is that the focused panel and group
+      are unchanged and the new panel is in a group of the centre. Done
+      when it verifies and the panel opens through it on an arriving
+      request.
+
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B),
+      proved the same day by the verus-prover (M6 task 2A), and not yet
+      called: LT-47, `Layout::open_background`
+      ([verification.md §1](docs/verification.md#1-workspace-and-layout-tree)),
+      a separate edit in the new `layout::background`, in the
+      frozen-spec commit "Freeze the spec of an open that leaves focus
+      (LT-47)". It takes the facts, the registry's rows and the window's
+      profile (LT-44), leaves the focused group, the focused panel, the
+      zoom and the focus history as they are, and makes its panel as a
+      tab of the centre's most recently focused group that is not
+      activated, or in the place of a start panel that is not focused.
+      It refuses a focused start panel's group with `NoPlace`. "Where
+      the account's panels are" is not an input.
+
+      The owner confirmed the readings on 2026-12-12
+      ([Q251](docs/open-questions.md#for-the-user)): where the panel
+      lands, that a focused start panel refuses the open (so a request
+      that arrives while the user is on the start panel still gets the
+      notice and no panel), and that the edit is an undo step stand as
+      specified. How the view draws attention to a new tab that is out
+      of sight is still open there.
+
+      Done by the verus-prover (plan task 2A, 2026-12-12): the body of
+      `open_background` and the proofs of its three lemmas, against the
+      frozen spec; the gate on `kyubi-core` has no error, and Verus
+      rejected every planned mutant (ledger entry "Workspace and layout
+      tree (an open that leaves focus)").
+
+      Changed on 2026-12-12 by the verus-specifier (plan task 4S2) for
+      D79: LT-52, in the commit "Freeze the spec change of a background
+      open's profile (LT-52)". `open_background(facts, homes)` takes no
+      profile and asks the workspace's own (LT-48), like the other
+      checked edits. The body changed in one token and the specifier's
+      focused run of `layout::background` gave 16 verified and 0
+      errors; the planned mutants (ledger entry "Workspace and layout
+      tree (a background open reads the workspace's profile)") are not
+      run. Done by the verus-prover (plan task 4P2, 2026-12-13): its
+      focused run gave the same count, the gate on `kyubi-core` has no
+      error in this module, and nothing needed changing; the ledger
+      entry now says verified. The mutants are not run (D84).
+
+      Open for the shell (plan task 12B): an arriving verification
+      request asks `open_background` with the registry's rows, which no
+      call of `kyubi-ui` passes yet (the item on profiles above), and
+      leaves the notice on a refusal. The workspace is made with its
+      window's profile (LT-48); the call hands none. No unconfirmed
+      reading is built in by the call beyond those Q251 confirmed.
+
+      Done by plan task 5T3 (2026-12-13), by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-ui`'s layout tests, `tests/layout/background.rs`,
+      its expected arrangements written from
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#where-an-open-lands),
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#verification),
+      this item and the answer to Q251, not from the specification
+      functions: hand-drawn workspaces for each case of LT-47 (the tab
+      after the active one of the focused group, the centre's most
+      recent group with focus in a dock, a zoom, a start panel out of
+      focus replaced, a focused one refusing, an open context left as it
+      is, the open as an undo step and an open after an undo emptying
+      the redo stack); LT-52 in a workspace of each profile with the
+      test's own rows; and sixty random runs of a user's edits with a
+      background open after each, which leaves focus, the focused panel,
+      the zoom and the focus history (every group's `previous_group`) as
+      they were and lands where the test's own record of focus says.
+      Checked 2026-12-13 against the proved body and against the frozen
+      spec's stub, in a scratch crate on `kyubi-core` alone: it passes
+      on the one and fails on the other. Left out, as neither the design
+      nor the item says them: which refusal wins when two apply, an open
+      of a start panel's facts, a spent panel counter, and the links
+      that named a replaced start panel.
+
+      Done (2026-12-22): `Workspace::open_verification_behind` asks
+      `open_background` with the accounts and their profiles when a
+      request arrives, and leaves the notice where the core refuses or
+      the new tab is not on screen. View tests
+      `an_arriving_request_opens_the_panel_behind_the_room` and
+      `an_arriving_request_takes_an_unfocused_start_panels_place`. How a
+      tab out of sight draws attention beyond the notice and the
+      navigator's banner stays open in Q251 (5).
 
 - [x] The form for a new account asks how it connects, and logs in
       through the browser

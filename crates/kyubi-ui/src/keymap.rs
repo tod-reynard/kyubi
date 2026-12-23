@@ -958,6 +958,15 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const KEY_SHOWN: &str = "Verification && key_shown && !Input";
         const ENTRY: &str = "RecoveryEntry > Input";
         const MEMBERS: &str = "Members && !Input";
+        // What the panel asks, and the stages of a reset (`reset.rs`).
+        // `ctrl-enter` answers the question that costs something, as it does
+        // for an account's removal.
+        const ASKS_RESET: &str = "Verification && asks_reset && !Input";
+        const ASKS_KEY: &str = "Verification && asks_new_key && !Input";
+        const RESET: &str = "Verification && reset && !Input";
+        const APPROVAL: &str = "Verification && reset_approval && !Input";
+        const STOPPED: &str = "Verification && reset_stopped && !Input";
+        const PASSWORD: &str = "ResetPassword > Input";
         rows.extend([
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
@@ -977,6 +986,19 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", verification::SubmitRecoveryKey, ENTRY),
             all("escape", verification::CancelRecoveryKey, ENTRY),
             bare("shift-v", verification::RequestVerification, MEMBERS),
+            bare("shift-n", verification::RenewRecoveryKey, VERIFY),
+            bare("shift-i", verification::ResetIdentity, VERIFY),
+            all("ctrl-enter", verification::ConfirmQuestion, ASKS_RESET),
+            all("escape", verification::CancelQuestion, ASKS_RESET),
+            all("enter", verification::ConfirmQuestion, ASKS_KEY),
+            all("escape", verification::CancelQuestion, ASKS_KEY),
+            all("enter", verification::SubmitResetPassword, PASSWORD),
+            all("escape", verification::CancelReset, PASSWORD),
+            all("escape", verification::CancelReset, RESET),
+            all("enter", verification::ResetApproved, APPROVAL),
+            bare("o", verification::OpenApproval, APPROVAL),
+            bare("c", verification::CopyApproval, APPROVAL),
+            all("enter", verification::RetryReset, STOPPED),
         ]);
     }
     // Inviting to a timeline's room, and the choices for a failed invite

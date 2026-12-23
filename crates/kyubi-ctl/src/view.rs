@@ -1049,6 +1049,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             recovery_entry_open,
             recovery_task,
             clipboard,
+            reset,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -1058,6 +1059,16 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("selected", selected.clone())
                 .attr_opt("recovery_task", recovery_task.clone())
                 .attr_opt("clipboard", clipboard.clone());
+            if let Some(reset) = reset {
+                panel = panel.child(
+                    Node::new("reset", reset.stage.clone())
+                        .attr_opt("question", reset.question.clone())
+                        .attr_opt("said", reset.said.clone())
+                        .attr("safer", reset.safer.join(" "))
+                        .attr("offers", reset.offers.join(" "))
+                        .flag("approval", reset.approval),
+                );
+            }
             for flow in flows {
                 let mut item = Node::new("listitem", flow.reference.clone())
                     .with_ref(flow.reference.clone())

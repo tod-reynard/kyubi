@@ -22,6 +22,7 @@ account.verification_rooms info rooms:number
 account.recovery_changed info state:string
 account.backup_changed info state:string
 account.device_changed info state:string
+account.identity_reset info stage:string
 account.recovery_enabled info ok:boolean
 account.signed_out info ok:boolean
 account.moved info ok:boolean

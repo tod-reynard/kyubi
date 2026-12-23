@@ -56,6 +56,7 @@
 //! tell the actor to stop waiting as well. After the keys are taken nothing
 //! can be cancelled. A `Confirm` outside `Idle` is refused as `Busy`. Every
 //! other input changes nothing and gets no action.
+use crate::registry::same_text;
 use vstd::prelude::*;
 
 verus! {
@@ -1042,10 +1043,161 @@ pub fn step(stage: Stage, input: ResetInput) -> (r: (Stage, Option<ResetAction>)
         !spec_waits_for(stage, input) ==> r.0 == stage,
         !spec_waits_for(stage, input) && !(input is Confirm) ==> r.1 is None,
 {
-    // A stub (D71): the verus-prover writes the body. It changes nothing and
-    // asks for nothing, which IR-1 refuses for a confirmation.
-    let _ = input;
-    (stage, None)
+    match input {
+        ResetInput::Confirm { verifying, recovering } => confirm(stage, verifying, recovering),
+        ResetInput::Asked(answer) => match stage {
+            Stage::Asking { cancelled } => asked(cancelled, answer),
+            _ => (stage, None),
+        },
+        ResetInput::PasswordGiven => match stage {
+            Stage::Password => (
+                Stage::CheckingPassword { cancelled: false },
+                Some(ResetAction::SendPassword),
+            ),
+            _ => (stage, None),
+        },
+        ResetInput::Approved => match stage {
+            Stage::Approval => (
+                Stage::CheckingApproval { cancelled: false },
+                Some(ResetAction::AwaitApproval),
+            ),
+            _ => (stage, None),
+        },
+        ResetInput::Checked(answer) => match stage {
+            Stage::CheckingPassword { cancelled } => checked_password(cancelled, answer),
+            Stage::CheckingApproval { cancelled } => checked_approval(cancelled, answer),
+            _ => (stage, None),
+        },
+        ResetInput::Cancel => cancel(stage),
+        ResetInput::StepDone { step, answer } => match (step, stage) {
+            (ResetStep::Sign, Stage::Signing)
+            | (ResetStep::DeleteBackup, Stage::DeletingBackup)
+            | (ResetStep::SetUpRecovery, Stage::SettingUpRecovery) => step_done(step, answer),
+            _ => (stage, None),
+        },
+        ResetInput::Retry => match stage {
+            Stage::Stopped { at } => start(at),
+            _ => (stage, None),
+        },
+    }
+}
+
+/// IR-1. The user's confirmation, or the first reason against it.
+fn confirm(stage: Stage, verifying: bool, recovering: bool) -> (r: (Stage, Option<ResetAction>))
+    ensures
+        r == spec_confirm(stage, verifying, recovering),
+{
+    if is_running(stage) {
+        (stage, Some(ResetAction::Refuse(Why::Busy)))
+    } else if verifying {
+        (stage, Some(ResetAction::Refuse(Why::Verifying)))
+    } else if recovering {
+        (stage, Some(ResetAction::Refuse(Why::Recovering)))
+    } else {
+        (Stage::Asking { cancelled: false }, Some(ResetAction::Ask))
+    }
+}
+
+/// IR-6. One of the three steps, begun or tried again.
+fn start(step: ResetStep) -> (r: (Stage, Option<ResetAction>))
+    ensures
+        r == spec_start(step),
+{
+    match step {
+        ResetStep::Sign => (Stage::Signing, Some(ResetAction::Sign)),
+        ResetStep::DeleteBackup => (Stage::DeletingBackup, Some(ResetAction::DeleteBackup)),
+        ResetStep::SetUpRecovery => (Stage::SettingUpRecovery, Some(ResetAction::SetUpRecovery)),
+    }
+}
+
+/// IR-5. The end of a reset that changed nothing.
+fn unchanged(cause: Cause) -> (r: (Stage, Option<ResetAction>))
+    ensures
+        r == spec_unchanged(cause),
+{
+    (Stage::Idle, Some(ResetAction::End(Outcome::Unchanged(cause))))
+}
+
+/// IR-2, IR-3. The server's answer to the first request.
+fn asked(cancelled: bool, answer: ServerAnswer) -> (r: (Stage, Option<ResetAction>))
+    ensures
+        r == spec_asked(cancelled, answer),
+{
+    match (answer, cancelled) {
+        (ServerAnswer::Taken, _) => start(ResetStep::Sign),
+        (ServerAnswer::Failed, _) => unchanged(Cause::Failed),
+        (_, true) => unchanged(Cause::Cancelled),
+        (ServerAnswer::WantsPassword, false) => (Stage::Password, None),
+        (ServerAnswer::WantsApproval, false) => (Stage::Approval, None),
+        (ServerAnswer::WantsOther, false) => unchanged(Cause::WantsOther),
+    }
+}
+
+/// IR-2, IR-3. The answer to a password.
+fn checked_password(cancelled: bool, answer: CheckAnswer) -> (r: (Stage, Option<ResetAction>))
+    ensures
+        r == spec_checked(cancelled, answer, CheckAnswer::WrongPassword, Stage::Password),
+{
+    match (answer, cancelled) {
+        (CheckAnswer::Taken, _) => start(ResetStep::Sign),
+        (CheckAnswer::Failed, _) | (CheckAnswer::NotApproved, false) => unchanged(Cause::Failed),
+        (CheckAnswer::Stopped, _) | (_, true) => unchanged(Cause::Cancelled),
+        (CheckAnswer::WrongPassword, false) => (Stage::Password, None),
+    }
+}
+
+/// IR-2, IR-3. The answer to the wait for an approval.
+fn checked_approval(cancelled: bool, answer: CheckAnswer) -> (r: (Stage, Option<ResetAction>))
+    ensures
+        r == spec_checked(cancelled, answer, CheckAnswer::NotApproved, Stage::Approval),
+{
+    match (answer, cancelled) {
+        (CheckAnswer::Taken, _) => start(ResetStep::Sign),
+        (CheckAnswer::Failed, _) | (CheckAnswer::WrongPassword, false) => unchanged(Cause::Failed),
+        (CheckAnswer::Stopped, _) | (_, true) => unchanged(Cause::Cancelled),
+        (CheckAnswer::NotApproved, false) => (Stage::Approval, None),
+    }
+}
+
+/// IR-3. The user's cancel. It is remembered while a request is out, and the
+/// first one at a check stops the wait.
+fn cancel(stage: Stage) -> (r: (Stage, Option<ResetAction>))
+    ensures
+        r == spec_cancel(stage),
+{
+    match stage {
+        Stage::Password | Stage::Approval => unchanged(Cause::Cancelled),
+        Stage::Asking { .. } => (Stage::Asking { cancelled: true }, None),
+        Stage::CheckingPassword { cancelled: false } => (
+            Stage::CheckingPassword { cancelled: true },
+            Some(ResetAction::StopWaiting),
+        ),
+        Stage::CheckingApproval { cancelled: false } => (
+            Stage::CheckingApproval { cancelled: true },
+            Some(ResetAction::StopWaiting),
+        ),
+        _ => (stage, None),
+    }
+}
+
+/// IR-6, IR-16. The end of the step under way.
+fn step_done(step: ResetStep, answer: StepAnswer) -> (r: (Stage, Option<ResetAction>))
+    ensures
+        r == spec_step_done(step, answer),
+{
+    match (answer, step) {
+        (StepAnswer::Done, ResetStep::Sign) => start(ResetStep::DeleteBackup),
+        (StepAnswer::Done, ResetStep::DeleteBackup) => start(ResetStep::SetUpRecovery),
+        (StepAnswer::Done, ResetStep::SetUpRecovery) => (
+            Stage::Idle,
+            Some(ResetAction::End(Outcome::Finished)),
+        ),
+        (StepAnswer::BackupInTheWay, ResetStep::SetUpRecovery) => (
+            Stage::Stopped { at: ResetStep::DeleteBackup },
+            None,
+        ),
+        _ => (Stage::Stopped { at: step }, None),
+    }
 }
 
 /// Whether a reset is running. What is refused while it is, [`may_act`] says.
@@ -1060,10 +1212,7 @@ pub fn is_running(stage: Stage) -> (running: bool)
         stage is Signing || stage is DeletingBackup || stage is SettingUpRecovery ==> running,
         stage is Stopped ==> running,
 {
-    // A stub (D71): the verus-prover writes the body. It is never running,
-    // which IR-10 refuses for every stage but `Idle`.
-    let _ = stage;
-    false
+    !matches!(stage, Stage::Idle)
 }
 
 /// Says which ways that lose nothing the dialog names before the user
@@ -1083,11 +1232,10 @@ pub fn safer_ways(last_device: Option<bool>, recovery_off: Option<bool>) -> (way
         recovery_off == Some(false) ==> ways.key,
         recovery_off is None ==> ways.key,
 {
-    // A stub (D71): the verus-prover writes the body. It names both ways,
-    // which IR-11 refuses for one that is known not to exist.
-    let _ = last_device;
-    let _ = recovery_off;
-    SaferWays { device: true, key: true }
+    SaferWays {
+        device: !matches!(last_device, Some(true)),
+        key: !matches!(recovery_off, Some(true)),
+    }
 }
 
 /// Says how the user can authenticate the new keys. `approval` is whether the
@@ -1105,11 +1253,61 @@ pub fn authentication(approval: bool, flows: &[Vec<AuthStage>]) -> (r: Authentic
             0 <= i < flows@.len() && spec_password_completes(#[trigger] flows@[i]@),
         !approval && flows@.len() == 0 ==> r is Other,
 {
-    // A stub (D71): the verus-prover writes the body. It finds no way, which
-    // IR-14 refuses for an approval.
-    let _ = approval;
-    let _ = flows;
+    if approval {
+        return Authentication::Approval;
+    }
+    let mut at: usize = 0;
+    while at < flows.len()
+        invariant
+            !approval,
+            at <= flows@.len(),
+            forall|i: int| 0 <= i < at ==> !spec_password_completes(#[trigger] flows@[i]@),
+        decreases flows@.len() - at,
+    {
+        if password_completes(flows[at].as_slice()) {
+            proof {
+                assert(spec_flows(flows@)[at as int] == flows@[at as int]@);
+            }
+            return Authentication::Password;
+        }
+        at += 1;
+    }
     Authentication::Other
+}
+
+/// IR-14. Whether the account's password alone completes a flow: the one stage
+/// that is not completed is the password.
+fn password_completes(flow: &[AuthStage]) -> (r: bool)
+    ensures
+        r == spec_password_completes(flow@),
+{
+    // Whether a stage before `at` is open; it is the password then.
+    let mut open = false;
+    let ghost mut place: int = 0;
+    let mut at: usize = 0;
+    while at < flow.len()
+        invariant
+            at <= flow@.len(),
+            open ==> 0 <= place < at && flow@[place] == (AuthStage {
+                password: true,
+                completed: false,
+            }),
+            forall|j: int| 0 <= j < at && !(open && j == place) ==> (#[trigger] flow@[j]).completed,
+        decreases flow@.len() - at,
+    {
+        let stage = flow[at];
+        if !stage.completed {
+            if open || !stage.password {
+                return false;
+            }
+            proof {
+                place = at as int;
+            }
+            open = true;
+        }
+        at += 1;
+    }
+    open
 }
 
 /// Reads the answer to [`ResetAction::Ask`] from how its call ended and what
@@ -1136,11 +1334,31 @@ pub fn ask_answer(end: AskEnd, keys: &StoreReads) -> (r: ServerAnswer)
             &&& r is Failed <==> end is Done || end is Failed
         },
 {
-    // A stub (D71): the verus-prover writes the body. Every request failed,
-    // which IR-13 refuses for keys that were taken.
-    let _ = end;
-    let _ = keys;
-    ServerAnswer::Failed
+    if keys_taken(keys) {
+        ServerAnswer::Taken
+    } else {
+        match end {
+            AskEnd::Wants(Authentication::Password) => ServerAnswer::WantsPassword,
+            AskEnd::Wants(Authentication::Approval) => ServerAnswer::WantsApproval,
+            AskEnd::Wants(Authentication::Other) => ServerAnswer::WantsOther,
+            AskEnd::Done | AskEnd::Failed => ServerAnswer::Failed,
+        }
+    }
+}
+
+/// IR-13. Whether the server took the new keys, from the crypto store alone.
+fn keys_taken(keys: &StoreReads) -> (taken: bool)
+    ensures
+        taken == spec_keys_taken(*keys),
+{
+    if !matches!(keys.private, Some(true)) {
+        return false;
+    }
+    match (&keys.before, &keys.now) {
+        (StoredKey::Missing, StoredKey::Key(_)) => true,
+        (StoredKey::Key(before), StoredKey::Key(now)) => !same_text(before.as_str(), now.as_str()),
+        _ => false,
+    }
 }
 
 /// Reads the answer to a password or to the wait for an approval from how the
@@ -1175,13 +1393,16 @@ pub fn check_answer(given: Given, end: CheckEnd, stopped: bool, keys: &StoreRead
             }
         },
 {
-    // A stub (D71): the verus-prover writes the body. Every request failed,
-    // which IR-13 refuses for keys that were taken.
-    let _ = given;
-    let _ = end;
-    let _ = stopped;
-    let _ = keys;
-    CheckAnswer::Failed
+    if keys_taken(keys) {
+        CheckAnswer::Taken
+    } else {
+        match (end, given) {
+            (CheckEnd::Done, _) if stopped => CheckAnswer::Stopped,
+            (CheckEnd::Refused, Given::Password) => CheckAnswer::WrongPassword,
+            (CheckEnd::TimedOut, Given::Approval) => CheckAnswer::NotApproved,
+            _ => CheckAnswer::Failed,
+        }
+    }
 }
 
 /// Whether one of the acts that touch the account's recovery or this device's
@@ -1205,12 +1426,14 @@ pub fn may_act(stage: Stage, recovery: Recovery, act: RecoveryAct) -> (r: Result
         r is Ok <==> stage is Idle && (act is SetUp || act is UseKey || act is VerifyDevice
             || recovery is Enabled),
 {
-    // A stub (D71): the verus-prover writes the body. It refuses all, which
-    // IR-17 refuses while no reset runs.
-    let _ = stage;
-    let _ = recovery;
-    let _ = act;
-    Err(ActRefusal::Resetting)
+    if is_running(stage) {
+        return Err(ActRefusal::Resetting);
+    }
+    match (act, recovery) {
+        (RecoveryAct::NewKey, Recovery::Enabled) => Ok(()),
+        (RecoveryAct::NewKey, _) => Err(ActRefusal::NoRecovery),
+        _ => Ok(()),
+    }
 }
 
 /// Whether a reset at `stage` takes one of the user's moves: which buttons a
@@ -1234,11 +1457,19 @@ pub fn takes(stage: Stage, by_user: UserMove) -> (r: bool)
         }),
         by_user is Retry ==> (r <==> stage is Stopped),
 {
-    // A stub (D71): the verus-prover writes the body. It takes no move, which
-    // IR-18 refuses for a confirmation at `Idle`.
-    let _ = stage;
-    let _ = by_user;
-    false
+    match by_user {
+        UserMove::Confirm => matches!(stage, Stage::Idle),
+        UserMove::Password => matches!(stage, Stage::Password),
+        UserMove::Approved => matches!(stage, Stage::Approval),
+        UserMove::Retry => matches!(stage, Stage::Stopped { .. }),
+        UserMove::Cancel => match stage {
+            Stage::Password | Stage::Approval => true,
+            Stage::Asking { cancelled }
+            | Stage::CheckingPassword { cancelled }
+            | Stage::CheckingApproval { cancelled } => !cancelled,
+            _ => false,
+        },
+    }
 }
 
 /// Whether the reset's button is shown. `verified` is whether the account's
@@ -1256,12 +1487,10 @@ pub fn shows_reset(stage: Stage, verified: Option<bool>, recovery: Recovery) -> 
         verified is None && !(recovery is Incomplete) ==> !r,
         verified == Some(true) && !(recovery is Incomplete) ==> !r,
 {
-    // A stub (D71): the verus-prover writes the body. It never shows the
-    // button, which IR-19 refuses for a device that is not verified.
-    let _ = stage;
-    let _ = verified;
-    let _ = recovery;
-    false
+    if is_running(stage) {
+        return false;
+    }
+    matches!(verified, Some(false)) || matches!(recovery, Recovery::Incomplete)
 }
 
 /// IR-1, IR-2. The design's table before the server took the keys, in values:
@@ -1376,6 +1605,109 @@ pub proof fn lemma_ir3_a_cancel_ends_all_but_a_reset_that_was_taken(
 {
 }
 
+/// The stage that meets input `j` of a run from `Idle`.
+spec fn spec_stage_at(inputs: Seq<ResetInput>, j: int) -> Stage {
+    spec_run(Stage::Idle, inputs.take(j))
+}
+
+/// The stages after the server took the new keys.
+spec fn spec_is_taken(stage: Stage) -> bool {
+    stage is Signing || stage is DeletingBackup || stage is SettingUpRecovery || stage is Stopped
+}
+
+/// The stages after the device was signed.
+spec fn spec_is_signed(stage: Stage) -> bool {
+    spec_is_taken(stage) && !(stage is Signing) && stage != (Stage::Stopped { at: ResetStep::Sign })
+}
+
+/// The stages after the old backup was deleted, with none in the way since.
+spec fn spec_is_deleted(stage: Stage) -> bool {
+    stage is SettingUpRecovery || stage == (Stage::Stopped { at: ResetStep::SetUpRecovery })
+}
+
+/// What the stage at input `j` says of the inputs before it, which `at` names:
+/// the one that began the reset, the one that took the keys, the signing and
+/// the deletion.
+spec fn spec_history(inputs: Seq<ResetInput>, j: int, at: (int, int, int, int)) -> bool {
+    let stage = spec_stage_at(inputs, j);
+    &&& !(stage is Idle) ==> spec_same_reset(inputs, at.0, j)
+    &&& spec_is_taken(stage) ==> spec_taken_since(inputs, at.0, at.1, j)
+    &&& spec_is_signed(stage) ==> at.2 < j && spec_signed_since(inputs, at.0, at.1, at.2, j)
+    &&& spec_is_deleted(stage) ==> at.3 < j && spec_deleted_since(inputs, at.0, at.1, at.2, at.3, j)
+}
+
+/// One input of a run is one [`spec_step`].
+proof fn lemma_one_input(inputs: Seq<ResetInput>, j: int)
+    requires
+        0 <= j < inputs.len(),
+    ensures
+        spec_step(spec_stage_at(inputs, j), inputs[j]) == (
+            spec_stage_at(inputs, j + 1),
+            spec_action_at(inputs, j),
+        ),
+{
+    assert(inputs.take(j + 1).drop_last() =~= inputs.take(j));
+}
+
+/// Every stage a run reaches has the history that [`spec_history`] asks of it.
+proof fn lemma_history(inputs: Seq<ResetInput>, j: int) -> (at: (int, int, int, int))
+    requires
+        0 <= j <= inputs.len(),
+    ensures
+        spec_history(inputs, j, at),
+    decreases j,
+{
+    if j == 0 {
+        (0, 0, 0, 0)
+    } else {
+        let i = j - 1;
+        let was = lemma_history(inputs, i);
+        lemma_one_input(inputs, i);
+        let action = spec_action_at(inputs, i);
+        let done = inputs[i] is StepDone;
+        let begun = if action == Some(ResetAction::Ask) {
+            i
+        } else {
+            was.0
+        };
+        let taken = if action == Some(ResetAction::Sign) && !(inputs[i] is Retry) {
+            i
+        } else {
+            was.1
+        };
+        let signed = if action == Some(ResetAction::DeleteBackup) && done {
+            i
+        } else {
+            was.2
+        };
+        let deleted = if action == Some(ResetAction::SetUpRecovery) && done {
+            i
+        } else {
+            was.3
+        };
+        if !(spec_stage_at(inputs, j) is Idle) {
+            assert(spec_same_reset(inputs, begun, j));
+        }
+        (begun, taken, signed, deleted)
+    }
+}
+
+/// A reset whose keys were taken stays so until it ends.
+proof fn lemma_stays_taken(inputs: Seq<ResetInput>, m: int, j: int)
+    requires
+        0 <= m <= j <= inputs.len(),
+        spec_is_taken(spec_stage_at(inputs, m)),
+        forall|n: int| m <= n < j ==> !spec_ends_or_begins(#[trigger] spec_action_at(inputs, n)),
+    ensures
+        spec_is_taken(spec_stage_at(inputs, j)),
+    decreases j,
+{
+    if m < j {
+        lemma_stays_taken(inputs, m, j - 1);
+        lemma_one_input(inputs, j - 1);
+    }
+}
+
 /// IR-4. Nothing is deleted before the server took the new keys, over any run
 /// of inputs: when input `j` gets `DeleteBackup`, an earlier input of the same
 /// reset is the server's answer that it took them. The same holds of the new
@@ -1394,6 +1726,10 @@ pub proof fn lemma_ir4_nothing_is_deleted_before_the_keys_are_taken(inputs: Seq<
         spec_action_at(inputs, j) == Some(ResetAction::Sign) ==> exists|k: int, t: int| #[trigger]
             spec_taken_since(inputs, k, t, j + 1),
 {
+    lemma_one_input(inputs, j);
+    // Two witnesses: the history up to input `j`, and the one with it.
+    let _ = lemma_history(inputs, j);
+    let _ = lemma_history(inputs, j + 1);
 }
 
 /// IR-1. Nothing is done before a confirmation that was not refused, over any
@@ -1408,6 +1744,7 @@ pub proof fn lemma_ir1_nothing_is_done_before_a_confirmation(inputs: Seq<ResetIn
     ensures
         exists|k: int| #[trigger] spec_same_reset(inputs, k, j),
 {
+    let _ = lemma_history(inputs, j);
 }
 
 /// IR-5. A reset that ended unchanged deleted nothing, over any run of
@@ -1431,6 +1768,13 @@ pub proof fn lemma_ir5_unchanged_means_nothing_was_deleted(
         spec_action_at(inputs, m) != Some(ResetAction::DeleteBackup),
         spec_action_at(inputs, m) != Some(ResetAction::SetUpRecovery),
 {
+    let action = spec_action_at(inputs, m);
+    if action == Some(ResetAction::Sign) || action == Some(ResetAction::DeleteBackup) || action
+        == Some(ResetAction::SetUpRecovery) {
+        // The keys were taken, and such a reset ends only as finished.
+        lemma_one_input(inputs, m);
+        lemma_stays_taken(inputs, m + 1, j);
+    }
 }
 
 /// IR-5. An end is not followed by a deletion of the reset that ended: when
@@ -1445,6 +1789,8 @@ pub proof fn lemma_ir5_a_later_deletion_is_another_resets(inputs: Seq<ResetInput
     ensures
         exists|k: int, t: int| i < k && #[trigger] spec_taken_since(inputs, k, t, j),
 {
+    // The reset of input `j` neither began at the end `i` nor went on over it.
+    let _ = lemma_history(inputs, j);
 }
 
 /// IR-6. The three steps after the server took the keys, in values: one after
@@ -1546,6 +1892,8 @@ pub proof fn lemma_ir6_a_reset_that_was_taken_is_finished(
             ||| spec_action_at(inputs, j) == Some(ResetAction::End(Outcome::Finished))
         }),
 {
+    lemma_one_input(inputs, t);
+    lemma_stays_taken(inputs, t + 1, j);
 }
 
 /// IR-6. The steps succeed in order, over any run of inputs. When input `j`
@@ -1579,6 +1927,16 @@ pub proof fn lemma_ir6_the_steps_succeed_in_order(inputs: Seq<ResetInput>, j: in
                 spec_deleted_since(inputs, k, t, s, d, j)
         },
 {
+    lemma_one_input(inputs, j);
+    let _ = lemma_history(inputs, j);
+    // With input `j`, which is the signing or the deletion itself, or a retry.
+    let next = lemma_history(inputs, j + 1);
+    if spec_action_at(inputs, j) == Some(ResetAction::DeleteBackup) {
+        assert(spec_signed_since(inputs, next.0, next.1, next.2, j));
+    }
+    if spec_action_at(inputs, j) == Some(ResetAction::SetUpRecovery) {
+        assert(spec_deleted_since(inputs, next.0, next.1, next.2, next.3, j));
+    }
 }
 
 /// IR-7. Only what a stage waits for counts: any other input leaves the stage
@@ -1598,6 +1956,36 @@ pub proof fn lemma_ir7_only_what_is_waited_for_counts(stage: Stage, input: Reset
 {
 }
 
+/// The stage that waits for the answer to a request.
+spec fn spec_is_out(stage: Stage, request: Option<ResetAction>) -> bool {
+    match request {
+        Some(ResetAction::Ask) => stage is Asking,
+        Some(ResetAction::SendPassword) => stage is CheckingPassword,
+        Some(ResetAction::AwaitApproval) => stage is CheckingApproval,
+        Some(ResetAction::Sign) => stage is Signing,
+        Some(ResetAction::DeleteBackup) => stage is DeletingBackup,
+        Some(ResetAction::SetUpRecovery) => stage is SettingUpRecovery,
+        _ => false,
+    }
+}
+
+/// A request is out until an input answers it.
+proof fn lemma_still_out(inputs: Seq<ResetInput>, i: int, j: int)
+    requires
+        0 <= i < j <= inputs.len(),
+        spec_is_request(spec_action_at(inputs, i)),
+        forall|m: int| i < m < j ==> !#[trigger] spec_answered_at(inputs, i, m),
+    ensures
+        spec_is_out(spec_stage_at(inputs, j), spec_action_at(inputs, i)),
+    decreases j,
+{
+    lemma_one_input(inputs, j - 1);
+    if i < j - 1 {
+        lemma_still_out(inputs, i, j - 1);
+        assert(!spec_answered_at(inputs, i, j - 1));
+    }
+}
+
 /// IR-8. One request at a time, over any run of inputs: between an input `i`
 /// that got a request and a later one, `j`, that gets another request or ends
 /// the reset, there is an input that answers the first, `j` itself or one
@@ -1613,6 +2001,12 @@ pub proof fn lemma_ir8_one_request_at_a_time(inputs: Seq<ResetInput>, i: int, j:
     ensures
         exists|m: int| m <= j && #[trigger] spec_answered_at(inputs, i, m),
 {
+    if forall|m: int| i < m <= j ==> !#[trigger] spec_answered_at(inputs, i, m) {
+        // The request is out still, and no input but its answer gets another
+        // or an end there.
+        lemma_still_out(inputs, i, j);
+        assert(!spec_answered_at(inputs, i, j));
+    }
 }
 
 /// IR-8. No answer is lost, over any run of inputs: the first input after a
@@ -1627,6 +2021,7 @@ pub proof fn lemma_ir8_the_first_answer_is_waited_for(inputs: Seq<ResetInput>, i
     ensures
         spec_waits_for(spec_run(Stage::Idle, inputs.take(j)), inputs[j]),
 {
+    lemma_still_out(inputs, i, j);
 }
 
 /// IR-9. No stage is a dead end. Every answer to the request a stage has out
@@ -1667,6 +2062,124 @@ pub proof fn lemma_ir9_every_answer_moves_on(
 {
 }
 
+/// An input that leads from a stage towards the end.
+spec fn spec_way_on(stage: Stage) -> ResetInput {
+    match stage {
+        Stage::Asking { .. } => ResetInput::Asked(ServerAnswer::Failed),
+        Stage::CheckingPassword { .. } => ResetInput::Checked(CheckAnswer::Failed),
+        Stage::CheckingApproval { .. } => ResetInput::Checked(CheckAnswer::Failed),
+        Stage::Signing => ResetInput::StepDone { step: ResetStep::Sign, answer: StepAnswer::Done },
+        Stage::DeletingBackup => ResetInput::StepDone {
+            step: ResetStep::DeleteBackup,
+            answer: StepAnswer::Done,
+        },
+        Stage::SettingUpRecovery => ResetInput::StepDone {
+            step: ResetStep::SetUpRecovery,
+            answer: StepAnswer::Done,
+        },
+        Stage::Stopped { .. } => ResetInput::Retry,
+        _ => ResetInput::Cancel,
+    }
+}
+
+/// How many such inputs lead from a stage to `Idle`.
+spec fn spec_left(stage: Stage) -> nat {
+    match stage {
+        Stage::Idle => 0,
+        Stage::Signing => 3,
+        Stage::DeletingBackup => 2,
+        Stage::Stopped { at: ResetStep::Sign } => 4,
+        Stage::Stopped { at: ResetStep::DeleteBackup } => 3,
+        Stage::Stopped { at: ResetStep::SetUpRecovery } => 2,
+        _ => 1,
+    }
+}
+
+/// Whether each input of a run is one the stage it meets waits for.
+spec fn spec_all_waited_for(start: Stage, inputs: Seq<ResetInput>) -> bool {
+    forall|i: int|
+        0 <= i < inputs.len() ==> spec_waits_for(
+            spec_run(start, inputs.take(i)),
+            #[trigger] inputs[i],
+        )
+}
+
+/// The way on is waited for, and leaves one input less.
+proof fn lemma_way_on(stage: Stage)
+    requires
+        !(stage is Idle),
+    ensures
+        spec_waits_for(stage, spec_way_on(stage)),
+        spec_left(spec_step(stage, spec_way_on(stage)).0) + 1 == spec_left(stage),
+{
+}
+
+/// A run of no input stays where it starts.
+proof fn lemma_no_input(start: Stage)
+    ensures
+        spec_run(start, Seq::empty()) == start,
+        spec_all_waited_for(start, Seq::empty()),
+{
+}
+
+/// The stage after one more input.
+proof fn lemma_run_one_more(start: Stage, inputs: Seq<ResetInput>, input: ResetInput)
+    ensures
+        spec_run(start, inputs.push(input)) == spec_step(spec_run(start, inputs), input).0,
+{
+    assert(inputs.push(input).drop_last() =~= inputs);
+}
+
+/// One more input that is waited for, after inputs that all were. The runs
+/// stay folded: unfolded, each names the input before it, and with that the
+/// run before it.
+proof fn lemma_waited_one_more(start: Stage, inputs: Seq<ResetInput>, input: ResetInput)
+    requires
+        spec_all_waited_for(start, inputs),
+        spec_waits_for(spec_run(start, inputs), input),
+    ensures
+        spec_all_waited_for(start, inputs.push(input)),
+{
+    hide(spec_run);
+    hide(spec_waits_for);
+    let more = inputs.push(input);
+    assert forall|i: int| 0 <= i < more.len() implies spec_waits_for(
+        spec_run(start, more.take(i)),
+        #[trigger] more[i],
+    ) by {
+        assert(more.take(i) =~= inputs.take(i));
+        if i == inputs.len() {
+            assert(inputs.take(i) =~= inputs);
+        }
+    }
+}
+
+/// A run goes on to `Idle` by [`spec_way_on`], in [`spec_left`] inputs.
+proof fn lemma_goes_on_to_the_end(start: Stage, inputs: Seq<ResetInput>) -> (all: Seq<ResetInput>)
+    requires
+        spec_all_waited_for(start, inputs),
+    ensures
+        spec_all_waited_for(start, all),
+        spec_run(start, all) is Idle,
+        all.len() == inputs.len() + spec_left(spec_run(start, inputs)),
+    decreases spec_left(spec_run(start, inputs)),
+{
+    hide(spec_run);
+    hide(spec_step);
+    hide(spec_waits_for);
+    hide(spec_all_waited_for);
+    let stage = spec_run(start, inputs);
+    if stage is Idle {
+        inputs
+    } else {
+        let input = spec_way_on(stage);
+        lemma_way_on(stage);
+        lemma_run_one_more(start, inputs, input);
+        lemma_waited_one_more(start, inputs, input);
+        lemma_goes_on_to_the_end(start, inputs.push(input))
+    }
+}
+
 /// IR-9. Every reset can end: from any stage, at most four inputs lead to
 /// `Idle`, each of them one the stage it meets waits for.
 pub proof fn lemma_ir9_every_reset_can_end(stage: Stage)
@@ -1682,6 +2195,10 @@ pub proof fn lemma_ir9_every_reset_can_end(stage: Stage)
                     )
             },
 {
+    hide(spec_run);
+    hide(spec_waits_for);
+    lemma_no_input(stage);
+    let _ = lemma_goes_on_to_the_end(stage, Seq::empty());
 }
 
 /// IR-10. A reset is running exactly where another confirmation, with nothing
@@ -1723,6 +2240,32 @@ pub proof fn lemma_ir13_taken_keys_in_values(old: String, new: String, any: Stor
 {
 }
 
+/// What is left of a flow without its completed stages: nothing exactly when
+/// all are completed, and the password alone exactly when that completes it.
+proof fn lemma_what_is_left(flow: Seq<AuthStage>, open: spec_fn(AuthStage) -> bool)
+    requires
+        forall|stage: AuthStage| #[trigger] open(stage) == !stage.completed,
+    ensures
+        flow.filter(open).len() == 0 <==> forall|j: int|
+            0 <= j < flow.len() ==> (#[trigger] flow[j]).completed,
+        spec_password_completes(flow) <==> flow.filter(open).len() == 1 && flow.filter(open)[0] == (
+        AuthStage { password: true, completed: false }),
+    decreases flow.len(),
+{
+    reveal(Seq::filter);
+    if flow.len() > 0 {
+        let first = flow.drop_last();
+        lemma_what_is_left(first, open);
+        assert(forall|j: int| 0 <= j < first.len() ==> first[j] == #[trigger] flow[j]);
+        if flow.last().completed {
+            // The same stages are open in both.
+            assert(flow.filter(open) == first.filter(open));
+        } else {
+            assert(flow.filter(open) == first.filter(open).push(flow.last()));
+        }
+    }
+}
+
 /// IR-14. The same rule said as what is left of a flow: once the completed
 /// stages are taken out, the password alone.
 pub proof fn lemma_ir14_the_password_is_all_that_is_left(flow: Seq<AuthStage>)
@@ -1730,6 +2273,29 @@ pub proof fn lemma_ir14_the_password_is_all_that_is_left(flow: Seq<AuthStage>)
         spec_password_completes(flow) <==> flow.filter(|stage: AuthStage| !stage.completed)
             =~= seq![AuthStage { password: true, completed: false }],
 {
+    lemma_what_is_left(flow, |stage: AuthStage| !stage.completed);
+}
+
+/// When a flow of one stage is completed by the password.
+proof fn lemma_one_stage(stage: AuthStage)
+    ensures
+        spec_password_completes(seq![stage]) <==> stage.password && !stage.completed,
+{
+    let flow = seq![stage];
+    assert(flow.len() == 1 && flow[0] == stage);
+}
+
+/// The answer to one flow.
+proof fn lemma_one_flow(flow: Seq<AuthStage>)
+    ensures
+        spec_authentication(false, seq![flow]) == if spec_password_completes(flow) {
+            Authentication::Password
+        } else {
+            Authentication::Other
+        },
+{
+    let flows = seq![flow];
+    assert(flows.len() == 1 && flows[0] == flow);
 }
 
 /// IR-14. The flows servers offer, in values: a password; a password after a
@@ -1758,6 +2324,11 @@ pub proof fn lemma_ir14_flows_in_values()
             &&& spec_authentication(true, Seq::<Seq<AuthStage>>::empty()) is Approval
         }),
 {
+    let password = AuthStage { password: true, completed: false };
+    let done = AuthStage { password: false, completed: true };
+    lemma_one_stage(password);
+    lemma_one_flow(seq![password]);
+    lemma_one_flow(seq![done, password]);
 }
 
 /// IR-15. What an end of a call leads to, through the reset, with keys that
@@ -1799,6 +2370,38 @@ pub proof fn lemma_ir15_the_end_of_a_call_in_the_reset(
 {
 }
 
+/// Whether input `d` said that a deletion succeeded, and got the new recovery.
+spec fn spec_deletion_at(inputs: Seq<ResetInput>, d: int) -> bool {
+    &&& inputs[d] == (ResetInput::StepDone {
+        step: ResetStep::DeleteBackup,
+        answer: StepAnswer::Done,
+    })
+    &&& spec_action_at(inputs, d) == Some(ResetAction::SetUpRecovery)
+}
+
+/// From a stage where a backup is to be deleted yet, a run comes to the new
+/// recovery only over a deletion, which this names.
+proof fn lemma_a_deletion_between(inputs: Seq<ResetInput>, i: int, j: int) -> (d: int)
+    requires
+        0 <= i < j <= inputs.len(),
+        !spec_is_deleted(spec_stage_at(inputs, i + 1)),
+    ensures
+        spec_is_deleted(spec_stage_at(inputs, j)) ==> i < d < j && spec_deletion_at(inputs, d),
+    decreases j,
+{
+    if j == i + 1 {
+        i
+    } else {
+        let d = lemma_a_deletion_between(inputs, i, j - 1);
+        lemma_one_input(inputs, j - 1);
+        if spec_is_deleted(spec_stage_at(inputs, j - 1)) {
+            d
+        } else {
+            j - 1
+        }
+    }
+}
+
 /// IR-16. Over any run of inputs: once input `i` said that a backup was in
 /// the way, and the reset waited for that, every later input `j` that gets
 /// another try at the new recovery, or the end as finished, comes with or
@@ -1828,6 +2431,9 @@ pub proof fn lemma_ir16_a_backup_in_the_way_is_deleted_first(
                 &&& #[trigger] spec_action_at(inputs, d) == Some(ResetAction::SetUpRecovery)
             },
 {
+    lemma_one_input(inputs, i);
+    // The deletion before input `j`, or else `j` itself.
+    let _ = lemma_a_deletion_between(inputs, i, j);
 }
 
 /// IR-17. The gate against the reset itself: whatever the recovery state, an

@@ -783,6 +783,30 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         VERIFICATION,
         IN_VERIFICATION,
+        "verification::RenewRecoveryKey",
+        "Make a new recovery key",
+    ),
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::ResetIdentity",
+        "Reset this account's identity",
+    ),
+    one(
+        VERIFICATION,
+        "Verification && reset_approval",
+        "verification::OpenApproval",
+        "Open the page that approves the reset",
+    ),
+    one(
+        VERIFICATION,
+        "Verification && reset_approval",
+        "verification::CopyApproval",
+        "Copy the link that approves the reset",
+    ),
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
         "verification::Accept",
         "Accept the selected request",
     ),

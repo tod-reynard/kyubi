@@ -942,11 +942,31 @@ whether `Room::get_encryption_info` finds the row's session.
     receiver, and `stop` then waits forever on a loop that keeps
     syncing. An actor stopped soon after it starts hits it: seen
     2026-12-12 as the restore tests hanging under load, on Linux in CI
-    and on Windows under `cargo nextest --stress-count`. The actor's
-    stop goes through `actor::stop_sync`, which asks the room list's
-    loop to stop again every 100 ms (`RoomListService::stop_sync`, the
-    only public one) until `stop` returns. Call `SyncService::stop`
-    nowhere else.
+    and on Windows under `cargo nextest --stress-count`, and 2026-12-22
+    in the encryption's loop, stopped 4 ms after a start (B335). Every
+    start and stop goes through `actor::sync::AccountSync`: its stop
+    waits until 500 ms after the last start, then asks the room list's
+    loop again every 100 ms (`RoomListService::stop_sync`, the only
+    public one) until `stop` returns. Call `SyncService::stop` nowhere
+    else.
+12. **A late `/keys/query` answer wipes a new identity's private keys.**
+    matrix-sdk 0.20.1 stores the identity of a cross-signing reset once
+    the server took it, and takes every key-query answer it handles
+    after that for a newer one. One the server gave before still holds
+    the old identity, and `IdentityManager::check_private_identity`
+    clears the new private keys for it (read and seen 2026-12-22, B333).
+    Sync rests while a reset offers new keys
+    (`account::identity_reset::rest`). A task that a sync response
+    leaves behind goes on after a stop
+    (`SlidingSync::send_sync_request`), so the pause also makes one
+    query of its own.
+13. **A client that starts may make a key backup of its own.** With
+    `auto_enable_backups`, `Recovery::setup` makes one where the server
+    has none, and does not see one that `Recovery::enable` is making at
+    the same moment. The later one replaces the first, whose key is the
+    one in secret storage (B334). What touches recovery, the backup or
+    the identity first waits for the end of the client's start
+    (`account::crypto::Settled`).
 
 ## Review checklist
 

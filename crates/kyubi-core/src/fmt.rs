@@ -6111,6 +6111,204 @@ impl fmt::Debug for crate::inbox::Row {
     }
 }
 
+// An identity reset (IR-1 to IR-19): stages, commands and answers, which name
+// nothing and hold no password and no key.
+debug_variants!(crate::identity_reset::ResetStep {
+    Sign,
+    DeleteBackup,
+    SetUpRecovery
+});
+debug_variants!(crate::identity_reset::ServerAnswer {
+    Taken,
+    WantsPassword,
+    WantsApproval,
+    WantsOther,
+    Failed
+});
+debug_variants!(crate::identity_reset::CheckAnswer {
+    Taken,
+    WrongPassword,
+    NotApproved,
+    Stopped,
+    Failed
+});
+debug_variants!(crate::identity_reset::StepAnswer {
+    Done,
+    Failed,
+    BackupInTheWay
+});
+debug_variants!(crate::identity_reset::UserMove {
+    Confirm,
+    Password,
+    Approved,
+    Cancel,
+    Retry
+});
+debug_variants!(crate::identity_reset::Authentication {
+    Password,
+    Approval,
+    Other
+});
+debug_variants!(crate::identity_reset::Given { Password, Approval });
+debug_variants!(crate::identity_reset::CheckEnd {
+    Done,
+    Refused,
+    TimedOut,
+    Failed
+});
+debug_variants!(crate::identity_reset::Recovery {
+    Unknown,
+    Disabled,
+    Enabled,
+    Incomplete
+});
+debug_variants!(crate::identity_reset::RecoveryAct {
+    SetUp,
+    UseKey,
+    NewKey,
+    VerifyDevice
+});
+debug_variants!(crate::identity_reset::ActRefusal {
+    Resetting,
+    NoRecovery
+});
+debug_variants!(crate::identity_reset::Why {
+    Busy,
+    Verifying,
+    Recovering
+});
+debug_variants!(crate::identity_reset::Cause {
+    Cancelled,
+    WantsOther,
+    Failed
+});
+
+impl fmt::Debug for crate::identity_reset::Stage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Idle => f.write_str("Idle"),
+            Self::Asking { cancelled } => f
+                .debug_struct("Asking")
+                .field("cancelled", cancelled)
+                .finish(),
+            Self::Password => f.write_str("Password"),
+            Self::Approval => f.write_str("Approval"),
+            Self::CheckingPassword { cancelled } => f
+                .debug_struct("CheckingPassword")
+                .field("cancelled", cancelled)
+                .finish(),
+            Self::CheckingApproval { cancelled } => f
+                .debug_struct("CheckingApproval")
+                .field("cancelled", cancelled)
+                .finish(),
+            Self::Signing => f.write_str("Signing"),
+            Self::DeletingBackup => f.write_str("DeletingBackup"),
+            Self::SettingUpRecovery => f.write_str("SettingUpRecovery"),
+            Self::Stopped { at } => f.debug_struct("Stopped").field("at", at).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::ResetInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Confirm {
+                verifying,
+                recovering,
+            } => f
+                .debug_struct("Confirm")
+                .field("verifying", verifying)
+                .field("recovering", recovering)
+                .finish(),
+            Self::Asked(answer) => f.debug_tuple("Asked").field(answer).finish(),
+            Self::PasswordGiven => f.write_str("PasswordGiven"),
+            Self::Approved => f.write_str("Approved"),
+            Self::Checked(answer) => f.debug_tuple("Checked").field(answer).finish(),
+            Self::Cancel => f.write_str("Cancel"),
+            Self::StepDone { step, answer } => f
+                .debug_struct("StepDone")
+                .field("step", step)
+                .field("answer", answer)
+                .finish(),
+            Self::Retry => f.write_str("Retry"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::Outcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Finished => f.write_str("Finished"),
+            Self::Unchanged(cause) => f.debug_tuple("Unchanged").field(cause).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::ResetAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ask => f.write_str("Ask"),
+            Self::SendPassword => f.write_str("SendPassword"),
+            Self::AwaitApproval => f.write_str("AwaitApproval"),
+            Self::StopWaiting => f.write_str("StopWaiting"),
+            Self::Sign => f.write_str("Sign"),
+            Self::DeleteBackup => f.write_str("DeleteBackup"),
+            Self::SetUpRecovery => f.write_str("SetUpRecovery"),
+            Self::Refuse(why) => f.debug_tuple("Refuse").field(why).finish(),
+            Self::End(outcome) => f.debug_tuple("End").field(outcome).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::AskEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Done => f.write_str("Done"),
+            Self::Wants(wanted) => f.debug_tuple("Wants").field(wanted).finish(),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+// Whether a key was read, never the key.
+impl fmt::Debug for crate::identity_reset::StoredKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unread => "Unread",
+            Self::Missing => "Missing",
+            Self::Key(_) => "Key(..)",
+        })
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::StoreReads {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StoreReads")
+            .field("before", &self.before)
+            .field("now", &self.now)
+            .field("private", &self.private)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::AuthStage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AuthStage")
+            .field("password", &self.password)
+            .field("completed", &self.completed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::SaferWays {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SaferWays")
+            .field("device", &self.device)
+            .field("key", &self.key)
+            .finish()
+    }
+}
+
 // Sending to several rooms (BR-1 to BR-14). The numbers are interned and name
 // nothing, but a list of targets ties accounts together: a selection, a plan, a
 // question and a run print how many they hold, never which.
@@ -6396,204 +6594,6 @@ impl fmt::Debug for crate::status_bar::DrawnAccounts {
         f.debug_struct("DrawnAccounts")
             .field("places", &self.places)
             .field("more", &self.more)
-            .finish()
-    }
-}
-
-// An identity reset (IR-1 to IR-19): stages, commands and answers, which name
-// nothing and hold no password and no key.
-debug_variants!(crate::identity_reset::ResetStep {
-    Sign,
-    DeleteBackup,
-    SetUpRecovery
-});
-debug_variants!(crate::identity_reset::ServerAnswer {
-    Taken,
-    WantsPassword,
-    WantsApproval,
-    WantsOther,
-    Failed
-});
-debug_variants!(crate::identity_reset::CheckAnswer {
-    Taken,
-    WrongPassword,
-    NotApproved,
-    Stopped,
-    Failed
-});
-debug_variants!(crate::identity_reset::StepAnswer {
-    Done,
-    Failed,
-    BackupInTheWay
-});
-debug_variants!(crate::identity_reset::UserMove {
-    Confirm,
-    Password,
-    Approved,
-    Cancel,
-    Retry
-});
-debug_variants!(crate::identity_reset::Authentication {
-    Password,
-    Approval,
-    Other
-});
-debug_variants!(crate::identity_reset::Given { Password, Approval });
-debug_variants!(crate::identity_reset::CheckEnd {
-    Done,
-    Refused,
-    TimedOut,
-    Failed
-});
-debug_variants!(crate::identity_reset::Recovery {
-    Unknown,
-    Disabled,
-    Enabled,
-    Incomplete
-});
-debug_variants!(crate::identity_reset::RecoveryAct {
-    SetUp,
-    UseKey,
-    NewKey,
-    VerifyDevice
-});
-debug_variants!(crate::identity_reset::ActRefusal {
-    Resetting,
-    NoRecovery
-});
-debug_variants!(crate::identity_reset::Why {
-    Busy,
-    Verifying,
-    Recovering
-});
-debug_variants!(crate::identity_reset::Cause {
-    Cancelled,
-    WantsOther,
-    Failed
-});
-
-impl fmt::Debug for crate::identity_reset::Stage {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Idle => f.write_str("Idle"),
-            Self::Asking { cancelled } => f
-                .debug_struct("Asking")
-                .field("cancelled", cancelled)
-                .finish(),
-            Self::Password => f.write_str("Password"),
-            Self::Approval => f.write_str("Approval"),
-            Self::CheckingPassword { cancelled } => f
-                .debug_struct("CheckingPassword")
-                .field("cancelled", cancelled)
-                .finish(),
-            Self::CheckingApproval { cancelled } => f
-                .debug_struct("CheckingApproval")
-                .field("cancelled", cancelled)
-                .finish(),
-            Self::Signing => f.write_str("Signing"),
-            Self::DeletingBackup => f.write_str("DeletingBackup"),
-            Self::SettingUpRecovery => f.write_str("SettingUpRecovery"),
-            Self::Stopped { at } => f.debug_struct("Stopped").field("at", at).finish(),
-        }
-    }
-}
-
-impl fmt::Debug for crate::identity_reset::ResetInput {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Confirm {
-                verifying,
-                recovering,
-            } => f
-                .debug_struct("Confirm")
-                .field("verifying", verifying)
-                .field("recovering", recovering)
-                .finish(),
-            Self::Asked(answer) => f.debug_tuple("Asked").field(answer).finish(),
-            Self::PasswordGiven => f.write_str("PasswordGiven"),
-            Self::Approved => f.write_str("Approved"),
-            Self::Checked(answer) => f.debug_tuple("Checked").field(answer).finish(),
-            Self::Cancel => f.write_str("Cancel"),
-            Self::StepDone { step, answer } => f
-                .debug_struct("StepDone")
-                .field("step", step)
-                .field("answer", answer)
-                .finish(),
-            Self::Retry => f.write_str("Retry"),
-        }
-    }
-}
-
-impl fmt::Debug for crate::identity_reset::Outcome {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Finished => f.write_str("Finished"),
-            Self::Unchanged(cause) => f.debug_tuple("Unchanged").field(cause).finish(),
-        }
-    }
-}
-
-impl fmt::Debug for crate::identity_reset::ResetAction {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Ask => f.write_str("Ask"),
-            Self::SendPassword => f.write_str("SendPassword"),
-            Self::AwaitApproval => f.write_str("AwaitApproval"),
-            Self::StopWaiting => f.write_str("StopWaiting"),
-            Self::Sign => f.write_str("Sign"),
-            Self::DeleteBackup => f.write_str("DeleteBackup"),
-            Self::SetUpRecovery => f.write_str("SetUpRecovery"),
-            Self::Refuse(why) => f.debug_tuple("Refuse").field(why).finish(),
-            Self::End(outcome) => f.debug_tuple("End").field(outcome).finish(),
-        }
-    }
-}
-
-impl fmt::Debug for crate::identity_reset::AskEnd {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Done => f.write_str("Done"),
-            Self::Wants(wanted) => f.debug_tuple("Wants").field(wanted).finish(),
-            Self::Failed => f.write_str("Failed"),
-        }
-    }
-}
-
-// Whether a key was read, never the key.
-impl fmt::Debug for crate::identity_reset::StoredKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Unread => "Unread",
-            Self::Missing => "Missing",
-            Self::Key(_) => "Key(..)",
-        })
-    }
-}
-
-impl fmt::Debug for crate::identity_reset::StoreReads {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StoreReads")
-            .field("before", &self.before)
-            .field("now", &self.now)
-            .field("private", &self.private)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::identity_reset::AuthStage {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AuthStage")
-            .field("password", &self.password)
-            .field("completed", &self.completed)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::identity_reset::SaferWays {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SaferWays")
-            .field("device", &self.device)
-            .field("key", &self.key)
             .finish()
     }
 }

@@ -289,6 +289,7 @@ impl Workspace {
             self.selected_member(panel.raw()).is_some(),
             &["members::OpenChat", "members::RequestVerification"],
         );
+        needs(self.may_renew_key(), &["verification::RenewRecoveryKey"]);
         needs(
             self.room_in_focus().is_some(),
             &["search::InRoom", "room_info::Open"],

@@ -3137,6 +3137,8 @@ the selected member to verify and opens the panel. In
 | `x` | `verification::Cancel`: cancel, for example because the emoji differ |
 | `shift-r` | `verification::SetUpRecovery`: set up recovery and show its key once |
 | `e` | `verification::EnterRecoveryKey`: open the masked recovery-key field |
+| `shift-n` | `verification::RenewRecoveryKey`: ask whether to make a new recovery key, where this device has one to replace (built 2026-12-22) |
+| `shift-i` | `verification::ResetIdentity`: ask whether to reset the account's identity (built 2026-12-22) |
 
 While the recovery key is shown the key context adds `key_shown`: `c`
 (`CopyRecoveryKey`) copies it marked and `d` (`DismissRecoveryKey`)
@@ -3175,6 +3177,55 @@ flows (`ref` `flow:<k>`, `step`, `outgoing`, `own_user`, the emoji in
 clear, `actions`), `selected`, `recovery_key_shown`,
 `recovery_entry_open`, `recovery_task` and `clipboard`, and never the
 key or the field's text.
+
+*Built (2026-12-22):* the reset of the account's identity and a new
+recovery key without one
+([Resetting the identity](accounts-and-crypto.md#resetting-the-identity),
+[D390](architecture.md#decision-records)). Both ask in the panel first
+and send nothing before the answer. The reset's question names what
+loses nothing, another device or the recovery key, unless the account is
+known not to have it, and then what the reset costs. Its button shows
+where the core says (`shows_reset`: the device is known not to be
+verified, or recovery is incomplete); the palette offers it always.
+While a reset runs the panel says where it stands and has a button for
+each move the core takes there (`takes`):
+
+| Context | Keys | Action |
+|---|---|---|
+| `asks_reset` | `ctrl-enter` | `verification::ConfirmQuestion`: reset the identity. `enter` alone does nothing |
+| `asks_new_key` | `enter` | `verification::ConfirmQuestion`: make the new recovery key |
+| either question | `escape` | `verification::CancelQuestion` |
+| `ResetPassword > Input` | `enter`, `escape` | `verification::SubmitResetPassword`, which sends the password and empties the field; `verification::CancelReset` |
+| `reset_approval` | `enter`, `o`, `c` | `verification::ResetApproved`: the user says they approved the reset on the server's page; `OpenApproval` and `CopyApproval`: open that page, or copy its address |
+| `reset` | `escape` | `verification::CancelReset`, while the server has not taken the new identity |
+| `reset_stopped` | `enter` | `verification::RetryReset`: the step that failed again |
+
+The panel shows the approval page's whole address, and opens it by the
+rules for any link, so a Tor account only copies it, and an address that
+is never opened is not offered for copying either. The new recovery key
+is shown as the first one is. One that comes while no panel of the
+account is on screen, which a tab behind another is not, is kept until
+one has shown it; a notice says where it waits, and so does the
+navigator's banner, before anything else it has to say. Accessibility
+IDs, under `kyubi.panel.verification.<p>`: `.reset_identity` and
+`.renew_recovery_key` (buttons), `.question` (an `AlertDialog`, either
+question) with `.confirm_question` and `.cancel_question`, `.reset` (a
+`Status`, an `Alert` when something went wrong), `.reset_password` (the
+masked field, which publishes no value) and the buttons
+`.submit_reset_password`, `.open_approval`, `.copy_approval`,
+`.reset_approved`, `.retry_reset` and `.cancel_reset`. The snapshot's
+`verification` model carries `reset` (`question`, `safer`, `stage`,
+`said`, whether there is an `approval` page, and the moves it `offers`;
+automation protocol 49), and never the password, the page's address or
+the key.
+
+*Built (2026-12-22):* a request that arrives opens the account's panel
+behind what the user is at, through the core's `open_background` (LT-47,
+[Q251](open-questions.md#for-the-user)): as a tab that is not activated,
+or in the place of a start panel that is not focused. Focus stays. While
+the panel is not on screen the notice and the navigator's banner say
+that a request waits; on a focused start panel no panel opens and they
+alone say it.
 
 *Built (2026-12-07):* the event panel
 ([D68](architecture.md#decision-records)). `timeline::GoToPinned` on a

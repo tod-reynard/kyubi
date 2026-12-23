@@ -23,6 +23,7 @@ use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::crypto::{
     BackupStatus, DeviceStatus, RecoveryKey, RecoveryStatus, VerificationStep,
 };
+use kyubi_matrix::account::identity_reset::RecoveryAct;
 
 use super::{AccountCrypto, CryptoMark, FLOW_ACTIONS, FlowRow, VERIFICATION_VIEW, actions};
 use crate::a11y::Pressable as _;
@@ -186,6 +187,7 @@ impl Workspace {
         &self,
         panel: PanelId,
         account: usize,
+        cx: &gpui::App,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
@@ -228,6 +230,7 @@ impl Workspace {
                             ))),
                     )
                     .child(self.render_device(p, state))
+                    .children(self.render_reset(p, account, state, cx))
                     .children(trouble)
                     .when(!state.flows.is_empty(), |d| {
                         d.child(self.render_flows(p, state))
@@ -246,7 +249,8 @@ impl Workspace {
     fn render_device(&self, p: u64, state: &AccountCrypto) -> AnyElement {
         let t = &self.tokens;
         let (heading, body) = device_text(state.device);
-        let unverified = state.device == DeviceStatus::Unverified;
+        let may_verify =
+            state.device == DeviceStatus::Unverified && state.may(RecoveryAct::VerifyDevice);
         let (which, colour) = match state.device {
             DeviceStatus::Unknown => (Icon::ShieldWarning, t.text_muted),
             DeviceStatus::Verified => (Icon::Lock, t.success),
@@ -286,7 +290,7 @@ impl Workspace {
                     )
                     .child(div().text_color(t.text_muted).child(body)),
             )
-            .when(unverified && state.entry.is_none(), |d| {
+            .when(may_verify && state.entry.is_none(), |d| {
                 d.child(
                     div()
                         .flex()
@@ -454,6 +458,8 @@ impl Workspace {
     /// shown.
     fn render_recovery(&self, p: u64, state: &AccountCrypto) -> AnyElement {
         let t = &self.tokens;
+        let may_set_up =
+            state.recovery == RecoveryStatus::Disabled && state.may(RecoveryAct::SetUp);
         let text = format!(
             "{} {}",
             recovery_text(state.recovery),
@@ -476,7 +482,15 @@ impl Workspace {
             // recovery is offered.
             .map(|d| match &state.key {
                 Some(key) => d.child(self.render_recovery_key(p, key)),
-                None => d.when(state.recovery == RecoveryStatus::Disabled, |d| {
+                None if state.may(RecoveryAct::NewKey) && state.reset.question.is_none() => d
+                    .child(div().flex().flex_row().child(self.text_button(
+                        p,
+                        part(p, "renew_recovery_key"),
+                        "Make a new recovery key",
+                        false,
+                        Box::new(actions::RenewRecoveryKey),
+                    ))),
+                None => d.when(may_set_up, |d| {
                     d.child(div().flex().flex_row().child(self.text_button(
                         p,
                         part(p, "set_up_recovery"),
@@ -537,15 +551,20 @@ impl Workspace {
     }
 
     /// What the navigator's banner says for the browsed account while its
-    /// verification panel is not open, and its button's word: a verification
-    /// request that waits, or a device that is not verified.
+    /// verification panel is not on screen, and its button's word: a recovery key
+    /// nobody has saved yet, a verification request that waits, or a device that is not verified.
     pub(in crate::workspace) fn verify_banner(&self) -> Option<(&'static str, &'static str)> {
         let account = self.nav.account;
-        if self.accounts.get(account).is_none_or(|a| a.removed) || self.verification_shown(account)
+        if self.accounts.get(account).is_none_or(|a| a.removed)
+            || self.verification_on_screen(account)
         {
             return None;
         }
         let state = self.verification.accounts.get(&account)?;
+        // First: a key that is lost cannot be shown again.
+        if state.key.is_some() {
+            return Some(("A new recovery key is waiting", "Show it"));
+        }
         let asked = state
             .flows
             .iter()
