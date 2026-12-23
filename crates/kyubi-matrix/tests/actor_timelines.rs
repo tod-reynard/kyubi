@@ -65,6 +65,18 @@ pub(crate) const STEP: Duration = Duration::from_secs(60);
 /// settled.
 const QUIET: Duration = Duration::from_millis(750);
 
+/// The event that turns the room's encryption on.
+fn encryption() -> Value {
+    json!({
+        "type": "m.room.encryption",
+        "event_id": "$encryption:hs.test",
+        "sender": "@alice:hs.test",
+        "origin_server_ts": 2,
+        "state_key": "",
+        "content": { "algorithm": "m.megolm.v1.aes-sha2" },
+    })
+}
+
 /// The room's `m.room.create`.
 pub(crate) fn create() -> Value {
     json!({
@@ -1080,7 +1092,18 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
 /// is shared it follows the SDK's own request, and is tried once.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_invitation_keeps_its_reason() {
-    let mut account = Account::start("invite-why", 1, 1).await;
+    // The sync says that the room is encrypted, as a homeserver does. The SDK
+    // takes a room for unencrypted when an answer that it asked for the
+    // encryption event has none, and the invitation then shares no history.
+    // The room is listed a moment before the SDK keeps what the answer says,
+    // so the request below is answered too.
+    let mut first = first_sync(1, 1);
+    first["rooms"][ROOM]["required_state"] = json!([create(), encryption()]);
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let options = Options::default();
+    let mut account = Account::start_over("invite-why", syncs, options, async |_| {}).await;
     account
         .server
         .mock_room_state_encryption()
