@@ -28,8 +28,8 @@ code: both sides added words, and took none out.
 
 In Rust code: both sides added lines where the base has none, or names to one
 import. Each addition stands there without the other, so one after the other
-does too, and CI compiles and tests the result like any landing. rustfmt puts
-it in order.
+does too, and CI compiles and tests the result like any landing. Two imports
+from one path that share a name become one. rustfmt puts it in order.
 
 The automation protocol's number, in its crate and in its schema's snapshot:
 both sides raised it, and the side that lands second gets one that is higher
@@ -89,6 +89,11 @@ LINE = re.compile(r"(\| |\s*- )(?:\[?(\d+)[. ])?")
 PROSE = {".rs": re.compile(r"\s*//[/!]? "), ".md": re.compile(r" *(?![ |#>]|[+*-] |```|\d+\. )")}
 # A line that is nothing but an import, or a part of one.
 IMPORT = re.compile(r"\s*(?:pub(?:\([a-z]+\))? )?use [\w:{}*, ]+;?|\s+(?:\w[\w{}*, ]*(?:::)?)+,?|\};")
+# Whole imports, and one of them: its path, and the one name or the names in
+# braces, without braces in those.
+USES = re.compile(r"(?:\s*(?:pub(?:\([a-z]+\))? )?use [^;#/]+;\n)+")
+USE = re.compile(r"(\s*(?:pub(?:\([a-z]+\))? )?use (?:\w+::)+)(\w+(?: as \w+)?|\{[\w\s,]+\});\n")
+NAMES = re.compile(r"\w+(?: as \w+)?")
 WIDTH = {".rs": 80, ".md": 72}
 
 
@@ -271,6 +276,29 @@ def imports(ours: str, base: str, theirs: str) -> str:
     return " ".join(HUNK.sub(together, diff3(*sides)).split()) + "\n"
 
 
+def beside(ours: str, theirs: str) -> str:
+    """Lines of Rust that both sides added at one place, one side's after the
+    other's. Imports from one path that name the same thing become one, as
+    naming it twice does not compile."""
+    if not all(USES.fullmatch(side) for side in (ours, theirs)):
+        return ours + theirs
+    mine, other = ([USE.fullmatch(use) for use in re.findall(r"[^;]+;\n", side)] for side in (ours, theirs))
+    out = [use[0] if use else "" for use in mine]
+    if not all(mine) or not all(other):
+        return ours + theirs
+    for use in other:
+        names = NAMES.findall(use[2])
+        for n, there in enumerate(mine):
+            if there[1] == use[1] and set(names) & set(NAMES.findall(there[2])):
+                both = dict.fromkeys(NAMES.findall(there[2]) + names)
+                out[n] = f"{use[1]}{{{', '.join(both)}}};\n"
+                mine[n] = USE.fullmatch(out[n])
+                break
+        else:
+            out.append(use[0])
+    return "".join(out)
+
+
 def tidy(data: bytes, kind: str) -> bytes:
     """A merged file as `just fmt` leaves it."""
     if kind == ".rs":
@@ -347,7 +375,7 @@ def merge(path: str, ours: bytes, base: bytes, theirs: bytes, landed: str = "our
 
         if kind == ".rs":
             if not before.strip():
-                return mine + other
+                return beside(mine, other)
             return (imports if all_lines(IMPORT) else partial(words, kind=kind))(mine, before, other)
         if path == "docs/bug-ledger.md" and before.strip():
             return rows(mine, before, other)

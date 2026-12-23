@@ -774,6 +774,22 @@ def test_additions() -> None:
         use = "use a::{B, C};\n"
         expect("and so are names both sides import",
                "".join(merged(code, use, use.replace("C", "C, D"), use.replace("C", "C, E")).split()), "usea::{B,C,D,E};")
+        for one, two, want in (
+            ("use a::{B, C};\n", "use a::{B, D};\n", "use a::{B, C, D};\n"),
+            ("use a::B;\n", "use a::{B, D};\n", "use a::{B, D};\n"),
+            ("use a::B;\n", "use a::B;\nuse c::D;\n", "use a::{B};\nuse c::D;\n"),
+            ("use a::{B, C};\n", "use a::{\n    B, D as E,\n};\n", "use a::{B, C, D as E};\n"),
+            ("use a::{B, C};\n", "use a::D;\n", "use a::{B, C};\nuse a::D;\n"),
+            ("use a::B;\n", "pub(crate) use a::B;\n", "use a::B;\npub(crate) use a::B;\n"),
+            ("use a::B;\n", "use a::B as C;\n", "use a::B;\nuse a::B as C;\n"),
+            ("use a::{B, c::D};\n", "use a::B;\n", "use a::{B, c::D};\nuse a::B;\n"),
+            ("use a::B;\n", "#[cfg(test)]\nuse a::B;\n", "use a::B;\n#[cfg(test)]\nuse a::B;\n"),
+        ):
+            # Both sides took an import out and put a longer one elsewhere.
+            text = "use a::B;\nuse x::Y;\n\nfn f() {}\n"
+            moved = [text.replace("use a::B;\nuse x::Y;\n", f"use x::Y;\n{side}") for side in (one, two)]
+            expect("a name that both sides import at one place is imported once",
+                   merged(code, text, *moved), f"use x::Y;\n{want}\nfn f() {{}}\n")
         expect("code both sides changed is a conflict",
                merged(code, "    f(1);\n", "    f(1, 2);\n", "    f(1, 3);\n"), "unsettled")
         expect("and so is code one side took out",

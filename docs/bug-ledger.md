@@ -73,7 +73,7 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 3: B16, B93, B126 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 7: B40, B41, B44, B45, B48, B142, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 2: B49, B110 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 3: B49, B110, B173 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 5: B56, B71, B111, B116, B120 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -3413,6 +3413,30 @@ found is answered under I or V, which would have come before it.
   when cancelled is one of the refusals.
 - **Regression test**: `test_lock` in `scripts/land-test.py`.
 - **Fixed by**: this entry's commit.
+
+### B173. 2026-12-23, a landing imported one name twice
+
+- **Found by**: compiling here what the next shared run would have held,
+  while the run before it was on CI.
+- **Where**: `merge` in `scripts/merge_records.py`, a script, for Rust
+  code.
+- **What goes wrong**: two features each changed `use a::B;` into an
+  import of `B` and a name of their own, and the longer line sorted to
+  another place. There git sees two additions and none of the base's
+  lines, so the merge kept both, and `B` was imported twice, which does
+  not compile. The shared run would have failed, though neither feature
+  was at fault. [D223](architecture.md#decision-records)'s reason, that
+  each addition stands without the other, does not hold for a name that
+  both bring in.
+- **Since**: 2026-12-22, with D223.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), with the case of two features
+  that import the same thing.
+- **Regression test**: `test_additions` in `scripts/land-test.py`.
+- **Fixed by**: this entry's commit. Imports from one path that both
+  sides added at one place and that share a name become one import. An
+  import that one of them has at another place of the file is still
+  found only by CI.
 
 ### B220. 2026-12-22, leaving a space can leave rooms the user was not shown
 
