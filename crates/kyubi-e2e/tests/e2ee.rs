@@ -225,6 +225,7 @@ impl Account {
         let options = actor::Options {
             pool,
             receive_from: how.receive_from,
+            send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
             room_settings: how.confirm_send.map(|value| {
                 settings_route(vec![
                     ("composer.confirm_send", json!(value)),
@@ -308,6 +309,7 @@ impl Account {
             | AccountEvent::Moderation(_)
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)
+            | AccountEvent::Person(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
             | AccountEvent::RedactRights { .. }

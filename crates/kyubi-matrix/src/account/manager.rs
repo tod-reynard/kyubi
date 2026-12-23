@@ -1297,6 +1297,7 @@ pub(super) async fn launch(shared: &Shared, settings: ClientSettings, start: Lau
         // The value the client was built with, read back from it (KS-22
         // reads it), so the pool and the client cannot differ.
         receive_from: built_receive_from(&client),
+        send_to: settings.send_to,
         room_settings: shared.room_settings.clone(),
         notify: Some(shared.notify.profile(&profile)),
         facts_timer: Some(facts_timer),

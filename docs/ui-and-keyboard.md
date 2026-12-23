@@ -1219,7 +1219,8 @@ nested, not an arena, so files are readable:
   spans accounts. It is sealed under the installation's state key, which
   spans accounts ([D32](architecture.md#decision-records)). A window
   opened with `workspace::NewWindow` gets the opener's profile and the
-  `classic` preset, so it is usable on its own.
+  `classic` preset, so it is usable on its own. For a profile view the
+  file names a user ID too.
 - **Saved layouts.** `workspace::SaveLayout` saves the current window's
   workspace (regions, trees, dock sizes and visibility, links) under a
   name, and `workspace::OpenLayout` replaces the current window's
@@ -1610,6 +1611,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Manage | `Manage` | (account, room) | what a room or a space is set to, from its state, followed through the panel's account ([D471](architecture.md#decision-records)); built 2026-12-22 ([below](#manage-view)) | `kyubi-ui` | no |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
+| Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; built 2026-12-22 ([Profile](#profile), D440, D441) | `kyubi-ui` | yes; opens a room both are in, and the direct chat |
 | Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
 | Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
@@ -2662,7 +2664,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `shift-v` | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
-| `u` | show the sender in the members view | yes |
+| `u` / `shift-u` | show the sender's [profile](#profile) as a tab / in a split of its own (`person::Open`, `person::OpenRight`; D440) | yes |
 | `g s` | view the event source (JSON) | yes |
 | `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
 | `g +` | show who reacted to the event, or close that: a card with every reaction large, the people who sent it and its digit, which follows the selection; `pagedown` and `pageup` scroll it and `escape` closes it (`timeline::ShowReactions`, D267) | yes |
@@ -3247,6 +3249,59 @@ the room's avatar.
 
 Key context `Navigation RoomInfo`. The address and the room ID are drawn
 and copied, and are in no label, accessibility ID or snapshot (D92).
+
+#### Profile
+
+*Built (2026-12-22):* who somebody is
+([D440, D441](architecture.md#decision-records),
+`workspace/person.rs`, `kyubi-matrix`'s `account/person.rs`; what it
+asks, lists and says is decided by `kyubi-core::person`,
+[verification.md §111](verification.md#111-person-panel)). It opens for
+the sender of a message or for a member of a room, with a click on their
+avatar or name, *Show profile* in the menu, `u`, or the palette. It
+opens where any other view does, as a tab of the target group or to the
+right of a lone group; `shift-u` and *Show it to the right* always
+split. One person of one room has one view, which another opening
+focuses.
+
+It shows, as the panel's account sees them: the banner; the picture; the
+name in the room, and the profile's own where that differs; the
+pronouns; the user ID, with a button that copies it; the status; the
+biography, as plain text; whether this account has verified them; their
+role in the room; what time it is for them; each of their devices, with
+whether it can read what this account sends and why not; the profile
+fields kyubi does not know, folded; and the rooms both are in. The first
+12 devices and rooms are drawn until the rest is asked for.
+
+Opening it asks the homeserver for the profile and for the rooms both
+are in, and so does *Refresh*. A view that comes back with a saved
+window asks nothing, says so, and offers *Load the profile*. The devices
+are asked for only by *Ask for the devices*, which is there where the
+account does not keep their list up to date by itself (D441).
+
+| Keys | Action |
+|---|---|
+| `m` | open the direct chat with them, or ask whether to start one (`person::Message`): `enter` starts it (`person::StartChat`), `escape` drops the question (`person::CancelChat`) |
+| `shift-v` | ask them to verify each other, and open the verification panel (`person::Verify`) |
+| `r` | ask the homeserver for the profile and the shared rooms again (`person::Refresh`) |
+| `y` | copy the user ID (`person::CopyId`) |
+| `v` | show the picture whole in the [media viewer](#media-viewer) (`person::ViewPicture`), as a click on it does; it is not saved from there |
+| `b` | load the banner, where the settings hold it back or it did not load (`person::LoadBanner`); a button in its place does the same |
+| `d` | ask for their devices (`person::CheckDevices`) |
+| `shift-d` / `shift-m` / `i` | show all devices / all shared rooms / the other profile fields, or fold them again (`person::ToggleDevices`, `ToggleRooms`, `ToggleFields`) |
+| `shift-j` / `shift-k`, `shift-down` / `shift-up` | select a room both are in (`person::SelectNextRoom`, `SelectPreviousRoom`) |
+| `enter` | open the selected room (`person::OpenRoom`), as a click on it does |
+| `space r u` | report them to the account's homeserver (`reporting::ReportUser`; reporting module), as the *Report* button does |
+| `j` / `k`, `g g` / `shift-g`, and their other keys | scroll, as in [Room info](#room-info) |
+
+Key context `Navigation Person`, and `Navigation Person chat_asking`
+while it asks about the chat. The snapshot's `person` model (automation
+protocol 51) names the person and the rooms by key and has the texts,
+redacted unless values are asked for. The user ID and the device IDs are
+drawn and copied and are in no label, accessibility ID or snapshot, and
+the snapshot only counts the fields kyubi does not know (D92). A saved
+window names the person by their user ID, in the sealed file alone, as
+it names rooms.
 
 #### Verification panel
 
@@ -3878,7 +3933,9 @@ mouse must reach by itself, is in
 | Right-click a message, a room, a space's tab, an account, a panel's tab, a member or a dock | `.`, `shift-f10` or the `menu` key for what is selected ([Context menus](#context-menus)) |
 | Hover to see a timestamp or read receipts | Shown on the selected event: selection reveals everything hover reveals |
 | Hover a reaction to see it large and who sent it | `g +` on the selected event, for all its reactions (D267) |
-| Click a link, mention or avatar | `o` on the event, hint mode (`secondary-j`), `u` for the sender |
+| Click a link or a mention | `o` on the event, or hint mode (`secondary-j`) |
+| Click a sender's avatar, name or user ID, or a member's avatar, for their [profile](#profile) | `u` on the message or the member; `shift-u` for a split |
+| In a profile: click the picture, a room, or a button | `v`; `shift-j` and `shift-k`, then `enter`; the button's key, which its tooltip names |
 | Click an image, or *Save* on a file (built 2026-12-22, D300, D301) | `o` (or `enter`, by preset); `s` |
 | In the media viewer: click the image, drag it, turn the wheel, click a side or beside the image | `enter`; `shift` and an arrow; `+` and `-`; the arrows; `escape` |
 | Click anything else that can be pressed: a button, a tab, a room, a member, a reaction, a field | hint mode (`secondary-j`): its label does what the click does, and with `shift` on the last letter opens it in a split where it can be (D122) |
@@ -3901,7 +3958,7 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
+| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
@@ -3914,7 +3971,7 @@ names the subject by its per-process key and `at` a place in the window.
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | The status bar | hide or show the keys, the accounts; keep messages; hide the bar |
-| A member | open direct chat, verify |
+| A member | show profile, show it to the right; open direct chat, verify |
 | The composer of a room or a thread | attach a file (in a room), send to several rooms |
 
 - **An entry is a named action** with its key beside it, which a key or

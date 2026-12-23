@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 50;
+pub const PROTOCOL_VERSION: u32 = 51;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -478,8 +478,9 @@ pub struct SwitcherSnapshot {
 pub struct ViewerSnapshot {
     /// The panel whose image it shows.
     pub panel: u64,
-    /// The row the image is in, as `msg:<k>`.
-    pub row: String,
+    /// The row the image is in, as `msg:<k>`; none for the picture of a
+    /// person view (protocol 51).
+    pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held` or `failed`.
     pub image: String,
     /// The scale in thousandths of a device pixel for each image pixel; none
@@ -1003,6 +1004,73 @@ pub enum PanelModel {
         role: Option<String>,
         /// The room version.
         version: Option<String>,
+    },
+    /// A person view (D440, protocol 51): who somebody is, as one account
+    /// knows them. The user ID, the device IDs and what is in the profile
+    /// fields kyubi does not know are not here.
+    Person {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`: the room they were met in.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// `user:<k>`.
+        user: String,
+        /// `loading`, `shown` or `unknown`.
+        state: String,
+        /// Whether it is the account's own user.
+        own: bool,
+        /// Their display name, or a length marker.
+        name: Option<String>,
+        /// Their large picture: `loading`, `shown`, `held`, `too_large` or
+        /// `failed`; none where they have none.
+        picture: Option<String>,
+        /// The same of their banner.
+        banner: Option<String>,
+        /// Whether the account verified them: `unknown`, `no`, `yes` or
+        /// `changed`.
+        verified: Option<String>,
+        /// Their membership of the room, as a member's.
+        membership: Option<String>,
+        /// Their role in it, as a member's.
+        role: Option<String>,
+        /// How far asking for the profile got: `no`, `running`,
+        /// `answered`, `missing` or `failed`.
+        profile: Option<String>,
+        /// The profile's own display name, or a length marker, as the next
+        /// four.
+        profile_name: Option<String>,
+        /// Their status.
+        status: Option<String>,
+        /// Their pronouns.
+        pronouns: Option<String>,
+        /// What they wrote about themselves.
+        bio: Option<String>,
+        /// The time it is for them.
+        time: Option<String>,
+        /// How many profile fields kyubi does not know.
+        other_fields: usize,
+        /// Whether those are shown.
+        fields_open: bool,
+        /// Their devices, as the account knows them.
+        devices: Vec<PersonDeviceSnapshot>,
+        /// Whether the account keeps the list of devices up to date.
+        devices_followed: bool,
+        /// How far asking for the devices got, as `profile`.
+        devices_asked: Option<String>,
+        /// The rooms both are in.
+        rooms: Vec<PersonRoomSnapshot>,
+        /// How far asking for those got, as `profile`.
+        rooms_asked: Option<String>,
+        /// `room:<k>`: the selected one of them.
+        selected: Option<String>,
+        /// The question before a new direct chat, while it waits.
+        chat: Option<ChatAskSnapshot>,
+        /// The report dialog, while it is open (`reporting::ReportUser`).
+        report: Option<ReportSnapshot>,
     },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account. Read-only.
@@ -2065,6 +2133,30 @@ pub struct SendAsSnapshot {
     pub account: String,
     /// The dialog's text, which names that account, or a length marker.
     pub text: String,
+}
+
+/// A device in a person view (protocol 51).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PersonDeviceSnapshot {
+    /// The name its owner gave it, or a length marker.
+    pub name: Option<String>,
+    /// Whether it can read what the account sends: `reads`, `on_request`,
+    /// or why not, as `not_signed`, `not_verified`, `blocked`,
+    /// `identity_changed`, `no_own_identity`, `own_unverified` or
+    /// `owner_changed`.
+    pub reads: String,
+    /// Whether it is the device kyubi runs as.
+    pub this: bool,
+}
+
+/// A room in a person view, which both are in (protocol 51).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PersonRoomSnapshot {
+    /// `room:<k>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The room's name, or a length marker.
+    pub name: String,
 }
 
 /// A members view's question before a new direct chat (protocol 23): the

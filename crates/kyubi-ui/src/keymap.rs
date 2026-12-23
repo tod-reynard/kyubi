@@ -881,6 +881,44 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("end", source::ScrollToBottom, INFO),
         ]);
     }
+    // The person view (ui-and-keyboard.md, Person): `u` opens it from a
+    // message and from a member, wherever either is shown.
+    {
+        use crate::workspace::person_actions as person;
+        const FROM: &str = "(Timeline || ThreadPanel && !send_confirming || EventPanel || Members && !chat_asking) \
+             && !Input";
+        const PERSON: &str = "Person && !Input && !chat_asking";
+        const ASKING: &str = "Person && chat_asking && !Input";
+        rows.extend([
+            bare("u", person::Open::default(), FROM),
+            bare("shift-u", person::OpenRight::default(), FROM),
+            bare("y", person::CopyId, PERSON),
+            bare("r", person::Refresh, PERSON),
+            bare("v", person::ViewPicture, PERSON),
+            bare("b", person::LoadBanner, PERSON),
+            bare("m", person::Message, PERSON),
+            bare("shift-v", person::Verify, PERSON),
+            bare("d", person::CheckDevices, PERSON),
+            bare("shift-d", person::ToggleDevices, PERSON),
+            bare("shift-m", person::ToggleRooms, PERSON),
+            bare("i", person::ToggleFields, PERSON),
+            bare("shift-j", person::SelectNextRoom, PERSON),
+            all("shift-down", person::SelectNextRoom, PERSON),
+            bare("shift-k", person::SelectPreviousRoom, PERSON),
+            all("shift-up", person::SelectPreviousRoom, PERSON),
+            all("enter", person::OpenRoom::default(), PERSON),
+            bare("j", source::ScrollDown, PERSON),
+            all("down", source::ScrollDown, PERSON),
+            bare("k", source::ScrollUp, PERSON),
+            all("up", source::ScrollUp, PERSON),
+            bare("g g", source::ScrollToTop, PERSON),
+            all("home", source::ScrollToTop, PERSON),
+            bare("shift-g", source::ScrollToBottom, PERSON),
+            all("end", source::ScrollToBottom, PERSON),
+            all("enter", person::StartChat, ASKING),
+            all("escape", person::CancelChat, ASKING),
+        ]);
+    }
     // The log viewer (`workspace/log_view.rs`, D108): its query line
     // pushes `Input` inside `LogFilter`, and the session filter's field
     // inside `LogSessionFilter`. `f` and `shift-f` stay hint mode's. In

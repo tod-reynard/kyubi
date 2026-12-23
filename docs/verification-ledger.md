@@ -47769,6 +47769,89 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   breaks a text of one repeated character has, one induction each for
   `'a'` and `'\n'`, and a longer beginning refuted by it.
 
+### 2026-12-22, Person panel, verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-1 to PV-17,
+  all proved: the five functions with every `ensures`, and the ten
+  lemmas, against the spec frozen at `22c3e974`, unchanged. The
+  specification's entry is
+  ["Person panel, not verified"](#2026-12-22-person-panel-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in its entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell's side (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8, not the
+    definition's. No switch of model, no subagent, no escalation to the
+    specifier.
+
+- **Size**: `person.rs` grew from 956 to 1,432 lines, from 654 to 1,102
+  neither blank nor comment, counted by a script. Four private exec
+  functions under `device_reads` (`given_when_sent`, `reads_all`,
+  `reads_verified`, `given_when_asked`) and eight private lemmas. Exec
+  and proof lines were not counted apart.
+
+- **Effort**: one session, the wall-clock time not measured. The first
+  attempt went through. Runs on CI, each of the gate's on the whole
+  crate with `--no-cheating`:
+  - `check-verus.yml` run 51159113025 (`96d49c9c`): 5,721 verified, 0
+    errors.
+  - `on-ci.yml` run 51160800799, the module alone with the `verus`
+    binary: each `assert` of the proofs removed in turn, and left out
+    where the module still verified. 13 went.
+  - `check-verus.yml` run 51161777362 (`dc6af18e`), the trimmed proof:
+    5,720 verified, 1 error. In `mutual_rooms` the two clauses that no
+    room is left out failed. Cause: a missing hint. The module alone had
+    passed without it, under 8 further seeds too, so either the crate's
+    context decides, or the few lines tidied by hand after that run. The
+    assertion that names each room's place went back in.
+  - `check-verus.yml` run 51163140778 (`ca7a64b3`), the final version:
+    5,721 verified, 0 errors.
+  - `on-ci.yml` run 51163138355, the same, the module within the crate
+    (`cargo verus focus`) under seeds 0 to 8: 47 verified, 0 errors in
+    each.
+
+  Before the assertion went back, the module alone took 1.5 s, and its
+  dearest function, `lemma_pv14_cuts_in_values`, 0.73 million rlimit
+  units of the default's 30; `mutual_rooms` took 0.14 million.
+  `scripts/verus-api-check.py` found nothing, verusfmt 0.7.4 leaves the
+  file as it is, and clippy is clean. `just lint` was not run: there is
+  no `just` in the container.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specification's entry.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands in
+  the specification's entry.
+
+- **Second check**: missing. `TODO.md`, "The person panel's property
+  test", for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the specification's entry; the owner has not
+  read the top-level statements. The prover found no gap.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 111 lists under "Not proved".
+
+- **Notes**: `text_cut` counts down the breaks still allowed, from
+  `most_lines - 1`, so nothing can overflow and it stops at the cut. One
+  lemma carries PV-14 everywhere: where one character more breaks a
+  limit, every longer beginning does.
+
 ### 2026-12-22, The inbox, not verified
 
 - **Component and properties**:

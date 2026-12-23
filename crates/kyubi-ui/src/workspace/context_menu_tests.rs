@@ -641,7 +641,10 @@ fn a_member_has_a_menu(cx: &mut TestAppContext) {
     let (panel, _) = focused(&workspace, cx);
     let at = drawn(cx, "kyubi.panel.", ".member.42");
     right_click(cx, at);
-    assert_eq!(entries(&workspace, cx), ["chat", "verify"]);
+    assert_eq!(
+        entries(&workspace, cx),
+        ["profile", "profile_right", "chat", "verify"]
+    );
     let selected = cx.update(|_, cx| workspace.read(cx).members_selected(panel));
     assert_eq!(selected.map(|m| m.0), Some(42));
 }

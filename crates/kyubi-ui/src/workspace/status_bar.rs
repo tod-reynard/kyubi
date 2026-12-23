@@ -772,6 +772,7 @@ impl Workspace {
             PanelKind::Manage(..) => "Manage",
             PanelKind::Search(..) => "Search",
             PanelKind::RoomInfo(..) => "Room info",
+            PanelKind::Person(..) => "Profile",
             PanelKind::Verification(_) => "Verification",
             PanelKind::Source(..) => "Source",
             PanelKind::Kept(_) => "Unavailable",

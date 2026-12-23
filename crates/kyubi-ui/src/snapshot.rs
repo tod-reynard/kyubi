@@ -50,8 +50,9 @@ pub struct WorkspaceSnap {
 pub struct ViewerSnap {
     /// The panel whose image it shows.
     pub panel: u64,
-    /// The row the image is in, by its interned key.
-    pub row: u64,
+    /// The row the image is in, by its interned key; none for the picture of
+    /// a person view.
+    pub row: Option<u64>,
     /// `loading`, `shown`, `too_large`, `held` or `failed`.
     pub image: &'static str,
     /// The scale in thousandths of a device pixel for each image pixel; none
@@ -519,6 +520,71 @@ pub enum ModelSnap {
         role: Option<&'static str>,
         /// The room version.
         version: Option<String>,
+    },
+    /// A person view (D440): who somebody is, as one account knows them. The
+    /// user ID, the device IDs and what is in the profile fields kyubi does
+    /// not know are not here (D92).
+    Person {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The interned key of the room they were met in.
+        room: u64,
+        /// That room's display name.
+        room_name: String,
+        /// The person's interned key.
+        user: u64,
+        /// `loading`, `shown` or `unknown`.
+        state: &'static str,
+        /// Whether it is the account's own user.
+        own: bool,
+        /// Their display name.
+        display_name: Option<String>,
+        /// How far the large picture is, as a message's image; none where
+        /// they have none.
+        picture: Option<&'static str>,
+        /// The same of the banner.
+        banner: Option<&'static str>,
+        /// `unknown`, `no`, `yes` or `changed`.
+        verified: Option<&'static str>,
+        /// Their membership of the room.
+        membership: Option<&'static str>,
+        /// Their role in the room.
+        role: Option<&'static str>,
+        /// How far asking for the profile got: `no`, `running`, `answered`,
+        /// `missing` or `failed`.
+        profile: Option<&'static str>,
+        /// The profile's own display name.
+        profile_name: Option<String>,
+        /// Their status.
+        status: Option<String>,
+        /// Their pronouns.
+        pronouns: Option<String>,
+        /// What they wrote about themselves.
+        bio: Option<String>,
+        /// The time it is for them.
+        time: Option<String>,
+        /// How many profile fields kyubi does not know.
+        other_fields: usize,
+        /// Whether those are shown.
+        fields_open: bool,
+        /// Their devices.
+        devices: Vec<PersonDeviceSnap>,
+        /// Whether the account keeps the list of devices up to date.
+        devices_followed: bool,
+        /// How far asking for the devices got.
+        devices_asked: Option<&'static str>,
+        /// The rooms both are in.
+        rooms: Vec<PersonRoomSnap>,
+        /// How far asking for those got.
+        rooms_asked: Option<&'static str>,
+        /// The selected room's key.
+        selected: Option<u64>,
+        /// The question before a new direct chat.
+        chat: Option<ChatAskSnap>,
+        /// The open report dialog.
+        report: Option<ReportSnap>,
     },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account.
@@ -1130,6 +1196,26 @@ pub struct SendAsSnap {
     pub send: &'static str,
     /// The dialog's text, which names the panel's account.
     pub text: String,
+}
+
+/// A device of a person view. Its ID is not here (D92).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonDeviceSnap {
+    /// The name its owner gave it.
+    pub name: Option<String>,
+    /// Whether it can read what the account sends, by the reason's name.
+    pub reads: &'static str,
+    /// Whether it is the device kyubi runs as.
+    pub this: bool,
+}
+
+/// A room of a person view, which both are in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonRoomSnap {
+    /// The room's interned key.
+    pub room: u64,
+    /// The room's display name.
+    pub name: String,
 }
 
 /// A members view's question before a new direct chat. It names the

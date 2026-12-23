@@ -175,6 +175,13 @@ pub const ACCOUNT_MEMBER_CHAT_REFUSED: &str = "account.member_chat_refused";
 /// The user agreed to a new direct chat with a member; `ok` whether the
 /// direct room was created.
 pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
+/// The person panel asked the homeserver, or something that lets nothing
+/// out happened; `profile`, `mutual` and `devices` say which requests go
+/// out (PV-1 to PV-4).
+pub const ACCOUNT_PERSON_ASKED: &str = "account.person_asked";
+/// One of the person panel's requests ended; `what` is `profile`,
+/// `mutual_rooms` or `devices`, `outcome` how.
+pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
 /// messages looked through, `found` those found and `unreadable` those the
 /// account could not decrypt. The query is never logged.
@@ -705,6 +712,20 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_MEMBER_CHAT_STARTED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_ASKED,
+        level: "info",
+        fields: &[
+            ("profile", "boolean"),
+            ("mutual", "boolean"),
+            ("devices", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_ANSWERED,
+        level: "info",
+        fields: &[("what", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_SEARCH_RUN,

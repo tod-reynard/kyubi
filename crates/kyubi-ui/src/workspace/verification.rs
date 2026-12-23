@@ -614,6 +614,7 @@ impl Workspace {
             | PanelKind::Manage(account, _)
             | PanelKind::Search(account, _)
             | PanelKind::RoomInfo(account, _)
+            | PanelKind::Person(account, _)
             | PanelKind::Source(account, ..)
             | PanelKind::Verification(account) => Some(account),
             PanelKind::Kept(context) => self.kept_account(context),
@@ -895,7 +896,19 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let user = UserKey(member.user.0);
+        let user = member.user;
+        self.ask_to_verify(account, user, window, cx);
+    }
+
+    /// Asks `user` to verify, through `account`, and opens that account's
+    /// verification panel, where the flow appears.
+    pub(super) fn ask_to_verify(
+        &mut self,
+        account: usize,
+        user: UserKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let Some(model) = self.accounts.get(account) else {
             return;
         };

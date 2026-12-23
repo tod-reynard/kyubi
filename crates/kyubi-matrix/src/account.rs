@@ -44,6 +44,7 @@ pub mod moderation;
 pub mod new_room;
 pub mod notify;
 pub mod own_users;
+pub mod person;
 pub mod pins;
 pub mod poll_start;
 pub mod polls;

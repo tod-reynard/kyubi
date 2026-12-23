@@ -32,6 +32,7 @@ use super::members::{ChatError, MembersCommand};
 use super::membership::MembershipAsk;
 use super::moderation::ModerationCommand;
 use super::new_room::CreateError;
+use super::person::PersonCommand;
 use super::pins::{PinCommand, PinError};
 use super::polls::PollCommand;
 use super::quiet::QuietCommand;
@@ -241,6 +242,9 @@ fn asks(command: &Command) -> Asks<'_> {
             PinCommand::OpenList { .. } | PinCommand::CloseList { .. } | PinCommand::Locate { .. },
         )
         | Command::RoomInfo(RoomInfoCommand::Open { .. } | RoomInfoCommand::Close { .. })
+        | Command::Person(
+            PersonCommand::Open { .. } | PersonCommand::Ask { .. } | PersonCommand::Close { .. },
+        )
         | Command::Search(
             SearchCommand::Open { .. }
             | SearchCommand::Query { .. }

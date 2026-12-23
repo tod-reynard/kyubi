@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 50,
+  "protocol_version": 51,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1834,6 +1834,214 @@ expression: schema
               "has_address",
               "joined",
               "invited"
+            ]
+          },
+          {
+            "description": "A person view (D440, protocol 51): who somebody is, as one account\nknows them. The user ID, the device IDs and what is in the profile\nfields kyubi does not know are not here.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "person"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`: the room they were met in.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "user": {
+                "description": "`user:<k>`.",
+                "type": "string"
+              },
+              "state": {
+                "description": "`loading`, `shown` or `unknown`.",
+                "type": "string"
+              },
+              "own": {
+                "description": "Whether it is the account's own user.",
+                "type": "boolean"
+              },
+              "name": {
+                "description": "Their display name, or a length marker.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "picture": {
+                "description": "Their large picture: `loading`, `shown`, `held`, `too_large` or\n`failed`; none where they have none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "banner": {
+                "description": "The same of their banner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified": {
+                "description": "Whether the account verified them: `unknown`, `no`, `yes` or\n`changed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "membership": {
+                "description": "Their membership of the room, as a member's.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role": {
+                "description": "Their role in it, as a member's.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "profile": {
+                "description": "How far asking for the profile got: `no`, `running`,\n`answered`, `missing` or `failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "profile_name": {
+                "description": "The profile's own display name, or a length marker, as the next\nfour.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "Their status.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pronouns": {
+                "description": "Their pronouns.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bio": {
+                "description": "What they wrote about themselves.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "time": {
+                "description": "The time it is for them.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "other_fields": {
+                "description": "How many profile fields kyubi does not know.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "fields_open": {
+                "description": "Whether those are shown.",
+                "type": "boolean"
+              },
+              "devices": {
+                "description": "Their devices, as the account knows them.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PersonDeviceSnapshot"
+                }
+              },
+              "devices_followed": {
+                "description": "Whether the account keeps the list of devices up to date.",
+                "type": "boolean"
+              },
+              "devices_asked": {
+                "description": "How far asking for the devices got, as `profile`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rooms": {
+                "description": "The rooms both are in.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PersonRoomSnapshot"
+                }
+              },
+              "rooms_asked": {
+                "description": "How far asking for those got, as `profile`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "selected": {
+                "description": "`room:<k>`: the selected one of them.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "chat": {
+                "description": "The question before a new direct chat, while it waits.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ChatAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "report": {
+                "description": "The report dialog, while it is open (`reporting::ReportUser`).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReportSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "user",
+              "state",
+              "own",
+              "other_fields",
+              "fields_open",
+              "devices",
+              "devices_followed",
+              "rooms"
             ]
           },
           {
@@ -3844,6 +4052,49 @@ expression: schema
           "text"
         ]
       },
+      "PersonDeviceSnapshot": {
+        "description": "A device in a person view (protocol 51).",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "The name its owner gave it, or a length marker.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reads": {
+            "description": "Whether it can read what the account sends: `reads`, `on_request`,\nor why not, as `not_signed`, `not_verified`, `blocked`,\n`identity_changed`, `no_own_identity`, `own_unverified` or\n`owner_changed`.",
+            "type": "string"
+          },
+          "this": {
+            "description": "Whether it is the device kyubi runs as.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reads",
+          "this"
+        ]
+      },
+      "PersonRoomSnapshot": {
+        "description": "A room in a person view, which both are in (protocol 51).",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The room's name, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name"
+        ]
+      },
       "ThreadEntrySnapshot": {
         "description": "One thread of a thread list.",
         "type": "object",
@@ -4652,8 +4903,11 @@ expression: schema
             "minimum": 0
           },
           "row": {
-            "description": "The row the image is in, as `msg:<k>`.",
-            "type": "string"
+            "description": "The row the image is in, as `msg:<k>`; none for the picture of a\nperson view (protocol 51).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "image": {
             "description": "`loading`, `shown`, `too_large`, `held` or `failed`.",
@@ -4686,7 +4940,6 @@ expression: schema
         },
         "required": [
           "panel",
-          "row",
           "image",
           "count"
         ]

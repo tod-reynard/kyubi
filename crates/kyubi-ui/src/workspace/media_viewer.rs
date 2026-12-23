@@ -3,8 +3,8 @@
 
 //! The media viewer (D301;
 //! [ui-and-keyboard.md, Media viewer](../../../../docs/ui-and-keyboard.md#media-viewer)):
-//! one image of a panel's messages, over the whole window, with the keys
-//! until it closes.
+//! one image of a panel's messages, or the picture of a person view, over
+//! the whole window, with the keys until it closes.
 //!
 //! It asks the panel's own account for the image whole
 //! (`Command::ViewImage`) when it shows it and for no other, and the row's
@@ -149,10 +149,11 @@ impl Shown {
     }
 }
 
-/// An image among a panel's messages.
+/// An image among a panel's messages, or a person view's one picture, which
+/// is no message's.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct At {
-    row: RowKey,
+    row: Option<RowKey>,
     file: FileKey,
 }
 
@@ -209,7 +210,7 @@ struct Viewed {
 fn image_at(row: &TimelineRow) -> Option<At> {
     let file = file_of(row).filter(|file| file.kind == FileKind::Image)?;
     Some(At {
-        row: row.key,
+        row: Some(row.key),
         file: file.file,
     })
 }
@@ -224,14 +225,40 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.close_viewer(window, cx);
-        self.status = None;
-        // The keys come back to the panel the image is in.
-        self.activate_panel(panel.raw(), window, cx);
         let found = self.message_rows(panel).and_then(|(account, room, rows)| {
             let row = rows.iter().find(|r| r.key == row)?;
             Some(((account, room), image_at(row)?))
         });
+        self.open_viewer_at(panel, found, window, cx);
+    }
+
+    /// Opens the media viewer on `file`, the picture person view `panel`
+    /// shows through (account, room) `place`.
+    pub(super) fn open_picture(
+        &mut self,
+        panel: u64,
+        place: (usize, RoomKey),
+        file: FileKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(panel) = self.panel_numbered(panel) {
+            let at = At { row: None, file };
+            self.open_viewer_at(panel, Some((place, at)), window, cx);
+        }
+    }
+
+    fn open_viewer_at(
+        &mut self,
+        panel: PanelId,
+        found: Option<((usize, RoomKey), At)>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.close_viewer(window, cx);
+        self.status = None;
+        // The keys come back to the panel the image is in.
+        self.activate_panel(panel.raw(), window, cx);
         let Some((place, at)) = found.filter(|_| self.status.is_none()) else {
             return;
         };
@@ -285,6 +312,10 @@ impl Workspace {
 
     /// The images `panel` has loaded, in the order it shows them.
     fn images(&self, panel: PanelId) -> Vec<At> {
+        if let Some((_, details)) = self.person_picture(panel) {
+            let whole = details.whole.map(|file| At { row: None, file });
+            return whole.into_iter().collect();
+        }
         self.message_rows(panel)
             .into_iter()
             .flat_map(|(_, _, rows)| rows.iter().filter_map(image_at))
@@ -307,8 +338,11 @@ impl Workspace {
 
     /// What there is to say of the image at `at` in `panel` now.
     fn viewed(&self, panel: PanelId, at: At) -> Option<Viewed> {
+        let Some(row) = at.row else {
+            return self.viewed_person(panel);
+        };
         let (account, room, rows) = self.message_rows(panel)?;
-        let row = rows.iter().find(|r| r.key == at.row)?;
+        let row = rows.iter().find(|r| r.key == row)?;
         let file = file_of(row)?;
         let images = self.images(panel);
         let caption = match &row.content {
@@ -332,13 +366,38 @@ impl Workspace {
         })
     }
 
+    /// The same of the picture of person view `panel`.
+    fn viewed_person(&self, panel: PanelId) -> Option<Viewed> {
+        let ((account, person), details) = self.person_picture(panel)?;
+        let name = self.person_name(account, person);
+        let picture = details.picture;
+        Some(Viewed {
+            said: name
+                .clone()
+                .unwrap_or_else(|| crate::accounts::UNNAMED_PERSON.to_owned()),
+            sender: match name {
+                Some(name) => super::id_draw::name_or_id(&name, false),
+                None => super::id_draw::name_or_id(&details.user_id, true),
+            }
+            .into_any_element(),
+            time: None,
+            name: "Profile picture".to_owned(),
+            caption: None,
+            nth: 1,
+            count: 1,
+            preview: picture
+                .and_then(|picture| self.preview_picture((account, person.room, picture))),
+            declared: None,
+        })
+    }
+
     /// The open viewer, for the snapshot.
     pub(super) fn viewer_snap(&self, cx: &gpui::App) -> Option<ViewerSnap> {
         let viewer = self.viewer.as_ref()?.read(cx);
         let images = self.images(viewer.panel);
         Some(ViewerSnap {
             panel: viewer.panel.raw(),
-            row: viewer.at.row.0,
+            row: viewer.at.row.map(|row| row.0),
             image: viewer.shown.name(),
             scale: match viewer.zoom {
                 ViewZoom::Fit => None,
@@ -411,8 +470,10 @@ impl Workspace {
     ) {
         if let Some(viewer) = &self.viewer {
             viewer.update(cx, |viewer, _| {
-                if viewer.place == place {
-                    moved(&mut viewer.at.row);
+                if viewer.place == place
+                    && let Some(row) = &mut viewer.at.row
+                {
+                    moved(row);
                 }
             });
         }
@@ -468,10 +529,15 @@ impl MediaViewer {
     /// or its account is removed. A message that has only left the loaded
     /// rows is still shown.
     fn is_gone(&self, ws: &Workspace) -> bool {
+        let Some(row) = self.at.row else {
+            // A person view's, whose picture may have changed.
+            return ws.accounts.get(self.place.0).is_none_or(|m| m.removed)
+                || !ws.images(self.panel).contains(&self.at);
+        };
         let Some((account, _, rows)) = ws.message_rows(self.panel) else {
             return true;
         };
-        let row = rows.iter().find(|r| r.key == self.at.row);
+        let row = rows.iter().find(|r| r.key == row);
         ws.accounts.get(account).is_none_or(|m| m.removed)
             || row.is_some_and(|row| image_at(row) != Some(self.at))
     }
@@ -498,9 +564,15 @@ impl MediaViewer {
 
     /// Saves the image's file, or gives it up while it is being fetched.
     fn save(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(row) = self.at.row else {
+            let _closed = self.workspace.update(cx, |ws, cx| {
+                ws.say("Refused: only the file of a message can be saved", cx);
+            });
+            return;
+        };
         let save = super::media::actions::Save {
             panel: Some(self.panel.raw()),
-            row: Some(self.at.row.0),
+            row: Some(row.0),
             path: None,
         };
         window.dispatch_action(Box::new(save), cx);
@@ -889,14 +961,16 @@ impl MediaViewer {
                         .child(crate::emoji::text(v.name)),
                 )
         });
-        let save = ws.save_button(
-            self.panel.raw(),
-            self.at.row,
-            step,
-            "kyubi.media_viewer.save".to_owned(),
-            self.focus.clone(),
-            Box::new(actions::Save),
-        );
+        let save = self.at.row.map(|row| {
+            ws.save_button(
+                self.panel.raw(),
+                row,
+                step,
+                "kyubi.media_viewer.save".to_owned(),
+                self.focus.clone(),
+                Box::new(actions::Save),
+            )
+        });
         div()
             .flex_none()
             .flex()
@@ -937,7 +1011,7 @@ impl MediaViewer {
                 "Zoom in",
                 Box::new(actions::ZoomIn),
             ))
-            .child(save)
+            .children(save)
             .child(small(
                 Icon::Close,
                 "close",

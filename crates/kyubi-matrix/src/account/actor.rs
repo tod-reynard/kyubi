@@ -84,6 +84,7 @@ use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_users::ProfileUsers;
+use super::person::{People, PersonCommand, PersonEvent};
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
@@ -715,6 +716,9 @@ pub enum Command {
     /// Follow what a room is, for the room info view, or stop
     /// (`super::room_info`, D362).
     RoomInfo(RoomInfoCommand),
+    /// Follow what the account knows of a person, for the person panel, ask
+    /// the homeserver more, or stop (`super::person`, D440, D441).
+    Person(PersonCommand),
     /// A search of the account's messages (`super::search`, D360, D361).
     Search(SearchCommand),
     /// Send a report to the account's homeserver (features-and-mscs.md,
@@ -794,6 +798,9 @@ pub struct Options {
     pub pool: Option<KeyPool>,
     /// The `encryption.receive_from` the account's client was built with.
     pub receive_from: ReceiveFrom,
+    /// The `encryption.send_to` the account's client was built with, which
+    /// the person panel tells each device's answer by.
+    pub send_to: super::SendTo,
     /// Where room-scope settings lookups go (D54); none, and watched rooms
     /// get no [`AccountEvent::RoomSettings`].
     pub room_settings: Option<RoomSettingsLookups>,
@@ -1070,6 +1077,9 @@ pub enum AccountEvent {
     Moderation(ModerationEvent),
     /// What a followed room is changed (`super::room_info`).
     RoomInfo(RoomInfoEvent),
+    /// What the account knows of a followed person changed
+    /// (`super::person`).
+    Person(PersonEvent),
     /// A search's results changed (`super::search`).
     Search(SearchEvent),
     /// An event-focused timeline's rows changed, or it could not open
@@ -1874,6 +1884,13 @@ pub async fn start_prepared(
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
+    let people = People::new(
+        client.clone(),
+        keys.clone(),
+        events.clone(),
+        busy.clone(),
+        options.send_to,
+    );
     let searches = Searches::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let focused =
         Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
@@ -1965,6 +1982,7 @@ pub async fn start_prepared(
             members,
             moderation,
             room_infos,
+            people,
             searches,
             focused,
             links: links::Links::default(),
@@ -2066,6 +2084,8 @@ struct Actor {
     moderation: Moderation,
     /// The rooms the room info views follow.
     room_infos: RoomInfos,
+    /// The people the person panels follow.
+    people: People,
     /// The open searches.
     searches: Searches,
     /// The open event-focused timelines (D68).
@@ -2722,14 +2742,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Saved(super::saved::SavedCommand::Name {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
-                let names = super::saved::name(&actor.keys, actor.threads.ids(), &rooms, &threads);
+                let ids = actor.threads.ids();
+                let names = super::saved::name(&actor.keys, ids, &rooms, &threads, &people);
                 let _answered = done.send(names);
             }
             Command::Saved(super::saved::SavedCommand::Find {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
                 // Answered once the room list is complete for this run, and
@@ -2739,8 +2762,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     &actor.client,
                     &actor.keys,
                     actor.threads.ids(),
-                    rooms,
-                    threads,
+                    super::saved::Asked {
+                        rooms,
+                        threads,
+                        people,
+                    },
                     done,
                 );
             }
@@ -2876,6 +2902,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Members(command) => actor.members.command(command),
             Command::Moderation(command) => actor.moderation.command(command),
             Command::RoomInfo(command) => actor.room_infos.command(command),
+            Command::Person(command) => actor.people.command(command),
             Command::Search(command) => match command {
                 SearchCommand::Open { search, scope } => actor.searches.open(search, scope),
                 SearchCommand::Query {
@@ -3037,6 +3064,7 @@ async fn serve(mut actor: Actor) {
     actor.members.stop();
     actor.moderation.stop();
     actor.room_infos.stop().await;
+    actor.people.stop().await;
     actor.searches.stop().await;
     actor.focused.stop();
     actor.avatars.stop().await;

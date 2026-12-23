@@ -4611,6 +4611,23 @@ document in brackets at the end of an entry is the one that raised it.
   came into focus, and sends nothing. The line itself is still for the
   owner. [ui-and-keyboard.md, The timeline]
 
+- **Q740. Blocking one device of a person.** Other clients can keep a
+  single device of a person from reading what one sends. matrix-sdk
+  0.20.1 has a local block for it (`LocalTrust::BlackListed`), and
+  honours it under `encryption.send_to` = `all-devices` and
+  `verified-devices`, but its `IdentityBasedStrategy`, which kyubi's
+  default `cross-signed-devices` is, looks only at whether the owner
+  signed the device, and shares the keys with a blocked one all the same
+  (`share_strategy.rs`, read 2026-12-22). So the person panel (D440)
+  shows which devices get the account's keys and offers no block.
+  Choose: (a) wait, and ask matrix-sdk to honour the block there; (b)
+  offer it only where `send_to` is one of the other two values, and say
+  why it is missing otherwise; or (c) patch matrix-sdk (a
+  `[patch.crates-io]` entry, which needs a D-record). The recommendation
+  is (a), and (b) if it takes long: a button that promises to stop a
+  device from reading must always do so. [accounts-and-crypto.md,
+  ui-and-keyboard.md]
+
 - **Q620. What does kyubi do about poll events it cannot read?** A
   poll's back-fill may meet events that do not decrypt, and one of them
   may be a vote or the poll's end. Today the back-fill counts as

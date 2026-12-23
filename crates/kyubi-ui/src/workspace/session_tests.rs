@@ -40,11 +40,13 @@ use kyubi_core::layout::{
     Region, SessionCase, Visibility, WEIGHT_TOTAL,
 };
 use kyubi_core::network::Environment;
+use kyubi_core::person::Cause;
 use kyubi_feature_api::ModuleId;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::facts::ServerFactsData;
 use kyubi_matrix::account::manager::{Manager, WindowsRead};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::person::{PersonCommand, PersonIn};
+use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, SecretStore};
@@ -562,6 +564,7 @@ fn panel_file() -> impl Strategy<Value = PanelFile> {
                     account,
                     room,
                     thread: None,
+                    user: None,
                     opened_by,
                     preview_of,
                     members,
@@ -734,6 +737,7 @@ impl AccountHandle for Answering {
             Command::Saved(SavedCommand::Find {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
                 self.asked.fetch_add(1, Ordering::Relaxed);
@@ -747,11 +751,16 @@ impl AccountHandle for Answering {
                     })
                     .collect();
                 let threads = threads.iter().map(|_| None).collect();
-                let _answered = done.send(Found { rooms, threads });
+                let _answered = done.send(Found {
+                    rooms,
+                    threads,
+                    people: people.iter().map(|_| None).collect(),
+                });
             }
             Command::Saved(SavedCommand::Name {
                 rooms,
                 threads,
+                people,
                 done,
             }) => {
                 let rooms = rooms
@@ -764,7 +773,11 @@ impl AccountHandle for Answering {
                     })
                     .collect();
                 let threads = threads.iter().map(|_| None).collect();
-                let _answered = done.send(Names { rooms, threads });
+                let _answered = done.send(Names {
+                    rooms,
+                    threads,
+                    people: people.iter().map(|_| None).collect(),
+                });
             }
             _ => {}
         }
@@ -835,18 +848,22 @@ fn saved_window(
             0,
             &[RoomKey(1)],
             &[],
+            &[],
             Names {
                 rooms: vec![Some(SavedId::new("!a:hs.test".to_owned()))],
                 threads: Vec::new(),
+                people: Vec::new(),
             },
         );
         ws.session.named(
             1,
             &[RoomKey(1)],
             &[],
+            &[],
             Names {
                 rooms: vec![Some(SavedId::new("!b:hs.test".to_owned()))],
                 threads: Vec::new(),
+                people: Vec::new(),
             },
         );
     });
@@ -859,6 +876,9 @@ fn saved_window(
     let window = file.windows.into_iter().next().expect("one window");
     (window, before)
 }
+
+/// The key every user ID an account is asked about has.
+const PERSON: u64 = 41;
 
 /// Account `account`'s question in `ws`, with the answer that it has the
 /// rooms of `has` and no other.
@@ -878,7 +898,13 @@ fn answer(ws: &Workspace, account: usize, has: &[(&str, RoomKey)]) -> (FindAsk, 
         })
         .collect();
     let threads = ask.threads.iter().map(|_| None).collect();
-    (ask, Found { rooms, threads })
+    let people = ask.people.iter().map(|_| Some(UserKey(PERSON))).collect();
+    let found = Found {
+        rooms,
+        threads,
+        people,
+    };
+    (ask, found)
 }
 
 /// The room IDs a window file names, sorted.
@@ -955,6 +981,117 @@ fn a_restored_window_shows_what_was_on_screen(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(kinds(&workspace, cx).contains(&PanelKind::Timeline(0, RoomKey(8))));
     assert_eq!(shown(&workspace, cx), before);
+}
+
+/// Whether a person was opened or asked about, who, and why.
+type Asked = (&'static str, PersonIn, Cause);
+
+/// An actor that records why it is asked to follow whom.
+struct Following {
+    acct: AcctId,
+    heard: Arc<std::sync::Mutex<Vec<Asked>>>,
+}
+
+impl AccountHandle for Following {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        let said = match command {
+            Command::Person(PersonCommand::Open { person, cause }) => ("open", person, cause),
+            Command::Person(PersonCommand::Ask { person, cause }) => ("ask", person, cause),
+            _ => return Ok(()),
+        };
+        if let Ok(mut heard) = self.heard.lock() {
+            heard.push(said);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A person view comes back with its window, found again by the user ID the
+/// sealed file has, and the account is told that it was restored, on which
+/// it asks the homeserver nothing (D441). A save before the account answered
+/// keeps the user ID. Opened by the user before the account has read the
+/// person, it asks once.
+#[gpui::test]
+fn a_restored_person_view_asks_the_server_nothing(cx: &mut TestAppContext) {
+    let acct = AcctId::new_random();
+    let person = PersonIn {
+        room: RoomKey(1),
+        user: UserKey(5),
+    };
+    let (file, cx) = {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(acct)]);
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(0, person.room, OpenKind::Target, window, cx);
+            let open = (Some(ws.layout.focused_panel().raw()), Some(person.user.0));
+            ws.open_person(open, false, window, cx);
+            let names = Names {
+                rooms: vec![Some(SavedId::new("!a:hs.test".to_owned()))],
+                threads: Vec::new(),
+                people: vec![Some(SavedId::new("@p:hs.test".to_owned()))],
+            };
+            ws.session
+                .named(0, &[person.room], &[], &[person.user], names);
+        });
+        cx.run_until_parked();
+        let (file, _, unnamed) = cx
+            .update(|_, cx| workspace.read(cx).session_file())
+            .expect("a save");
+        assert_eq!(unnamed, 0);
+        (file, cx)
+    };
+    let saved = |file: &WindowFile| serde_json::to_string(file).expect("it serializes");
+    let window = file.windows.into_iter().next().expect("one window");
+    assert_eq!(saved(&window).matches("@p:hs.test").count(), 1);
+
+    let heard = Arc::default();
+    let actor = Arc::new(Following {
+        acct,
+        heard: Arc::clone(&heard),
+    });
+    let (workspace, cx) = workspace_of(cx, vec![actor]);
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(restored.waiting, 2);
+    let (again, ..) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    assert_eq!(saved(&again.windows[0]).matches("@p:hs.test").count(), 1);
+    assert_eq!(heard.lock().expect("heard").len(), 0);
+
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 0, &[("!a:hs.test", RoomKey(7))]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!((counts.revived, counts.closed), (2, 0));
+    let person = PersonIn {
+        room: RoomKey(7),
+        user: UserKey(PERSON),
+    };
+    assert!(kinds(&workspace, cx).contains(&PanelKind::Person(0, person)));
+    let restored = ("open", person, Cause::Restored);
+    assert_eq!(*heard.lock().expect("heard"), [restored]);
+
+    for _ in 0..2 {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(0, person.room, OpenKind::Target, window, cx);
+            let open = (Some(ws.layout.focused_panel().raw()), Some(person.user.0));
+            ws.open_person(open, false, window, cx);
+        });
+        cx.run_until_parked();
+    }
+    let opened = ("ask", person, Cause::Opened);
+    assert_eq!(*heard.lock().expect("heard"), [restored, opened]);
 }
 
 /// A save after a restore keeps every room ID, before any account
@@ -1602,11 +1739,13 @@ fn a_short_answer_leaves_the_rest_waiting(cx: &mut TestAppContext) {
         let empty = Found {
             rooms: Vec::new(),
             threads: Vec::new(),
+            people: Vec::new(),
         };
         let none = ws.account_found(&ask, &empty, window_, cx);
         let short = Found {
             rooms: vec![Some(RoomKey(3))],
             threads: Vec::new(),
+            people: Vec::new(),
         };
         let some = ws.account_found(&ask, &short, window_, cx);
         (none, some)
@@ -1652,6 +1791,7 @@ fn every_panel_keeps_what_this_build_does_not_read(cx: &mut TestAppContext) {
         let found = Found {
             rooms: vec![Some(RoomKey(2))],
             threads: Vec::new(),
+            people: Vec::new(),
         };
         assert_eq!(ask.rooms[0].as_str(), "!r:hs.test");
         ws.account_found(&ask, &found, window_, cx)
@@ -1736,6 +1876,7 @@ fn thread_panels_wait_for_threads(cx: &mut TestAppContext) {
         let found = Found {
             rooms: vec![Some(RoomKey(2))],
             threads: vec![Some((RoomKey(2), ThreadKey(9)))],
+            people: Vec::new(),
         };
         ws.account_found(&ask, &found, window_, cx)
     });
@@ -2294,12 +2435,14 @@ fn a_timelines_member_list_comes_back(cx: &mut TestAppContext) {
                 0,
                 &[RoomKey(1), RoomKey(2)],
                 &[],
+                &[],
                 Names {
                     rooms: vec![
                         Some(SavedId::new("!m:hs.test".to_owned())),
                         Some(SavedId::new("!n:hs.test".to_owned())),
                     ],
                     threads: Vec::new(),
+                    people: Vec::new(),
                 },
             );
         });
@@ -2373,18 +2516,22 @@ fn navigator_window(cx: &mut TestAppContext, a: AcctId, b: AcctId) -> WindowFile
             0,
             &[RoomKey(4), RoomKey(5)],
             &[],
+            &[],
             Names {
                 rooms: vec![id("!s:hs.test"), id("!t:hs.test")],
                 threads: Vec::new(),
+                people: Vec::new(),
             },
         );
         ws.session.named(
             1,
             &[RoomKey(4)],
             &[],
+            &[],
             Names {
                 rooms: vec![id("!u:hs.test")],
                 threads: Vec::new(),
+                people: Vec::new(),
             },
         );
     });
@@ -2930,9 +3077,11 @@ fn another_profiles_account_keeps_its_navigator_out(cx: &mut TestAppContext) {
             1,
             &[RoomKey(7)],
             &[],
+            &[],
             Names {
                 rooms: vec![Some(SavedId::new("!v:hs.test".to_owned()))],
                 threads: Vec::new(),
+                people: Vec::new(),
             },
         );
     });

@@ -1697,16 +1697,32 @@ What M6 built is under Done. What is left of the rules in
       2026-12-22, audited by the verus-auditor
       ([D89](docs/architecture.md#decision-records)) and frozen again
       the same day with the audit's five findings answered (ledger entry
-      "Person panel"), with stubs that ask nothing, list no room, call
-      every device not verified and show no text. The shell's callers
-      are `kyubi-matrix`'s `account/person.rs` and `kyubi-ui`'s
-      `workspace/person.rs`. Left: the proof by the verus-prover, the
-      owner's reading of the top-level statements (the component is on
-      the high-stakes list), and the independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). Done when the gate
-      passes with the five bodies and every lemma proved, the ledger
-      says whether the owner has read the statements, and the mutation
-      pass has run with each survivor fixed or explained.
+      "Person panel, not verified"); the verus-prover proved the five
+      bodies and every lemma that day (ledger entry "Person panel,
+      verified"; 5,721 verified, 0 errors on `kyubi-core` whole, and the
+      API scan clean). The shell's callers are `kyubi-matrix`'s
+      `account/person.rs` and `kyubi-ui`'s `workspace/person.rs`. Left:
+      the owner's reading of the top-level statements (the component is
+      on the high-stakes list), and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the
+      ledger says whether the owner has read the statements, and the
+      mutation pass has run with each survivor fixed or explained.
+
+- [ ] What the profile view leaves out
+      ([D440, D441](docs/architecture.md#decision-records), built
+      2026-12-22). Proposed, each on its own:
+  - blocking one device ([Q740](docs/open-questions.md#for-the-user));
+  - the person's permalink, and moderation (kick, ban, change of role)
+    where the account may;
+  - the profile from a mention in a message, a reader's avatar, a
+    reaction's sender and a search result;
+  - a biography's formatting, once its HTML can be drawn without the
+    images it may name;
+  - reading whether the account still follows a person it shares no
+    encrypted room with any more: matrix-sdk 0.20.1 never drops anybody
+    from its tracked users, so their devices are listed as followed;
+  - whether the view is dense enough beside a timeline, on real
+    profiles.
 
 - [ ] The person panel's property test (PV-1 to PV-14, PV-16 and PV-17;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -10567,6 +10583,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       runs of presses, answers and reports against a model of an
       account. Its three tests fail on the frozen spec's stubs and pass
       on the proved bodies.
+
+- [x] A profile view: who somebody is
+      ([D440, D441](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#profile)). Done
+      2026-12-22: a tab or a split with a person's picture, banner,
+      names, status, pronouns, biography, time, role, verification,
+      devices with what each can read, and the rooms both are in; opened
+      by a click on a sender's avatar or name, from the menus, and with
+      `u` and `shift-u`. `kyubi-core::person` (component 111, PV-1 to
+      PV-17) is proved. Automation protocol 51. Tested: `kyubi-matrix`'s
+      `account/person.rs` and `tests/person.rs`, `kyubi-ui`'s
+      `view_tests/person.rs` and `session_tests.rs`; and looked at in
+      the running app against a test homeserver, in both appearances and
+      after a restart.
 
 - [x] Hear of every message of a burst. *Problem:* in a room that no
       panel shows, only the newest of several messages that arrive

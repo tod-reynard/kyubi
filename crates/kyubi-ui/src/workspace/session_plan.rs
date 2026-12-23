@@ -14,7 +14,7 @@
 
 use kyubi_core::layout::{PanelRole, SessionCase};
 
-use super::{focused, manage, members, room_info, search, source, threads, verification};
+use super::{focused, manage, members, person, room_info, search, source, threads, verification};
 use crate::views::ViewKind;
 
 /// The view names a saved layout gives the panels that have no
@@ -37,6 +37,8 @@ pub(super) enum RoomView {
     Search,
     /// What a room is.
     RoomInfo,
+    /// Who somebody in a room is.
+    Person,
     /// A room's thread list.
     ThreadList,
     /// A thread.
@@ -54,6 +56,7 @@ impl RoomView {
             Self::Manage,
             Self::Search,
             Self::RoomInfo,
+            Self::Person,
             Self::ThreadList,
             Self::Thread,
             Self::Settings,
@@ -70,6 +73,7 @@ impl RoomView {
             Self::Manage => manage::MANAGE_VIEW,
             Self::Search => search::SEARCH_VIEW,
             Self::RoomInfo => room_info::ROOM_INFO_VIEW,
+            Self::Person => person::PERSON_VIEW,
             Self::ThreadList => threads::THREAD_LIST_VIEW,
             Self::Thread => threads::THREAD_VIEW,
             Self::Settings => ROOM_SETTINGS_VIEW,
@@ -80,9 +84,12 @@ impl RoomView {
     pub(super) fn role(self) -> PanelRole {
         match self {
             Self::Timeline | Self::Thread => PanelRole::Timeline,
-            Self::Members | Self::Manage | Self::Search | Self::RoomInfo | Self::ThreadList => {
-                PanelRole::Navigation
-            }
+            Self::Members
+            | Self::Manage
+            | Self::Search
+            | Self::RoomInfo
+            | Self::Person
+            | Self::ThreadList => PanelRole::Navigation,
             Self::Settings => PanelRole::Other,
         }
     }
@@ -183,6 +190,8 @@ pub(super) struct PanelIn<'a> {
     pub(super) room: bool,
     /// Whether it names a thread.
     pub(super) thread: bool,
+    /// Whether it names a person.
+    pub(super) user: bool,
     /// The role the file names for it.
     pub(super) written: Option<PanelRole>,
     /// The role the window's marks and links need it to have.
@@ -249,7 +258,12 @@ pub(super) fn classify(p: &PanelIn<'_>) -> Plan {
         return Plan::Search(a);
     }
     if let Some(view) = RoomView::of(p.view) {
-        let complete = p.room && (view != RoomView::Thread || p.thread);
+        let complete = p.room
+            && match view {
+                RoomView::Thread => p.thread,
+                RoomView::Person => p.user,
+                _ => true,
+            };
         return match here {
             Some(account) if complete => Plan::Wait { view, account },
             _ => keep(Held::NotRebuilt),
@@ -393,6 +407,7 @@ mod tests {
             account,
             room: false,
             thread: false,
+            user: false,
             written: None,
             used_as: None,
         }
@@ -525,6 +540,7 @@ mod tests {
             RoomView::Manage,
             RoomView::Search,
             RoomView::RoomInfo,
+            RoomView::Person,
             RoomView::ThreadList,
             RoomView::Thread,
             RoomView::Settings,

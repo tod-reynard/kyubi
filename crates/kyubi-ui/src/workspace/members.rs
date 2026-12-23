@@ -2004,14 +2004,19 @@ impl Workspace {
                         }),
                 )
             })
-            .child(self.person_avatar(
-                account,
-                room,
-                member.face,
-                member.display_name.as_deref().unwrap_or(&member.user_id),
-                24.,
-                None,
-            ))
+            .child(
+                self.person_avatar(
+                    account,
+                    room,
+                    member.face,
+                    member.display_name.as_deref().unwrap_or(&member.user_id),
+                    24.,
+                    None,
+                )
+                .id(SharedString::from(format!("members-{panel}-{key}-avatar")))
+                .debug_selector(|| format!("members-{panel}-{key}-avatar"))
+                .map(|d| super::timeline_view::opens_person(d, panel, Some(member.user))),
+            )
             .child(names)
             .when(wide, |d| {
                 d.child(

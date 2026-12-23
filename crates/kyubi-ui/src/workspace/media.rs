@@ -246,7 +246,7 @@ impl Workspace {
 
     /// The message `row` names in the panel `panel` names, or the selected
     /// one in the focused panel ([`Self::message_row`]).
-    fn find_message(
+    pub(super) fn find_message(
         &self,
         panel: Option<u64>,
         row: Option<u64>,

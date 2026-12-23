@@ -160,6 +160,7 @@ mod palette_tests;
 mod paste_check;
 mod pasted;
 mod people;
+mod person;
 mod pins;
 mod poll_dialog;
 #[cfg(test)]
@@ -266,6 +267,7 @@ pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 pub use message_edit::actions as message_edit_actions;
 use navigator::OpenRoom;
+pub use person::actions as person_actions;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use previews::actions as preview_actions;
@@ -350,6 +352,8 @@ enum PanelKind {
     Search(usize, Option<RoomKey>),
     /// What the room of (account, room) is (`room_info.rs`, D362).
     RoomInfo(usize, RoomKey),
+    /// Who somebody in a room is, through an account (`person.rs`, D440).
+    Person(usize, kyubi_matrix::account::person::PersonIn),
     /// The verification panel of an account, by its index in
     /// `Workspace::accounts` (`verification.rs`).
     Verification(usize),
@@ -543,6 +547,8 @@ pub struct Workspace {
     search: search::SearchUi,
     /// The room info views (`room_info.rs`).
     room_info: room_info::RoomInfoUi,
+    /// The person views (`person.rs`).
+    person: person::PersonUi,
     /// The source panels (`source.rs`).
     source: source::SourceUi,
     /// The log panels (`log_view.rs`, D108).
@@ -754,6 +760,7 @@ impl Workspace {
             manage: manage::ManageUi::default(),
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
+            person: person::PersonUi::default(),
             source: source::SourceUi::default(),
             log: log_view::LogUi::default(),
             verification: verification::VerificationUi::default(),
@@ -1763,6 +1770,9 @@ impl Workspace {
         if let Some(kind) = self.room_info.kind(raw) {
             return kind;
         }
+        if let Some(kind) = self.person.kind(raw) {
+            return kind;
+        }
         if let Some(kind) = self.source.kind(raw) {
             return kind;
         }
@@ -1792,6 +1802,7 @@ impl Workspace {
             PanelKind::Manage(..) => manage::MANAGE_VIEW,
             PanelKind::Search(..) => search::SEARCH_VIEW,
             PanelKind::RoomInfo(..) => room_info::ROOM_INFO_VIEW,
+            PanelKind::Person(..) => person::PERSON_VIEW,
             PanelKind::Verification(_) => verification::VERIFICATION_VIEW,
             PanelKind::Source(..) => source::SOURCE_VIEW,
             PanelKind::Kept(_) => session::KEPT_VIEW,
@@ -1821,6 +1832,7 @@ impl Workspace {
             PanelKind::Manage(account, room) => self.manage_title(reader, account, room),
             PanelKind::Search(account, room) => self.search_title(reader, account, room),
             PanelKind::RoomInfo(account, room) => self.room_info_title(reader, account, room),
+            PanelKind::Person(account, person) => self.person_title(reader, account, person),
             PanelKind::Verification(account) => self.verification_title(reader, account),
             PanelKind::Source(account, room, _) => self.source_title(reader, account, room),
             PanelKind::Kept(context) => self.kept_lines(context)[0].to_owned(),
@@ -2037,6 +2049,7 @@ impl Workspace {
         all.extend(self.threads.panel_keys());
         all.extend(self.members.panel_keys());
         all.extend(self.search.panel_keys());
+        all.extend(self.person.panel_keys());
         all.extend(self.receipts.panel_keys());
         all.extend(self.pins.panel_keys());
         all.extend(self.edits.panel_keys());
@@ -2643,6 +2656,7 @@ impl Workspace {
             PanelKind::Manage(account, room) => self.manage_model(panel.raw(), account, room, cx),
             PanelKind::Search(..) => self.search_model(panel, cx),
             PanelKind::RoomInfo(account, room) => self.room_info_model(account, room),
+            PanelKind::Person(..) => self.person_model(panel, cx),
             PanelKind::Verification(_) => {
                 self.verification_model(panel).map(ModelSnap::Verification)
             }
@@ -2941,6 +2955,10 @@ impl Workspace {
                 PanelKind::Manage(..) => "Manage",
                 PanelKind::Search(..) => "Navigation MessageSearch",
                 PanelKind::RoomInfo(..) => "Navigation RoomInfo",
+                PanelKind::Person(..) if self.person_chat_asking(panel.raw()) => {
+                    "Navigation Person chat_asking"
+                }
+                PanelKind::Person(..) => "Navigation Person",
                 PanelKind::Verification(account) => self.verification_key_context(account),
                 PanelKind::Source(..) => source::SOURCE_CONTEXT,
                 PanelKind::Kept(_) => "KeptPanel",
@@ -2963,7 +2981,8 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 // The navigator, the inbox, a timeline, the members, a search,
-                // a room's info and the settings run to the panel's edges.
+                // a room's info, a person and the settings run to the panel's
+                // edges.
                 .when(
                     !matches!(
                         kind,
@@ -2973,6 +2992,7 @@ impl Workspace {
                             | PanelKind::Manage(..)
                             | PanelKind::Search(..)
                             | PanelKind::RoomInfo(..)
+                            | PanelKind::Person(..)
                             | PanelKind::Settings(_)
                     ),
                     |d| d.gap_1().p_3(),
@@ -3030,7 +3050,7 @@ impl Workspace {
                     let body = self.install_space_actions(body, kind, panel.raw(), cx);
                     self.install_navigator_reports(body, panel.raw(), cx)
                 }
-                PanelKind::Members(account, _) => {
+                PanelKind::Members(account, _) | PanelKind::Person(account, _) => {
                     self.install_member_reports(body, account, panel.raw(), cx)
                 }
                 _ => self.install_space_actions(body, kind, panel.raw(), cx),
@@ -3074,6 +3094,9 @@ impl Workspace {
                 }
                 PanelKind::RoomInfo(account, room) => {
                     body.child(self.render_room_info(panel, account, room))
+                }
+                PanelKind::Person(account, person) => {
+                    body.child(self.render_person(panel, account, person, cx))
                 }
                 PanelKind::Verification(account) => {
                     body.child(self.render_verification(panel, account, cx))
@@ -3432,6 +3455,7 @@ impl Render for Workspace {
         self.reconcile_manage(window, cx);
         self.reconcile_search(window, cx);
         self.reconcile_room_info();
+        self.reconcile_people(cx);
         self.reconcile_verification(window, cx);
         self.reconcile_browsers();
         self.reconcile_source();
@@ -4488,6 +4512,71 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &room_info::actions::CopyId, _, cx| {
                 this.copy_room_name(false, cx);
             }))
+            .on_action(cx.listener(|this, a: &person::actions::Open, w, cx| {
+                this.open_person((a.panel, a.user), false, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &person::actions::OpenRight, w, cx| {
+                this.open_person((a.panel, a.user), true, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::Refresh, _, cx| {
+                this.refresh_person(false, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::CheckDevices, _, cx| {
+                    this.refresh_person(true, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &person::actions::CopyId, _, cx| {
+                this.copy_person_id(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::ViewPicture, w, cx| {
+                    this.view_person_picture(w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &person::actions::LoadBanner, _, cx| {
+                this.load_person_banner(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::ToggleFields, _, cx| {
+                    this.toggle_person(person::Part::Fields, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::ToggleDevices, _, cx| {
+                    this.toggle_person(person::Part::Devices, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::ToggleRooms, _, cx| {
+                    this.toggle_person(person::Part::Rooms, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectNextRoom, _, cx| {
+                    this.step_mutual(Step::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectPreviousRoom, _, cx| {
+                    this.step_mutual(Step::Prev, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &person::actions::OpenRoom, w, cx| {
+                this.open_mutual(a.room, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::Message, w, cx| {
+                this.message_person(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::StartChat, w, cx| {
+                this.start_person_chat(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::CancelChat, _, cx| {
+                this.cancel_person_chat(cx);
+            }))
+            .on_action(cx.listener(|this, _: &person::actions::Verify, w, cx| {
+                this.verify_person(w, cx);
+            }))
             .on_action(cx.listener(|this, a: &members::actions::Select, _, cx| {
                 this.select_member(a.member, cx);
             }))
@@ -5088,6 +5177,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::RoomInfo(event) => {
                 this.room_info_event(index, event, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Person(event) => {
+                this.person_event(index, event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Focused(event) => {

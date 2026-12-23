@@ -49,7 +49,8 @@ use kyubi_core::layout::{
 };
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::manager::{Manager, WindowsRead};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::person::PersonIn;
+use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::log_events;
@@ -68,8 +69,8 @@ use super::session_plan::{
     Saving, SavingAction, SavingEvent, TIMELINE_VIEW,
 };
 use super::{
-    PanelKind, SettingsOf, Workspace, focused, manage, members, nav_tab, room_info, search, source,
-    threads, verification, window_geometry,
+    PanelKind, SettingsOf, Workspace, focused, manage, members, nav_tab, person, room_info, search,
+    source, threads, verification, window_geometry,
 };
 use crate::accounts::AccountsGlobal;
 use crate::views::ViewKind;
@@ -94,6 +95,8 @@ pub(super) struct Kept {
     pub(super) room: Option<RoomView>,
     /// What the account answered for a panel that waits for threads.
     found: Option<(RoomKey, Option<ThreadKey>)>,
+    /// For a person view, whom the account answered its file names.
+    found_user: Option<UserKey>,
 }
 
 /// The window's saving and the names its saves use.
@@ -109,6 +112,9 @@ pub(super) struct SessionUi {
     /// The threads' room IDs and roots, by (account, thread), from the
     /// same places.
     threads: HashMap<(usize, ThreadKey), (SavedId, SavedId)>,
+    /// The user IDs of the people person views show, by (account, person),
+    /// from the same places.
+    people: HashMap<(usize, UserKey), SavedId>,
     /// The window's profile, whose entry of the file it reads and writes;
     /// none for the default (D118).
     pub(super) profile: Option<String>,
@@ -190,13 +196,14 @@ impl SessionUi {
         ProfileRef::new(u32::try_from(at + 1).unwrap_or(u32::MAX))
     }
 
-    /// Takes an actor's names for account `account`'s `rooms` and
-    /// `threads`, in the order asked.
+    /// Takes an actor's names for account `account`'s `rooms`, `threads`
+    /// and `people`, in the order asked.
     pub(super) fn named(
         &mut self,
         account: usize,
         rooms: &[RoomKey],
         threads: &[ThreadKey],
+        people: &[UserKey],
         names: Names,
     ) {
         for (room, name) in rooms.iter().zip(names.rooms) {
@@ -209,16 +216,34 @@ impl SessionUi {
                 self.threads.insert((account, *thread), name);
             }
         }
+        for (user, name) in people.iter().zip(names.people) {
+            if let Some(name) = name {
+                self.people.insert((account, *user), name);
+            }
+        }
     }
 }
 
-/// What one account's actor is asked for a restore: the rooms and threads
-/// its waiting panels name.
+/// What one account's actor is asked for a restore: the rooms, the threads
+/// and the people its waiting panels name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct FindAsk {
     pub(super) account: usize,
     pub(super) rooms: Vec<SavedId>,
     pub(super) threads: Vec<(SavedId, SavedId)>,
+    pub(super) people: Vec<SavedId>,
+}
+
+impl FindAsk {
+    /// Account `account` asked for nothing yet.
+    const fn of(account: usize) -> Self {
+        Self {
+            account,
+            rooms: Vec::new(),
+            threads: Vec::new(),
+            people: Vec::new(),
+        }
+    }
 }
 
 /// One account's names asked for a save.
@@ -226,6 +251,7 @@ pub(super) struct NameAsk {
     account: usize,
     rooms: Vec<RoomKey>,
     threads: Vec<ThreadKey>,
+    people: Vec<UserKey>,
 }
 
 /// The answers to the questions sent, each as it comes; an actor gone
@@ -246,6 +272,7 @@ fn name_ask(asks: &mut HashMap<usize, NameAsk>, account: usize) -> &mut NameAsk 
         account,
         rooms: Vec::new(),
         threads: Vec::new(),
+        people: Vec::new(),
     })
 }
 
@@ -383,6 +410,19 @@ impl Naming<'_> {
             PanelKind::ThreadList(a, room) => self.with_room(threads::THREAD_LIST_VIEW, a, room),
             PanelKind::RoomInfo(a, room) => self.with_room(room_info::ROOM_INFO_VIEW, a, room),
             PanelKind::Search(a, Some(room)) => self.with_room(search::SEARCH_VIEW, a, room),
+            PanelKind::Person(a, shown) => {
+                let user = self
+                    .ws
+                    .session
+                    .people
+                    .get(&(a, shown.user))
+                    .map(|id| Id(id.as_str().to_owned()));
+                let file = self.with_room(person::PERSON_VIEW, a, shown.room);
+                if user.is_none() && file.room.is_some() {
+                    self.unnamed += 1;
+                }
+                PanelFile { user, ..file }
+            }
             PanelKind::Search(a, None) => PanelFile {
                 account: self.account(a),
                 ..view(search::SEARCH_VIEW)
@@ -474,6 +514,7 @@ impl Contexts for Loading<'_> {
             account,
             room: panel.room.is_some(),
             thread: panel.thread.is_some(),
+            user: panel.user.is_some(),
             written: panel.role.map(RoleFile::role),
             used_as,
         });
@@ -651,6 +692,7 @@ impl Workspace {
                 && k.file.view == file.view
                 && k.file.room == file.room
                 && k.file.thread == file.thread
+                && k.file.user == file.user
                 && k.file.members == file.members
         };
         let shared = if why == Held::Waiting && room.is_some() {
@@ -678,6 +720,7 @@ impl Workspace {
                     why,
                     room,
                     found: None,
+                    found_user: None,
                 },
             );
             key
@@ -736,11 +779,25 @@ impl Workspace {
             .position(|m| !m.removed && m.acct.to_string() == acct)
     }
 
-    /// The rooms and threads shown whose names no actor has given yet, by
+    /// The rooms, threads and people shown whose names no actor has given yet, by
     /// account.
     fn unnamed(&self) -> Vec<NameAsk> {
         let mut asks: HashMap<usize, NameAsk> = HashMap::new();
         for panel in self.layout.panels() {
+            if let PanelKind::Person(a, shown) = self.panel_kind(panel) {
+                if !self.session.people.contains_key(&(a, shown.user)) {
+                    let people = &mut name_ask(&mut asks, a).people;
+                    if !people.contains(&shown.user) {
+                        people.push(shown.user);
+                    }
+                }
+                if !self.session.rooms.contains_key(&(a, shown.room)) {
+                    let rooms = &mut name_ask(&mut asks, a).rooms;
+                    if !rooms.contains(&shown.room) {
+                        rooms.push(shown.room);
+                    }
+                }
+            }
             match self.panel_kind(panel) {
                 PanelKind::Timeline(a, room)
                 | PanelKind::Members(a, room)
@@ -1051,6 +1108,7 @@ impl Workspace {
             let command = Command::Saved(SavedCommand::Name {
                 rooms: ask.rooms.clone(),
                 threads: ask.threads.clone(),
+                people: ask.people.clone(),
                 done,
             });
             if model.handle.command(command).is_ok() {
@@ -1064,7 +1122,7 @@ impl Workspace {
     pub(super) fn take_names(&mut self, answers: Vec<(NameAsk, Names)>) {
         for (ask, names) in answers {
             self.session
-                .named(ask.account, &ask.rooms, &ask.threads, names);
+                .named(ask.account, &ask.rooms, &ask.threads, &ask.people, names);
         }
     }
 
@@ -1353,11 +1411,7 @@ impl Workspace {
                 .iter()
                 .position(|a| a.account == account)
                 .unwrap_or_else(|| {
-                    asks.push(FindAsk {
-                        account,
-                        rooms: Vec::new(),
-                        threads: Vec::new(),
-                    });
+                    asks.push(FindAsk::of(account));
                     asks.len() - 1
                 });
             let Some(ask) = asks.get_mut(at) else {
@@ -1372,6 +1426,17 @@ impl Workspace {
                     }
                 }
                 (RoomView::Thread, None) => {}
+                (RoomView::Person, _) => {
+                    if let Some(user) = &k.file.user {
+                        let user = SavedId::new(user.0.clone());
+                        if !ask.people.contains(&user) {
+                            ask.people.push(user);
+                        }
+                    }
+                    if !ask.rooms.contains(&room) {
+                        ask.rooms.push(room);
+                    }
+                }
                 _ => {
                     if !ask.rooms.contains(&room) {
                         ask.rooms.push(room);
@@ -1398,11 +1463,7 @@ impl Workspace {
                 .iter()
                 .position(|a| a.account == account)
                 .unwrap_or_else(|| {
-                    asks.push(FindAsk {
-                        account,
-                        rooms: Vec::new(),
-                        threads: Vec::new(),
-                    });
+                    asks.push(FindAsk::of(account));
                     asks.len() - 1
                 });
             let Some(ask) = asks.get_mut(at) else {
@@ -1553,6 +1614,7 @@ impl Workspace {
             let command = Command::Saved(SavedCommand::Find {
                 rooms: ask.rooms.clone(),
                 threads: ask.threads.clone(),
+                people: ask.people.clone(),
                 done,
             });
             if model.handle.command(command).is_err() {
@@ -1611,6 +1673,12 @@ impl Workspace {
             .map(|(room, root)| (room.as_str(), root.as_str()))
             .zip(found.threads.iter().copied())
             .collect();
+        let people: HashMap<&str, Option<UserKey>> = ask
+            .people
+            .iter()
+            .map(SavedId::as_str)
+            .zip(found.people.iter().copied())
+            .collect();
         let threads_on = self
             .features
             .account_active(a, super::timeline_view::THREADS);
@@ -1650,6 +1718,15 @@ impl Workspace {
                     .get(&(room.0.as_str(), root.0.as_str()))
                     .map(|k| k.map(|(r, t)| (r, Some(t)))),
                 (RoomView::Thread, None) => None,
+                (RoomView::Person, _) => {
+                    let user = kept.file.user.as_ref();
+                    let user = user.and_then(|user| people.get(user.0.as_str()).copied());
+                    kept.found_user = user.flatten();
+                    // Somebody whose ID does not parse is nobody's.
+                    let room = rooms.get(room.0.as_str());
+                    user.zip(room)
+                        .map(|(user, room)| user.and(*room).map(|r| (r, None)))
+                }
                 _ => rooms.get(room.0.as_str()).map(|k| k.map(|r| (r, None))),
             };
             let Some(keys) = keys else {
@@ -1788,6 +1865,17 @@ impl Workspace {
             (RoomView::RoomInfo, ..) => {
                 self.adopt_room_info_context(context, a, room);
                 self.session.rooms.insert((a, room), room_id);
+            }
+            (RoomView::Person, ..) => {
+                let named = kept.found_user.zip(kept.file.user.as_ref());
+                let Some((user, id)) = named else {
+                    self.session.kept.insert(context, kept);
+                    return false;
+                };
+                let id = SavedId::new(id.0.clone());
+                self.adopt_person_context(context, a, PersonIn { room, user });
+                self.session.rooms.insert((a, room), room_id);
+                self.session.people.insert((a, user), id);
             }
             (RoomView::ThreadList, ..) => {
                 self.adopt_thread_list_context(context, a, room);

@@ -8062,6 +8062,92 @@ notification and were not in the inbox (B376).
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
 
+### D440. The person panel (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for a view of one user: the avatar in full
+size, the bio, the devices, the mutual rooms, in a split or a tab of its
+own. It is the room info panel's (D362) counterpart for people: a panel
+of (account, room, person), a navigation panel like the member list.
+
+- **What it shows.** The avatar large, and larger on a click; the
+  banner; the name in the room, and the profile's own name where it
+  differs; the user ID with a copy button; the role in the room the
+  panel was opened from; the status, the pronouns, the bio, the time
+  where they are; whether this account has verified them; each of their
+  devices and whether it can read what this account sends; and the rooms
+  both are in, each of which opens. Fields kyubi does not know are
+  folded behind one line (**proposed**).
+- **Opening it.** A click on a sender's avatar or name, *Show profile*
+  in the menu of a message or a member, the palette, and `u` on a
+  message or a member open it as a tab, where every other view opens;
+  `shift-u` and *Show profile to the right* open it in a split
+  (**proposed**).
+- **What it leads to.** The direct chat, verification, and the report of
+  the user, with the actions the member list already has.
+- **Profile fields** are the specification's (`displayname`,
+  `avatar_url`, `m.tz`), and four that are still proposals, read under
+  their stable and unstable names and never written: the biography
+  (MSC4440, `gay.fomx.biography`), the pronouns (MSC4247,
+  `io.fsky.nyx.pronouns`), the status (MSC4426,
+  `org.matrix.msc4426.status`) and the banner (MSC4427,
+  `chat.commet.profile_banner`), all four read on 2026-12-22 as open
+  proposals. A biography is shown as its plain text (**proposed**): its
+  HTML may name remote images. Long texts are cut (**proposed**: a bio
+  at 4,000 characters and 60 lines, any other field at 256 characters
+  and one line).
+- **No blocking of single devices yet.** The panel says which devices
+  get the account's keys, and offers no button to block one: matrix-sdk
+  0.20.1 passes over its own local block under
+  `encryption.send_to = cross-signed-devices`, which is the default
+  (`IdentityBasedStrategy`, `share_strategy.rs`), so a blocked device
+  would go on reading ([Q740](open-questions.md#for-the-user)). The
+  account's own other devices are a second case: one the account holds
+  as verified gets any key it asks for, blocked or not
+  (`should_share_key`, `gossiping/machine.rs`), and the panel says so.
+
+The user ID and the device IDs are drawn and copied and are in no label,
+accessibility ID or snapshot (D92).
+
+### D441. What the person panel asks the server (accepted; the choices listed as proposed are proposed)
+
+Asking for a profile tells the homeserver whom the user looks at, and
+for a user of another server it tells that server that somebody on this
+one looked. So:
+
+- **Only the user's own action asks**: opening the panel, or its
+  refresh. A panel that comes back with a saved window asks nothing: it
+  shows what the store has and a *Load profile* button. Otherwise the
+  other server would learn each time kyubi starts.
+- **One account asks** (D11, D134): the panel's. The mutual rooms are
+  that account's alone, and the panel never says that another local
+  account shares a room with the person or knows them.
+- **The profile** is one request (`GET /profile/{userId}`). Nothing of
+  it is written to disk, and it is dropped when the last panel of the
+  person closes.
+- **Mutual rooms** come from the account's own store, which holds only
+  the members it has met in a room that is not encrypted. When the user
+  opens the panel and the homeserver offers it (Matrix 1.19, MSC2666),
+  the account also asks its homeserver, which already has the answer and
+  asks no other server; a refresh asks again. A room the answer names
+  counts only if the account is in it itself, so a server can add no
+  room to the list. A space is no mutual room (**proposed**).
+- **Devices and identity** come from the account's store. A key query
+  goes out only on the button that says so, and only for a person whose
+  device list the account does not already keep up to date (the SDK
+  follows everyone the account shares an encrypted room with). The
+  action itself answers to that rule, not only the button's place on the
+  screen.
+- **The avatar and the banner** go through the media rules of the room
+  (D190): `never` holds them for a click. That holds for a panel that
+  came back with its window too. It asks for no profile, so it has no
+  banner, but it draws the avatar the room's member event names, as a
+  timeline draws its senders'. A picture once loaded is kept, encrypted,
+  in the account's media store, where the next start finds it until the
+  store makes room.
+- **The core decides** what an opening asks, which rooms are mutual,
+  whether a device gets the account's keys, and where a long text is cut
+  (`kyubi-core::person`, verification.md section 111).
+
 ### D450. A space may have a room order of its own, kept sealed (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the order the navigator lists rooms in

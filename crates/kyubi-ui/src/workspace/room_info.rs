@@ -136,8 +136,8 @@ const fn history_text(history: History) -> &'static str {
     }
 }
 
-/// The account's own role and power level.
-fn role_text(role: MemberRole, power: Power) -> String {
+/// A role and its power level.
+pub(super) fn role_text(role: MemberRole, power: Power) -> String {
     let name = match role {
         MemberRole::Creator => "Creator",
         MemberRole::Administrator => "Admin",
@@ -402,21 +402,21 @@ impl Workspace {
             .flex_wrap()
             .gap(scaled(6.))
             .child(self.info_button(
-                p,
+                (ROOM_INFO_VIEW, p),
                 "search",
                 Icon::Search,
                 "Search messages",
                 Box::new(super::search::actions::InRoom),
             ))
             .child(self.info_button(
-                p,
+                (ROOM_INFO_VIEW, p),
                 "members",
                 Icon::Members,
                 "Members",
                 Box::new(super::members::actions::OpenMembers),
             ))
             .child(self.info_button(
-                p,
+                (ROOM_INFO_VIEW, p),
                 "manage",
                 Icon::Pencil,
                 "Manage room",
@@ -425,7 +425,7 @@ impl Workspace {
             // An invitation has no settings of its own yet (D146).
             .children((!self.not_joined_yet(account, room)).then(|| {
                 self.info_button(
-                    p,
+                    (ROOM_INFO_VIEW, p),
                     "settings",
                     Icon::Settings,
                     "Settings",
@@ -483,7 +483,7 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .children(facts.into_iter().filter_map(|(part, label, value)| {
-                                Some(self.info_line(p, part, label, value?))
+                                Some(self.info_line((ROOM_INFO_VIEW, p), part, label, value?))
                             })),
                     )
                     .child(
@@ -493,14 +493,14 @@ impl Workspace {
                             .gap(scaled(8.))
                             .children(details.address.as_ref().map(|address| {
                                 self.info_name(
-                                    p,
+                                    (ROOM_INFO_VIEW, p),
                                     ("address", "Address", "Copy the address"),
                                     address,
                                     Box::new(actions::CopyAddress),
                                 )
                             }))
                             .child(self.info_name(
-                                p,
+                                (ROOM_INFO_VIEW, p),
                                 ("id", "Room ID", "Copy the room ID"),
                                 &details.id,
                                 Box::new(actions::CopyId),
@@ -519,10 +519,10 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// A way on from a room info view, as a button with its words.
-    fn info_button(
+    /// A way on from panel `p`, a `view`, as a button with its words.
+    pub(super) fn info_button(
         &self,
-        p: u64,
+        (view, p): (&str, u64),
         part: &str,
         which: Icon,
         label: &'static str,
@@ -530,12 +530,12 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         div()
-            .id(SharedString::from(format!("room-info-{p}-{part}")))
+            .id(SharedString::from(format!("{view}-{p}-{part}")))
             .role(Role::Button)
             .aria_label(label)
             .tooltip(self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone()))
             .pressable(
-                format!("kyubi.panel.{ROOM_INFO_VIEW}.{p}.{part}"),
+                format!("kyubi.panel.{view}.{p}.{part}"),
                 crate::a11y::click_handler(Some(p), action),
             )
             .cursor_pointer()
@@ -556,14 +556,20 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// One thing the room is: what, and the answer under it on the right.
-    fn info_line(&self, p: u64, part: &str, label: &'static str, value: String) -> AnyElement {
+    /// One thing panel `p`, a `view`, says: what, and the answer beside it.
+    pub(super) fn info_line(
+        &self,
+        (view, p): (&str, u64),
+        part: &str,
+        label: &'static str,
+        value: String,
+    ) -> AnyElement {
         let t = &self.tokens;
         div()
-            .id(SharedString::from(format!("room-info-{p}-fact-{part}")))
+            .id(SharedString::from(format!("{view}-{p}-fact-{part}")))
             .role(Role::Paragraph)
             .aria_label(format!("{label}: {value}"))
-            .accessibility_id(format!("kyubi.panel.{ROOM_INFO_VIEW}.{p}.fact.{part}"))
+            .accessibility_id(format!("kyubi.panel.{view}.{p}.fact.{part}"))
             .py(scaled(7.))
             .flex()
             .flex_row()
@@ -582,11 +588,11 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The room's address or its ID, with its copy button. What it is, is
-    /// drawn and in no label (D92).
-    fn info_name(
+    /// An identifier panel `p`, a `view`, shows, with its copy button. What
+    /// it is, is drawn and in no label (D92).
+    pub(super) fn info_name(
         &self,
-        p: u64,
+        (view, p): (&str, u64),
         (part, label, copy): (&str, &'static str, &'static str),
         text: &str,
         action: Box<dyn Action>,
@@ -617,7 +623,7 @@ impl Workspace {
                     ),
             )
             .child(self.icon_button(
-                format!("kyubi.panel.{ROOM_INFO_VIEW}.{p}.copy_{part}"),
+                format!("kyubi.panel.{view}.{p}.copy_{part}"),
                 Icon::Copy,
                 copy,
                 false,

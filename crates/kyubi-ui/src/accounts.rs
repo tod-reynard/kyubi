@@ -440,6 +440,9 @@ pub mod navigator {
 /// (D92, D25).
 pub const UNNAMED_SENDER: &str = "A sender without a display name";
 
+/// What labels call a person whose drawn name is their user ID.
+pub const UNNAMED_PERSON: &str = "A person without a display name";
+
 /// A row's sender as labels, announcements and snapshots name them: their
 /// display name, or [`UNNAMED_SENDER`] where the drawn name is a user ID.
 pub fn sender_label(row: &TimelineRow) -> &str {
@@ -697,6 +700,7 @@ impl AccountModel {
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)
+            | AccountEvent::Person(_)
             // And an event-focused timeline to its event panel.
             | AccountEvent::Focused(_)
 

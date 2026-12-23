@@ -198,7 +198,7 @@ const THREAD: &str = "threads::Open";
 const PIN: &str = "pins::Pin";
 const UNPIN: &str = "pins::Unpin";
 const REPORT_EVENT: &str = "reporting::ReportEvent";
-const REPORT_USER: &str = "reporting::ReportUser";
+pub(super) const REPORT_USER: &str = "reporting::ReportUser";
 const BROWSE_SPACE: &str = "spaces::OpenBrowser";
 const BROADCAST: &str = "broadcast::Open";
 
@@ -619,7 +619,15 @@ impl Workspace {
             }
             Subject::Member { panel, .. } => {
                 use super::members::actions as members;
+                use super::person::actions as person;
                 use super::verification::actions as verification;
+                items.on_chosen("profile", "Show profile", person::Open::default());
+                items.on_chosen(
+                    "profile_right",
+                    "Show profile to the right",
+                    person::OpenRight::default(),
+                );
+                items.line();
                 items.on_chosen("chat", "Open direct chat", members::OpenChat);
                 items.on_chosen("verify", "Verify", verification::RequestVerification);
                 items.line();
@@ -777,6 +785,17 @@ impl Workspace {
         );
         items.on_chosen("source", "View source", accounts::ViewSource);
         items.on_chosen("why", "Did this notify?", quiet_actions::Why::default());
+        items.line();
+        items.on_chosen(
+            "profile",
+            "Show sender's profile",
+            super::person::actions::Open::default(),
+        );
+        items.on_chosen(
+            "profile_right",
+            "Show it to the right",
+            super::person::actions::OpenRight::default(),
+        );
         items.line();
         if row.pinned {
             items.module("unpin", "Unpin", UNPIN, window, cx);

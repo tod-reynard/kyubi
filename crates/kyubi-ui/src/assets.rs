@@ -163,6 +163,10 @@ icons! {
     Check => "lucide/check",
     /// An arrow that turns back: put a setting back.
     Reset => "lucide/undo-2",
+    /// Two arrows in a circle: ask for it again.
+    Refresh => "lucide/refresh-cw",
+    /// A flag: report.
+    Report => "lucide/flag",
     /// A tray: the inbox (D430).
     Inbox => "lucide/inbox",
     /// A crosshair: reveal the focused room.
