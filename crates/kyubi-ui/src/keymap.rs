@@ -247,6 +247,7 @@ const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
 /// Every row of every preset on `os`, in the order they are bound.
 fn rows(os: OperatingSystem) -> Vec<Row> {
     use crate::workspace::create_join_actions as create_join;
+    use crate::workspace::forward_actions as forward;
     use crate::workspace::message_edit_actions as edits;
     use crate::workspace::unsent_actions as unsent;
     const WS: &str = "Workspace && !Input";
@@ -254,6 +255,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const PAL: &str = "Palette > Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
+    const TICKS: &str = "Palette && ticks > Input";
+    const TICKED: &str = "Palette && ticked > Input";
     const LAYOUTS: &str = "LayoutList > Input";
     const LAYOUT_ASKS: &str = "LayoutQuestion";
     const NAV: &str = "Navigator && !Input";
@@ -527,6 +530,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             actions::switcher::OpenBelow,
             SWITCHER,
         ),
+        // After the switcher's own `secondary-enter`, whose place it takes.
+        all("tab", forward::Tick, TICKS),
+        all("shift-tab", forward::TickBack, TICKS),
+        all("alt-c", forward::Clear, TICKED),
+        all("secondary-enter", forward::Send, TICKED),
     ]);
     // The navigator (ui-and-keyboard.md, Default keymap: Navigator), the
     // timeline and the composer.
@@ -735,7 +743,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The selected message put into another room, for the user to send
     // (ui-and-keyboard.md, Forwarding a message; D252).
     for row in [ROW, THREAD_ROW, EVENT_ROW] {
-        rows.push(bare("g f", crate::workspace::forward_actions::Forward, row));
+        rows.push(bare("g f", forward::Forward, row));
     }
     // The selected message's spoilers, revealed or masked again
     // (ui-and-keyboard.md, Rich text). `standard` reaches it from the

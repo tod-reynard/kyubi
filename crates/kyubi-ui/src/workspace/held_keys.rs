@@ -145,6 +145,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             edits::EditMessage::name_for_type(),
             edits::DeleteMessage::name_for_type(),
             forward::Forward::name_for_type(),
+            forward::Send::name_for_type(),
             unsent::SendAgain::name_for_type(),
             unsent::GiveUp::name_for_type(),
             report::Send::name_for_type(),

@@ -317,7 +317,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                     send_as,
                     room,
                     thread: None,
-                    body: body().text,
+                    body: body(),
                     again: false,
                     file: None,
                     done
@@ -331,7 +331,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                     send_as,
                     room,
                     thread: Some(thread),
-                    body: body().text,
+                    body: body(),
                     again: false,
                     file: None,
                     done

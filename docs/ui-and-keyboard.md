@@ -3665,6 +3665,9 @@ Context `Palette`, with `mode=commands` for the command palette and
 | `enter` | `Palette > Input` | run the action, or go to the place |
 | `shift-enter` | `Palette mode=switcher > Input` | open the room in a tab that is kept (`switcher::OpenTab`) |
 | `secondary-enter` / `secondary-shift-enter` | `Palette mode=switcher > Input` | open the room in a new group right of / below the group it would open in (`switcher::OpenRight`, `OpenBelow`) |
+| `tab` / `shift-tab` | `Palette ticks > Input`, the list a message is forwarded from | tick or untick the room and go down / up (`forward::Tick`, `TickBack`; D235) |
+| `secondary-enter` | `Palette ticked > Input`, the same once a room is ticked | send to the ticked rooms, or review the file for them (`forward::Send`) |
+| `alt-c` | `Palette ticked > Input` | untick every room (`forward::Clear`) |
 | `tab` | `Palette > Input` | fill the query with the selected entry |
 | `alt-enter` | `Palette mode=commands > Input` | edit the selected action's binding in the keymap editor |
 | `escape` | `Palette > Input` | close and restore the previous focus |
@@ -4892,6 +4895,19 @@ only the key pool could decrypt.
   in its composer, behind what was there; a file is fetched ("Fetching
   the file to forward") and opens in the attachment review with its
   caption. Nothing is sent until the user sends it.
+- **Several rooms** ([D235](architecture.md#decision-records), built
+  2026-12-23). Every room of the list has a tick box. A press on it or
+  `tab` ticks the room, and from then on a press on a row or `enter`
+  ticks too, so neither sends by surprise. Under the list stand the
+  message, the number of rooms with the accounts they go through,
+  "Untick all" and "Send to 3 rooms" (`secondary-enter`). A text is then
+  sent as [a message to several rooms](#sending-to-several-rooms) is,
+  with its question, its count in the status bar and "Try again", and
+  the window stays where it is; going back from the question opens the
+  list with its ticks. For a file the button says "Review for 3 rooms…":
+  the review opens in the first of them, names all, and sends to all. A
+  room that cannot receive the message says why. Where the broadcast
+  module is off there are no tick boxes.
 - **For a room that was not open yet** a text first waits for the room's
   settings, since they say whether its composer reads Markdown. The
   status line says so. A second text takes the place of one that waits,
@@ -4903,7 +4919,9 @@ only the key pool could decrypt.
   that would undo the hiding, for a file another review. A room that was
   closed or replaced while a file was fetched gets nothing.
 - **For scripts** `timeline::Forward` acts on the selected message and
-  opens the list; `kyubi-ctl keys` and `type` choose in it.
+  opens the list; `kyubi-ctl keys` and `type` choose in it. While it is
+  open the snapshot's `broadcast` counts the ticked rooms of each
+  account. A tick box is `kyubi.switcher.item.room.<n>.<k>.tick`.
 
 ### Media viewer
 

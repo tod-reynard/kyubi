@@ -145,6 +145,7 @@ impl Workspace {
         self.end_presence();
         self.hand_back_first_hidden(cx);
         self.palette = None;
+        let _ticks = self.end_list();
         self.menu = None;
         self.room_picker = None;
         self.emoji_picker = None;
