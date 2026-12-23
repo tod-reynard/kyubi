@@ -577,11 +577,9 @@ pub closed spec fn spec_left_below(before: Seq<Row>, at: int, now: Seq<Row>) -> 
 /// left; else on the closest below it; and else, or when `selected` was no
 /// place of `before`, at the same place, or on the last row when there are
 /// fewer.
-pub closed spec fn spec_follow_selection(
-    before: Seq<Row>,
-    selected: int,
-    now: Seq<Row>,
-) -> Option<int> {
+pub closed spec fn spec_follow_selection(before: Seq<Row>, selected: int, now: Seq<Row>) -> Option<
+    int,
+> {
     let kept = if selected < now.len() {
         selected
     } else {
@@ -658,8 +656,9 @@ pub fn follow_selection(before: &[Row], selected: usize, now: &[Row]) -> (r: Opt
             r matches Some(i) && i <= k && now@[i as int].room == before@[selected as int].room),
         // NV-11. The room is gone, and row `a` above it is left with none left
         // between the two: row `a`.
-        selected < before@.len() && spec_room_gone(now@, before@[selected as int].room)
-            ==> forall|a: int|
+        selected < before@.len() && spec_room_gone(now@, before@[selected as int].room) ==> forall|
+            a: int,
+        |
             0 <= a < selected && now@.contains(#[trigger] before@[a]) && (forall|b: int|
                 a < b < selected ==> !now@.contains(#[trigger] before@[b])) ==> spec_is_on(
                 r,
@@ -668,8 +667,9 @@ pub fn follow_selection(before: &[Row], selected: usize, now: &[Row]) -> (r: Opt
             ),
         // NV-11. The room is gone, and row `a` below it is the first of all
         // the rows that is left: row `a`.
-        selected < before@.len() && spec_room_gone(now@, before@[selected as int].room)
-            ==> forall|a: int|
+        selected < before@.len() && spec_room_gone(now@, before@[selected as int].room) ==> forall|
+            a: int,
+        |
             selected < a < before@.len() && now@.contains(#[trigger] before@[a]) && (forall|b: int|
                 0 <= b < a ==> !now@.contains(#[trigger] before@[b])) ==> spec_is_on(
                 r,
@@ -681,15 +681,238 @@ pub fn follow_selection(before: &[Row], selected: usize, now: &[Row]) -> (r: Opt
         now@.len() > 0 && (selected >= before@.len() || (spec_room_gone(
             now@,
             before@[selected as int].room,
-        ) && forall|b: int|
-            0 <= b < before@.len() ==> !now@.contains(#[trigger] before@[b]))) ==> {
+        ) && forall|b: int| 0 <= b < before@.len() ==> !now@.contains(#[trigger] before@[b]))) ==> {
             &&& selected < now@.len() ==> r == Some(selected)
             &&& selected >= now@.len() ==> r == Some((now@.len() - 1) as usize)
         },
 {
-    // The stub of the frozen spec: the selection is nowhere.
-    let _ = (before, selected, now);
+    if now.is_empty() {
+        return None;
+    }
+    if selected < before.len() {
+        let row = before[selected];
+        // One pass over `now`: the row itself ends it, and the first row of
+        // its room is kept in case it does not come.
+        let mut room_at: Option<usize> = None;
+        let mut i: usize = 0;
+        while i < now.len()
+            invariant
+                selected < before@.len(),
+                row == before@[selected as int],
+                i <= now@.len(),
+                forall|k: int| 0 <= k < i ==> #[trigger] now@[k] != row,
+                match room_at {
+                    Some(j) => j < i && now@[j as int].room == row.room && forall|k: int|
+                        0 <= k < j ==> (#[trigger] now@[k]).room != row.room,
+                    None => forall|k: int| 0 <= k < i ==> (#[trigger] now@[k]).room != row.room,
+                },
+            decreases now.len() - i,
+        {
+            if now[i].room == row.room {
+                if same_row(now[i], row) {
+                    proof {
+                        lemma_row_place(now@, row, 0);
+                    }
+                    return Some(i);
+                }
+                if room_at.is_none() {
+                    room_at = Some(i);
+                }
+            }
+            i += 1;
+        }
+        proof {
+            lemma_row_place(now@, row, 0);
+            lemma_room_place(now@, row.room, 0);
+        }
+        if room_at.is_some() {
+            return room_at;
+        }
+        let place = nearest_left(before, selected, now);
+        if place.is_some() {
+            return place;
+        }
+    }
+    if selected < now.len() {
+        Some(selected)
+    } else {
+        Some(now.len() - 1)
+    }
+}
+
+/// Whether two rows are the same: the same room under the same subspace.
+fn same_row(a: Row, b: Row) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    let parent = match (a.parent, b.parent) {
+        (Some(one), Some(other)) => one == other,
+        (None, None) => true,
+        _ => false,
+    };
+    a.room == b.room && parent
+}
+
+/// NV-11. The place in `now` of the closest row above place `selected` of
+/// `before` that is left, else of the closest below it, else `None`. Each row
+/// tried is one pass over `now`.
+fn nearest_left(before: &[Row], selected: usize, now: &[Row]) -> (r: Option<usize>)
+    requires
+        selected < before@.len(),
+    ensures
+        match r {
+            Some(i) => {
+                ||| spec_left_above(before@, selected as int, now@) == Some(i as int)
+                ||| spec_left_above(before@, selected as int, now@) is None && spec_left_below(
+                    before@,
+                    selected + 1,
+                    now@,
+                ) == Some(i as int)
+            },
+            None => spec_left_above(before@, selected as int, now@) is None && spec_left_below(
+                before@,
+                selected + 1,
+                now@,
+            ) is None,
+        },
+        match r {
+            Some(i) => exists|a: int|
+                0 <= a < before@.len() && a != selected && spec_is_on(
+                    r,
+                    now@,
+                    #[trigger] before@[a],
+                ) && (forall|b: int|
+                    if a < selected {
+                        a < b < selected
+                    } else {
+                        0 <= b < a && b != selected
+                    } ==> !now@.contains(#[trigger] before@[b])),
+            None => forall|b: int|
+                0 <= b < before@.len() && b != selected ==> !now@.contains(#[trigger] before@[b]),
+        },
+{
+    let len = before.len();
+    let mut at: usize = selected;
+    while at > 0
+        invariant
+            at <= selected < before@.len(),
+            spec_left_above(before@, at as int, now@) == spec_left_above(
+                before@,
+                selected as int,
+                now@,
+            ),
+            forall|b: int| at <= b < selected ==> !now@.contains(#[trigger] before@[b]),
+        decreases at,
+    {
+        at -= 1;
+        let place = row_place(now, before[at]);
+        if place.is_some() {
+            return place;
+        }
+    }
+    let mut at: usize = selected + 1;
+    while at < len
+        invariant
+            selected < at <= len == before@.len(),
+            spec_left_above(before@, selected as int, now@) is None,
+            spec_left_below(before@, at as int, now@) == spec_left_below(
+                before@,
+                selected + 1,
+                now@,
+            ),
+            forall|b: int| 0 <= b < at && b != selected ==> !now@.contains(#[trigger] before@[b]),
+        decreases len - at,
+    {
+        let place = row_place(now, before[at]);
+        if place.is_some() {
+            return place;
+        }
+        at += 1;
+    }
     None
+}
+
+/// The first place in `rows` of the row `row`.
+fn row_place(rows: &[Row], row: Row) -> (r: Option<usize>)
+    ensures
+        match r {
+            Some(i) => spec_row_place(rows@, row, 0) == Some(i as int),
+            None => spec_row_place(rows@, row, 0) is None,
+        },
+        r is None ==> !rows@.contains(row),
+        r is Some ==> spec_is_on(r, rows@, row),
+{
+    let mut i: usize = 0;
+    while i < rows.len()
+        invariant
+            i <= rows@.len(),
+            forall|k: int| 0 <= k < i ==> #[trigger] rows@[k] != row,
+        decreases rows.len() - i,
+    {
+        if same_row(rows[i], row) {
+            proof {
+                lemma_row_place(rows@, row, 0);
+            }
+            return Some(i);
+        }
+        i += 1;
+    }
+    proof {
+        lemma_row_place(rows@, row, 0);
+    }
+    None
+}
+
+/// What the walk of [`spec_row_place`] answers: the first place from `from` on
+/// that holds the row, or none exactly when no such place does.
+proof fn lemma_row_place(rows: Seq<Row>, row: Row, from: int)
+    requires
+        0 <= from,
+    ensures
+        match spec_row_place(rows, row, from) {
+            Some(i) => from <= i < rows.len() && rows[i] == row && forall|k: int|
+                from <= k < i ==> #[trigger] rows[k] != row,
+            None => forall|k: int| from <= k < rows.len() ==> #[trigger] rows[k] != row,
+        },
+    decreases rows.len() - from,
+{
+    if from < rows.len() {
+        lemma_row_place(rows, row, from + 1);
+    }
+}
+
+/// What the walk of [`spec_room_place`] answers: the first place from `from`
+/// on that holds a row of the room, or none exactly when no such place does.
+proof fn lemma_room_place(rows: Seq<Row>, room: u64, from: int)
+    requires
+        0 <= from,
+    ensures
+        match spec_room_place(rows, room, from) {
+            Some(i) => from <= i < rows.len() && rows[i].room == room && forall|k: int|
+                from <= k < i ==> (#[trigger] rows[k]).room != room,
+            None => forall|k: int| from <= k < rows.len() ==> (#[trigger] rows[k]).room != room,
+        },
+    decreases rows.len() - from,
+{
+    if from < rows.len() {
+        lemma_room_place(rows, room, from + 1);
+    }
+}
+
+/// The walk up skips the rows that are not left: where none of `before` from
+/// `to` to `at` is, it answers as from `to`.
+proof fn lemma_left_above_skips(before: Seq<Row>, to: int, at: int, now: Seq<Row>)
+    requires
+        0 <= to <= at <= before.len(),
+        forall|b: int| to <= b < at ==> !now.contains(#[trigger] before[b]),
+    ensures
+        spec_left_above(before, at, now) == spec_left_above(before, to, now),
+    decreases at - to,
+{
+    if to < at {
+        lemma_row_place(now, before[at - 1], 0);
+        lemma_left_above_skips(before, to, at - 1, now);
+    }
 }
 
 /// NV-9. In a list that did not change the selection does not move: each place
@@ -701,6 +924,7 @@ pub proof fn lemma_nv9_an_unchanged_list_moves_nothing(rows: Seq<Row>, selected:
     ensures
         spec_follow_selection(rows, selected, rows) == Some(selected),
 {
+    lemma_row_place(rows, rows[selected], 0);
 }
 
 /// NV-11. Folding a subspace with the selection inside it selects the
@@ -727,6 +951,12 @@ pub proof fn lemma_nv11_a_fold_selects_its_subspace(
             before.subrange(0, fold + 1) + before.subrange(end, before.len() as int),
         ) == Some(fold),
 {
+    let now = before.subrange(0, fold + 1) + before.subrange(end, before.len() as int);
+    lemma_row_place(now, before[selected], 0);
+    lemma_room_place(now, before[selected].room, 0);
+    lemma_left_above_skips(before, fold + 1, selected, now);
+    lemma_row_place(now, before[fold], 0);
+    assert(now[fold] == before[fold]);
 }
 
 /// NV-11. When the selected row alone goes, and its room with it, the
@@ -747,6 +977,13 @@ pub proof fn lemma_nv11_one_row_goes(before: Seq<Row>, selected: int)
             },
         ),
 {
+    let now = before.remove(selected);
+    lemma_row_place(now, before[selected], 0);
+    lemma_room_place(now, before[selected].room, 0);
+    if selected > 0 {
+        lemma_row_place(now, before[selected - 1], 0);
+        assert(now[selected - 1] == before[selected - 1]);
+    }
 }
 
 /// NV-8 to NV-12 in values, over a tree of six rows: room 10; the open
@@ -789,6 +1026,8 @@ pub proof fn lemma_nv8_nv11_a_tree_in_values()
             &&& spec_follow_selection(tree, 3, Seq::<Row>::empty()) is None
         }),
 {
+    reveal_with_fuel(spec_row_place, 7);
+    reveal_with_fuel(spec_room_place, 7);
 }
 
 /// NV-9 to NV-12 in values, over rooms at the first level but for one. Of the
@@ -821,6 +1060,10 @@ pub proof fn lemma_nv9_nv12_flat_lists_in_values()
             &&& spec_follow_selection(Seq::<Row>::empty(), 0, Seq::<Row>::empty()) is None
         }),
 {
+    reveal_with_fuel(spec_row_place, 5);
+    reveal_with_fuel(spec_room_place, 5);
+    reveal_with_fuel(spec_left_above, 4);
+    reveal_with_fuel(spec_left_below, 4);
 }
 
 } // verus!

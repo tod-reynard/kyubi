@@ -599,15 +599,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       n-th room" of verification.md's *Property tests in the shell*
       names it.
 
-- [ ] The proof of the navigator's selection after a change (NV-8 to
-      NV-12,
-      [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
-      [D824](docs/architecture.md#decision-records)), for the
-      verus-prover, once the frozen spec is audited (D89). *Problem:*
-      `kyubi_core::navigator::follow_selection` is a stub that never
-      names a row. *Outcome:* its body and its five lemmas. *Done when:*
-      `kyubi-core` verifies with 0 errors.
-
 - [ ] The test of the navigator's selection after a change (NV-8 to
       NV-12,
       [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
@@ -10123,6 +10114,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] The proof of the navigator's selection after a change (2026-12-23,
+      NV-8 to NV-12,
+      [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
+      [D824](docs/architecture.md#decision-records)). The body of
+      `kyubi_core::navigator::follow_selection` and its five lemmas.
+      Evidence: `kyubi-core` verifies with 0 errors; the ledger entry
+      "Selection moves (after the rows change), verified".
 
 - [x] Emoji in the composer and the other input fields (2026-12-23,
       [D640](docs/architecture.md#decision-records), B641). They are

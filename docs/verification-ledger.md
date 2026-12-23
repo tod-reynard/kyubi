@@ -58191,3 +58191,86 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `nav_place`, `keep_selected` and `nav_row_of`, in the same feature.
   For the prover: `rows[i] == row` on `Row` needs the comparison of the
   two fields in exec code, or what `vstd` says of a derived `==`.
+
+### 2026-12-23, Selection moves (after the rows change), verified
+
+- **Component and properties**: NV-8 to NV-12 of
+  [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves)
+  (`follow_selection` in `kyubi-core::navigator`), against the spec
+  frozen in `a0fe29b3`, the entry of this day with the same name.
+  Proved: the whole contract and the five lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the frozen spec's entry.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds D824 (Claude Code harness, cloud container), at
+    a reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: `navigator.rs` goes from 826 to 1,069 lines: the body, three
+  private exec functions (`same_row`, `row_place`, `nearest_left`) and
+  three private lemmas. Exec and proof lines were not counted apart.
+
+- **Effort**: one session, with Verus in the session's own container, as
+  the launching session asked, and not on CI. The third run of the
+  module went through. The first two failed for hints alone: `==` of two
+  `Option<u64>` in exec code, which gave the proof nothing (`same_row`
+  compares them by a `match`); a lemma called before a loop and used in
+  it; what a loop needs of the statements before it (twice); the length
+  of `before` not known to fit a `usize`; and a contract that cast an
+  `int` to a `usize`. Each hint was then left out once in a run of the
+  file alone, which reads nothing but `vstd` and takes 2.5 s: three
+  hints went. The trimmed text verified with eight seeds of the solver,
+  and the final one with four. No function takes more than 0.8 million
+  rlimit units. Clippy then refused `now.len() == 0`, now
+  `now.is_empty()`. The gate on the final text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,132 verified, 0 errors, 5 min 52 s with other work on the same four
+  cores. `scripts/verus-api-check.py`: 725 files, 0 findings. Clippy of
+  `kyubi-core` with all targets and warnings denied, and verusfmt 0.7.4,
+  pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the frozen spec's entry; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands in
+  the frozen spec's entry.
+
+- **Second check**: missing, as in the frozen spec's entry, with its
+  `TODO.md` item.
+
+- **Human help**: none. The launching session asked for one pass over
+  `now` where the selected row is still there.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited (D89) before the proof; the launching session
+  reported that no clause has to change, and did not name the auditor's
+  model to the prover. The prover changed no `requires`, `ensures`,
+  public signature or specification function. verusfmt laid out four
+  places of the frozen text anew, which had been formatted by hand. One
+  reason in section 22 was corrected: the empty `now` of NV-8 comes from
+  the shell, not from a list of the SDK that starts again. The prover
+  found no statement false and noticed no misreading that the spec lets
+  through. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 22 lists under *Not proved*, and how
+  long the function takes.
+
+- **Notes**: the one pass over `now` ends at the selected row and keeps
+  the first row of its room on the way. `nearest_left` then tries the
+  rows of `before`, each with a pass of its own. A program outside the
+  tree, not committed, timed an optimised build on one core of the
+  container, the fastest of 50 runs over 5,000 rows: 1.3 µs where the
+  selected row is the last of `now`, and 6.6 ms where no row at all is
+  left, the worst case.
