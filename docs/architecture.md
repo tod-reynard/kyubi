@@ -10384,3 +10384,95 @@ order, in place of the order in which the sets were built.
 
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
+
+### D740. Asking to join a room (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for knocking: asking to be let into a room
+whose join rule is `knock` or `knock_restricted`
+([Matrix v1.18, Knocking](https://spec.matrix.org/v1.18/client-server-api/#knocking-on-rooms)).
+Until this record a request could be withdrawn (D280) and answered
+(D473), but not made.
+
+- **One path.** What an account may ask, and what each ask leads to, is
+  `kyubi_core::knocking`
+  ([verification.md §144](verification.md#144-asking-to-join)).
+  `kyubi_matrix::account::knocking` is the only place that sends a
+  request to join, and takes the core's permit, which names the room and
+  the reason.
+- **"Ask to join" stands in place of "Join"** where the room's rule is
+  known to be `knock`: in a space's browser, on a room's link or address
+  and in `/join`. For `knock_restricted` the account tries to join
+  first, since it may be in one of the rooms the rule lists. When a join
+  is refused as forbidden, kyubi reads the room's summary and opens the
+  question if the room takes requests.
+- **The question names what becomes visible**: the account it is sent
+  as, and that the room's members see its user ID, name and picture and
+  the reason, which is not encrypted and stays in the room's history
+  even if the request is withdrawn. It is asked every time. `enter`
+  alone does not send it.
+- **The reason is optional**, plain text and at most 500 characters. A
+  longer one is refused, not cut (**proposed**). Blanks at its ends are
+  dropped, and one that holds nothing else is not sent.
+- **`/knock`** takes rooms, a reason, `--via` and `--dry-run`. One room
+  given by name is asked at once, as `/join` joins it at once, because
+  the command names the room and the reason. Several ask first.
+- **An ask ends** after two minutes and is not repeated by itself
+  (D280).
+- **Nothing is joined by itself.** A request that is granted comes back
+  as an invitation, which the user accepts like any other
+  (**proposed**): it may come days later, when the user no longer waits
+  for it, and joining tells the room that they are there.
+
+Reason: asking is the one way into such a room, and it shows a stranger
+who the user is before the user has seen anything of the room. So it
+says so first, and goes nowhere by itself.
+
+### D741. A request to join says what became of it (accepted; the choices listed as proposed are proposed)
+
+- A room the account has asked to join stays in the navigator, marked as
+  waiting. Its panel says that the request is waiting and has "Withdraw
+  request" (D280).
+- When the homeserver tells of an answer, the status bar says so without
+  the room's name, and the panel shows it: let in (the invitation takes
+  the panel over), turned down, with the reason given, or banned. A
+  request the user withdrew, here or on another device, is not told as
+  an answer. Which of these a change of membership is, is the core's.
+- A request that was turned down can be made again from that panel, by
+  the same question (**proposed**).
+
+Reason: asking and never hearing back is what makes people ask again.
+
+### D742. Those who can answer a request are told of it, once (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for requests to be answered in the inbox.
+
+- **The inbox has a tab "Requests"**, beside its notifications and
+  invitations. It lists who asks to join which room, with name, picture,
+  user ID and reason, for each room where the account may let that
+  person in, turn them down or ban them, as `kyubi_core::moderation`
+  judges it. The acts are those of the members view (D473), on one
+  person, or on several that are marked, through the same path (D470).
+  The members view keeps its list "Asking to join", which now shows the
+  reason too.
+- **Nobody else is told.** An account that could do nothing about a
+  request sees no count, no entry and no notification.
+- **A flood stays small.** At most 500 requests a room are listed, the
+  newest first, with the count of all of them (**proposed**). The
+  desktop notification names nobody and quotes nothing ("Someone asks to
+  join a room"), and comes once a room until the user has looked at its
+  requests (**proposed**). Withdrawing and asking again brings no second
+  one. The requests a start finds bring none.
+- **It keeps to the quiet settings.** A muted room, quiet hours and "do
+  not disturb" hold the notification back; the count stays.
+- **What a stranger wrote is untrusted**: plain text, at most 500
+  characters shown, and their picture only as the media settings allow
+  ([D190](#decision-records)).
+- **What is asked of the homeserver**: the list of those who ask
+  (`GET /rooms/{roomId}/members?membership=knock`), once a start for
+  each joined room that takes requests and where the account may answer
+  them, and again after a change there, at most once in ten seconds a
+  room.
+
+Reason: a request nobody sees is not answered. The person who knocks
+chooses their name and what they write, so neither may reach the desktop
+unasked, nor may their number.
