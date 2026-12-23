@@ -455,14 +455,14 @@ impl Field {
             Self::BanReason => choose_act(workspace, cx, Act::Ban),
             Self::PowerLevel => choose_act(workspace, cx, Act::SetLevel(50)),
             Self::InvitedUser => {
-                workspace.update_in(cx, |ws, window, cx| ws.open_invite(window, cx));
+                workspace.update_in(cx, Workspace::open_invite);
             }
             Self::MemberFilter => workspace.update_in(cx, |ws, window, cx| {
                 ws.focus_members(window, cx);
                 ws.focus_member_filter(window, cx);
             }),
             Self::EmojiFilter => {
-                workspace.update_in(cx, |ws, window, cx| ws.pick_emoji(window, cx));
+                workspace.update_in(cx, Workspace::pick_emoji);
             }
         }
         cx.run_until_parked();

@@ -27,7 +27,7 @@ use kyubi_core::send::{
     FocusFacts, PanelContext, ReceiptKind, ReceiptPermit, ReceiptWatch, TypingStop, receipt_permit,
 };
 use kyubi_core::space::{BrowserContext, hierarchy_permit};
-use kyubi_matrix::account::actor::{AccountHandle as _, Command};
+use kyubi_matrix::account::actor::{AccountHandle as _, Command, StickerSend};
 use kyubi_matrix::account::attachments::{Attachment, AttachmentSend, Reviewed, ReviewedFile};
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastSend};
 use kyubi_matrix::account::crypto::{
@@ -38,6 +38,7 @@ use kyubi_matrix::account::drafts::DraftCommand;
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
 use kyubi_matrix::account::focused::FocusCommand;
 use kyubi_matrix::account::identity_reset::ResetMove;
+use kyubi_matrix::account::image_packs::{PackImage, Stated};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::mark_read::{MarkRead, ReadRoom};
 use kyubi_matrix::account::members::MembersCommand;
@@ -48,6 +49,7 @@ use kyubi_matrix::account::person::PersonCommand;
 use kyubi_matrix::account::pins::PinCommand;
 use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{NewPollKind, PollCommand, PollNames};
+use kyubi_matrix::account::previews::PreviewKey;
 use kyubi_matrix::account::quiet::QuietCommand;
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::receipts::ReceiptCommand;
@@ -84,6 +86,7 @@ use crate::read_only_rig::{
 enum Held {
     Text,
     Attachment,
+    Sticker,
     Reply,
     ThreadReply,
     ToSeveral,
@@ -111,7 +114,8 @@ impl Held {
     fn next(self) -> Option<Self> {
         Some(match self {
             Self::Text => Self::Attachment,
-            Self::Attachment => Self::Reply,
+            Self::Attachment => Self::Sticker,
+            Self::Sticker => Self::Reply,
             Self::Reply => Self::ThreadReply,
             Self::ThreadReply => Self::ToSeveral,
             Self::ToSeveral => Self::Edit,
@@ -242,6 +246,7 @@ fn deed(command: &Command) -> Option<Deed> {
     Some(match command {
         Command::SendText { .. } => H(Held::Text),
         Command::SendAttachment { .. } => H(Held::Attachment),
+        Command::SendSticker(_) => H(Held::Sticker),
         Command::SendReply { .. } => H(Held::Reply),
         Command::React { .. } => H(Held::Reaction),
         Command::ChangeMessage(ChangeMessage { change, .. }) => match change {
@@ -357,11 +362,11 @@ fn deed(command: &Command) -> Option<Deed> {
         | Command::FetchSentEvent { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
         | Command::BrowseTab { .. }
         | Command::IdentityStatus { .. }
-        | Command::MemberIdentityStatus { .. }
         | Command::RefreshServerFacts { .. }
         | Command::WatchRoomFacts { .. }
         | Command::UnwatchRoomFacts { .. }
@@ -561,6 +566,36 @@ async fn write(
                 done,
             });
             one(told(answer), ("POST", "/upload".to_owned()))
+        }
+        Held::Sticker => {
+            let row = rig.row(room, "last");
+            let mut all = Vec::new();
+            for (what, thread, answers) in [
+                ("a sticker", None, None),
+                ("a sticker that answers a message", None, Some(row)),
+                ("a sticker in a thread", Some(thread), None),
+            ] {
+                let answer = ask!(rig, deed, |done| Command::SendSticker(StickerSend {
+                    send_as,
+                    room: key,
+                    target,
+                    thread,
+                    answers,
+                    image: Box::new(PackImage {
+                        uri: "mxc://hs.test/nap".into(),
+                        picture: PreviewKey(1),
+                        shortcode: "nap".into(),
+                        description: "a nap".into(),
+                        emoji: false,
+                        sticker: true,
+                        stated: Stated::default(),
+                    }),
+                    confirmed: true,
+                    done,
+                }));
+                all.push((what.to_owned(), told(answer), sends("m.sticker")));
+            }
+            all
         }
         Held::Reply => {
             let row = rig.row(room, "last");
