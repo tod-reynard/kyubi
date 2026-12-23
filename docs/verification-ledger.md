@@ -53867,3 +53867,162 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   over a beginning of the text, that every `=` of the result has a
   neighbour that keeps it from being lone, or waits for the next
   character.
+
+### 2026-12-23, Settings resolver (the operating system in a condition block), verified
+
+- **Component and properties**:
+  [2. Settings resolver](verification.md#2-settings-resolver), SR-2,
+  SR-7, SR-13, SR-14 and SR-18 as amended for
+  [D530](architecture.md#decision-records), and SR-27. The proof of the
+  spec of the entry of the same name above, frozen in "Freeze the specs
+  of the operating system in blocks and in `when`" and amended in
+  "Freeze where an edit of a setting goes, after the audit (SR-27)".
+  Attempted and proved: all of them. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds D530 and D531 (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: by `git diff --numstat`, `settings/layer.rs` 119 lines added
+  and 64 removed, `settings/edit.rs` 43 and 5, `settings/props.rs` 34
+  and 1. About 70 of the added lines are exec code. The ratio of proof
+  to exec was not counted by a script.
+
+- **Effort**: one session with the entry after this one, in a disposable
+  cloud container, where Verus ran locally from the unpacked release, as
+  the launching session asked, and not on CI. To iterate, `settings` ran
+  as a crate of its own outside the tree, with `keys::chords` and
+  without `derived`: 19 s, against 2 to 3 minutes for one module of the
+  whole crate. The amended functions and lemmas, the five older lemmas
+  that count the names among them, went through at the first run, and so
+  did SR-27. A first version left `cond_rank_of` at three quarters of
+  the default resource limit and two lemmas at more than half, so the
+  rank's function was split in two (`cond_count_of`, `cond_tail_of`),
+  and one lemma now says that `names_before` lowers the tail number, on
+  which the other two rest. Two runs of that change failed: `hide` in a
+  `proof` block, where it must open the function; and `cond_rank_of`'s
+  bound, which needs that a block of all ten conditions has the tail
+  number 0, together with a proof of `lemma_cond_tail_is_injective` by
+  two halves of five flags, which reached the limit and was given up for
+  the one by `names_before`. The highest is now `cond_tail_of`, at 39 %
+  of the limit; `settings` alone, 433 verified and 0 errors. The gate,
+  over both entries,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,626 verified, 0 errors, in 6 min 24 s. `scripts/verus-api-check.py`:
+  0 findings. `verusfmt --check` 0.7.4 on the files and clippy on
+  `kyubi-core` with all targets and warnings denied are clean.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above. The `TODO.md` item
+  ("The test of the operating system in a condition block") stays open.
+
+- **Human help**: none. The specifier's probe was still in the
+  container, and the prover read it: the proof of
+  `lemma_sr14_a_value_for_one_system` and the witness of
+  `block_never_holds` began as the probe's. SR-27's proofs were written
+  without one, from the notes of the entry above.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. SR-27 was proved after an audit of it (the
+  `verus-auditor`, 2026-12-23) had found nothing wrong. That audit names
+  one weak point and one doubt, about what the caller is told and not
+  about a statement, which the launching session is to answer: a room's
+  table that both the account's settings file and the sealed room
+  settings hold, where the edit of one file's plain value may leave the
+  other file's `[os=windows]` block in force; and which writers ask
+  `edit_block`, settings sync above all.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell names the right system in `Facts`,
+  and that the write procedure asks `edit_block`, with every block that
+  sets the key.
+
+- **Notes**: hints Verus did not need were removed, by a script that
+  tried each one. `hide(cond_count)` and `hide(cond_tail)` are what
+  makes the rank's lemmas cheap: each opened sum is ten branches.
+
+### 2026-12-23, The operating system in `when`, verified
+
+- **Component and properties**:
+  [120. The operating system in `when`](verification.md#120-the-operating-system-in-when),
+  KW-1 to KW-6, in `kyubi-core::keys::when`, for
+  [D531](architecture.md#decision-records). The proof of the spec of the
+  entry of the same name above. Attempted and proved: all of them. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0; gpui 0.3.0.
+
+- **Model and effort**: as in the entry above, in the same session.
+
+- **Size**: `keys/when.rs`, by `git diff --numstat`, 442 lines added and
+  9 removed: about 180 of exec functions with their contracts, the rest
+  one specification function, eight private lemmas and the bodies of the
+  frozen ones.
+
+- **Effort**: one session with the entry above; the gate is there. The
+  module with `keys::chords` as a crate of its own: 47 verified, 0
+  errors, in 3 s. The lemmas went through at the first run that reached
+  them. Eight runs failed, all for want of a hint: a trigger over a name
+  bound by `matches`, which Verus refuses; `==` on `System`, whose
+  derived `PartialEq` has no specification here, now `same_system`; and
+  six on `double_equals`, first the resource limit (the clause by places
+  is triggered by `text@[i]`, and `spec_lone` speaks of the characters
+  beside it, so each instance made the next one; hidden, it does not),
+  then the clause's bounds, which hold no `text@[i]` to trigger on and
+  needed a quantifier over `spec_lones(text@, i)`.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above. The `TODO.md` item
+  ("The test of the operating system in `when`") stays open.
+
+- **Human help**: none. The specifier's probe was still in the
+  container, and the prover read it: the inductions follow it, rewritten
+  and trimmed. The probe left the two exec bodies unproved.
+
+- **Unsupported features met**: none but the derived `PartialEq`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, found no statement false or
+  unprovable, and noticed no slip or misreading that the spec lets
+  through.
+
+- **Upgrade breakage**: none yet. A GPUI bump reads `eval_inner`,
+  `depth_of` and `binding_enabled` again.
+
+- **Left unverified**: what section 120 lists under *Not proved*.
+
+- **Notes**: `settle` asks `verdict`, which builds nothing, once for
+  each system whether the condition is refused, and builds what is left
+  for the one it runs on, moving the leaves and never copying the
+  condition.
