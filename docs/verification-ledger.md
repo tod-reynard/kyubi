@@ -53542,3 +53542,337 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: no hint was needed. `forwarded_as` asks its inputs in the
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
+
+### 2026-12-22, The passphrase fallback, and asking for the own keys again, not verified
+
+- **Component and properties**: two additions decided the same day.
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-4 as
+  amended and the new ST-19 to ST-22 (`choose_secret_store`,
+  `passphrase_start`, `kdf_params_acceptable`, `check_new_passphrase`;
+  [D392](architecture.md#decision-records)); and
+  [106. Identity reset](verification.md#106-identity-reset), the new
+  IR-20 to IR-24 (`own_keys_step` and `OwnKeys::start` of the submodule
+  `own_keys`; [D393](architecture.md#decision-records), bug B336).
+  Specified and frozen; the new exec functions have stub bodies, but
+  `OwnKeys::start`, whose body is the fixed value it promises.
+  `choose_secret_store` keeps its body from before, which does not look
+  at the file. ST-3 and ST-5 stand, their lemmas stated for a root with
+  and without a `keys.enc`. IR-1 to IR-19 are not touched.
+  *Frozen again the same day, after the audit and before any proof:*
+  IR-22 with the new input `Online`; ST-8 and ST-18 amended, so that
+  `state_key_action` refuses with the passphrase store too; ST-9
+  amended, so that `session_place` takes the store. Both functions keep
+  their bodies from before, which do not say the new rule. The lemma of
+  IR-23 has another name and says no more than one step.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness), at a reasoning-effort setting of 8. No switch
+  of model; no subagent was started. The second freeze: the same model,
+  role and setting, in a session of its own.
+
+- **Size**: counted without blank and comment lines. `own_keys.rs` 371
+  lines (334 at the first freeze): two exec functions, eleven
+  specification functions, six lemmas with empty bodies and six types.
+  `storage.rs` 931 as a whole (880), with three new exec functions,
+  three new specification functions and five new lemmas with empty
+  bodies.
+
+- **Effort**: one session for each freeze. Neither Verus nor verusfmt is
+  installed where the spec was written; `cargo check`, clippy, rustdoc,
+  rustfmt and `scripts/verus-api-check.py` passed there. Run on CI of
+  `e20dbd1b`, the commit that freezes the spec: `check-verus`
+  51185111762, well formed, 5,871 verified and 8 errors. Five are the
+  bodies, `choose_secret_store`, `passphrase_start`,
+  `kdf_params_acceptable`, `check_new_passphrase` and `own_keys_step`,
+  each failing its mirror clause and a literal one. Three are the lemmas
+  over runs of inputs, whose empty bodies leave the induction to the
+  prover: `lemma_ir21_each_request_follows_its_wait`,
+  `lemma_ir22_two_requests_until_the_device_is_verified` and
+  `lemma_ir24_one_request_at_a_time`. The other six new lemmas and the
+  four of ST-3, ST-4, ST-5 and ST-18, stated anew, verified as they are.
+  `check` 51185111879: the lint stage failed on verusfmt 0.7.4's layout
+  of `own_keys.rs` and `storage.rs`, which the next commit applies,
+  changing nothing else in the code, and clippy stopped at `kyubi`'s
+  `main.rs`, which calls `choose_secret_store` without the new argument.
+  The second freeze was run on CI as well; its result is with the commit
+  that follows it, or with the proof.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: ST-4: the literal clauses on `OsKeyring`,
+  `Passphrase` and the notice, the last over the arguments alone. ST-19:
+  the same clauses, and `lemma_st19_a_keys_file_is_used_whatever_opens`.
+  ST-20: the three literal clauses, and
+  `lemma_st20_accounts_are_never_given_up_for_a_passphrase`. ST-21: the
+  clause in bytes, the clause on Argon2's own least memory, and
+  `lemma_st21_kdf_bounds_in_values`. ST-22: the three literal clauses,
+  and `lemma_st22_new_passphrase_in_values`. ST-8 and ST-18 as amended:
+  the literal clauses on `SetAsideRegistry` and `Refuse`, and
+  `lemma_st18_only_an_open_keyring_moves_a_registry`. ST-9 as amended:
+  the two literal clauses, and `lemma_st9_no_session_in_a_keys_file`,
+  which replaces `lemma_st9_sealed_file_only_when_too_large`. IR-20: the
+  clause on `Ask`, and `lemma_ir20_the_run_of_a_stale_device_in_values`.
+  IR-21: the clauses on the two waits, the values, and
+  `lemma_ir21_each_request_follows_its_wait`. IR-22: the four clauses on
+  the count, the values, `lemma_ir22_coming_online_heals_a_spent_count`
+  and `lemma_ir22_two_requests_until_verified_or_online`. IR-23: the
+  clauses on `DropRequest` and on a running reset, and
+  `lemma_ir23_a_step_beside_a_reset_leaves_nothing_under_way`. IR-24:
+  the two clauses on what is under way, and
+  `lemma_ir24_one_request_at_a_time`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) ST-19, the file decides only where no keyring opens: the
+  clauses on `OsKeyring` and `Passphrase`, and ST-19's lemma; (2) ST-19,
+  the file comes before the harness: the clause of ST-3 on `FixtureFile`
+  and the lemmas of ST-3 and ST-5; (3) ST-4, the notice also where a
+  keyring opened and the file decided: the clause on the notice, and
+  ST-19's first case in values; (4) ST-20, a registry without the file
+  is asked for a new passphrase: the clauses on `AskNew` and `Refuse`,
+  and ST-20's lemma; (5) ST-20, a file without a registry is replaced by
+  a new one: the clause on `AskExisting` and the case in values; (6)
+  ST-21, the bounds read as MiB: the clause in bytes and the values; (7)
+  ST-21, a bound left out of its range: the same two; (8) ST-21, only
+  the least memory is asked for, so that a file can take all there is:
+  the same two; (9) ST-22, more than 8 characters: the clause on `Ok`
+  and the value 8; (10) ST-22, the difference is said first: the clauses
+  on both refusals and the value `(7, false)`; (11) IR-20, a state that
+  is not known asks too: the clause on `Ask`, the values and IR-21's
+  lemma; (12) IR-20, a key that could not be read counts as held: the
+  same; (13) IR-20, the end of a wait asks without looking at the facts
+  again: the same; (14) IR-21, the wait begins again at every reading:
+  the clauses on the waits, the second case in values; (15) IR-21, 30 s
+  before both requests: the clauses and the values; (16) IR-22, the
+  count is 0 again at a state that is not known: the clause on the count
+  and the last case in values; the lemma over runs too, since such a
+  stretch then holds more than two; (17) IR-22, three requests: the
+  clauses on `Ask` and on the waits, the values and the lemma over runs;
+  (18) IR-22, only answered requests count: the clause on the count
+  after an `Ask`; (19) IR-23, a stopped reset lets a request through:
+  the clause on `Ask` and IR-23's lemma; (20) IR-23, a request that is
+  out when a reset begins is waited for: the clause on `DropRequest` and
+  IR-23's lemma; (21) IR-24, a reading that still says unverified while
+  a request is out begins the next wait: the clause on what is under way
+  and IR-24's lemma. Slips, the body alone: (22) ST-19, `keys_file` not
+  looked at, which is the body as committed; (23) ST-20, the two
+  arguments swapped; (24) ST-21, `passes` compared twice and `lanes`
+  never; (25) ST-22, `<=` for `<`; (26) IR-20, `asked` not counted up;
+  (27) IR-21, the two waits swapped; (28) IR-22, the count set to 0 at
+  every `Answered`; (29) IR-23, `DropRequest` also where the request has
+  just ended. Added with the second freeze, misreadings: (30) IR-22,
+  `Online` leaves the count: the clause on `Online`, the values and the
+  relation; (31) IR-22, `Online` begins a wait beside the one under way:
+  the clauses on the waits, the values, the relation and IR-21's lemma;
+  (32) IR-22 and IR-24, `Online` gives up a request that is out and
+  begins again: the clause on what is under way, the values, the
+  relation and IR-24's lemma; (33) IR-22, `Online` asks at once: the
+  clause on `Ask`, the relation and IR-21's lemma; (34) IR-22, `Online`
+  counts only where the device reads as unverified: the clause on
+  `Online` and the relation; (35) ST-18, the registry is set aside with
+  the passphrase store as before: the clauses on `SetAsideRegistry` and
+  `Refuse`, and ST-18's second lemma; (36) ST-18, refused with every
+  store, the keyring included: the same clauses and the value of ST-18's
+  first lemma; (37) ST-9, the passphrase store is tried first and the
+  file used after its refusal: the clause on `SealedFile` and the value;
+  (38) ST-9, the fixture store's session is sealed in the file too: the
+  clause on `Keyring` and the value. Slips: (39) ST-9, `&&` for `||`;
+  (40) ST-18, `store` compared with `Passphrase` alone, so that the
+  fixture store sets aside; (41) ST-9 and ST-18, `store` not looked at
+  or as before, which are the bodies as committed.
+
+- **Second check**: none. The two rows of verification.md's
+  *Property tests in the shell* say what is owed; the `TODO.md` items
+  for them are the shell session's to open, which edits that file at the
+  same time.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D392 and D393,
+  privacy-and-security.md, the plan's 2.2 and 2.4, `argon2` 0.6.0's
+  `Params::new`, and matrix-sdk 0.20.1's `update_verification_state`,
+  `keys_query` and `request_user_identity`. The plan gives other numbers
+  to some of these properties (ST-18 to ST-21) and is not changed. A
+  throwaway Python model found no counterexample: `own_keys_step` for
+  every count, work, input and set of facts (41,472), where the literal
+  clauses leave one answer without the mirror clause; the lemmas over
+  runs for every run of up to three inputs and 60,000 random ones of up
+  to 30; the clauses of `choose_secret_store` over every argument, and
+  the clause in bytes at and beside each bound. Each stub fails its
+  contract: `passphrase_start` ST-20, `kdf_params_acceptable` ST-21,
+  `check_new_passphrase` ST-22, `own_keys_step` IR-21, and the old body
+  of `choose_secret_store` ST-19. Looking at the reset for D393 found
+  that a request made beside it could bring B333 back, which is IR-23.
+  The verus-auditor read the first freeze, `2e1cdeb7`, before any proof
+  (D89); its model and effort are those of its definition (`fable`,
+  `high`), and the specifier had its findings from the session that
+  started it, not its report. Accepted, and in the second freeze: (1) an
+  account that is offline spends both requests and nothing heals it
+  before the next start: the input `Online`; (2) `session_place` did not
+  ask which store: ST-9 takes it, and gets its first caller; (3) with
+  the passphrase store a missing state key beside a registry means
+  damage and not loss: `Refuse`; (4) IR-23's lemma was named for more
+  than it says: renamed, and what the actor owes is under *Not proved*;
+  and three corrections of text (what a failed read of the own identity
+  gives, a request in the middle of a recovery that was the second one,
+  and what D392 claimed of Tails, now
+  [Q690](open-questions.md#for-the-user)). Declined: a look for
+  `keys.enc` and for the registry with a third value for "could not
+  tell": the shell stops the start on such an error, so there is no fact
+  to hand to the core. A second throwaway model, of the amended clauses,
+  found no counterexample: `own_keys_step` for six counts and every
+  work, input and set of facts (1,944), where the literal clauses leave
+  one answer without the mirror clause, with the relations of IR-22 and
+  IR-23; the lemmas over runs for every run of up to three inputs and
+  60,000 random ones of up to 30; and `state_key_action`,
+  `session_place` and their lemmas over every argument. The old bodies
+  of both fail their contracts with the passphrase store. Both
+  components are on the high-stakes list; the owner has not read the
+  top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the bodies and the proofs, the verus-prover's;
+  the window that asks for a passphrase, the file and its key (EX-4),
+  and the actor's timer and request.
+
+- **Notes**: `choose_secret_store` takes one argument more, so `kyubi`
+  does not build until its caller changes. `session_place` does too, and
+  had no caller. Until the proof lands a passphrase start is refused, no
+  file's numbers and no new passphrase are accepted, and no account asks
+  again.
+
+### 2026-12-23, Verification actions (messages whose key came late), not verified
+
+- **Component and properties**: an addition to
+  [25. Verification actions](verification.md#25-verification-actions),
+  the new KV-18 to KV-22 (`read_from` over a list of `LateMessage`, in
+  the new submodule `key_verification::late`), for
+  [D395](architecture.md#decision-records) and the part of
+  [Q247](open-questions.md#waiting-on-upstream) that
+  [D394](architecture.md#decision-records) leaves open. Specified and
+  frozen; the body is a stub that never reads. KV-1 to KV-17 are not
+  touched. Not proved: all five.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: counted without blank and comment lines, `late.rs` has 351
+  lines: three types, one exec function with a stub body, six
+  specification functions and eleven lemmas with empty bodies.
+
+- **Effort**: two sessions, the second after the audit.
+  **Verus has not run on this text**: neither it nor verusfmt is
+  installed where the spec was written, and the task was not to push, so
+  whether it is well formed is not known yet. The layout is verusfmt's
+  by hand. `cargo check`, rustfmt and `scripts/verus-api-check.py`
+  passed there. Expected of the first run: the stub's postconditions
+  fail, and so may the lemmas of KV-21 and KV-22, whose empty bodies are
+  the prover's to fill; those of KV-18 to KV-20 are linear arithmetic
+  with division by a constant and cases over small enums, and are
+  expected to verify as they stand *[inferred, not run]*.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: KV-18: the second and third clauses of
+  `read_from`'s `ensures`, `lemma_kv18_the_edges_in_values` and
+  `lemma_kv18_the_cut_moves_less_than_a_second`. KV-19: the second
+  clause and `lemma_kv19_wanted_kind_by_kind`. KV-20: the third clause,
+  `lemma_kv20_harmful_kind_by_kind`,
+  `lemma_kv20_what_the_sdk_takes_later_is_harmful_now` and
+  `lemma_kv20_never_wanted_and_harmful`. KV-21: the fourth clause,
+  `lemma_kv21_the_answer_in_values`,
+  `lemma_kv21_the_first_wanted_after_the_last_harmful` and
+  `lemma_kv21_one_answer`. KV-22: `lemma_kv22_too_old_stays_too_old` and
+  `lemma_kv22_a_later_reading_is_as_harmless`; its totality is the
+  signature, which has no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none run
+  under Verus. Misreadings, applied to the specification function and
+  the body together: (1) KV-18, the two bounds swapped, 300 seconds old
+  and 600 ahead; (2) KV-18, a bound that leaves out its last second, as
+  the SDK's comment on the future has it; (3) KV-18, the milliseconds
+  compared with no cut; (4) KV-18, the difference cut in place of the
+  two moments; (5) KV-18, no bound on a request ahead of the clock, or
+  none on an old one: each of (1) to (5) by the edges in values; (6)
+  KV-19, `opened` or `own` left out, a request wanted that has ended,
+  names somebody else or has a flow beside it, or a step wanted of any
+  flow: the second clause and the kinds; (7) KV-19, no step wanted, or a
+  step only while it is in time: the kinds; (8) KV-20, only a message
+  that a key opened is harmful; (9) KV-20, a request that is too far
+  ahead of the clock is harmless: the third clause, the kinds, the later
+  moment and KV-22's second lemma; (10) KV-20, a request that has ended
+  is harmless, or a new one beside another flow: with (8) by the third
+  clause, the kinds and the values; (11) KV-20, a harmful request stays
+  so however old: the kinds and the values; (12) KV-21, one harmful
+  message anywhere forbids every reading; (13) KV-21, the last place to
+  begin in place of the first; (14) KV-21, the first wanted message or
+  nothing; (15) KV-21, only the next message is looked at for harm; (16)
+  KV-21, a reading that begins at a message that is not wanted: each of
+  (12) to (16) by the values, and by the lemma on the last harmful
+  message. Slips, the body alone: (17) a loop that ends before index 0,
+  or skips the last message; (18) the walk back stops at a harmful
+  message and answers its index; (19) a subtraction of `u64` with no
+  guard, which overflows for a request ahead of the clock; (20) an index
+  counted from the end.
+
+- **Second check**: none yet: the `TODO.md` item "The test of from where
+  a room's last messages are read again for a verification", for neither
+  Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: a first frozen text (commit 38e0d50e) asked about one
+  message at a time. The audit (D89) found the question put wrongly: a
+  reading brings every event from some point on, so a wanted message can
+  bring with it a request that has ended, which the SDK has forgotten
+  and takes for a new one, asking the user again and cancelling any
+  other flow with that user. *Answer:* accepted, and the text replaced
+  by this one, which decides over the whole list and for running flows
+  too, where D394's reading of 16 events does the same harm. The
+  auditor's model was not told to the specifier. This text is not
+  audited yet. Checked by the specifier against D394, Q247, B451 and
+  matrix-sdk-crypto 0.20.1's source (`is_timestamp_valid`,
+  `receive_any_event`, `insert_request`, `garbage_collect`). A throwaway
+  model outside the tree, not committed, held the least index against a
+  walk back from the end and against the three literal clauses over
+  233,042 lists: they agree on each, no answer became harmful at five
+  later moments, the fourteen values hold, and the times in seconds and
+  in milliseconds agree at 648 pairs about both bounds and both ends of
+  the clock. In it the values refuse the misreadings (8) to (16) one by
+  one. It is the specifier's own and no second check. The stub fails the
+  contract, as does a function that always answers 0. Reading the SDK
+  found that a flow that is done and not yet forgotten also has a new
+  request cancelled, so `beside` counts it. KV-18 to KV-22 are not on
+  the high-stakes list: they decide what is asked of the account's own
+  homeserver. Not read by the owner.
+
+- **Upgrade breakage**: none yet. A new matrix-sdk may change the two
+  bounds or the cut, or what it forgets; KV-18 to KV-20 follow 0.20.1.
+
+- **Left unverified**: the body and the lemmas' proofs, the
+  verus-prover's; the asking and the reading, which are the actor's;
+  what section 25 lists under *Not proved* for KV-18 to KV-22.
+
+- **Notes**: none.

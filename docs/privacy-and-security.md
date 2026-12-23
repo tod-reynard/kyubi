@@ -3248,24 +3248,41 @@ be read by that user's processes (inferred).
 ### Passphrase fallback
 
 When no keyring store can be opened (no Secret Service on a headless or
-minimal Linux, Tails without persistence), kyubi asks for one passphrase
-for the installation (D14, **decided**; details **proposed**).
+minimal Linux), kyubi asks for one passphrase for the installation (D14
+and [D392](architecture.md#decision-records), **decided**). On Tails a
+Secret Service may open and forget its keys at shutdown, which this does
+not cover ([Q690](open-questions.md#for-the-user)).
 
 - Argon2id, from the `argon2` crate (0.6.0 on crates.io on 2026-11-28),
   derives a key-encryption key from the passphrase and a random 16-byte
-  salt. Its parameters are chosen against
-  [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106) at implementation
-  time. They are stored with the wrapped keys so they can be raised
-  later.
-- Each account's 32-byte store key is wrapped with XChaCha20-Poly1305
-  under that key and stored in `<data>/keys.enc`. Sessions are wrapped
-  the same way.
+  salt, with 64 MiB, 3 passes and 4 lanes, the second choice of
+  [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106#section-4). They are
+  stored with the wrapped keys so they can be raised later, and numbers
+  read back outside the core's bounds are refused before any memory is
+  taken (ST-21).
+- The state key and each account's 32-byte store key are sealed together
+  with XChaCha20-Poly1305 under that key in `<data>/keys.enc`. Sessions
+  are not in it: they stay in `session.enc`, sealed under the account's
+  store key (ST-9).
+- Once there is a `keys.enc`, it is used, also when a keyring opens
+  later (ST-19).
+- Where no keyring opens, there is no `keys.enc` and the installation
+  has accounts, kyubi stops, says so and changes nothing: those accounts
+  are sealed under the keyring's key, which no new passphrase opens
+  (ST-20).
+- A `keys.enc` always holds the state key. One that opens without it,
+  beside a registry, is damaged: kyubi stops and moves nothing (ST-18).
+- A new passphrase has at least 8 characters and is typed twice (ST-22).
+  A lost one cannot be recovered; the window says so.
 - The derived key passes to matrix-sdk through `.key()`. The SDK's own
   PBKDF2 passphrase path is not used.
 - `privacy.at_rest.key_storage` (application scope, values `keyring`,
   `passphrase`, default `keyring`) lets a user choose the passphrase
   even when a keyring exists. The keyring default falls back to a
-  passphrase automatically, after telling the user.
+  passphrase automatically, after telling the user, except where that
+  would give up accounts sealed under the keyring, as above. Choosing
+  the passphrase beside a working keyring is not built
+  ([the plan](plans/on-device-data-security.md)).
 
 ### kyubi's own caches
 

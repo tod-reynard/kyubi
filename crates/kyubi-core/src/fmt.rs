@@ -587,6 +587,12 @@ debug_variants!(crate::storage::SecretStore {
     OsKeyring,
     Passphrase
 });
+debug_variants!(crate::storage::PassphraseStart {
+    AskExisting,
+    AskNew,
+    Refuse
+});
+debug_variants!(crate::storage::PassphraseRefusal { TooShort, NotAlike });
 debug_variants!(crate::storage::StateKeyAction {
     UseExisting,
     CreateFresh,
@@ -2682,6 +2688,40 @@ impl fmt::Debug for crate::key_verification::RequestPermit<'_> {
         f.debug_struct("RequestPermit")
             .field("other_len", &self.other().len())
             .finish_non_exhaustive()
+    }
+}
+
+// Messages whose key came late (KV-18 to KV-22): flags, kinds and a time,
+// which name nobody.
+debug_variants!(crate::key_verification::FlowSeen { Never, Runs, Ended });
+
+impl fmt::Debug for crate::key_verification::LateKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Request {
+                to_me,
+                flow,
+                beside,
+            } => f
+                .debug_struct("Request")
+                .field("to_me", to_me)
+                .field("flow", flow)
+                .field("beside", beside)
+                .finish(),
+            Self::Step { flow } => f.debug_struct("Step").field("flow", flow).finish(),
+            Self::Other => f.write_str("Other"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::key_verification::LateMessage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LateMessage")
+            .field("opened", &self.opened)
+            .field("own", &self.own)
+            .field("kind", &self.kind)
+            .field("sent_ms", &self.sent_ms)
+            .finish()
     }
 }
 
@@ -6514,6 +6554,53 @@ debug_variants!(crate::identity_reset::Cause {
     WantsOther,
     Failed
 });
+
+// Asking for the account's own keys again (IR-20 to IR-24).
+debug_variants!(crate::identity_reset::OwnDevice {
+    Unknown,
+    Unverified,
+    Verified
+});
+debug_variants!(crate::identity_reset::OwnKeysInput {
+    Read,
+    Online,
+    WaitOver,
+    Answered
+});
+debug_variants!(crate::identity_reset::OwnKeysWork {
+    Nothing,
+    Waiting,
+    Asking
+});
+
+impl fmt::Debug for crate::identity_reset::OwnKeysFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OwnKeysFacts")
+            .field("device", &self.device)
+            .field("holds_key", &self.holds_key)
+            .field("reset", &self.reset)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::OwnKeys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OwnKeys")
+            .field("asked", &self.asked)
+            .field("work", &self.work)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::identity_reset::OwnKeysAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Wait { ms } => f.debug_struct("Wait").field("ms", ms).finish(),
+            Self::Ask => f.write_str("Ask"),
+            Self::DropRequest => f.write_str("DropRequest"),
+        }
+    }
+}
 
 impl fmt::Debug for crate::identity_reset::Stage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

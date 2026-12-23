@@ -4,7 +4,9 @@
 //! confirmation to the new recovery key, and which safer ways the dialog
 //! names first; what counts as the server having taken the new keys; what
 //! else may touch the account's recovery meanwhile; and when the reset's
-//! button is shown (D390).
+//! button is shown (D390). Beside it, in the submodule `own_keys`, when an
+//! account whose own device reads as unverified asks the server for its own
+//! keys again (D393, IR-20 to IR-24, [`own_keys_step`]).
 //!
 //! Component 106 of [verification.md](../../../docs/verification.md),
 //! properties IR-1 to IR-19. A reset gives the account a new cross-signing
@@ -58,6 +60,13 @@
 //! other input changes nothing and gets no action.
 use crate::registry::same_text;
 use vstd::prelude::*;
+
+mod own_keys;
+
+pub use own_keys::{
+    FIRST_WAIT_MS, MOST_ASKS, OwnDevice, OwnKeys, OwnKeysAction, OwnKeysFacts, OwnKeysInput,
+    OwnKeysWork, SECOND_WAIT_MS, own_keys_step,
+};
 
 verus! {
 

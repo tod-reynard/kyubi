@@ -7833,6 +7833,105 @@ The SDK documents that a failure midway leaves the account inconsistent
 and expects the user to run it again; the order above makes the costly
 half impossible to reach by accident.
 
+### D391. A row's missing key is fetched from the backup as KS-42 says, before Q308 is answered (accepted; the readings of Q308 are proposed)
+
+`encryption.backup_download = once-and-per-message` was registered with
+[D46](#decision-records) and changed nothing: its fetch waited for the
+owner's answer to [Q308](open-questions.md#for-the-user).
+
+- **It is built as specified.** At the first sight of a row that the
+  account's own client could not decrypt for want of a key, the
+  account's asker has `SessionFetch::row_seen` say whether the key of
+  the row's session is fetched, and makes that one request to the
+  account's own backup
+  ([verification.md §3](verification.md#3-key-pool-policy), KS-42). A
+  page of rows of one session makes one request.
+- **Few at a time.** One account makes at most four of these requests at
+  once and gives each 60 seconds, so neither a page of rows of many
+  sessions nor a member who makes sessions up sends a burst. A session
+  ID that is not a public key in base64 names no Megolm session and is
+  not asked for: its sender wrote it, and it goes into the request's
+  path.
+- **A pooled attempt asks nothing** (D46): the candidate's side has no
+  way to the fetches.
+- **Known limits.** A row seen before the recovery key was entered has
+  spent its fetch, so if the whole download then fails, that row waits
+  for the next run ([Q308](open-questions.md#for-the-user), reading 4).
+  A key that arrives while the identity is reset may be marked as backed
+  up in the old backup and so be missing from the new one (matrix-sdk
+  0.20.1 takes its backup lock for the whole download and not for a
+  single key); read from source, not seen.
+- **Q308 stays open.** Its readings are what runs until the owner
+  confirms or changes them; each lives in the core's two functions.
+- **matrix-sdk's own strategy is not used.** `AfterDecryptionFailure`
+  would also fetch for a pooled attempt, which D46 rules out.
+- **Off by default.** `once` stays the default. The fetch tells the
+  homeserver when the account shows a message, which D46 accepts only
+  where the user turns it on.
+
+Reason: the owner asked on 2026-12-22 for what the design holds and the
+code lacks, and prefers to correct a working choice over waiting for it.
+The setting said that it did something, and did not.
+
+### D392. Without a keyring, one passphrase opens the installation's keys (accepted; details of D14)
+
+[D14](#decision-records) decided on a passphrase where no keyring
+exists, and kyubi stopped with an error there. Now it asks for one.
+
+- **The file.** `<data>/keys.enc` (`KYK1`,
+  [the plan, 2.2](plans/on-device-data-security.md#22-master-envelope-format-datakeysenc-kyk1))
+  holds the state key and every account's store key, sealed with
+  XChaCha20-Poly1305 under a key Argon2id derives from the passphrase:
+  64 MiB, 3 passes, 4 lanes, the second choice of
+  [RFC 9106, section 4](https://www.rfc-editor.org/rfc/rfc9106#section-4).
+  The header with these numbers is authenticated. Sessions stay in
+  `session.enc` under the account's store key, so a refreshed token
+  never touches `keys.enc`.
+- **Read numbers are bounded.** The core refuses numbers below 16 MiB or
+  above 1 GiB, more than 16 passes or lanes, or none, before any memory
+  is taken, so a planted file cannot exhaust it.
+- **Once there is a `keys.enc`, it is used**, also when a keyring opens
+  later. Otherwise a keyring installed afterwards, which holds no state
+  key, would have the accounts moved aside.
+- **Accounts sealed under the keyring are never given up for a
+  passphrase.** When the keyring does not open, there is no `keys.enc`
+  and the root holds a registry, kyubi stops, says so and changes
+  nothing: a new passphrase could not open those accounts. This is the
+  safe answer to [Q336 (g)](open-questions.md#for-the-user), which the
+  owner may still change.
+- **A new passphrase has at least 8 characters** and is typed twice. Any
+  character counts. A lost one cannot be recovered; the window says so.
+- **Not in this record:** choosing the passphrase where a keyring works
+  (`privacy.at_rest.key_storage`), moving between the two, changing the
+  passphrase, key files and locking; all in the plan.
+
+Reason: kyubi did not start on a system without a Secret Service, such
+as a minimal desktop, which D14 meant to serve. This does not settle
+Tails: a Secret Service may open there and forget its keys when the
+system shuts down, and kyubi would then use it
+([Q690](open-questions.md#for-the-user)).
+
+### D393. A recovered device that reads as unverified asks for its own keys again (accepted)
+
+An older `/keys/query` answer that the SDK handles last puts the
+device's unsigned copy back, and nothing asks again until the user's
+keys change (bug B336). An account whose own device reads as unverified
+while the account holds its private self-signing key therefore asks the
+homeserver for its own user's keys once more after 5 seconds, and once
+more after another 30 if that changed nothing; then it leaves it until
+the device has read as verified in between, or the account has come back
+online: it reaches its homeserver again after it had not, the first time
+in a run and the first time after a reset included. The core decides
+whether and when; the shell waits and asks.
+
+Reason: such a device could have signed itself, and did when it was
+recovered, so the unverified reading is almost always stale. Two
+requests for each start, each reading as verified and each return of the
+connection bound what a truly unsigned device costs. The connection
+counts because a request made while the server is out of reach is spent
+without an answer: an account that started offline would otherwise use
+up both and stay unverified until the next start.
+
 ### D400. High contrast is a setting of its own beside light and dark (accepted)
 
 `appearance.contrast` is `normal` or `high`, for a profile, and
