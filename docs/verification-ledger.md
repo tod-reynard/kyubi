@@ -49031,3 +49031,252 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   asks. On the bodies as they were, the three for B274 and B275 that
   existed then failed and no other. `shape_only` in the panel table's
   order fails the case written for it.
+
+### 2026-12-22, Sending to several rooms, not verified
+
+- **Component and properties**:
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  a new component, BR-1 to BR-14, in a new module,
+  `kyubi-core::broadcast` (`relation_targets`, `barred`, `Listed`,
+  `Selection`, `plan`, `Question`, `Plan`, `Run` and `read_flags`).
+  Specified and frozen (`f3367b8b`), audited, and revised and frozen
+  again the same day (*Spec review*); not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness). The agent definition names Opus 5.5 at `high`;
+  the session ran as Opus 5.6 and is not shown its effort setting. No
+  switch of model; no subagent was started. The revision after the
+  audit, the same model and role in a second subagent of that session.
+  The audit, Claude Fable 5.2 at `high`, as the verus-auditor.
+
+- **Size**: `broadcast.rs` 2,381 lines, 1,623 without blank and comment
+  lines (2,099 and 1,422 as first frozen): 73 specification functions,
+  15 lemmas with empty bodies, 25 public exec functions, of which
+  `Listed::target` and `barred`, `Selection::empty` and `targets`,
+  `Plan::targets` and `Run::confirmed` are whole, since each reads or
+  makes one field, and 19 are stubs. And `Debug` impls in `fmt.rs`: a
+  selection, a plan, a question and a run print how many targets or
+  accounts they hold, never which.
+
+- **Effort**: two sessions, one for the first freeze and one for the
+  revision. In the first, two drafts went to CI before the freeze. On
+  `9a90194`: `check-verus` 51105758017 stopped at seven errors, "in
+  `ensures` clause of public function, cannot refer to private
+  function": the helpers of the lemmas in values were private; `check`
+  51105758030 gave the layout of verusfmt and twelve clippy warnings on
+  the stubs ([check-ledger.md](check-ledger.md)). On `660fae4`:
+  `check-verus` 51106969073, well formed, 5,542 verified and 30 errors,
+  every one in `broadcast.rs`: the 18 stubs, and every lemma but
+  `lemma_br6_asking_in_values`, which verified with its empty body;
+  `check` 51106969381, clippy passed, verusfmt asked for the layout of
+  one lemma. The frozen module differs from it in that lemma's comments
+  and layout, and in `lemma_br6_shares_in_values`: writing down mutant
+  21 showed that the numbers of a question's shares were stated once
+  only. On the frozen `e9cacf26`: `check-verus` 51109327859, 5,542
+  verified and 31 errors, the 18 stubs and 13 of the 14 lemmas; `check`
+  51109327898 passed. `737e82d1` adds one clause to `plan`
+  (*Spec review*): `check-verus` 51111073933, the same 5,542 and 31;
+  `check` 51111074200 failed on the layout of that clause
+  ([check-ledger.md](check-ledger.md)), which the commit after it sets
+  right without changing a clause. Between the drafts a script outside
+  the tree, a model of the specification functions, took the lemmas'
+  values and the literal clauses of the selection, the plan's order, the
+  flags and the run over some 660,000 random inputs; none was false. It
+  was written by the specifier from the specification, so it says that
+  the two statements of each rule agree, not that either is the
+  design's: 300,000 picker cases, 300,000 flag texts and 60,000 runs.
+
+  The revision: one draft, `2c3a75d3`. `check-verus` 51121855393: well
+  formed at once, 5,544 verified and 33 errors, every one in
+  `broadcast.rs`: the 19 stubs, and every lemma but
+  `lemma_br6_asking_in_values`. `check` 51121855458: clippy passed,
+  verusfmt asked for the layout of four clauses
+  ([check-ledger.md](check-ledger.md)), which is all that the frozen
+  module changes in the draft. A short model of the changed clauses
+  alone, over 20,000 random selections, lists, plans and confirmations,
+  20,000 flag texts with CR and LF in them, all 512 cases of `barred`
+  and the values of the changed lemmas, found none false.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together:
+  - (1) BR-1, only the group's active panel: the clause on the three
+    conditions, and the values, where the thread of room 1 is behind.
+    (2) BR-1, what is shown includes a hidden dock: the same clause and
+    the values. (3) BR-1, several relations taken as what all of them
+    name: the same clause and `both` in the values.
+  - (4) BR-2, a toggle of a partly checked parent unchecks it: the
+    clause that `Some` becomes `All`. (5) BR-2, a parent of one child
+    toggled as a leaf: `lemma_br2_a_parent_in_values`, second part. (6)
+    BR-2, unchecking a parent clears only what can still receive: the
+    clause that `All` becomes `None`.
+  - (7) BR-3, a target that cannot send is given as offline when it is
+    both, that is `Offline` tested first: `barred`'s clauses. (8) BR-3,
+    threads being off bars a room's main timeline too: the clause for
+    `None`. (9) BR-3, `keep_offered` keeps what the list does not name:
+    its clause over the entries.
+  - (10) BR-4, `All` only when every target that can receive is checked
+    itself: the clause for `All`, and the first part of the parent's
+    values. (11) BR-4, `All` for a parent with nothing to check: the
+    same clause, and the values with an empty list.
+  - (12) BR-5, a leaf that moves a room clears only the same thread: the
+    clause on every other target, the type invariant and the leaf's
+    values. (13) BR-5, a list moves rooms as a leaf does:
+    `lemma_br5_a_held_room_keeps_its_account` and the first part of the
+    parent's values. (14) BR-5, the rail before the composer:
+    `lemma_br5_ties_in_values` and
+    `lemma_br5_the_composers_account_then_the_rail`. (15) BR-5, the
+    composer's account counts though the room cannot receive through it:
+    the last of the ties' values, and the clause that every room that
+    can receive is checked. (16) BR-5, a tie decided for each target and
+    not for the room, so that a thread stays with another account: the
+    type invariant and the ties' values. (17) BR-5, rooms left counted
+    once for each entry: `lemma_br5_the_rooms_left`.
+  - (18) BR-6, `allow` silences a target's own question: the clause on
+    `Ready`, and the values. (19) BR-6, a setting that could not be read
+    taken as `allow`: the clause on `Ready` with `confirm` not `Allow`,
+    and the values. (20) BR-6, asked when there is more than one target:
+    the values with one account. (21) BR-6, the shares count rooms and
+    not targets: `lemma_br6_shares_in_values`.
+  - (22) BR-8, the order of the selection kept as it is: the values and
+    `lemma_br8_the_rails_order`. (23) BR-8, targets of accounts the rail
+    does not name left out of the plan, which is then not refused: the
+    clause on the refusals, and `spec_covers`.
+  - (24) BR-9, the next target starts when any account's send ends: the
+    clause on the account that goes on, and the type invariant. (25)
+    BR-9, an outcome of a waiting target marks it sent: `spec_moved_on`,
+    and the values. (26) BR-9, a failure ends the account's turn:
+    `spec_no_account_idles`.
+  - (27) BR-10, a stop marks the sends under way as failed: the clause
+    on the outcome kept, and the values. (28) BR-11, done as soon as
+    nothing waits: the clause on `Done`.
+  - (29) BR-13, all blanks after a flag skipped: the values with three
+    spaces. (30) BR-13, `--` kept in the text: the values. (31) BR-13, a
+    word that starts like a flag taken for it: the values with
+    `--openhi`. (32) BR-13, an unknown flag taken as text: the values
+    with `--hi` and `---`.
+  - From the audit's findings: (46) BR-3, the level of `m.room.message`
+    asked for in an encrypted room too: `barred`'s clauses and the one
+    of `Listed::new`. (47) BR-3, of two answers for one target one that
+    can receive is enough, as the first freeze had it:
+    `lemma_br3_two_answers_in_values` and every clause that names
+    `spec_unbarred`. (48) BR-3, of two answers the first counts: the
+    same. (49) BR-6, a flag that sends through one account that is not
+    the composer's does not ask: the clause on `Ready` with a composer,
+    and the values. (50) BR-6, the same question asked under `allow`:
+    the clause on `Ask` with `Allow`, and the values. (51) BR-6, one
+    account asked about after the picker, whichever it is: the clause on
+    a question no target asks for itself, and the values. (52) BR-8,
+    refused only when no target's account is of the profile: the clauses
+    that a plan and a question are `spec_of_profile`, and both type
+    invariants. (53) BR-14, `confirm` refuses a target the list bars and
+    not one it lacks: its clause on `Changed`. (54) BR-13, only one byte
+    of a CR LF skipped: the clause that no text starts between the two,
+    and the values. (55) BR-13, any two line ends skipped: the values
+    with two CR LFs, and with an LF before a CR.
+
+  Slips, the body alone: (33) `relation_targets` without its test for a
+  target given before; (34) `toggle_one` that adds before it removes,
+  and so in another order; (35) `toggle_all` that answers the rooms left
+  after it unchecked; (36) `check_all` that takes the holder of a room
+  from what it has added so far only; (37) `plan` that tests the empty
+  selection before the run going; (38) `confirm` that gives a plan while
+  a run is going; (39) `confirm` that leaves `confirmed` false; (40)
+  `start` that gives only the first account's target; (41) `step` that
+  looks for the next target from the ended one's place plus two; (42)
+  `step` that answers `Done` after a stop with a send under way; (43)
+  `failed` that includes what was not reached; (44) `read_flags` that
+  ends a word at a space alone; (45) `plan` that records other settings
+  in a ready plan or a question than it was given; (56) `plan` that
+  tests the profile before the run going; (57) `confirm` that tests the
+  list before the run going; (58) `confirm` that leaves out the targets
+  that changed and gives the rest; (59) `Listed::new` that asks `barred`
+  of the room's main timeline and not of its thread.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the component's row in verification.md's
+  *Property tests in the shell* and in a `TODO.md` item, for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `broadcast` is a word of Verus's
+  own syntax (`broadcast use`), and a module may still have it as its
+  name.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D132, Q402 to Q410
+  and the plan, with the readings that differ from the plan's words
+  listed in section 49. No caller could be read: `kyubi-ui`'s picker and
+  run are written in parallel against this API. What the core assumes of
+  the window's room numbers was read in `RoomIds`
+  (`workspace/space_edit.rs`), and what it assumes of the outcomes of
+  sends in matrix-sdk 0.20.1's `send_queue`. Read again after the
+  freeze, `plan` did not say that the settings a ready plan names, on
+  which the type invariant of `Plan` and `Plan::targets` rest BR-14, are
+  those it was given, so a body could have named others that ask
+  nothing; a clause now says it, as `send.rs` does for its token. On the
+  high-stakes list; the owner has not read the top-level statements yet,
+  which the specifier's reports quote.
+
+  Audit (D89): the `verus-auditor`, Fable 5.2 at `high`, on 2026-12-22,
+  on the spec of `f3367b8b`. It found nothing wrong. A model it wrote
+  itself agreed with every second statement over 200,000 random picker,
+  plan and run cases and 300,000 flag texts. Its six points, each
+  answered by the session that builds the shell, all accepted:
+
+  1. *`plan` sent through an account the rail does not name.* Changed:
+     it refuses with `OutsideProfile`, exactly when a target's account
+     is not in the rail, and the invariants of `Plan` and `Question` say
+     that every account is (BR-8). It refuses the whole and drops
+     nothing, so an empty rail refuses any selection. The values that
+     rested on an empty rail name accounts now.
+  2. *A question outlived its facts.* Changed: `confirm` takes the
+     targets as they are now and refuses with `Changed` when one of the
+     question's is no longer offered (BR-14).
+  3. *`barred` trusted the shell for whether the target is a thread.*
+     Changed: it reads the target, and `Listed` has private fields and
+     one constructor. The choice of the event type moved into the core
+     with it: `encrypted` and the level of each type take the place of
+     `may_send` (BR-3). `online` stays the shell's one fact.
+  4. *One target listed twice with two answers could receive.* Changed:
+     it is offered only when no entry of it is barred, wherever a list
+     is read (BR-3).
+  5. *A flag could send through one account that is not the composer's
+     and ask nothing.* Decided in
+     [D230](architecture.md#decision-records): it asks, unless
+     `broadcast.confirm_accounts` is `allow` (BR-6, BR-14).
+  6. *The text after a flag and a CR LF started with the LF.* Changed:
+     the two are one line end (BR-13).
+
+  Of the readings it considered, one was added to section 49: the row of
+  a room with thread leaves beneath it toggles the room itself. The
+  second freeze was not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the 19 bodies and the 15 lemmas, the
+  verus-prover's; what section 49 says the shell supplies.
+
+- **Notes**: for the prover. `barred`'s stub carries an `expect` of
+  clippy's `unnecessary_wraps`, which goes with the stub.
+  `members::member_order` and `readers::row_readers` build lists by the
+  same kind of invariant over a prefix; `spec_added_first` and
+  `spec_left_first` recur over the first `n` entries for that reason.
+  `Selection`, `Plan`, `Question` and `Run` have type invariants, so an
+  edit builds its list aside and puts it in place whole, and a second
+  field written after the first (`Run`'s `states`, `stopped`) must leave
+  the invariant true between the two. vstd's `Seq::filter` has its
+  lemmas in `seq_lib` (`lemma_filter_contains`, `lemma_filter_pred`,
+  `filter_distributes_over_add`).
