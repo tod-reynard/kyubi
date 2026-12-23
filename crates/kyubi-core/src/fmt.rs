@@ -5490,8 +5490,8 @@ debug_variants!(crate::room_tree::Presence {
     Visible
 });
 
-// The navigator's orders (RO-1 to RO-8). A room's name is content: its length
-// is written, never its text.
+// The navigator's orders and the line of a room's latest message (RO-1 to
+// RO-9). A room's name is content: its length is written, never its text.
 debug_variants!(crate::room_order::RoomOrder {
     Recent,
     Name,
@@ -5499,6 +5499,19 @@ debug_variants!(crate::room_order::RoomOrder {
 });
 
 debug_variants!(crate::room_order::WriteScope { Account, Profile });
+
+debug_variants!(crate::room_order::LatestSays {
+    Message,
+    Emote,
+    Happening,
+    Invitation
+});
+
+debug_variants!(crate::room_order::LatestNames {
+    Nobody,
+    Before,
+    Begins
+});
 
 // A space's own order (SO-1 to SO-8). A state names no space, and a user's
 // own values are not written.
