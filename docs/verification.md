@@ -105,6 +105,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [97. Received files](#97-received-files)
   - [78. Row readers](#78-row-readers)
   - [86. Copied text](#86-copied-text)
+  - [93. Message edits and deletions](#93-message-edits-and-deletions)
   - [95. Joining and leaving a room](#95-joining-and-leaving-a-room)
   - [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with)
   - [98. Adding an account](#98-adding-an-account)
@@ -197,6 +198,7 @@ attempt, successful or not, is recorded in
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 97 | Received files | `kyubi-core::received` | RF-1 to RF-11 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 93 | Message edits and deletions | `kyubi-core::message_edit` | ME-1 to ME-12 | An edit of a message that hides text never starts from a draft that would show it; the draft an edit puts aside comes back once, however many edits follow one another; an edit that changes nothing is not sent, and an emptied one asks to delete; a message is redacted only by the right that fits its sender, and one that never reached the homeserver is dropped from the send queue ([D250](architecture.md#decision-records)); what is said to hold back a room's sends is the first request refused for good, or with the queue off the one that failed last, and never one that did not fail ([D251](architecture.md#decision-records)); a message with a file is forwarded as the file and its name never as a text or a caption, one that only another account's key opens is not forwarded from here, and a forward never joins an edit or a message on its way and never replaces an open attachment review (D252); specified and proved 2026-12-22, ME-10 to ME-12 after the rest |
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
 | 96 | What a re-encoded picture is written with | `kyubi-core::attachment` | WR-1 to WR-8 | The colour of a pixel nobody can see (alpha 0) is written as transparent black, no other sample changes, and whether a pixel is transparent is read off the samples that are written; an original name the user keeps says the format that is sent, changing no more than an image extension and only when it names another format ([D290](architecture.md#decision-records)); specified and verified 2026-12-22 |
 | 98 | Adding an account | `kyubi-core::add_account` | AA-1 to AA-11 | A stop drops an add at once only while no login has been sent; an add that stopped or failed signs the new device out exactly when the server accepted the login, removes the registry entry exactly when it was written and deletes the stores exactly when they were made, and undoes nothing once an identity or a backup may be published; what is left of it is no device, possibly a device, a device or the account itself, by the stage and the server's answer; two user IDs are one user exactly when they are equal up to the case of ASCII letters; a login page goes to the system browser at once only under `direct` and after a warning only under `proxy`, never under a Tor policy or `network.require_tor`, and only where a click on a link to it could; which account is a user already is a place, none, or not known; a proxy's name and a clear hop to it are warned of, by a host the core classifies; a login through the browser is single sign-on wherever the server offers it, and OAuth only where that is the only one offered and the user agreed to it, who is asked first ([D310, D311](architecture.md#decision-records)); proved 2026-12-22 |
@@ -527,6 +529,7 @@ existing one:
 | Which targets a relation of the window names, why a target cannot receive, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
 | Whether a stopped add may be dropped at once, what an add that is not kept undoes, and what it may leave on the server; whether two user IDs are one user, and which account is a user already; which login through the browser is taken, and whether OAuth is asked about first; whether the page of a login through the browser is opened, asked about, shown or refused; what is warned of about a proxy's address | [98. Adding an account](#98-adding-an-account) | [accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account), [privacy-and-security.md](privacy-and-security.md#dns), [D96, D310, D311](architecture.md#decision-records) |
 | Whether a timed mute or quiet hours hold, what they silence and leave out of the total, and why a message or a room does or does not notify | [101. Quiet and its reasons](#101-quiet-and-its-reasons) | [accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons), [D340, D341, D342](architecture.md#decision-records), [Q640](open-questions.md#for-the-user) |
+| Which message may be edited, which one `up` in an empty composer edits, which text an edit starts from, what becomes of the draft it puts aside and what sending it does; whether a message may be deleted, and whether by a redaction or from the send queue; which request holds back a room's sends; what of a message is forwarded, and what becomes of it in the chosen room's panel | [93. Message edits and deletions](#93-message-edits-and-deletions) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D250](architecture.md#decision-records), [D251](architecture.md#decision-records), [D252](architecture.md#decision-records) |
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
 | What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
@@ -5538,10 +5541,12 @@ frozen and not proved.
   one.
 - KS-24. Confirmation. `needs_confirmation(a, row)` is true exactly when
   `row` is `Pooled` and `a` is a reply, quote, reaction, forward, pin,
-  unpin or report (forward is proposed beyond D46's list; pin and report
-  are [D56](architecture.md#decision-records), 2026-12-03, and unpin is
-  a reading added with them, 2026-12-04). A read receipt never needs it,
-  and no action on an `Own` row does.
+  unpin, report or deletion (forward is proposed beyond D46's list; pin
+  and report are [D56](architecture.md#decision-records), 2026-12-03,
+  and unpin is a reading added with them, 2026-12-04; the deletion is
+  [D250](architecture.md#decision-records), added 2026-12-22: its event
+  ID goes into a redaction every member sees). A read receipt never
+  needs it, and no action on an `Own` row does.
   *Superseded in part on 2026-12-12 by KS-41:* this is the rule while
   the room's `key_pool.confirm` is not read as `allow`; under `allow`
   nothing asks. `needs_confirmation` stands until the shell's calls have
@@ -5799,14 +5804,16 @@ one the work started from, or adds to it, it says so.
   what reading the room-scope setting `key_pool.confirm` gave: the value
   `ask` (the default) or `allow`, a read that failed, or nothing read.
   It is true exactly when `row` is `Pooled`, `a` is a reply, quote,
-  reaction, forward, pin, unpin or report, and the read is not the value
-  `allow`. So under `allow` no action asks, the unpin and the report of
-  the row's sender included, and each goes ahead under its permit as
-  after a confirmation. A read that failed and a setting nothing has
-  been read for ask, as `ask` does: asking is the safe end, as off is
-  for `key_pool.enabled` (KS-34). Under every read but `allow` the
-  answer is KS-24's. A read receipt never asks and no action on an `Own`
-  row does, whatever the read.
+  reaction, forward, pin, unpin, report or (since 2026-12-22, D250)
+  deletion, and the read is not the value `allow`. A deletion asks in
+  its own dialog under every read; this answer says whether the dialog
+  carries the warning of a pooled row. So under `allow` no action asks,
+  the unpin and the report of the row's sender included, and each goes
+  ahead under its permit as after a confirmation. A read that failed and
+  a setting nothing has been read for ask, as `ask` does: asking is the
+  safe end, as off is for `key_pool.enabled` (KS-34). Under every read
+  but `allow` the answer is KS-24's. A read receipt never asks and no
+  action on an `Own` row does, whatever the read.
 - KS-42. The backup re-fetch (added 2026-12-13; specified and proved;
   every clause but (a) is a reading,
   [Q308](open-questions.md#for-the-user)). The shell keeps a
@@ -6054,10 +6061,10 @@ over its three arguments in literal terms, that `allow` never asks, that
 each of the three other reads gives KS-24's answer, and KS-24's two
 "never" cases. In another form:
 
-- `lemma_ks41_cases`: each of the eight actions on a pooled row under
-  `allow`, each under `ask`, a reply, an unpin, a report and a receipt
-  under a failed read and under an unread setting, and three actions on
-  a row of the account's own;
+- `lemma_ks41_cases`: each of the nine actions on a pooled row under
+  `allow`, each under `ask`, a reply, an unpin, a report, a deletion and
+  a receipt under a failed read and under an unread setting, and three
+  actions on a row of the account's own;
 - `lemma_ks41_the_setting_only_takes_asking_away`: an action asks under
   a read exactly when KS-24 asks for it and the read is not `allow`;
   whatever asks under any read asks under `ask`; two reads of which
@@ -26318,6 +26325,370 @@ wording and the drawing of the warnings.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 93. Message edits and deletions
+
+**Purpose.** The composer edits a message in place of writing one, and a
+message can be deleted
+([D250](architecture.md#decision-records);
+[ui-and-keyboard.md](ui-and-keyboard.md#the-composer)). An edit replaces
+the whole message, so one that started from the wrong text could publish
+what a spoiler hid, and one that forgot the draft it put aside would
+lose it. These choices are over plain data, so under D15 they are the
+core's, in `kyubi-core::message_edit`. Specified on 2026-12-22 (ledger
+entry "Message edits and deletions, not verified"), audited the same
+day, which changed no contract, and proved that day (ledger entry
+"Message edits and deletions, verified").
+
+A request that was not sent holds back everything the room sends after
+it ([D251](architecture.md#decision-records)). A bar over the composer
+names it and offers to drop it, so naming the wrong one could drop a
+message that never failed. Which one it is, is ME-10, added on
+2026-12-22 (ledger entry "Message edits and deletions (what holds a
+room's sends back), not verified"), audited the same day, which changed
+no contract, and proved that day (ledger entry "Message edits and
+deletions (what holds a room's sends back), verified").
+
+A message is forwarded to a room of any account in the window (D252).
+Choosing the room sends nothing: the room opens, a text goes into its
+composer as a draft, behind the draft already there, and a file, fetched
+by the account that reads it, opens in the panel's attachment review,
+which strips it and uploads it anew. The user sends it from there, or
+not. What of a message is forwarded is ME-11, and what becomes of it in
+that panel ME-12, both added on 2026-12-22 (ledger entry "Message edits
+and deletions (forwarding), not verified"), audited the same day,
+amended after it (ledger entry "Message edits and deletions
+(forwarding), amended after the audit, not verified"), and proved that
+day against the amended spec (ledger entry "Message edits and deletions
+(forwarding), verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub enum MessageKind { Text, Emote, Media, Other }
+pub enum Standing { Held, Sending, Failed }
+pub enum EditDraft { Body, Rebuilt, Refused }
+pub enum Mode<D> { Message, Edit { row: u64, held: D } }
+pub enum Submit { Leave, AskDelete, Send }
+pub enum Deletion { No, Discard, Redact }
+pub fn may_edit(own: bool, readable: bool, kind: MessageKind, standing: Standing) -> bool;
+pub fn last_editable(editable: &[bool]) -> Option<usize>;
+pub fn edit_draft(hides: bool, body_same: bool, rebuilt_same: bool) -> EditDraft;
+pub fn begin_edit<D>(mode: Mode<D>, row: u64, draft: D) -> Mode<D>;
+pub fn end_edit<D>(mode: Mode<D>) -> (Mode<D>, Option<D>);
+pub fn submit_edit(kind: MessageKind, blank: bool, unchanged: bool) -> Submit;
+pub fn deletion(own: bool, deletable: bool, standing: Standing,
+    may_redact_own: bool, may_redact_others: bool) -> Deletion;
+pub enum Holding { Nothing, Request(usize), Unknown }
+pub fn held_by(refused: &[bool], failed: Option<usize>, on: bool) -> Holding;
+pub enum Forwarded { File { caption: bool }, Text, Elsewhere, Nothing }
+pub fn forwarded_as(message: bool, file: bool, captioned: bool, pooled: bool) -> Forwarded;
+pub enum Placed { Draft, Review, Editing, Waits, Reviewing, Nothing }
+pub fn place_forward(what: Forwarded, editing: bool, waits: bool, reviewing: bool) -> Placed;
+```
+
+**What the shell supplies**, and what is assumed of matrix-sdk-ui and
+matrix-sdk, read in their source at 0.20.1 on 2026-12-22:
+
+- `own` and `readable`: the panel's account sent the message, and its
+  own client reads it. A row that another account's keys show through
+  the key pool is not `readable`, also when the account sent it.
+- `standing`: `Held` for a remote event and for a local echo in the
+  state `Sent`, which has its event ID and which `Timeline::edit` and
+  `Timeline::redact` treat as the homeserver's; `Sending` for
+  `NotSentYet`; `Failed` for `SendingFailed`, recoverable or not. A
+  local echo is always the account's own (`EventTimelineItem::is_own`).
+- A message can be on the wire, or reach the homeserver, between the
+  answer and the call, and `NotSentYet` does not tell a message that
+  waits from one that is being sent. The SDK takes an edit of one being
+  sent and sends it as a replacement after the first text, which then
+  stays in the edit history (`QueueStorage::replace_event`); aborting
+  one redacts it once it is out (`SendHandle::abort_with_reason`), which
+  needs the right to redact. Only once the request has left the queue
+  does it answer `InvalidLocalEchoState`, and the shell says so.
+- An edit or a redaction of a message the homeserver has is queued and
+  echoed on the row: one with a redaction under way shows as deleted
+  already, and one whose edit failed is still `Held`.
+- `editable`, one entry a loaded row in the timeline's order, the oldest
+  first, each `may_edit`'s answer.
+- `hides`: the message as it is now, its latest edit applied, hides
+  text. `body_same` and `rebuilt_same`: each draft put through what a
+  send would do with it in this room (D180 and `composer.markdown`), the
+  result compared with the message's formatting, hidden parts included.
+- `unchanged`: the text is the one the edit started from. It is not
+  compared with the message: a draft that lost formatting it could not
+  write (ME-3's last case) and was not touched is unchanged, and sending
+  it would drop the formatting. `blank`: it is empty or white space
+  alone.
+- `may_redact_own` and `may_redact_others`: what the room's power levels
+  let the account do (ruma's `user_can_redact_own_event` and
+  `user_can_redact_event_of_other`; the second implies the first there,
+  and nothing here relies on it).
+- `refused`, one entry for each local echo of the room's send queue
+  (`RoomSendQueue::subscribe`), in the order they come: whether it
+  carries a send error (`LocalEchoContent`'s `send_error`), which the
+  SDK keeps with the request in its store once the homeserver refused it
+  for good. The queue sends its first request alone, and a refused one
+  there stops it (`QueueStorage::peek_next_to_send`). The echoes are not
+  in sending order: a file or image that is still uploading comes after
+  the messages written later, and carries its upload's error
+  (`QueueStorage::local_echoes`). A reaction to a message that has not
+  been sent has no error and is never the one that is sent.
+- `failed`: the place in that same list of the transaction ID that the
+  room's last `RoomSendQueueUpdate::SendError` named, which for an
+  upload is that of the message showing the file. None where no failure
+  was heard in this run, or where that request is gone. Where updates
+  were missed it can be an earlier failure than the last.
+- `on`: `RoomSendQueue::is_enabled`. A failure on the way switches the
+  room's queue off before the update that names it is sent, so for a
+  moment the answer can be `Unknown`, or an earlier failure that is
+  still listed; the update brings the shell to ask again. The flag is
+  not kept: a queue is on when the app starts. Reading `refused` makes
+  the room's queue, which sends what it holds, so the shell asks only
+  about a room that this run has opened or sent something in.
+- `message`: the row's content is `RowContent::Message`, which a poll, a
+  sticker, a state event and an undecryptable event are not. A row whose
+  pooled text this account's trust setting hides (`RowPool::Hidden`,
+  KS-22) is undecryptable, so it is none.
+- `pooled`: the row's `pool` is `RowPool::Shown`: another local
+  account's key opened the message and this account's own client did not
+  (D46). Such a row carries its text and nothing else
+  (`PooledContent::Message`; `rows.rs` gives it no source), so nothing
+  there says whether that text is a file's name, nor whether it hides
+  something: the `body` of a spoiler can have the hidden words in clear.
+- `file` and `captioned`: the row's `RowFile`, which an audio, a file,
+  an image and a video message have, and its `captioned`, ruma's
+  `caption()`: there is a `filename` and `body` differs from it. A
+  message without a `filename` has its file's name in `body` and no
+  caption. The sender writes both fields, so a `body` that is some other
+  file name counts as a caption.
+- `editing`: the panel's composer holds an edit, one on its way to the
+  actor included. `waits`, taken strictly: a text from it is on its way
+  to the actor, which has not answered yet, or a pending text
+  (`PendingSend::Text`, a reply too) waits for the panel's send-as
+  question; until then that text is still in the composer. A reaction,
+  an attachment, a deletion or a module's send that waits there is none.
+  `reviewing`: another review is open in that panel, at any stage. All
+  three are read when `place_forward` is asked (ME-12 says when), not
+  when the room was chosen.
+
+**Properties.**
+
+- ME-1. What may be edited. The account's own text messages, emotes and
+  media (files, images, audio and video, by their captions) that its own
+  client reads and that did not fail to send; one still on its way may
+  be. Nothing else. Second statements: the literal clause, by the values
+  that allow it, and `lemma_me1_what_may_be_edited_can_be_sent`: the
+  kinds that may be edited are those ME-7 sends an edit of.
+- ME-2. The latest one. `last_editable` answers the last row that may be
+  edited, and none exactly when no row may be. Second statements: the
+  literal clauses (that row may be edited, no row after it may), where
+  the specification function searches from the end, and
+  `lemma_me2_in_values`.
+- ME-3. Where an edit starts. From `body` where sending it would give
+  the message's formatting again; else from the rebuilt Markdown where
+  that would; else from `body`, for a message that hides nothing. Second
+  statements: a literal clause for each answer, and
+  `lemma_me3_in_values`, all eight inputs.
+- ME-4. What is hidden stays hidden. An edit of a message that hides
+  text never starts from a draft that would not give the message again;
+  where neither draft would, it is refused, and it is refused nowhere
+  else. Second statements: the two literal clauses on `hides`, and the
+  same lemma.
+- ME-5. The first draft waits. An edit begun while the composer wrote a
+  message puts its draft aside; one begun from another edit keeps the
+  draft put aside first and drops the unfinished edit's. The row edited
+  is the last one begun. Second statement:
+  `lemma_me5_the_first_draft_comes_back`, over a run of begins of any
+  length.
+- ME-6. It comes back once. Ending an edit leaves the composer writing a
+  message and gives back the draft put aside, and gives none when no
+  edit was open. Second statements: the literal clauses, and the same
+  lemma, in which any run of begins and one end give the first draft and
+  a second end gives nothing.
+- ME-7. What sending does. An unchanged edit ends with nothing sent. A
+  changed one that is blank asks to delete a text message or an emote,
+  and is sent for media, whose caption it takes away. Any other changed
+  edit is sent. Second statements: a literal clause for each answer, and
+  `lemma_me7_in_values`.
+- ME-8. Deleting. A message-like event that is not deleted already is
+  redacted when the homeserver has it and the account has the right that
+  fits, over its own messages or over other people's; one of the
+  account's own that has not reached the homeserver is dropped from the
+  send queue, whatever the rights. Nothing else is deleted. Second
+  statements: a literal clause for each answer, and
+  `lemma_me8_each_right_counts_for_its_own`: neither right changes an
+  answer about the other's messages, no right counts for a message still
+  on its way, and one that may be edited on its way can be dropped.
+- ME-9. Totality. The ten functions have no precondition and never
+  panic.
+- ME-10. What holds a room's sends back. The first request of the list
+  that the homeserver refused for good, whether the queue is on or off.
+  Where none was refused, nothing does, exactly when the queue is on or
+  the list is empty. Else, with the queue off, it is the request that
+  failed last, where its place is known and in the list; and where it is
+  not, the answer is that something does and that it is not known which.
+  So a request that is named is in the list and has failed, and the
+  first of the list is never named for being first. Second statements: a
+  literal clause for each answer, by what is refused, what failed and
+  the queue; the literal clauses on the request that is named (in the
+  list; none refused before a refused one; else none refused at all, the
+  queue off, and it is `failed`); and `lemma_me10_in_values`, whose
+  first case is two requests of which the second failed.
+- ME-11. What is forwarded. A row that shows no message gives nothing. A
+  message this account shows with another local account's key is not
+  forwarded from here: the answer is `Elsewhere`, and the shell refuses
+  and points to the account that read it. A message with a file goes as
+  the file, with its text exactly when that is a caption; it never goes
+  as its text alone, and the file's name never goes as a caption or a
+  text. A message without a file goes as its text. It is asked of the
+  row as it is when the room has been chosen, and before that so that
+  `Elsewhere` and `Nothing` are said without asking for a room. Second
+  statements: a literal clause for each answer, the file with and
+  without its caption apart, and `lemma_me11_in_values`, all sixteen
+  inputs. Which text that is, is ME-4's: a forwarded text, and a caption
+  in the same way, is taken with `edit_draft`, through the shell's
+  `edit_source::starting_draft`. So a message that hides something its
+  row does not show (a spoiler) goes as a draft that hides it again, or
+  is not forwarded and the user is told; it never goes in clear without
+  a word. What counts as giving the message again is what the place it
+  goes to would send: for a text the chosen room's composer, with or
+  without Markdown there, and for a caption the attachment review, which
+  sends it as typed and formats nothing (`attachments.rs`). A caption is
+  therefore checked without Markdown, whatever the room's composer
+  reads, and where it hides something the whole message is refused, its
+  file too (D252).
+- ME-12. What becomes of it. A text becomes a draft exactly where the
+  composer holds no edit and no message from it waits; an open review
+  does not hinder it. Where it becomes none, the answer says why, and
+  names the edit where both hold. A file opens a review exactly where
+  none is open; an edit or a waiting message does not hinder it.
+  `Elsewhere` and `Nothing` place nothing. Second statements: a literal
+  clause for each answer; `lemma_me12_in_values`; and
+  `lemma_me12_a_file_never_reaches_the_composer`, on both functions
+  together: a message with a file reaches the review and never the
+  composer, one without a file the other way round, what stands in the
+  way of the one changes no answer about the other, and a pooled message
+  reaches neither. When it is asked. For a text as it is put into the
+  composer; one that first waits for the chosen room's settings is asked
+  about before the wait as well, and the second answer counts. For a
+  file twice: before the file is fetched, so that nothing is fetched for
+  a panel that cannot take it, and again right before the review is
+  opened, with no `.await` between that answer and the opening. The
+  second answer is the one that counts, since a review may have been
+  opened during the fetch, and opening one drops the one that is there
+  (`Workspace::open_review`).
+
+The literal clauses determine each answer without the specification
+functions. Each stub of the frozen spec fails them: nothing may be
+edited or deleted, no row is found, every edit is refused, none begins
+from a message, none ends, and nothing is sent. `held_by` was frozen
+with its body, which the shell's change had written, and a body that
+answers only `Nothing`, or only `Unknown`, fails its clauses. The stubs
+of `forwarded_as` and `place_forward` answered `Nothing` and failed
+theirs.
+
+**Readings chosen**, where D250, D251 and D252 are silent:
+
+- `up` edits the latest message *that may be edited*, as D250 says, and
+  so passes over a later poll, or a message that failed to send, where
+  the composer's key table says "the last message this account sent". It
+  looks at the loaded rows alone and asks for no older ones.
+- `last_editable` does not know which messages ME-4 would refuse. `up`
+  on one says why, and does not go on to an older message.
+- A message that hides text may be edited from a draft that gives it
+  again even when the other draft would not: only the draft that is
+  opened counts.
+- An edit begun on the row that is edited already starts it again: the
+  unfinished text is dropped, the draft put aside stays.
+- An edit that is both unchanged and blank ends without a send or a
+  question. This is a caption field that was empty and stays empty.
+- `submit_edit` for `Other` answers `Leave`. ME-1 opens no edit of one,
+  so the shell never asks; if it did, nothing would go out.
+- An emptied edit asks to delete whatever ME-8 says of the message,
+  which `submit_edit` is not told. The shell asks `deletion` first:
+  where it answers `No`, since the room lets the account redact nothing,
+  there is nothing to ask, and the edit stays open and says why.
+- `deletable` counts for a message in the send queue too: one that is no
+  message-like event is not dropped by this action.
+- A message of somebody else that has not reached the homeserver does
+  not exist; asked of one, `deletion` answers `No`.
+- The right over other people's messages does not stand in for the right
+  over one's own.
+- Under `key_pool.confirm = allow` the deletion's dialog stays and the
+  warning in it goes (KS-41).
+- Of several refused requests, `held_by` answers the first of the list.
+  The queue stops at its first request, so there is as a rule one; a
+  store written by an SDK that went on past a refused one can hold more,
+  and a file's then stands after the messages sent later. Each has
+  failed and has to be sent again or dropped before the room is free,
+  whichever is asked about first.
+- A refused request goes before one that failed on the way, also with
+  the queue off, where the other may be the one the queue stopped at.
+  Both ways out of the refused one switch the queue on again, which
+  tries the other.
+- With the queue off and nothing in the list nothing is held back yet.
+  What is written next would be, so the shell has to ask again when a
+  request joins a queue that is off.
+- With the queue switched off by something else than a failure, a
+  request that failed before and still waits is named. It did fail.
+- `forwarded_as` gives nothing of a row that shows no message, also when
+  told that it holds a file. The shell's rows have no such case; what
+  the account cannot read is not forwarded.
+- `Nothing` goes before `Elsewhere`. A pooled row that shows no message,
+  such as another account's poll, could not be forwarded from that
+  account either, and one this account's trust setting hides shows
+  nothing that could be pointed to.
+- A pooled message is refused, whatever its row says of a file and
+  whatever `key_pool.confirm` says.
+  [accounts-and-crypto.md](accounts-and-crypto.md#acting-on-a-pooled-message)
+  proposes to forward it after the confirmation a reply asks for; that
+  confirmation says nothing about a file's name or a spoiler, which such
+  a row cannot tell from a text.
+- `captioned` without a file says nothing: the message goes as its text.
+- `place_forward` treats a file with a caption as one without: the
+  caption goes into the review's caption field, never into the composer.
+- A text is held back from a composer whose message waits because that
+  message's text is still there, and is cleared only where the composer
+  holds nothing else by then (`slash::sent_from`). A forward put behind
+  it would keep both in the composer, and the next `enter` would send
+  the first one again.
+- `waits` is strict. The send-as question's slot also holds a reaction,
+  an attachment, a deletion or a module's send, and the shell counts any
+  of them before it begins an edit (`send_waits_at`). None of them has a
+  text in the composer, so none keeps a forwarded text out.
+
+**Not proved.** That the shell reads these facts as above, `hides`,
+`body_same`, `rebuilt_same` and `unchanged` before all, and counts every
+message that may be edited as `deletable`; that it begins an edit only
+of a message `may_edit` allows and from the draft `edit_draft` names,
+and puts back the one `end_edit` gives, with its reply target; that a
+leading `/` is text while an edit is open, so that `submit_edit` takes
+`split_draft`'s place; that an edit keeps an emote an emote and a
+message's mentions, which a caption's edit loses unless they are passed
+again; that an edit goes through the send-as check (SA-7) and acts on a
+message of the panel's own context; that a deletion asks first; what the
+SDK does with the call. For `held_by`: that `refused` and `failed` are
+read from one list, and the answer's place looked up in that same list;
+that the shell asks again whenever the list or the queue changes; that
+`Unknown` offers to send again and nothing else; and that the reason
+shown is that request's. For a forward: that the shell reads the facts
+as above; that it asks `place_forward` when ME-12 says, the second time
+for a file with no `.await` before the review opens; that a forward that
+was not placed is said and not lost without a word, and that `Elsewhere`
+points to the account that read the message, which the row's badge
+names; that a text goes behind the draft; that a text or a caption was
+put through `edit_draft` with the facts of the place it goes to, and
+that a text which hides something alone still does so behind the draft,
+which may have left a code block open; that whether the chosen room's
+composer reads Markdown is known by then; that a file is uploaded anew
+by the panel's account; and that nothing in the copy names the room or
+the sender it came from. Outside the contract as well: a text that
+starts with `/` and lands in an empty composer would run as a command,
+so the shell doubles that slash whenever the forwarded text is the first
+thing in the draft as it is placed; a send takes it off again (SL-2).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 95. Joining and leaving a room
 
 **Purpose.** Accepting an invitation, declining one, leaving a room and
@@ -28099,6 +28470,7 @@ island lands.
 | Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). It is an open item of [TODO.md](../TODO.md) ("The property test of adding an account"). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |
 | The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order |
 | Quiet and its reasons | `kyubi-ui` | Not built: `kyubi-core::quiet` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D340 to D342 without reading `quiet`'s specification functions: quiet hours at every minute of a week, for spans within a day, over midnight and of equal times, against a week of 10,080 minutes painted span by span; mutes around their ends and at the largest time; `next_end` against a sorted list; `decide_with_quiet` over every setting, mute and quiet hours on and off, against `decide_notification` and the first line of a table of reasons that holds; `room_outlook` against `decide_with_quiet` for a plain message, for every push rule state, setting and quiet, with settings and a local time that are not known; "do not disturb" as the window passes it, by its own name; `keep_outcome` over every run of three outcomes; `why_message` over every outcome and push rule; and `classify_rule` and `classify_room` over every input and, in `kyubi-matrix`, over rule sets that ruma and matrix-sdk evaluate themselves (the server's defaults, a muted room, mentions only, a muted sender, the master rule on), each list built through a `match` with no wildcard |
+| Message edits and deletions | `kyubi-ui`, `kyubi-matrix` | Built 2026-12-22 (`message_edit_tests.rs`), by the implementer of the composer's edits, neither Verus role ([D77](architecture.md#decision-records)), from the bullets of D250: `may_edit`, `edit_draft`, `submit_edit` and `deletion` over every input, built through a `match` with no wildcard arm; `last_editable` over every list of up to eight rows against the standard library's `rposition`; and random runs of writing, begins and ends against a model that keeps the first draft. These six fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at the spec's commit). Built the same day by an agent that wrote neither the spec nor the proof and read neither, from D251, D252 and the prose of [section 93](#93-message-edits-and-deletions): in the same file, `forwarded_as` over all sixteen inputs and `place_forward` over all forty, built through a `match` with no wildcard arm, and the two together over all 128 (ME-11, ME-12), five tests that fail on the frozen spec's stubs and pass on the proved bodies; and in `kyubi-matrix`'s `tests/held_by.rs`, `held_by` over every list of up to six requests, refused or not, each with no failed one, one at every place and one past the end, and the queue on and off, against the standard library's `position`, that no request is named that never failed, and the design's cases by hand (ME-10), three tests that pass on the proved body and fail on one that answers only `Nothing`, only `Unknown` or the first of the list |
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |

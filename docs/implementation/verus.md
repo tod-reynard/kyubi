@@ -76,6 +76,8 @@ decision gets its own module, or a fold into an existing one as
 verification.md proposes, never a helper in the shell crate that needed
 it. Kept sends (component 99) are `send_queue`'s.
 
+Message edits and forwarding (component 93) are `message_edit`'s.
+
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
 crates that touch library types. The principle is **decided**; the
@@ -231,6 +233,8 @@ From
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`ME-`** is the prefix of message edits, deletions, failed sends and
+  forwarding (component 93).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
