@@ -15,7 +15,7 @@ use gpui::{
 };
 use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::PanelId;
-use kyubi_core::tasks::{Item, Over, Phase};
+use kyubi_core::tasks::{Item, Over, Phase, Summary};
 
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
@@ -25,7 +25,7 @@ use super::keys_mark::wedge;
 use super::navigator_view::id_text;
 use super::questions::Answer;
 use super::tasks::actions::{
-    Cancel, Clear, ClearFinished, Fold, Select, ToBackground, TogglePause, TogglePauseAll,
+    Cancel, Clear, ClearFinished, Fold, Select, ToBackground, Toggle, TogglePause, TogglePauseAll,
     TryAgain, Unfold,
 };
 use super::tasks::{Row, Task, step_words};
@@ -50,6 +50,25 @@ const NOTHING: &str = "No background tasks";
 
 /// What the button that cancels a task says.
 const CANCEL: &str = "Cancel; what is done stays done";
+
+/// How many tasks go on, inside a sentence.
+fn going_on(active: usize) -> String {
+    match active {
+        0 => "nothing goes on".to_owned(),
+        1 => "1 task goes on".to_owned(),
+        n => format!("{n} tasks go on"),
+    }
+}
+
+/// What the status bar's button says to a screen reader.
+pub(super) fn button_label(summary: Summary) -> String {
+    let missed = match summary.missed {
+        0 => String::new(),
+        1 => ", 1 ended with a part not done".to_owned(),
+        n => format!(", {n} ended with a part not done"),
+    };
+    format!("Background tasks, {}{missed}", going_on(summary.active))
+}
 
 impl Workspace {
     /// The background tasks: a head with what is about all of them, and a
@@ -119,8 +138,7 @@ impl Workspace {
         let active = self.tasks.summary().active;
         let says = match active {
             0 => "Nothing goes on".to_owned(),
-            1 => "1 task goes on".to_owned(),
-            n => format!("{n} tasks go on"),
+            n => going_on(n),
         };
         let (pauses, goes_on, clears) = self.tasks.offered();
         let base = format!("kyubi.panel.tasks.{p}");
@@ -496,6 +514,39 @@ impl Workspace {
                 .into_any_element(),
         );
         Some((label, body))
+    }
+
+    /// The status bar's button, which shows the background tasks and puts
+    /// them away again: how many go on, and whether one ended with a part
+    /// not done since they were last on screen.
+    pub(super) fn render_tasks_button(&self) -> AnyElement {
+        let t = &self.tokens;
+        let summary = self.tasks.summary();
+        let tip = if summary.missed > 0 {
+            "Background tasks; not everything was done"
+        } else {
+            "Background tasks"
+        };
+        let ink = if summary.active > 0 {
+            t.text
+        } else {
+            t.text_muted
+        };
+        self.status_view_button(
+            "tasks",
+            button_label(summary),
+            tip,
+            ViewKind::Tasks,
+            Box::new(Toggle),
+        )
+        .child(icon(Icon::Tasks, 13.).text_color(ink))
+        .when(summary.active > 0, |d| {
+            d.child(self.count_pill(summary.active as u64, false))
+        })
+        .when(summary.missed > 0, |d| {
+            d.child(icon(Icon::Warning, 12.).text_color(t.warning))
+        })
+        .into_any_element()
     }
 
     /// The button that pauses background task `task` or goes on with it, for

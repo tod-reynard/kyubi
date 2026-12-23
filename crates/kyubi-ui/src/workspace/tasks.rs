@@ -124,6 +124,9 @@ pub mod actions {
             /// Open the background tasks in the bottom dock, or focus them
             /// where they are.
             Open,
+            /// Show the background tasks, or hide their dock while they are
+            /// on screen there.
+            Toggle,
             /// Select the next row.
             SelectNext,
             /// Select the previous row.
@@ -156,6 +159,9 @@ pub mod actions {
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Workspace>) -> E {
     root.on_action(cx.listener(|this, _: &actions::Open, w, cx| {
         this.open_in_bottom_dock(ViewKind::Tasks, w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::Toggle, w, cx| {
+        this.toggle_view(ViewKind::Tasks, w, cx);
     }))
     .on_action(cx.listener(|this, a: &actions::Select, _, cx| {
         this.select_task_row(a.task, a.step, cx);
@@ -389,8 +395,9 @@ pub(super) struct TasksUi {
     pub(super) scroll: UniformListScrollHandle,
     /// Whether the frame being drawn shows the view.
     pub(super) on_screen: Cell<bool>,
-    /// The next moment a quiet task comes on the list or leaves it.
-    wake: Option<gpui::Task<()>>,
+    /// The next moment a quiet task comes on the list or leaves it, and the
+    /// wait for it.
+    wake: Option<(u64, gpui::Task<()>)>,
     /// Draws a countdown or a time again while it is on screen.
     tick: Option<gpui::Task<()>>,
     /// What was said last of a task that ended.
@@ -897,13 +904,22 @@ impl Workspace {
     pub(super) fn refresh_tasks(&mut self, cx: &mut Context<'_, Self>) {
         let now = self.tasks_now(cx);
         self.tasks.refresh(now);
-        self.tasks.wake = turns_in(&self.tasks.entries(), now).map(|ms| {
-            cx.spawn(async move |this, cx| {
+        // A frame leaves the wait for the same moment as it is.
+        let turns = turns_in(&self.tasks.entries(), now).map(|ms| (now.saturating_add(ms), ms));
+        if self.tasks.wake.as_ref().map(|(at, _)| *at) == turns.map(|(at, _)| at) {
+            return;
+        }
+        self.tasks.wake = turns.map(|(at, ms)| {
+            let wait = cx.spawn(async move |this, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(ms))
                     .await;
-                let _gone = this.update(cx, Self::tasks_moved);
-            })
+                let _gone = this.update(cx, |this, cx| {
+                    this.tasks.wake = None;
+                    this.tasks_moved(cx);
+                });
+            });
+            (at, wait)
         });
     }
 

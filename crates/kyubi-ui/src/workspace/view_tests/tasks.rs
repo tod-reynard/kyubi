@@ -19,7 +19,7 @@ use kyubi_matrix::storage::AcctId;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::super::acting::{Target, Wanted};
-use super::super::tasks::TasksSnap;
+use super::super::tasks::{TasksSnap, actions};
 use super::super::{ActingSnap, PanelKind, Workspace};
 use super::{click, workspace};
 use crate::snapshot::ModelSnap;
@@ -284,6 +284,46 @@ fn a_command_is_steered_by_mouse(cx: &mut TestAppContext) {
     assert_eq!(w.tasks(), ["cancelled: 0 of 3"]);
     w.click(&format!(".task.{id}.clear"));
     assert_eq!(w.tasks(), Vec::<String>::new());
+}
+
+/// The status bar's button counts what goes on, opens the view and hides
+/// it again, and says when a part was not done until the view was seen.
+#[gpui::test]
+fn the_status_bar_shows_and_hides_the_view(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    let label = |w: &mut Shown<'_>| {
+        let summary = w.workspace.read_with(w.cx, |ws, _| ws.tasks.summary());
+        super::super::tasks_view::button_label(summary)
+    };
+    assert_eq!(label(&mut w), "Background tasks, nothing goes on");
+    w.unban(2..4);
+    assert_eq!(label(&mut w), "Background tasks, 1 task goes on");
+    w.keys("b");
+    w.answers(0, 0, Answer::Done);
+    w.answers(0, 1, Answer::Failed(Failure::Refused));
+    w.ends(0);
+    assert_eq!(
+        label(&mut w),
+        "Background tasks, nothing goes on, 1 ended with a part not done"
+    );
+    w.click("status.tasks");
+    w.cx.update(|window, _| window.refresh());
+    w.cx.run_until_parked();
+    assert_eq!(label(&mut w), "Background tasks, nothing goes on");
+    let shown = |w: &mut Shown<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let panel = ws.layout.find(ViewKind::Tasks.key());
+            panel.is_some_and(|panel| ws.on_screen(panel))
+        })
+    };
+    assert!(shown(&mut w));
+    w.click("status.tasks");
+    assert!(!shown(&mut w));
+    w.cx.dispatch_action(actions::Toggle);
+    w.cx.run_until_parked();
+    assert!(shown(&mut w));
 }
 
 /// Two commands run beside each other, "Pause all" pauses both, and "Clear

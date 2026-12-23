@@ -8,12 +8,13 @@
 //! At its left stands what belongs to the focused panel: the view, the room
 //! and the account that acts there, and the keys that lead on, or in their
 //! stead what the last action said. At its right stands what belongs to the
-//! window: "Do not disturb", the inbox and the accounts. Every part is a
-//! button that dispatches a named action (D25).
+//! window: "Do not disturb", the log, the background tasks, the inbox and the
+//! accounts. Every part is a button that dispatches a named action (D25).
 //!
 //! How long a message stays, whether the bar is drawn, how an account's
-//! state counts, whether routes are said and which accounts are drawn are
-//! the core's (`kyubi_core::status_bar`, BA-1 to BA-8). The shell waits for
+//! state counts, whether routes are said, which accounts are drawn and what
+//! a press on a view's button does are
+//! the core's (`kyubi_core::status_bar`, BA-1 to BA-11). The shell waits for
 //! the time the core gives (EX-4), and only while the window is active.
 
 use std::time::Duration;
@@ -27,10 +28,11 @@ use gpui::{
 use kyubi_core::account_state::AccountState;
 use kyubi_core::action_answer::TextKind;
 use kyubi_core::egress::NetworkPolicy;
-use kyubi_core::layout::PanelId;
+use kyubi_core::layout::{PanelId, Region, Visibility};
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::status_bar::{
-    Tone, bar_drawn, drawn_accounts, message_time, routes_said, state_tone,
+    Tone, ViewPlace, ViewPress, bar_drawn, drawn_accounts, message_time, routes_said, state_tone,
+    view_press,
 };
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::write::{Edit, Target};
@@ -77,6 +79,11 @@ pub(crate) mod actions {
         Keys,
         /// The accounts: `appearance.status_bar.accounts`.
         Accounts,
+        /// The button that shows the log: `appearance.status_bar.log`.
+        Log,
+        /// The button that shows the background tasks:
+        /// `appearance.status_bar.tasks`.
+        Tasks,
         /// Whether a message stays until it is dismissed:
         /// `appearance.status_bar.keep_messages`.
         KeepMessages,
@@ -106,13 +113,22 @@ pub(crate) mod actions {
 
 impl Part {
     /// Every part, in the order the menu and the palette list them.
-    pub(crate) const ALL: [Self; 4] = [Self::Keys, Self::Accounts, Self::KeepMessages, Self::Shown];
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Keys,
+        Self::Log,
+        Self::Tasks,
+        Self::Accounts,
+        Self::KeepMessages,
+        Self::Shown,
+    ];
 
     /// The part's setting.
     const fn key(self) -> &'static str {
         match self {
             Self::Shown => "appearance.status_bar.shown",
             Self::Keys => "appearance.status_bar.keys",
+            Self::Log => "appearance.status_bar.log",
+            Self::Tasks => "appearance.status_bar.tasks",
             Self::Accounts => "appearance.status_bar.accounts",
             Self::KeepMessages => "appearance.status_bar.keep_messages",
         }
@@ -123,6 +139,8 @@ impl Part {
         match self {
             Self::Shown => bar.shown,
             Self::Keys => bar.keys,
+            Self::Log => bar.log,
+            Self::Tasks => bar.tasks,
             Self::Accounts => bar.accounts,
             Self::KeepMessages => bar.keep_messages,
         }
@@ -136,6 +154,26 @@ impl Part {
             (Self::Shown, false) => ("shown", "Show the status bar", "Show the status bar"),
             (Self::Keys, true) => ("keys", "Hide the keys", "Hide the keys in the status bar"),
             (Self::Keys, false) => ("keys", "Show the keys", "Show keys in the status bar"),
+            (Self::Log, true) => (
+                "log",
+                "Hide the log button",
+                "Hide the log button in the status bar",
+            ),
+            (Self::Log, false) => (
+                "log",
+                "Show the log button",
+                "Show the log button in the status bar",
+            ),
+            (Self::Tasks, true) => (
+                "tasks",
+                "Hide the background tasks button",
+                "Hide the background tasks button in the status bar",
+            ),
+            (Self::Tasks, false) => (
+                "tasks",
+                "Show the background tasks button",
+                "Show the background tasks button in the status bar",
+            ),
             (Self::Accounts, true) => (
                 "accounts",
                 "Hide the accounts",
@@ -462,6 +500,8 @@ impl Workspace {
             .items_center()
             .gap(scaled(2.))
             .children(notifier::do_not_disturb(cx).then(|| self.status_quiet()))
+            .children(self.status_bar.log.then(|| self.status_log()))
+            .children(self.status_bar.tasks.then(|| self.render_tasks_button()))
             .child(self.render_inbox_button())
             .children(self.status_bar.accounts.then(|| self.status_accounts()));
         let bar = div()
@@ -705,6 +745,73 @@ impl Workspace {
             .child(icon(Icon::BellOff, 13.).text_color(self.tokens.text_muted))
             .child("Do not disturb")
             .into_any_element()
+    }
+
+    /// The log's button. A click shows the log, or puts it away.
+    fn status_log(&self) -> AnyElement {
+        let action = Box::new(workspace_actions::ToggleLog);
+        self.status_view_button("log", "Log", "Log", ViewKind::Log, action)
+            .child(icon(Icon::Log, 13.))
+            .into_any_element()
+    }
+
+    /// A button that shows `view` and puts it away again (D436), on a
+    /// ground of its own while a press would put it away.
+    pub(super) fn status_view_button(
+        &self,
+        id: &str,
+        label: impl Into<SharedString>,
+        tip: &'static str,
+        view: ViewKind,
+        toggle: Box<dyn Action>,
+    ) -> Stateful<gpui::Div> {
+        let shown = self.press_on(view) != ViewPress::Open;
+        let tip = self.key_tip(Words::say(tip), None, toggle.boxed_clone());
+        self.status_button(id, label, a11y::click_handler(None, toggle))
+            .aria_toggled(shown.into())
+            .when(shown, |d| d.bg(self.tokens.selection))
+            .tooltip(tip)
+    }
+
+    /// What a press on `view`'s button does now: the core's answer (BA-10,
+    /// BA-11) for where the layout has the panel that "open" would focus, at
+    /// the window's size in the last frame.
+    fn press_on(&self, view: ViewKind) -> ViewPress {
+        view_press(self.layout.find(view.key()).and_then(|panel| {
+            let region = self.layout.region_of(self.layout.group_of(panel)?)?;
+            let (em, lines) = self.window_units;
+            let docks = self.layout.dock_extents(em, lines);
+            Some(ViewPlace {
+                region,
+                visibility: self.layout.dock_visibility(region),
+                on_screen: self.on_screen(panel),
+                overlay: match region {
+                    Region::Centre => false,
+                    Region::Left => docks.left.overlay,
+                    Region::Right => docks.right.overlay,
+                    Region::Bottom => docks.bottom.overlay,
+                },
+            })
+        }))
+    }
+
+    /// `notifications::ToggleInbox`, `workspace::ToggleLog` and
+    /// `tasks::Toggle`: shows `view`, or puts its dock away while it is on screen there.
+    pub(super) fn toggle_view(
+        &mut self,
+        view: ViewKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match self.press_on(view) {
+            ViewPress::Open => self.open_in_bottom_dock(view, window, cx),
+            ViewPress::Hide(dock) => self.edit(window, cx, |l| {
+                l.set_dock_visibility(dock, Visibility::Hidden)
+            }),
+            // Goes to the centre from wherever the focus is, where a toggle
+            // could enter a dock.
+            ViewPress::Leave => self.edit(window, cx, |l| l.focus_dock(Region::Centre)),
+        }
     }
 
     /// The accounts the core draws (BA-6 to BA-8), and a count of the rest.

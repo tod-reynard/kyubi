@@ -96,7 +96,6 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(review::ConfirmFindings),
         Box::new(review::Send),
         Box::new(review::Cancel),
-        Box::new(removal::KeepSettings),
         Box::new(removal::SetUpRecoveryFirst),
         Box::new(removal::ConfirmKeyLoss),
         Box::new(removal::Confirm),

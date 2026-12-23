@@ -191,6 +191,8 @@ icons! {
     Pause => "lucide/pause",
     /// A triangle to the right: go on.
     Play => "lucide/play",
+    /// A scroll with lines on it: the log.
+    Log => "lucide/scroll-text",
     /// A crosshair: reveal the focused room.
     Crosshair => "lucide/locate-fixed",
     /// A plus sign.

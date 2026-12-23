@@ -9,9 +9,9 @@
 //! `shift-d` (`account_manager::RemoveAccount`) opens the dialog for the
 //! selected account, to sign its device out and delete everything kyubi
 //! holds for it; `shift-f` (`account_manager::ForgetAccount`) opens it to
-//! do the same without the sign-out. The dialog asks whether to keep the
-//! account's settings (`alt-k`, `account_removal::KeepSettings`; deleting
-//! them is the default) and `enter` confirms (`account_removal::Confirm`).
+//! do the same without the sign-out. `enter` confirms
+//! (`account_removal::Confirm`). The account's settings go with it: they
+//! are sealed with the rest of what kyubi holds for it (D620).
 //! For "Remove account" the account's own actor then reads whether this is
 //! its last device and whether recovery is set up, and the core decides
 //! whether the removal begins: with the keys at stake the dialog shows the
@@ -73,9 +73,6 @@ pub mod removal_actions {
             /// opens the account's verification panel and starts the
             /// setup there.
             SetUpRecoveryFirst,
-            /// Keep the account's settings, or delete them again (the
-            /// default).
-            KeepSettings,
             /// Close the dialog without removing anything.
             Cancel,
         ]
@@ -127,7 +124,6 @@ struct RemovalDialog {
     /// The account, by its index in the window's accounts.
     account: usize,
     kind: RemovalKind,
-    keep_settings: bool,
     stage: Stage,
 }
 
@@ -146,7 +142,6 @@ pub(super) enum RemovalAct {
     Confirm,
     ConfirmKeyLoss,
     SetUpRecoveryFirst,
-    KeepSettings,
     Cancel,
 }
 
@@ -157,8 +152,6 @@ pub struct RemovalSnap {
     pub account: usize,
     /// `remove` or `forget_locally`.
     pub kind: &'static str,
-    /// Whether the account's settings are kept.
-    pub keep_settings: bool,
     /// `confirm`, `reading`, `key_loss`, `running` or `failed`.
     pub stage: &'static str,
     /// The step the run is at, or ended at: `sign_out`, `close_panels`,
@@ -211,7 +204,6 @@ impl Workspace {
             .or_insert_with(|| RemovalDialog {
                 account,
                 kind,
-                keep_settings: false,
                 stage: Stage::Confirm,
             });
         self.data_revision += 1;
@@ -233,9 +225,6 @@ impl Workspace {
             return;
         };
         match (act, dialog.stage) {
-            (RemovalAct::KeepSettings, Stage::Confirm | Stage::KeyLoss | Stage::Failed(_)) => {
-                dialog.keep_settings = !dialog.keep_settings;
-            }
             (RemovalAct::Cancel, Stage::Confirm | Stage::KeyLoss | Stage::Failed(_)) => {
                 self.removal.dialogs.remove(&panel);
                 self.sync_focus(window, cx);
@@ -382,7 +371,7 @@ impl Workspace {
             last_device: facts.last_device,
             recovery_set_up: facts.recovery_set_up,
             key_loss_confirmed,
-            keep_settings: dialog.keep_settings,
+            keep_settings: false,
         };
         match manager.begin_removal(model.acct, request) {
             Ok(ticket) => {
@@ -686,13 +675,6 @@ impl Workspace {
                     ids.as_slice(),
                     &format!("{base}-text"),
                 ))
-                .child(self.tick(
-                    p,
-                    format!("{base}.keep_settings"),
-                    "Keep the account's settings",
-                    dialog.keep_settings,
-                    removal_actions::KeepSettings,
-                ))
                 .children((dialog.stage == Stage::KeyLoss).then(|| {
                     div()
                         .id(SharedString::from(format!("removal-key-loss-{p}")))
@@ -721,7 +703,6 @@ impl Workspace {
         self.removal.dialogs.get(&p).map(|dialog| RemovalSnap {
             account: dialog.account + 1,
             kind: kind_name(dialog.kind),
-            keep_settings: dialog.keep_settings,
             stage: dialog.stage.name(),
             step: dialog.stage.step().map(step_name),
         })
