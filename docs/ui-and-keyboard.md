@@ -367,10 +367,15 @@ into one other group (a merge), the link follows them to that group.
 When it disappears in a `close` or a move that collapses it, the link
 moves to the group that inherited its space: the sibling that took its
 weight if that is a tab group, otherwise that sibling's tab group
-nearest the removed one (its last in reading order if the sibling came
-before, its first if after). Three cases clear the link instead, and the
-panel uses the default target, or for a timeline the next `t` makes a
-new split:
+nearest the removed one: the one in the corner that touches it, at the
+sibling's bottom right if the sibling came before, at its top left if
+after. That is not always the sibling's last group in reading order:
+where the sibling holds `a` above `b`, both beside `c`, and the removed
+group was to the right of `c`, the last is `b`, and `c` is the one that
+touches it ([D330](architecture.md#decision-records), 2026-12-22; until
+then this said "its last in reading order"). Three cases clear the link
+instead, and the panel uses the default target, or for a timeline the
+next `t` makes a new split:
 
 - the group was the last in its region;
 - the group was a thread place removed by `close`, as when `q` closes
@@ -504,7 +509,16 @@ a target link of its own. Opening a thread (`t`) from a timeline in the
 centre lands in the group its thread place names. If it names none, the
 thread opens in a new group to the right of the timeline's group, as
 `threads.open_in = "split"` asks ([configuration.md](configuration.md)),
-and the thread place is set to that group.
+and the thread place is set to that group. The core does both in one
+edit, so one undo takes both back
+([D330](architecture.md#decision-records); specified 2026-12-22, built
+with its proof). Where the split is refused, because the timeline's
+group is too small or lies too deep, the thread opens as a tab in the
+timeline's own group, as with `threads.open_in = "tab"` and
+`threads.tab_replaces` at its default, and no thread place is set
+(**proposed**, D330; for the owner in
+[open-questions.md](open-questions.md#for-the-user)). A thread that is
+open already is focused, and the thread place stays as it was.
 
 The thread panel records which timeline opened it, as the core's
 `opened_by` fact ([Data model](#data-model)). The next thread opened
@@ -531,10 +545,11 @@ earlier thread tab is `threads.tab_replaces`
 ([D60](architecture.md#decision-records), default `true`): with it on,
 the core's `open_thread_tab` (LT-43) puts the thread at the earlier
 thread tab's index and closes that tab, and with it off the thread is
-another tab. A timeline in a dock has no thread place unless the user
-links one, so its threads open in the default centre target, keeping
-opened content out of docks; `open_thread_tab` does the same for a
-docked timeline (LT-16).
+another tab after the active one, by the same edit, and the earlier one
+stays. A timeline in a dock has no thread place unless the user links
+one, so its threads open in the default centre target, keeping opened
+content out of docks; `open_thread_tab` does the same for a docked
+timeline (LT-16), whatever `threads.tab_replaces` says.
 
 ### Button tooltips
 
@@ -936,7 +951,7 @@ each row:
 | `split_out(panel, axis, side)` | Moves `panel` out of its group into a new group beside it, by `split`'s rules. Fails with `Alone` if it is the group's only panel. |
 | `move_group(group, dest)` | Moves every panel of `group`, in order and keeping its active tab, as one new group at `Beside(target, direction)` or `Region(region)`, removing the old group with `close`'s collapse rules. Links between the moved panels and links naming the group follow it. |
 | `collapse(group)`, `restore(group)` | Collapse a tab group to a strip, or expand it; only its collapsed flag changes, so its weight is kept. Collapsing the focused group also moves focus to the most recent other expanded group of its region in `mru`, else the first in reading order, because the focused group is never drawn as a strip. `collapse` fails with `LastExpanded` if its parent split would have no child left that is not a collapsed group, or if it is its region's only group. |
-| `open(from, key, info, kind)` | Applies the rules in [Where an open lands](#where-an-open-lands) and returns the workspace with the plan carried out, plus the `PanelId` that was focused, revealed or created. `kind` is `Target`, `Preview`, `Beside(axis, side)` or `Thread`. `info` carries the new panel's role and account facts. |
+| `open(from, key, info, kind)` | Applies the rules in [Where an open lands](#where-an-open-lands) and returns the workspace with the plan carried out, plus the `PanelId` that was focused, revealed or created. `kind` is `Target`, `Preview`, `Beside(axis, side)` or `Thread`. `info` carries the new panel's role and account facts. A `Thread` open that makes the timeline's thread place sets its target link in the same edit ([D330](architecture.md#decision-records)). |
 | `replace_context(panel, key, info)` | Send-as (`composer::SwitchAccount`). If a panel with `key` is already open, it is focused and nothing else changes. Otherwise a new panel with `key` takes `panel`'s place, in its group and at its tab index, `panel` closes, and every link `panel` was an end of, its thread place included, now names the new panel, which also takes over its preview or thread mark. Returns the new `PanelId`. |
 | `open_in_place(panel, key, info)` | What a new-tab panel opens (D112). A new panel with `key` takes `panel`'s place, in its group and at its tab index, as its active tab, and its group is focused; `panel` goes without being recorded in `closed`. Links and marks naming `panel` move to the new panel as for `replace_context`. Unlike an `open` or `replace_context`, it makes the panel even when another panel shows `key`. When `panel` is the start panel, the new panel replaces it as an `insert` would. |
 | `close_account(acct)` | Closes every panel whose `accounts` is `One(acct)`, by `close`'s rules, removes `acct`'s entries from `closed` and `jumps`, and empties `undo` and `redo`, so nothing brings a panel of the removed account back. `kyubi-ui` runs it in every window when an account is removed ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)). |

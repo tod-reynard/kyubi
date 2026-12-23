@@ -181,7 +181,7 @@ fn step(layout: &mut Layout, (kind, a, b, c): Op) -> bool {
             .open(panel, timeline(b), OpenKind::Beside(axis, Side::After))
             .is_ok(),
         17 => layout.open(panel, timeline(b), OpenKind::Thread).is_ok(),
-        18 => pick(&rooms, a).is_some_and(|r| layout.open_thread_tab(r, timeline(b)).is_ok()),
+        18 => pick(&rooms, a).is_some_and(|r| layout.open_thread_tab(r, timeline(b), true).is_ok()),
         19 => pick(&rooms, a)
             .and_then(|r| layout.group_of(r))
             .is_some_and(|group| layout.insert(timeline(b), group, 0).is_ok()),

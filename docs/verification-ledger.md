@@ -48051,3 +48051,125 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   stand-in for the settings portal: the running app started in the
   high-contrast theme, followed each change of the portal's, kept
   `normal` once chosen and went back with `system`.
+
+### 2026-12-22, Workspace and layout tree (the thread place, tab mode without replacing, and link repair's wording), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  "The thread place and tab mode": LT-16, LT-30 and LT-43 amended for
+  [D330](architecture.md#decision-records), LT-18 stated a second time.
+  Findings L1-13, L1-14, L1-15 and L1-16 of the
+  [one-time audit](audits/2026-12-16-core-specs/L1.md). Specified and
+  frozen in this entry's commit; not yet audited (D89), not yet proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, Claude Code subagent of the coordinating session (the
+  agent file says `high`; the system turns gave a reasoning-effort
+  setting of 8). No switch of model. The audit and the proof: not yet.
+
+- **Size**: `git diff --stat` before formatting the prose:
+  `layout/open.rs` 361 lines touched, `layout/props.rs` +463 (12 lemmas
+  and two helpers), `layout/lemmas.rs` +141, `layout/sidebar.rs` +62,
+  `layout/profile.rs` 28 touched; in `kyubi-ui`, `workspace/threads.rs`
+  54 touched, most of them removed. New specification functions:
+  `first_thread_plan`, `own_tab_plan`, `makes_thread_place`,
+  `opened_links`, `thread_place_beside`, `place_fits`. Changed public
+  signatures: `open_thread_tab` and `open_thread_tab_within` take
+  `replaces`.
+
+- **Effort**: one session, its context summarized once; its length was
+  not measured. Verus ran locally, as the launching agent asked. At the
+  freeze all of `kyubi-core` gives 5,939 verified, 3 errors, and
+  `verus-api-check.py` 0 findings. The 3 errors are the bodies left for
+  the prover, all in `layout/open.rs`: `create_plan_op` (its
+  postcondition), `open_settle` (its postcondition) and `thread_tab_op`
+  (the assertion that its plan is `thread_tab_plan`).
+
+- **Exec bugs a failed proof exposed**: none by a proof. The audit had
+  found B272 and B273; both stay open until the proof.
+
+- **Second statements**: listed by property in verification.md under
+  "The thread place and tab mode": twelve lemmas in `props.rs`, two in
+  `lemmas.rs`, one in `sidebar.rs`, all proved, and one literal clause
+  of `open`.
+
+- **Trivial bodies**: the three bodies are the ones of before this
+  change, so each is a real one that keeps the old behaviour, and each
+  fails its contract (above). By reading, not run: an `open` that always
+  refuses fails `open_err` with the clause that a thread open is never
+  refused `TooSmall` or `DepthLimit`; one that changes nothing and
+  answers `Ok` fails `open_create_post`. One that answers `Full`
+  wherever the centre's first thread would split still meets the
+  contract, as L1-2 and L1-7 record for every edit that makes a group.
+
+- **Mutants**: run on 2026-12-22 on a scratch copy, against the
+  specification functions alone, since the bodies are not written. Each
+  misreading was refused by a lemma, named after the arrow: (1) the
+  default target kept unless the centre has one group →
+  `lemma_first_thread_plan`; (2) the new group to the left →
+  `..opens_to_the_right`; (3) below → the same; (4) no fallback →
+  `..when_the_first_thread_gets_its_own_group`; (5) the fallback is the
+  default target → `..covers_no_other_conversation`; (6) the fallback
+  does not replace →
+  `..without_room_the_next_thread_replaces_the_earlier_tab` (written for
+  this one, which nothing else stated); (7) no link made →
+  `..opens_to_the_right`; (8) the other links dropped → the same; (9) a
+  docked timeline gets a place → `lemma_docked_thread_joins`; (10) any
+  open that makes a group links → `..no_other_open_makes_a_link`; (11)
+  `replaces` ignored → `lemma_lt43_without_replacing_no_panel_leaves`;
+  (12) `replaces` negated → both that lemma and
+  `lemma_lt43_replacing_takes_the_earlier_tabs_place`; (13) the heir's
+  first group always, for the link repair → the lemmas of LT-18. Planned
+  for the prover and the independent pass (D84), not run: (1) to (13) on
+  the function and the body together, (14) an open thread or a refused
+  open sets the place, expected to fail
+  `lemma_lt19_open_existing_makes_nothing` and LT-2; and slips in the
+  bodies alone: (a) the link made to the timeline's own group; (b) the
+  link pushed as a second undo entry; (c) the fit judged on the vertical
+  axis; (d) the region judged on the focused group for the timeline's;
+  (e) `replaces` tested in the dock's branch; (f) the fallback tab put
+  last for after the active one; (g) with `replaces` off, the earlier
+  tab's mark kept.
+
+- **Second check**: the row "Workspace and layout tree" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  exists, but holds no case of a thread place: owed by neither Verus
+  role, `TODO.md`, "Hand-drawn thread places". The existing tests
+  changed only in the new argument; `cargo check` passes for `kyubi-ui`
+  and all its targets, with two warnings for the arguments the bodies do
+  not read yet. No test was run.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against ui-and-keyboard.md
+  ("Threads beside their timeline", "Where an open lands", "Repair",
+  "Edit operations"), D60, D94, Q139, the audit's text and the shell
+  caller, `open_thread` in `workspace/threads.rs`. The design does not
+  say what a thread does where no split fits: the reading is D330's and
+  is put to the owner in open-questions.md. For L1-13 the code's reading
+  was judged against the rule's own words, "nearest the removed one",
+  and the bracket in the design corrected. The D89 audit is owed before
+  the proof; its model, findings and answers go here. The component is
+  not on the high-stakes list.
+
+- **Audit (D89)**: the `verus-auditor` (Fable 5.2, `high`), on
+  2026-12-22, on this freeze. No WRONG, one WEAK, one DOUBT, one NOTE.
+  1. WEAK, taken: an open that makes a group could collapse another
+     group, or turn a split elsewhere (two lemmas in a copy showed it).
+     `placed` now says what every plan leaves alone: every other node
+     for a tab, and for a new group every other group whole and every
+     other split (`beside_frame`). This closes part of L1-9 and L1-10
+     for `open`; the weights of the split that holds both stay open.
+  2. DOUBT, put to the owner: the tab that a thread becomes where no
+     split fits does not ask `threads.tab_replaces`. Q631 (d).
+  3. NOTE, taken: Q631 said that `split` refuses in a row of twenty; it
+     wraps the group there.

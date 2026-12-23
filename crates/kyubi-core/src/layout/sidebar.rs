@@ -13,6 +13,8 @@ use super::model::*;
 #[cfg(verus_only)]
 use super::moves::*;
 #[cfg(verus_only)]
+use super::open::*;
+#[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
 use super::repair::*;
@@ -457,6 +459,66 @@ pub proof fn lemma_sb6_an_edit_that_runs_keeps_the_sidebar(
             }
         },
         _ => {},
+    }
+}
+
+/// SB-3, LT-30: a thread place is never the sidebar, so the shell asks
+/// [`Layout::sidebar_answer`] nothing before a thread open. The one link an
+/// open makes names the group it made for the thread. That group is in the
+/// region of the timeline's own, the centre, and the sidebar is the left
+/// dock's root; the edit leaves the sidebar as it was.
+pub proof fn lemma_sb3_a_thread_place_is_never_the_sidebar(
+    m: LayoutModel,
+    m2: LayoutModel,
+    navigator: ContextKey,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        m.info.contains_key(from),
+        m.info[from].facts.role is Timeline,
+        found(m, facts.context) is None,
+        link_target(m, from) is None,
+        open_post(m, m2, from, facts, OpenKind::Thread, p, next),
+    ensures
+        forall|t: NodeId|
+            #![trigger m2.links.contains(Link::Target { from, to: t })]
+            m2.links.contains(Link::Target { from, to: t }) ==> m2.nodes[t].region is Centre
+                && !left_group(m2, t) && spec_sidebar_answer(
+                m2,
+                navigator,
+                SidebarEdit::Target(t),
+            ) is Run,
+        spec_sidebar(m, navigator) is Some ==> spec_sidebar(m2, navigator) == spec_sidebar(
+            m,
+            navigator,
+        ),
+{
+    lemma_the_sidebar_fills_the_dock(m, navigator);
+    lemma_the_sidebar_fills_the_dock(m2, navigator);
+    m.lemma_panel(from);
+    if m.nodes[m.info[from].group].region !is Centre {
+        lemma_docked_thread_joins(m, from);
+    }
+    if let Some(s) = spec_sidebar(m, navigator) {
+        m.lemma_tab(s, 0);
+        // What the open replaces is in the centre, and the navigator's panel
+        // is not.
+        let p0 = m.tabs(s)[0];
+        assert(left_panel(m, p0));
+        if let OpenPlan::Replace(u) = open_plan(m, from, facts, OpenKind::Thread) {
+            assert(m.panel_region(u) is Centre);
+        }
+        assert(m2.info.dom().contains(p0));
+    }
+    assert forall|t: NodeId| #[trigger]
+        m2.links.contains(Link::Target { from, to: t }) implies m2.nodes[t].region is Centre
+        && !left_group(m2, t) by {
+        assert(!m.links.contains(Link::Target { from, to: t }));
     }
 }
 

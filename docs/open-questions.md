@@ -687,7 +687,10 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-12:* as built: LT-16 stays, and a
   thread opened from a docked timeline lands where `split` mode puts it.
   To be revisited when the workspace redesign is built
-  ([docs/plans/](plans/README.md)).
+  ([docs/plans/](plans/README.md)). *2026-12-22:* the shell's `insert`
+  with `tab_replaces` off, named above, did not follow this. It is
+  replaced by `open_thread_tab(.., false)`, which does
+  ([D330](architecture.md#decision-records)).
 
 - **Q140. Should a poll end's text be what Element X sends?** An end
   event's required text is kyubi's own constant, `The poll has ended.`,
@@ -4641,6 +4644,25 @@ document in brackets at the end of an entry is the one that raised it.
   counts as absent. The recommendation is (a): the user may have turned
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
+
+- **Q631. Where does a thread go when its split does not fit?** (Raised
+  2026-12-22 with [D330](architecture.md#decision-records).) The first
+  thread from a timeline opens in a new group to its right. `split`
+  refuses that group where the timeline's own is one of a row and holds
+  less than a tenth of it, and where it lies eight splits deep; in a row
+  of twenty it is wrapped in a split of its own instead. The design does
+  not say what `t` does then. Specified, and to be built so unless
+  answered otherwise: (a) the thread becomes a tab of the timeline's own
+  group, in place of that timeline's earlier thread tab there, and no
+  thread place is set, so the next `t` tries the split again. It is what
+  tab mode does with `threads.tab_replaces` at its default. Or: (b) as
+  (a), but each thread is another tab; (c) `t` is refused and the status
+  line says that the group is too small; (d) the thread follows
+  `threads.tab_replaces`, so (a) or (b) by the user's setting, which the
+  core's `open` would have to be handed; (e) the thread opens in the
+  most recently focused other group of the centre, as until now, over
+  what is shown there. Recommended: (a). [ui-and-keyboard.md, Threads
+  beside their timeline]
 
 ## Settled by a test or prototype
 

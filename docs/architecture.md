@@ -6634,6 +6634,48 @@ Proposed with [D340](#decision-records), on the same day.
 Reason: seven rules of the core and any number of push rules can silence
 a message, and until now none of them said so.
 
+### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed)
+
+The one-time audit of the core's specifications found three live faults
+in how threads open
+([L1-14, L1-15 and L1-16](audits/2026-12-16-core-specs/L1.md)) and one
+sentence of the design that its own reason contradicts (L1-13).
+
+- **The first thread splits, always.** A thread opened from a timeline
+  in the centre without a thread place gets a new group to the right of
+  the timeline's own, whatever other groups the centre has. Until now
+  the core used the default target, so the thread covered another
+  conversation wherever the centre had a second group (LT-30).
+- **The same edit makes the thread place.** The link is part of `open`,
+  so one undo takes back both, a thread that is open already or a
+  refused open changes no link, and a timeline in a dock gets none. The
+  shell guessed the group from the focus and linked it in an edit of its
+  own, which decided over plain data outside the core (D15).
+- **Where the split does not fit, a tab.** The thread then becomes a tab
+  of the timeline's own group, in place of the timeline's earlier thread
+  tab there, and no link is made. The design does not say; this is its
+  rule for a navigation panel moved to the centre. Put to the owner in
+  [open-questions.md](open-questions.md#for-the-user) ("Where does a
+  thread go when its split does not fit?").
+- **Tab mode is one edit for both values of `threads.tab_replaces`**
+  (D60). `open_thread_tab` takes the setting: off, the earlier thread
+  tab stays. A thread that is open is focused, and a docked timeline's
+  thread stays out of the dock (LT-16, Q139), with either value. The
+  shell's `insert` did neither.
+- **Link repair takes the group that touches the removed one.** When a
+  group is removed and a split takes its space, "nearest the removed
+  one" is the rule: the group in the corner of that split that touches
+  it. The bracket beside it, "its last in reading order", named another
+  group in some layouts, which need not touch the removed one at all.
+  The code always did the first; the design's text is corrected.
+
+Reason: `t` must never hide a conversation the user has on screen, and
+what one key does should be one step to undo.
+
+Not chosen: refusing `t` where no split fits, which gives the user no
+thread for a reason they cannot see; and keeping the thread place in the
+shell with better checks, which leaves the decision unproved.
+
 ### D360. Message search reads the messages the account already keeps, and makes no index (accepted; the choices listed as proposed are proposed)
 
 The design asked for a message search over matrix-sdk's search index,

@@ -1738,10 +1738,12 @@ ui-and-keyboard.md owns:
   target link follows a merged group's panels into the group they
   joined; for a group removed by `close` or by a move that empties it,
   it moves to the sibling that took the group's weight if that is a tab
-  group, else to that sibling's tab group nearest the removed one. It is
-  cleared when the group was the last in its region, when the link is a
-  thread place and `close` removed its group, and when the group it
-  would move to holds the link's own `from` (WF-16).
+  group, else to that sibling's tab group nearest the removed one: the
+  one in the corner that touches it, which need not be the sibling's
+  last in reading order (D330, 2026-12-22). It is cleared when the group
+  was the last in its region, when the link is a thread place and
+  `close` removed its group, and when the group it would move to holds
+  the link's own `from` (WF-16).
 - `reading_order(r)`: region `r`'s tab groups by `y0`, then `x0`, on the
   region's geometry
   ([Directional focus](ui-and-keyboard.md#directional-focus)).
@@ -1785,6 +1787,11 @@ The properties:
   thread opened from a timeline lands in the timeline's thread place, a
   target link, so a timeline in a dock with no thread place opens its
   threads in the centre.
+  *Amended on 2026-12-22 ([D330](architecture.md#decision-records)):* a
+  thread from a timeline in the centre with no thread place does not go
+  to `default_target`, which may be a group that shows another
+  conversation; it goes beside the timeline (LT-30), still in the
+  centre.
 - LT-17. Filter links have no cycles
   ([D17](architecture.md#decision-records)). WF-11 holds after every
   edit, and `link(Filter { from, to })` returns `Cycle` and changes
@@ -1962,9 +1969,22 @@ The properties:
   names, puts the new panel at `u`'s tab index, makes it active, marks
   it `(T, Thread)` and closes `u`; no other panel is removed. Otherwise
   it inserts the new panel by LT-16 and marks it. With
-  `threads.open_in = "tab"` no thread place is set (WF-16).
-  `pin_preview(u)` clears the mark; `focus` entering `u` does not, as
-  for a preview (LT-20).
+  `threads.open_in = "tab"` no thread place is set (WF-16). *Amended on
+  2026-12-22 ([D330](architecture.md#decision-records), the audit's
+  L1-14 and L1-15; specified, not yet proved):* when `T` is in the
+  centre and has no target link, the new panel is alone in a new group,
+  the next one to the right of `T`'s own in a horizontal split, focused,
+  and the same edit adds the target link from `T` to that group, `T`'s
+  thread place, and no other, so one undo takes back both. Where
+  `split`'s rules do not allow that group (`split_fits`), the panel
+  becomes a tab of `T`'s own group, as LT-43 puts it with `replaces` on,
+  and no link is made. When `T` is in a dock and has no target link the
+  panel lands in the default target and no link is made. A context that
+  is open is focused and the links stay (LT-19), and a refused open
+  changes nothing (LT-2). So a thread open is never refused with
+  `TooSmall` or `DepthLimit`, and with `Full` only for a first thread
+  from the centre. `pin_preview(u)` clears the mark; `focus` entering
+  `u` does not, as for a preview (LT-20).
 - LT-31. Send-as. `replace_context(p, k, info)`, when no live panel has
   key `k`, gives the panel set `old - p + n` for a fresh `n` with key
   `k` in `p`'s group at `p`'s tab index, rewrites every link end and
@@ -2219,31 +2239,44 @@ properties:
 
 **The thread tab** (added 2026-12-04 for
 [D60](architecture.md#decision-records)). With `threads.open_in = "tab"`
-and `threads.tab_replaces` on, a thread opens through an edit of its
-own, `open_thread_tab(from, facts)`, because no target link can name its
-source's own group and so `open(.., Thread)` never lands there:
+a thread opens through an edit of its own,
+`open_thread_tab(from, facts, replaces)`, because no target link can
+name its source's own group and so `open(.., Thread)` lands there only
+where no split fits (LT-30). `replaces` is `threads.tab_replaces`; until
+2026-12-22 the edit had no such argument and served only the setting's
+default:
 
-- LT-43. Thread tab. `open_thread_tab(from, facts)` from a live timeline
-  `from` focuses a context that is already open and makes nothing
-  (LT-19). Otherwise it makes one panel, marks it `(from, Thread)` and
-  focuses it. When `from` is in the centre the panel lands in `from`'s
-  own group: while a panel `u` with `opened_by == Some((from, Thread))`
-  is in that group, at `u`'s tab index, closing `u`; and otherwise as a
-  new tab after the active one. When `from` is in a dock the panel lands
-  where an `open` of kind `Thread` puts it (LT-30), so LT-16 holds for
-  this edit too. The replaced panel is the only panel that leaves, every
-  other panel keeps its facts and its group, no other panel carries
-  `from`'s thread mark afterwards and a mark changes only by being
-  cleared (WF-12 allows one thread panel a timeline, so an earlier one
-  elsewhere loses its mark), and every link afterwards was a link
-  before: none is made. It returns `Stale`, `StartPanel`,
-  `NotNavigation` (when `from` is not a timeline) or `Exhausted` and
-  changes nothing. *Amended on 2026-12-19 (the edits' refusals, below):*
-  it is never refused for room. From a docked timeline it lands in the
-  group the timeline's target link names or in the default target, which
-  for a panel outside the centre is always a centre group, so it never
-  makes a group; the text before said it might return `TooSmall`,
-  `DepthLimit` or `Full`, as `open` does.
+- LT-43. Thread tab. `open_thread_tab(from, facts)`, which is
+  `open_thread_tab(from, facts, true)` since 2026-12-22, from a live
+  timeline `from` focuses a context that is already open and makes
+  nothing (LT-19). Otherwise it makes one panel, marks it
+  `(from, Thread)` and focuses it. When `from` is in the centre the
+  panel lands in `from`'s own group: while a panel `u` with
+  `opened_by == Some((from, Thread))` is in that group, at `u`'s tab
+  index, closing `u`; and otherwise as a new tab after the active one.
+  When `from` is in a dock the panel lands where an `open` of kind
+  `Thread` puts it (LT-30), so LT-16 holds for this edit too. The
+  replaced panel is the only panel that leaves, every other panel keeps
+  its facts and its group, no other panel carries `from`'s thread mark
+  afterwards and a mark changes only by being cleared (WF-12 allows one
+  thread panel a timeline, so an earlier one elsewhere loses its mark),
+  and every link afterwards was a link before: none is made. It returns
+  `Stale`, `StartPanel`, `NotNavigation` (when `from` is not a timeline)
+  or `Exhausted` and changes nothing.
+  *Amended on 2026-12-19 (the edits' refusals, below):* it is never
+  refused for room. From a docked timeline it lands in the group the
+  timeline's target link names or in the default target, which for a
+  panel outside the centre is always a centre group, so it never makes a
+  group; the text before said it might return `TooSmall`, `DepthLimit`
+  or `Full`, as `open` does. *Amended on 2026-12-22
+  ([D330](architecture.md#decision-records), the audit's L1-16;
+  specified, not yet proved):* `open_thread_tab(from, facts, false)`,
+  for `threads.tab_replaces` off, differs in one thing: from a timeline
+  in the centre the panel is always a new tab after the active one, so
+  no panel leaves, `closed` is unchanged, and an earlier thread tab of
+  `from` stays in the group without its mark, which the new panel
+  carries (WF-12). A context that is open, a timeline in a dock and the
+  refusals are as with `true`.
 
 **Profiles** (added 2026-12-07 for
 [D37](architecture.md#decision-records); ledger entry "Workspace and
@@ -2318,7 +2351,8 @@ impl Layout {
                         homes: &[AccountHome]) -> (r: Result<PanelId, ProfileError>);
     pub fn replace_context_within(&mut self, panel: PanelId, facts: PanelFacts,
                                   homes: &[AccountHome]) -> (r: Result<PanelId, ProfileError>);
-    pub fn open_thread_tab_within(&mut self, from: PanelId, facts: PanelFacts,
+    // `replaces` since 2026-12-22 (LT-43).
+    pub fn open_thread_tab_within(&mut self, from: PanelId, facts: PanelFacts, replaces: bool,
                                   homes: &[AccountHome]) -> (r: Result<PanelId, ProfileError>);
     // Added 2026-12-18 with LT-57:
     pub fn open_in_place_within(&mut self, panel: PanelId, facts: PanelFacts,
@@ -2804,9 +2838,13 @@ them so:
   its first step, so one undo returns to before the run. `undo` fails
   with `Full` only when a slot's generation is exhausted.
 - LT-18: "the heir's tab group nearest the removed one" is the heir's
-  first or last group along the side that faced the removed group. When
-  a removal leaves a split whose remaining children are all collapsed,
-  the heir is expanded (WF-14).
+  first or last group along the side that faced the removed group: the
+  last child at each step down when the heir came before, the first when
+  it came after. The rule ui-and-keyboard.md gave in brackets, the last
+  in reading order, is not the same and need not touch the removed group
+  (L1-13); it was corrected to this reading on 2026-12-22 (D330). When a
+  removal leaves a split whose remaining children are all collapsed, the
+  heir is expanded (WF-14).
 - LT-23: the right dock yields first when both side docks and
   `CENTRE_MIN` do not fit the width, then the left; the bottom dock
   yields when it and `CENTRE_MIN` do not fit the height.
@@ -2821,7 +2859,8 @@ them so:
   panels of one context the one in the most recent group wins, else the
   least `PanelId`. A preview is replaced in place only in an allowed
   region; one landing in the focused group is marked too (D99); a thread
-  with no place lands by LT-16 and is marked. `open` pushes undo only
+  with no place lands by LT-16 and is marked (since 2026-12-22, from a
+  timeline in the centre, beside it: LT-30). `open` pushes undo only
   when it makes a panel; a replaced preview or thread panel goes to
   `closed`.
 - Links (LT-17, LT-24): `link` takes a `FilterPair`, as the core cannot
@@ -3744,6 +3783,87 @@ edit beside the spec function its contract names:
 - `restore_session`: the rejection list is ordered by region and names
   none twice, no reason is `Exhausted`, and a centre whose check has an
   index out of range heads the list with `BadIndex`.
+
+**The thread place and tab mode** (added 2026-12-22 for
+[D330](architecture.md#decision-records); ledger entry "Workspace and
+layout tree (the thread place, tab mode without replacing, and link
+repair's wording)"; frozen, not yet audited (D89), not yet proved). The
+[one-time audit](audits/2026-12-16-core-specs/L1.md) found that the
+first thread of a timeline could cover another conversation (L1-14),
+that the shell chose the thread place from wherever focus ended up
+(L1-15), and that tab mode without `threads.tab_replaces` went through
+`insert`, which opens a thread twice and fills docks (L1-16). LT-16,
+LT-30 and LT-43 are amended above, and the shell now only calls `open`
+or `open_thread_tab`. The rule in the specification: `first_thread_plan`
+and `own_tab_plan` say where the thread goes, `opened_links` what the
+links are afterwards.
+
+Readings chosen where the design is silent:
+
+1. **No room for the split.** The thread becomes a tab of the timeline's
+   own group and no link is made; the owner is asked
+   ([open questions](open-questions.md#for-the-user), "Where does a
+   thread go when its split does not fit?"). The model is
+   ui-and-keyboard.md's rule for a navigation panel moved to the centre:
+   "if that split fails, it becomes a tab".
+2. **That tab replaces the timeline's earlier thread tab** in the same
+   group. `open` is not told `threads.tab_replaces`, so this is its
+   default. The other reading leaves a tab for each thread.
+3. **`Full` stays a refusal.** The model does not count the arena's free
+   places, so the edit cannot turn to a tab before it is refused.
+4. **The link is made only with a new group.** A thread that lands in
+   the default target of a docked timeline, or as a tab, makes none, and
+   no other kind of open makes one.
+5. **In a dock `replaces` is not read.** A timeline in a dock whose
+   target link names a group replaces its thread there with either
+   value, as LT-30 has it: that is a thread place, and the setting is
+   about thread tabs.
+6. **The first thread splits also where the timeline's earlier thread is
+   still open elsewhere**, as after its links were cleared: the earlier
+   one stays where it is and loses its mark (WF-12).
+
+The thread place is never the navigator's sidebar (D94), so the shell
+asks `sidebar_answer` nothing here: the new group is in the timeline's
+region, the centre, and the sidebar is the left dock's root
+(`lemma_sb3_a_thread_place_is_never_the_sidebar`, which also says that
+the sidebar stands after a thread open that finds no target link).
+
+Each changed property is stated twice
+([D77](architecture.md#decision-records)), apart from the plan functions
+its contract names, and each lemma here is proved:
+
+- LT-30, a first thread.
+  `..the_first_thread_covers_no_other_conversation` (every tab group but
+  the timeline's own keeps its tabs and its active tab);
+  `..the_first_thread_opens_to_the_right` (alone in a fresh group, the
+  next child after the timeline's in a horizontal split; the panels are
+  the old ones and the thread; the links are the old ones and one more);
+  `..when_the_first_thread_gets_its_own_group`, in numbers (always
+  beside the centre's only group; in a horizontal split of fewer than
+  20, exactly from a weight of 1,000 of 10,000; else exactly below 8
+  splits); `..the_next_thread_takes_the_first_ones_place`;
+  `..one_undo_takes_back_the_thread_and_its_place`.
+- LT-30, no room: `..without_room_the_thread_stays_with_its_timeline`
+  and `..without_room_the_next_thread_replaces_the_earlier_tab`.
+- LT-30 and LT-16, where no link is made:
+  `..a_docked_timeline_gets_no_thread_place` and
+  `..no_other_open_makes_a_link`; for a thread that is open,
+  `lemma_lt19_open_existing_makes_nothing`.
+- LT-30, refusals: a literal clause of `open` (never `TooSmall` or
+  `DepthLimit`; `Full` only in the centre and without a target link).
+- LT-43: `lemma_lt43_without_replacing_no_panel_leaves`,
+  `lemma_lt43_replacing_takes_the_earlier_tabs_place` and
+  `lemma_lt43_replaces_is_read_only_for_an_earlier_thread_tab`.
+- LT-18's nearest group, by the rectangles of LT-9:
+  `lemma_lt18_the_link_goes_to_a_group_that_touches_the_removed_one`
+  (the two share a stretch of one edge and end level); and in values,
+  the case where the last group in reading order does not touch it:
+  `lemma_lt18_the_link_goes_to_the_group_beside_in_values`.
+
+The names that begin with `..` begin with `lemma_lt30_`. Not stated: the
+weights round the new group, which no contract of an edit that makes one
+states (L1-9), and the axis and side of an `open` of kind `Beside`
+(L1-8).
 
 **Not proved.** That the GPUI reconciliation renders the workspace
 faithfully; pixel rounding when integer units become pixels, and how
@@ -22398,11 +22518,13 @@ one this component lets run (DP-8).
   (`Dest::Region`) has no statement here.
 - That the edits nobody asks about keep it. From a built-in layout none
   should end it: an open lands in the centre, in the opener's own group
-  or at a target link, which never names the sidebar's group; a closed
-  panel reopens in its old group, which was never the sidebar's; undo
-  and redo go to arrangements that had a sidebar; `close_account` leaves
-  a panel of all accounts (LT-32); and a merge needs a second group in
-  the region (LT-38). In a left dock that became a sidebar later, a link
+  or at a target link, which never names the sidebar's group (for the
+  link a thread open makes itself, proved since 2026-12-22:
+  `lemma_sb3_a_thread_place_is_never_the_sidebar`); a closed panel
+  reopens in its old group, which was never the sidebar's; undo and redo
+  go to arrangements that had a sidebar; `close_account` leaves a panel
+  of all accounts (LT-32); and a merge needs a second group in the
+  region (LT-38). In a left dock that became a sidebar later, a link
   made before, or a reopened tab, can still put a second panel there,
   and the dock is then an ordinary one.
 - That `insert` and `replace_context` are never called on the sidebar.
@@ -26926,7 +27048,7 @@ island lands.
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`). Since 2026-12-12 (D79) the tests of `transfer_within` and the transfers of the random runs are gone with the edit, each window is made with its profile, and `open_within` is handed none. For LT-48 to LT-51 (2026-12-14, by neither Verus role): each of the four other checked edits against the table and against the plain edit on a twin, with the plain edit's refusals passed on; random runs of all five checked edits with closes, the histories and `close_account`, after each of which every window holds only its profile's accounts and keeps its profile; each checked loader over descriptions built by hand as the plain loader, and no window a checked loader gives holding a panel of another profile's account; they fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q267](open-questions.md#for-the-user) is answered: what a loader answers for a description holding such a panel, whether pruned panels, replaced regions and unused fallbacks are asked about, and the four edits' order of refusals and their answer for a context open already ([TODO.md](../TODO.md)) |
 | A background open (LT-47, LT-52) | `kyubi-ui` | Built 2026-12-13 by neither Verus role ([D77](architecture.md#decision-records)), from ui-and-keyboard.md, accounts-and-crypto.md and the answer to Q251, in `tests/layout/background.rs`: hand-drawn workspaces with the expected arrangement written out for each case of LT-47 (a tab after the active one, the centre's most recent group with focus in a dock, a zoom, a start panel out of focus replaced and a focused one refusing, an open context left as it is, one undo step); for LT-52 a workspace of each profile with rows the test writes itself; and sixty random runs of edits with a background open after each, after which focus, the focused panel, the zoom and every group's `previous_group` are what they were and the panel is where the test's own record of focus puts it. Not tested, as nothing designs it: which refusal wins when two apply, a start panel's facts, a spent counter |
 | A workspace as its description (LT-53 to LT-55) | `kyubi-ui` | Not built: `describe` is specified and proved, the shell does not call it, and its test that does not come from the specification is an open item of [TODO.md](../TODO.md), by neither Verus role |
-| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112), owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them. The edits' refusals (2026-12-22, `tests/layout/refusals.rs`): for each edit a workspace it must carry out and one it must refuse, with the error ui-and-keyboard.md names; every edit that makes a group carried out where a split fits, so none may answer `Full` there; and calls with nothing to do, after which `redo` still holds the step undone before them. For LT-35 as amended for D205, owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement, the marks, the closed list and the position written out for back from a panel outside the jump list, twice in a row, with one entry, with the entry in front in another split and behind another tab; for back and forward to a room no panel shows with one preview, with previews in two centre groups, with a preview in a dock only and with none; and random runs of the shell's edits with jumps among them, against the test's own jump list |
+| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112), owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them. The edits' refusals (2026-12-22, `tests/layout/refusals.rs`): for each edit a workspace it must carry out and one it must refuse, with the error ui-and-keyboard.md names; every edit that makes a group carried out where a split fits, so none may answer `Full` there; and calls with nothing to do, after which `redo` still holds the step undone before them. For LT-30, LT-43 and LT-18 as amended for D330, owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement and the links written out for the first and the next thread of a timeline beside another conversation, in a group too small to split, in a dock and with the thread open already, for `open_thread_tab` with `replaces` off, and for a close whose link has two groups to choose from. For LT-35 as amended for D205, owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement, the marks, the closed list and the position written out for back from a panel outside the jump list, twice in a row, with one entry, with the entry in front in another split and behind another tab; for back and forward to a room no panel shows with one preview, with previews in two centre groups, with a preview in a dock only and with none; and random runs of the shell's edits with jumps among them, against the test's own jump list |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping. For KS-41 (2026-12-13, `tests/pool_confirm.rs`, by neither Verus role, D77): `asks_first` over every action, both provenances and every read of `key_pool.confirm` (`ask`, `allow`, failed, nothing read), each list built through a `match` with no wildcard, against the answer to Q138 written as code; the tests fail on the frozen spec's stub and pass on the proved body. The actor test that a pin, an unpin, a report and a reply on a pooled row go out unconfirmed under `allow` waits until the actor reads the setting ([Q284](open-questions.md#for-the-user), [TODO.md](../TODO.md)). For KS-42: none yet; the test of `SessionFetch::row_seen` and `answered` written by neither Verus role (D77) is an open item of [TODO.md](../TODO.md) |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. For DN-9 to DN-13, by neither Verus role ([D77](architecture.md#decision-records)): `typed_name::`, the empty name, each `White_Space` character alone and mixed, invisible characters outside it, 64 and 65 bytes in characters of one to four bytes, a flagged name with no confirmation, its own and another's, and the name sent byte for byte. The test of `rename_step`'s call waits for the call ([Q261](open-questions.md#for-the-user)). For DN-14 to DN-16: none yet, owed by neither Verus role ([TODO.md](../TODO.md)) |
