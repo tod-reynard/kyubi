@@ -127,6 +127,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [114. The command language](#114-the-command-language)
   - [115. Moderation](#115-moderation)
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
+  - [118. Image packs](#118-image-packs)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -232,6 +233,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
+| 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -32453,6 +32455,125 @@ lists themselves, beside the specification function.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 118. Image packs
+
+**Purpose.** Which image packs an account has and in what order, what an
+image of one is for, what a custom emoji in a message is called and when
+a room's packs are asked for again
+([D510, D511](architecture.md#decision-records)) are choices over plain
+data, so under D15 the core makes them: `kyubi-core::image_packs`,
+specified on 2026-12-23 by the verus-specifier, not proved.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct PackSeen { pub room: u64, pub key: u64, pub place: u32, pub older: bool }
+pub struct PackUse { pub emoji: bool, pub stickers: bool }
+pub enum PictureName {
+    Title { from: usize, to: usize }, Alt { from: usize, to: usize }, Unnamed,
+}
+pub const PACKS_ASK_MS: u64 = 600_000;
+pub fn pack_list(seen: &[PackSeen]) -> (list: Vec<usize>);
+pub fn image_use(image: PackUse, pack: PackUse) -> (r: PackUse);
+pub fn picture_name(title: &[u8], alt: &[u8]) -> (r: PictureName);
+pub fn packs_due(asked: Option<u64>, now: u64) -> (due: bool);
+```
+
+**The callers** come in the same feature: `kyubi-matrix`'s
+`account/image_packs.rs` for `pack_list` and `image_use`, `kyubi-ui`'s
+`workspace/rich_rows.rs` for `picture_name`, and the account's actor or
+the workspace for `packs_due`. What the shell is to do:
+
+- **`seen` is put together in a fixed order**, never in that of arrival.
+  Among packs as near the core keeps the shell's order, and D511 wants
+  no name to depend on what came first. matrix-sdk-ui 0.20.1's
+  `image_packs` (read in its source on 2026-12-23) answers in such an
+  order: the enabled packs by room and state key, the room's by state
+  key, then those of the joined spaces, the closest first.
+- **A pack from the SDK gets its `place` from what it is**: 1 where
+  `is_enabled_globally` is set, else 2 where it is of the panel's room,
+  else 3 and up for its space. The SDK gives each pack once, at its
+  first place.
+- **An entry's own `place` is not where its pack stands.** A pack
+  enabled for every room under the older name and listed by its
+  specification's event from a space stands with the enabled ones, and
+  the entry the answer names says 3.
+- **The SDK leaves out a pack without images.** Where a room emptied a
+  pack under the specification's name and an older event still holds
+  images, the core sees the older one alone and lists it, though D511
+  has the specification's win. A shell that wants it otherwise passes an
+  entry for the empty one and leaves out what is listed without images.
+- **`asked` is set when the request goes out**, not when it is answered,
+  so that no second one goes out beside it.
+
+**Properties.**
+
+- IP-1. Each once. The answer holds indices into `seen`, one for every
+  pack that was seen, whatever name it came under, and never two for one
+  pack. A pack is its room and its state key together. Stated by
+  `spec_each_once`; second statement: the last clause of
+  `lemma_ip1_to_ip3_by_example`, and its order of four packs.
+- IP-2. Order. A pack stands by the lowest `place` among all its
+  entries, older ones too, and of packs with the same lowest place the
+  one whose first entry with it stands first in `seen` is first. Stated
+  by a walk over the entries (`spec_placed`) and, with quantifiers, by
+  `spec_nearest_first`; and by `lemma_ip1_to_ip3_by_example` and
+  `lemma_ip2_as_near_by_example`.
+- IP-3. Content. A pack is listed by its first entry that is not
+  `older`, or by its first entry where all are. Stated by a walk
+  (`spec_shown`) and, with quantifiers, by `spec_best_of_pack`; and by
+  both examples.
+- IP-4. Use. An image is for what it says itself; where it says nothing,
+  for what its pack says; where neither says anything, for both. Second
+  statement: the two clauses of `image_use`, one for each use.
+- IP-5. Name. The title without the colons and the white space at its
+  ends, where something is left; or else the alt without them; or else
+  none. All that is cut off is ASCII, so where the text is UTF-8 both
+  ends are character boundaries and a `str` can be cut there. Stated by
+  a walk from each end (`spec_name_from`, `spec_name_to`) and by the
+  bytes, a clause for each answer; and by `lemma_ip5_by_example`.
+- IP-6. Asking. A room's packs are asked for unless they were in the ten
+  minutes before, at a time that is not after now. Second statement: the
+  two literal clauses of `packs_due`, and `lemma_ip6_in_values`.
+- IP-7. Totality. None of the four has a precondition, and none panics
+  or overflows, whatever it is given.
+
+IP-1 to IP-3 leave one answer for any `seen`: which packs, by which
+entries, and an order without ties.
+
+**Readings chosen**, where D510 and D511 are silent:
+
+- **The lower place counts whichever name it came under.** "At its first
+  place" and "the specification's wins" are read apart: the first is the
+  place, the second the content.
+- **White space at a name's ends goes with the colons.** D510 names only
+  the colons. It is ASCII white space as HTML has it: space, tab, line
+  feed, form feed and carriage return. A no-break space or an invisible
+  character stays, and alone is a name.
+- **Colons within a name stay**, and so does everything else within it.
+  A title may hold any text, an address among it: it is the sender's
+  text, shown as what it is.
+- **An image or a pack that names only uses kyubi does not know says
+  nothing**, as the shell converts it, and is for both. The SDK's
+  `is_emoticon_pack` and `is_sticker_pack` say neither for such a pack.
+- **At ten minutes the packs are due**, to the millisecond.
+- **A request that failed counts as asked.** D511 asks again "only after
+  ten minutes" and lists the specification's packs alone until then.
+- **A clock that went back asks again**, since the time that passed is
+  unknown.
+
+**Not proved.**
+
+- That the shell's numbers tell rooms and state keys apart, that the
+  account's own pack has a room number no room has, and that `place` and
+  `older` say what was seen.
+- That the shell passes the entries in a fixed order, and asks
+  `packs_due` before each request with times of one clock.
+- That what it passes to `picture_name` is UTF-8, and that it cuts the
+  text it passed.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -32672,6 +32793,7 @@ island lands.
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
+| Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

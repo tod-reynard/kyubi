@@ -101,7 +101,9 @@
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
 //! command's name says by its table of flags, what the word at the caret is,
-//! and whom a word or a pattern names ([`command`]).
+//! and whom a word or a pattern names ([`command`]). For image packs: which are
+//! listed and in which order, what an image of one is for, what a custom emoji
+//! is called, and when a room's packs are asked for again ([`image_packs`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -178,6 +180,8 @@ pub mod identity;
 pub mod identity_reset;
 
 pub mod ids;
+
+pub mod image_packs;
 
 pub mod inbox;
 

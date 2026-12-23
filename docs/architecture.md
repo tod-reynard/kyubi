@@ -9621,6 +9621,113 @@ would have held room IDs. Nothing is lost with the plain file that
 anyone uses today, since nothing read it; a layout to share or to keep
 beside one's configuration can be an export of an arrangement later.
 
+### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for stickers and custom emoji, reactions
+included. Until then a sticker was a line of text, a custom emoji in a
+message was `[image: name]`, and a custom reaction was its raw `mxc://`
+address.
+
+- **What counts.** A sticker is an `m.sticker` event. A custom emoji in
+  a message is an `img` of the formatted body that has the attribute
+  `data-mx-emoticon`, whatever its value, and an `mxc://` source
+  ([Matrix 1.20, image packs](https://spec.matrix.org/v1.20/client-server-api/#image-packs),
+  read 2026-12-23). A custom reaction is an `m.annotation` whose key is
+  a valid `mxc://` address
+  ([MSC4027](https://github.com/matrix-org/matrix-spec-proposals/pull/4027),
+  open on 2026-12-23, and what Cinny and Sable send). An `img` without
+  the attribute stays `[image: name]`.
+- **The same gate, cache and route as a picture in a message** (D190).
+  The core's `media_loads` answers for each, by the room it is shown in,
+  so `privacy.media.autoload`, `privacy.media.autoload_other_servers`
+  and the homeserver's preview policy hold for them too. Nothing is
+  fetched that was not drawn, and only through the account that shows
+  it. A custom emoji is made from the homeserver's 320 × 240 thumbnail
+  and a sticker from the 800 × 600 one, so both stand still
+  (**proposed**; moving ones are in `TODO.md`).
+- **Named wherever it is not seen.** A custom emoji is `:name:` in a
+  copy, a label, a snapshot, a quote and the message list's preview, and
+  in the message itself while its picture is held back or failed. Its
+  name is the `title` of the `img`, or else its `alt`, without colons at
+  the ends. A sticker is called by its description. A reaction carries
+  no name the SDK gives out, so kyubi takes the one a pack it has read
+  gives the same picture, and else says "custom emoji". No `mxc://`
+  address is ever shown, spoken or put in a snapshot.
+- **Size** (**proposed**). A custom emoji is as high as the line it
+  stands in, and takes a square place there however wide it is, so that
+  a picture coming in moves no text. A sticker is at most 160 design
+  pixels a side.
+
+Reason: a picture in a line of text is a picture fetched from a server a
+stranger chose. The rules the user set for pictures would mean little if
+a one-line message could go round them.
+
+### D511. Which image packs an account has, and in what order (accepted; the choices listed as proposed are proposed)
+
+- **Where they come from.** In this order, each pack once, at its first
+  place: the account's own pack, the packs it enabled for every room,
+  those of the room the panel shows, and those of the spaces the room is
+  in. The last three are the specification's order, which matrix-sdk
+  0.20.1's `matrix_sdk_ui::image_packs` answers with. A thread takes its
+  room's.
+- **The older names are read too.** Image packs reached the
+  specification with Matrix 1.19. On 2026-12-23 Cinny and Sable still
+  wrote the names of the proposal's older form: `im.ponies.room_emotes`
+  in rooms, and `im.ponies.emote_rooms` and `im.ponies.user_emotes` in
+  account data. Without them most packs in use would be missing, so
+  kyubi reads both. Where one pack is there under both names, the
+  specification's wins. kyubi writes neither.
+- **One small request of its own** (**proposed**). The SDK's room list
+  asks for the specification's packs and cannot be told to ask for the
+  older ones, so kyubi asks for those itself, with one sliding sync
+  request for the room and its spaces that asks for that one event type
+  and no messages. It goes out when a picker opens, the `:` menu first
+  opens, or a custom reaction is first drawn in a room, and again only
+  after ten minutes. Where it fails, the specification's packs are
+  listed alone.
+- **What a pack is for.** An image is an emoji, a sticker or both: as
+  the image says (the older form), or else as its pack says, and both
+  where neither does.
+
+Reason: packs belong to rooms, and which one a name means must not
+depend on what arrived first. The order is the core's
+([verification.md §118](verification.md#118-image-packs)).
+
+### D512. Sending custom emoji and stickers (accepted; the choices listed as proposed are proposed)
+
+- **One picker** (**proposed**). `secondary-e` opens the emoji picker,
+  which lists the packs' emoji by pack behind the recent ones, and
+  `secondary-e` again, or a click on "Stickers", turns it to the
+  stickers. A sticker is sent as soon as it is taken, as an answer to
+  the reply target if there is one, and leaves the draft alone. The
+  picker for a reaction has emoji only. The `:` menu offers a pack's
+  emoji beside Unicode's, with the pack's name.
+- **In the draft** a custom emoji is one unit like a mention (D410), and
+  belongs to the account whose pack it is from: it is never sent through
+  another. A message to several rooms and a forwarded one take it as
+  `:name:`, since those can leave through other accounts and to rooms
+  that never saw the pack (**proposed**).
+- **What goes out.** In a message, the `img` the specification gives,
+  with the picture's address, its name and a height of 32, and `:name:`
+  in the plain body. A sticker has the picture's address, its
+  description and the size the pack states; a file name or anything else
+  a pack's `info` holds is left out. A reaction is the address alone.
+  All go through the checks of any message: read-only rooms (D350), the
+  send-as question and the draft's rules.
+- **What it gives away.** The address of a picture says which pack it is
+  from to who knows that pack, so an emoji from one room used in another
+  can show there that the account is in the first. The picker names the
+  pack it is from. The picture itself is never encrypted, also in an
+  encrypted room, where the homeserver can tell from the fetches which
+  one was shown; the picker says so there, as the specification asks.
+- **Not built.** Making and editing packs, enabling one for every room,
+  and the name a reaction could carry (MSC4027's `shortcode`), which
+  matrix-sdk 0.20.1 has no way to send. They are in `TODO.md`.
+
+Reason: Discord and Cinny users expect both in the emoji picker. One key
+that turns the picker over is one key to learn, and needs no further
+button in a composer that has little room.
+
 ### D600. How thick the icons' lines are is a setting (accepted)
 
 The owner asked on 2026-12-23 whether the thickness that

@@ -73,9 +73,9 @@ and time is never read.
 `identity_reset`, `status_bar`, `message_search`, `person`, `quiet`,
 `membership`, `switcher`, `space_order`, `moderation`, `profiles`,
 `saved_layouts`, `wrong_account`, `message_heads`, `message_text`,
-`command`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
+`command`, `image_packs`, plus `trusted`. The names for components 8 to
+18 are **proposed**. A new decision gets its own module, or a fold into
+an existing one as verification.md proposes, never a helper in the shell
 crate that needed it. Kept sends (component 99) are `send_queue`'s.
 Message edits and forwarding (component 93) are `message_edit`'s,
 completion (component 108) is `completion`'s, and a broadcast's message
@@ -232,8 +232,8 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language). The ranges are in the
-  [summary table](../verification.md#summary).
+  `CL-` (the command language), `IP-` (image packs). The ranges are in
+  the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
