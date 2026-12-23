@@ -11379,8 +11379,7 @@ source, not tested). The owner decided on 2026-12-23, answering Q310:
 account policy (NP-1) and the hop rules (EG-16, EG-25) refuse an onion
 host written with trailing dots, whichever Tor an account uses. Taking
 the dots off was the other choice; a refusal needs no second spelling of
-a host. Not built yet: [TODO.md](../TODO.md), "Network decisions not yet
-made".
+a host. Built 2026-12-23 (NP-10, EG-28).
 
 ### D823. The name typed at login is dropped from the log (accepted)
 

@@ -61,6 +61,11 @@ pub struct HopRefused {
     pub unsplit: bool,
     /// The hop went from `https` to `http` off an onion host (EG-16).
     pub downgrade: bool,
+    /// The hop went from an onion host to one that is none (EG-25).
+    pub off_onion: bool,
+    /// The hop began or ended on an onion host written with a dot after
+    /// it, which kyubi and Tor read as different hosts (EG-28).
+    pub onion_trailing_dot: bool,
     /// An isolated slot's hop went to another host (EG-17).
     pub other_host: bool,
     /// The chain was longer than the core's limit (EG-18).
@@ -73,6 +78,8 @@ impl From<HopAnswer> for HopRefused {
         Self {
             unsplit: r.unsplit,
             downgrade: r.downgrade,
+            off_onion: r.off_onion,
+            onion_trailing_dot: r.onion_trailing_dot,
             other_host: r.other_host,
             too_many: r.too_many,
         }
@@ -85,6 +92,11 @@ impl fmt::Display for HopRefused {
         let rules = [
             (self.unsplit, " no scheme or host"),
             (self.downgrade, " https to http"),
+            (self.off_onion, " off an onion host"),
+            (
+                self.onion_trailing_dot,
+                " an onion host with a dot after it",
+            ),
             (self.other_host, " another host on an isolated slot"),
             (self.too_many, " too many hops"),
         ];

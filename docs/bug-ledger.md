@@ -8675,3 +8675,47 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `view_tests::late_answers`, and
   `view_tests::members::a_chat_that_comes_late_moves_no_focus`.
 - **Fixed by**: this entry's commit.
+
+### B802. 2026-12-23, an onion address with a dot after it is taken for one Tor knows
+
+- **Found by**: reading the sources of arti and C tor on 2026-12-13 for
+  a doubt in the network decisions' specification (Q310); written here
+  with the fix.
+- **Where**: `kyubi-core::network::policy_check` and
+  `egress::redirect_hop`, verified, and right by the specification of
+  that time.
+- **What goes wrong**: `http://name.onion.` counts as an onion host, so
+  plain `http` to it is allowed. C tor, under `tor-external`, reads an
+  ordinary name and hands it to an exit relay, which learns the onion
+  name and could answer in its place and see the login. Read from the
+  source, never seen.
+- **Since**: the first specification of the network decisions.
+- **Would have caught it first**: a comparison of kyubi's reading of a
+  host with Tor's own, over names with dots, upper case and ports. It
+  does not exist.
+- **Regression test**:
+  `an_onion_homeserver_with_a_dot_after_it_never_starts` in
+  `kyubi-matrix`, and
+  `a_redirect_to_an_onion_host_with_a_dot_is_refused` in `kyubi-net`.
+- **Fixed by**: this entry's commit (D822).
+
+### B803. 2026-12-23, certificate checks leave over IPv6 under "IPv4 only"
+
+- **Found by**: Fable's second look at the specifications on 2026-12-19
+  (HS13-2, Q386); written here with the fix.
+- **Where**: `kyubi-core::egress::route`, verified, and right by the
+  specification of that time.
+- **What goes wrong**: with `network.direct.ipv4_only` on, meant for a
+  VPN that carries IPv4 alone, a `direct` client still had the operating
+  system check whether a certificate is revoked. The system makes those
+  requests by itself and can make them over IPv6, past the VPN, from the
+  real address, naming the homeserver's certificate. Accounts behind a
+  proxy or Tor were never concerned.
+- **Since**: the setting (D43).
+- **Would have caught it first**: the leak test with an IPv4-only tunnel
+  and a certificate that names a revocation list
+  ([privacy-and-security.md](privacy-and-security.md)). `just leak-test`
+  has no such run.
+- **Regression test**: `under_ipv4_only_the_os_checks_no_revocation` in
+  `kyubi-net`.
+- **Fixed by**: this entry's commit.

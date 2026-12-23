@@ -2243,16 +2243,6 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls)):
-  - `http://name.onion.` is accepted
-    ([Q310](docs/open-questions.md#for-the-user)). As read in the
-    sources on 2026-12-13, arti refuses the name before any circuit, so
-    `tor` fails closed; C tor 0.4.9.18 reads it as an ordinary name, so
-    under `tor-external` the request would go to an exit relay, which
-    learns the onion name and, over `http`, could see the login. The
-    same holds for a redirect hop (EG-16, EG-25). The owner decided on
-    2026-12-23 that such a name is refused, whichever Tor the account
-    uses ([D822](docs/architecture.md#decision-records)): a change to
-    NP-1 and the hop rules;
   - a development build with a harness file and an empty allowlist keeps
     secrets in the fixture store (ST-3) while NP-1 accepts real
     homeservers ([Q311](docs/open-questions.md#for-the-user); two ways
@@ -5788,6 +5778,17 @@ to a verified rule begins with the verus-specifier.
       seconds.
 
 ## Done
+
+- [x] Onion addresses that end in a dot, and certificate checks under
+      "IPv4 only" (2026-12-23, B802 and B803 in
+      [docs/bug-ledger.md](docs/bug-ledger.md)). An onion homeserver or
+      redirect written with a dot after it is refused under every policy
+      ([D822](docs/architecture.md#decision-records), NP-10 and EG-28),
+      and with `network.direct.ipv4_only` on, the operating system
+      fetches no revocation data (Q386, EG-29). Verified in
+      `kyubi-core`; tested apart from the specification in
+      `kyubi-matrix`'s `tests/policy.rs` and `kyubi-net`'s
+      `tests/client.rs` and `tests/route.rs`.
 
 - [x] Late answers that move the focus (2026-12-23, B301 and B801 in
       [docs/bug-ledger.md](docs/bug-ledger.md)). An answer opens a room,

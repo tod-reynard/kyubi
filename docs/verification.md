@@ -174,7 +174,7 @@ attempt, successful or not, is recorded in
 | 10 | Notification body as markup | `kyubi-core::notify` | NT-26 | A body written for a desktop that reads it as markup holds no tag and reads back as the body (NT-26, [D321](architecture.md#decision-records), specified and verified 2026-12-22) |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-25 | Every delay stays within its bounds and is fixed by its seed, an explicit multi-account action never puts two accounts in the same instant, and the requests one gesture makes several accounts ask are at least the least gap apart whatever frames they come in and however late the timers end ([D11](architecture.md#decision-records), D332) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-9 | The theme mode follows the setting, and the OS when the setting is `system`; the high-contrast themes are used when `appearance.contrast` is `high`, or when it is `system` and the OS reports that high contrast is wanted, and not where the OS cannot say ([D401](architecture.md#decision-records)); AP-3 to AP-6 specified and proved 2026-12-22; the selected row of the list with the focus has a wedge while keys are used, and always an outline in a high-contrast theme, and a text field an outline where a key put the focus there or the theme is a high-contrast one (AP-7 to AP-9, [D495](architecture.md#decision-records), specified and proved 2026-12-23) |
-| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-10 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule, and closing the gates voids every opening scheduled before it (RS-10, specified and proved 2026-12-22) ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-29, LA-1 to LA-11, NP-1 to NP-10, RS-1 to RS-10 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; no homeserver and no hop on an onion host written with trailing dots, and no revocation fetch by the operating system for an account kept to IPv4 (NP-10, EG-28, EG-29, specified and proved 2026-12-23); an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule, and closing the gates voids every opening scheduled before it (RS-10, specified and proved 2026-12-22) ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified and proved 2026-12-22); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-27 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; a list ranked for what is typed holds exactly the entries it fits, loosely scattered letters only where nothing fits better, in the order of twelve steps over a name and what else finds it ([D551](architecture.md#decision-records), KT-23 to KT-27, which replace KT-9 to KT-11, specified and proved 2026-12-23); the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-9 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded; text inside a spoiler stays inside one |
@@ -10654,6 +10654,9 @@ the client, not each connection the client then opens.
   `OperatingSystem(OsFetch)` with `OsFetch` `Browser` (rows 5 and 9) or
   `Revocation` (row 8), and a revocation fetch is also denied under
   `proxy`, so only `direct` is allowed one.
+  *Superseded in part on 2026-12-23 by EG-29:* `direct` is allowed one
+  only while `network.direct.ipv4_only` is off. What the paragraph says
+  of the browser and of the other policies stands.
 - EG-10. Determinism and totality. `route` is a function of its inputs
   and never panics, and a denial lists every rule that failed.
 - EG-11. Third parties only on a user action (proposed;
@@ -10690,6 +10693,49 @@ the client, not each connection the client then opens.
   and `kyubi-net` binds the client to IPv4. In every other case it is
   `Any`, since `tor`, `tor-external` and `proxy` connect only to their
   configured endpoint. The family changes no allow or deny answer.
+  *Superseded in part on 2026-12-23 by EG-29:* the last sentence. The
+  setting now denies a `direct` account's revocation fetch, and still
+  changes no other answer.
+- EG-29. IPv4 only, and what the operating system fetches (specified
+  2026-12-23 for [Q386](open-questions.md#for-the-user), answered as its
+  recommendation; proved the same day). Under `direct` with `ipv4_only`
+  true, an `OperatingSystem(Revocation)` destination is denied, at both
+  stages and whatever the user did, with a flag of its own,
+  `ipv4_only_revocation`. The operating system's stack makes those
+  fetches, and no socket of kyubi's binds it to IPv4, so it could leave
+  over IPv6 from the real address and name the homeserver's certificate.
+  Without the permit the client verifies against its bundled roots, as
+  under `proxy`. So a revocation permit exists only for `direct` with
+  the setting off, its family is `Any`, and the permit's invariant says
+  that no permit for that fetch is bound to IPv4. It supersedes EG-9 on
+  `direct` and EG-15 on allow and deny answers, both in part. Opening a
+  link in the browser stays allowed as before, and `tor`, `tor-external`
+  and `proxy` still do not read the setting.
+
+EG-29 is stated twice ([D77](architecture.md#decision-records)). Beside
+`r == spec_denial(..)`, `route`'s `ensures` writes the flag over the
+arguments and says of every permit that one for a revocation fetch is a
+`direct` account's with the setting off. In another form,
+`lemma_eg29_ipv4_only_denies_the_revocation_fetch` compares the two
+values of the setting: turning it on sets this flag and no other, and
+leaves the browser and the homeserver allowed.
+`lemma_eg15_family_changes_no_other_answer` says that every other
+request gets the same answer under either value.
+
+Readings of 2026-12-23, for the owner to confirm:
+
+- **Refused by the core, not left to the shell.** The client's verifier
+  follows from whether it gets the permit
+  ([`kyubi-net`'s constructor](privacy-and-security.md#the-one-http-client-constructor)),
+  so refusing it is all the change needs.
+- **What is lost.** With the setting on, a certificate that chains to a
+  root only the operating system knows, a company's own for one, is
+  refused, and nothing asks whether a certificate is revoked. The
+  setting's safe value is `true`
+  ([configuration.md](configuration.md#what-cannot-be-read)), so this
+  also holds while its value cannot be read.
+- **The browser may still use IPv6.** It is another program, and the
+  user asked for the link. Q386 leaves it as it is.
 
 #### Redirect hops
 
@@ -10717,13 +10763,21 @@ EG-26, below, are specified and frozen, and were proved the same day
 (ledger entry "Network decisions (two more refused hops, another
 server's media), verified").
 
+On 2026-12-23 the owner's answer to
+[Q310](open-questions.md#for-the-user) refused an onion host written
+with trailing dots ([D822](architecture.md#decision-records)): EG-28,
+below, and NP-10 under
+[Account policy and accepted URLs](#account-policy-and-accepted-urls).
+Both were specified, frozen and proved that day (ledger entry "Network
+decisions (dotted onion hosts, revocation under IPv4 only), verified").
+
 *Sketch (as verified on 2026-12-01; `off_onion` as specified on
-2026-12-12):*
+2026-12-12, `onion_trailing_dot` on 2026-12-23):*
 
 ```rust
 pub const MAX_REDIRECT_HOPS: usize = 10;
 pub struct HopRefusals { pub unsplit: bool, pub downgrade: bool, pub off_onion: bool,
-                         pub other_host: bool, pub too_many: bool }
+                         pub other_host: bool, pub too_many: bool, pub onion_trailing_dot: bool }
 pub struct HopAnswer { pub follow: bool, pub refusals: HopRefusals }
 
 pub fn redirect_hop(permit: &EgressPermit, from: Option<&UrlParts>, to: Option<&UrlParts>,
@@ -10746,7 +10800,9 @@ passes `None` for a URL that does not split because it has no host.
   reached over `http` (NP-1). The rule reads the two schemes and the
   next host and nothing else, and it refuses nothing else: a hop from
   `http` to `http` is no downgrade, and neither is one from `https` to
-  `https`.
+  `https`. (Since EG-28, 2026-12-23, a next host such as `name.onion.`
+  is refused by that rule; this one still reads it as an onion host, so
+  its own flag stays clear.)
 - EG-17. An isolated slot stays on its host. When the permit's route is
   `Tor(PerDestination)`, a hop whose next host is another host than the
   current one is refused. By EG-4 that route is exactly the one of a
@@ -10778,7 +10834,8 @@ passes `None` for a URL that does not split because it has no host.
   never panics and depends only on its arguments. A refusal lists every
   rule that failed, each flag set exactly when its own rule fails, and
   the hop is followed exactly when no flag is set. Since 2026-12-12
-  there are five flags, EG-25's `off_onion` among them.
+  there are five flags, EG-25's `off_onion` among them, and since
+  2026-12-23 six, with EG-28's `onion_trailing_dot`.
 - EG-25. No plain hop off an onion host (added 2026-12-12 for the
   owner's answer to Q119; proved the same day). A hop from `http` on a
   host that ends in `.onion` to `http` on another host is refused, on
@@ -10808,6 +10865,18 @@ passes `None` for a URL that does not split because it has no host.
   first one's, dots and all. Every other rule compares as before: the
   `.onion` tests of EG-16 and EG-25, EG-25's "another host" and EG-21's
   slot of a host read a host without its trailing dots.
+- EG-28. No hop from or to an onion host written with trailing dots
+  (specified and proved 2026-12-23,
+  [D822](architecture.md#decision-records)). A hop whose current or next
+  host is an onion host, as NP-1 reads one, and ends in a dot is
+  refused, on every route, whatever the schemes and wherever the hop
+  stands in its chain, with a flag of its own, `onion_trailing_dot`.
+  Kyubi reads `name.onion.` as an onion host and C tor reads it as an
+  ordinary name for an exit relay, so what EG-16 permits as encrypted by
+  Tor would not be. The rule refuses nothing else: `name.onion`, and
+  `example.org.` with any number of dots, are none of its business. It
+  narrows the hops that Q119's answer keeps followed (EG-25) by those to
+  such a host, and no other.
 
 Each of the two is stated twice
 ([D77](architecture.md#decision-records)). `redirect_hop`'s `ensures`
@@ -10862,6 +10931,29 @@ to confirm ([Q264](open-questions.md#for-the-user)):
   isolated slot of `host`, since `isolated_slot` compares without
   trailing dots; only the redirect between the two is refused.
 
+EG-28 is stated twice too. `redirect_hop`'s `ensures` writes the flag
+over the arguments, as the last byte of an onion host, and takes such a
+host out of the two hops it keeps followed. In another form,
+`lemma_eg28_no_hop_touches_a_dotted_onion` puts a dot after any onion
+host and finds the hop to it and the hop from it refused, and
+`lemma_eg28_a_dot_moves_no_other_onion_rule`, a relation between the
+same hop with and without the dot, says that the flags of the older
+rules do not move, `other_host` apart, which counts dots (EG-26).
+`lemma_np10_dotted_onion_cases` gives the hosts byte for byte.
+
+Readings of 2026-12-23 for EG-28, for the owner to confirm:
+
+- **Every route.** D822 says "whichever Tor an account uses". Under
+  `direct` and `proxy` a hop to such a host was followed and failed at
+  resolution (Q119); it is refused now, which keeps the onion name out
+  of a DNS query. A hop to `name.onion` stays followed there.
+- **Every scheme.** `https://name.onion.` takes the same way to an exit,
+  which learns the name, so it is refused as `http` is.
+- **The current host too.** The rule's subject is the host, so a hop
+  that starts on one is refused as well, one to `name.onion` included.
+  Only the first URL of a chain can be such a host, since no hop leads
+  to one.
+
 Readings fixed by proof (2026-12-01):
 
 - **The core compares.** Schemes and hosts compare as in NP-1: UTF-8
@@ -10870,8 +10962,9 @@ Readings fixed by proof (2026-12-01):
   are one host, the shell lowercases nothing, and `http://name.onion.`
   is an onion host here as it is for NP-1, with the same condition
   (TODO.md): the name that reaches Tor must be read as an onion address.
-  The helper's per-destination pin compares bytes exactly (SX-9), so it
-  is the stricter of the two barriers.
+  (It is not, and since 2026-12-23 EG-28 refuses the hop.) The helper's
+  per-destination pin compares bytes exactly (SX-9), so it is the
+  stricter of the two barriers.
 - **"Isolated" is read from the permit**, not passed as a flag: the hop
   is asked under the permit the client was built with, as
   [The egress route](#the-egress-route) has `kyubi-net` read the route
@@ -11333,6 +11426,8 @@ preselection, and every reason for a refusal. The rules are
   2026-11-30: a host is read without its trailing dots for every rule,
   so `name.onion.` is an onion host, and a harness entry admits a
   homeserver only when the entry's scheme is `http` or `https`.
+  *Superseded in part on 2026-12-23 by NP-10:* `name.onion.` is still an
+  onion host to every rule here and in NP-2, and is no longer accepted.
 - NP-2. Onion homeservers. An account whose homeserver host ends in
   `.onion` may have only `tor` or `tor-external` (fail-closed rule 4).
 - NP-3. Proxy URLs. `tor-external` accepts only `socks5h`. `proxy`
@@ -11385,6 +11480,70 @@ preselection, and every reason for a refusal. The rules are
   read: `network.require_tor` becomes a derived policy value exactly
   when the system in force is Tails or Whonix (SR-15), so the two
   decisions cannot disagree on whether kyubi is on Tails.
+- NP-10. An onion homeserver written with trailing dots is refused
+  (specified and proved 2026-12-23,
+  [D822](architecture.md#decision-records), from
+  [Q310](open-questions.md#for-the-user)). A homeserver whose host, read
+  without its trailing dots, ends in `.onion`, and which was written
+  with one or more, is not accepted and its account may not start, under
+  every policy, whatever the scheme and the harness list, with a flag of
+  its own, `onion_trailing_dot`. It supersedes two statements proved on
+  2026-11-30: that such a URL is accepted as `name.onion` is (NP-1), and
+  that a trailing dot changes no part of the answer. That holds now for
+  every other host, and for an onion host the first dot changes this
+  flag, `homeserver_accepted` and `may_start`, and nothing else.
+  `homeserver_accepted` is so no longer the negation of NP-1's two flags
+  alone: each is still set exactly when NP-1's own rule fails, and a
+  homeserver is accepted when none of the three is set.
+
+NP-10 is stated twice ([D77](architecture.md#decision-records)). Beside
+`r == spec_policy_check(..)`, `policy_check`'s `ensures` writes the flag
+as the last byte of an onion host and what follows from it. In another
+form: `lemma_np10_a_trailing_dot_refuses_an_onion_homeserver` compares
+the answers for a host with and without the dot, field by field;
+`lemma_np1_trailing_dot_changes_no_other_answer`, which replaces
+`lemma_np1_trailing_dot_changes_no_answer`, says that every other host's
+answer stays; and `lemma_np10_dotted_onion_cases` gives the hosts byte
+for byte (`<name>.onion.`, `<name>.onion..` and `<name>.ONION.` refused;
+`<name>.onion`, `<name>.org.`, `<name>.onion.org.`, `onion.` and the
+empty host not).
+
+**Where trailing dots are taken off, and what stays** (read 2026-12-23).
+`onion_host` is the core's one test for an onion host, and nothing in
+the shell has another. Three rules ask it whether a host is one: NP-1
+and NP-2 (the allowed policies and the preselection with them), EG-16
+and EG-25. They keep reading it without its dots, on purpose: to read
+`name.onion.` as an ordinary host there would allow it `direct` and
+`proxy`, and NP-10 and EG-28 refuse it beside them. The other places
+compare two hosts or classify another kind, and stay:
+
+- the harness list (NP-1) and the automation gate, which asks the same
+  comparison (AG-1): an entry `name.onion.` admits `name.onion`, and
+  NP-10 judges the account's own spelling;
+- EG-25's "another host", where the dot makes no difference now;
+- the isolated slot of a destination (EG-21), which compares hosts and
+  asks of none whether it is an onion host. So a third party's own URL
+  on `name.onion.` is judged by nothing here. No feature that would send
+  one is built, and D822 names the account policy and the hop rules
+  alone; whether that URL needs the rule is for the owner when one is;
+- link actions (LA-1 to LA-11), which read the scheme and no host: under
+  a Tor policy a link is only copied, and what a browser does with
+  `name.onion.` is the browser's;
+- the warnings of the add-account form (component 100), which look for
+  `localhost` and for addresses, not for onion hosts.
+
+Readings of 2026-12-23 for NP-10, for the owner to confirm:
+
+- **Refused under every policy.** Under `direct` and `proxy` NP-2
+  refuses the account already; it now has two flags set. The allowed
+  policies and the preselection stay those of an onion host, so the form
+  goes on offering Tor alone while the user takes the dot off.
+- **`https` too, and on a harness list.** The way to an exit is the same
+  whatever the scheme, and a list of a development build is no reason to
+  take it.
+- **An account that exists.** One stored with such a URL no longer
+  starts. Under `tor` it never connected; under `tor-external` it may
+  have, through an exit, and stops.
 
 Readings fixed by proof (2026-11-30, the ledger entry "Network decisions
 (egress route and account policy)"). EG-1 to EG-13 and NP-1 to NP-7 are
@@ -11403,7 +11562,7 @@ readings:
   refusal of its own; `tor` and `direct` read none. Only the proxy's
   scheme is read. (Since NP-8, 2026-12-01, whether a `tor-external` URL
   names a port is read too. "May start" is still "no refusal flag set",
-  now over eight flags.)
+  now over eight flags, and over nine with NP-10's.)
 - Every `proxy` permit has route `UserProxy`. (Until D48 a `proxy`
   account could get a UDP permit, which had that route too and
   `bypasses_proxy` set; since 2026-12-05 it gets none.) `bypasses_proxy`
@@ -11420,11 +11579,12 @@ schemes, revocation fetches under `proxy` (EG-9), UDP under `direct`
 (EG-14) and the preselection (NP-5). Two changes widen an answer: with
 an empty harness list `http://name.onion.` is now accepted, which is
 safe only if the name that reaches Tor is classified as an onion address
-(TODO.md); and a harness entry matches a host that differs only in
-trailing dots. Still open: `network.tor.detect_environment` as an input,
-and onboarding asking for the policy before the server name, which
-`policy_check` needs together. (The setting became an input on
-2026-12-07, as NP-9; the onboarding order is still open.)
+(TODO.md; it is not, and NP-10 withdrew this on 2026-12-23); and a
+harness entry matches a host that differs only in trailing dots. Still
+open: `network.tor.detect_environment` as an input, and onboarding
+asking for the policy before the server name, which `policy_check` needs
+together. (The setting became an input on 2026-12-07, as NP-9; the
+onboarding order is still open.)
 
 Readings made on 2026-12-07 for NP-9, for the owner to confirm. With
 detection off kyubi takes the system for a plain one in every rule, so
@@ -11703,7 +11863,16 @@ it builds; a test in `tests/account.rs` shows a `tor` account on Tails
 refused with the setting on and admitted with it off); and that
 onboarding asks `env_in_force` before it prefills the endpoint field,
 which it does not yet, since no onboarding form exists
-([TODO.md](../TODO.md)).
+([TODO.md](../TODO.md)). For NP-10 and EG-28: that the URL library hands
+on the dots a host was written with (EX-5; url 2.5.9 keeps them, read
+2026-12-13), that the URL judged is the one the client then uses, for
+the homeserver typed, the one `.well-known` names and the one stored,
+and what a Tor does with a name that has no dot. For EG-29: that a
+client gets the platform verifier only with the permit, that the permit
+for the client and the one for its revocation fetches are asked with the
+same value of the setting, that the bundled roots make the operating
+system fetch nothing, and what the browser and any other program on the
+machine send over IPv6.
 
 **Effort.** 380 to 700 exec lines; 1,050 to 2,400 proof lines; 2 to 4
 weeks (raised on 2026-11-29 from 330 to 600 and 900 to 2,100 for EG-11
@@ -35619,7 +35788,7 @@ island lands.
 | Timing schedule, the queue of turns | `kyubi-net`; `kyubi-ui` (the caller) | Built 2026-12-23 (`tests/turn_queue.rs`), by an agent that had not read `TurnQueue`'s specification; it caught 34 faults planted in a stand-in for the queue. From D332's words and D11: random runs of the three calls (few accounts, close times, many in one instant, timers on time and late, key presses, some with a clock that goes back or stands near `u64::MAX`, bounds of none, equal and the wrong way round) against a reference that keeps every turn ever given and every send ever made; any two turns of different accounts the least gap apart, and any two sends that `due` let through; no `due` at its turn refused where every send of another account in the least gap before it was at its own turn, whatever went earlier; a refused `due` let through at the time it named when nobody sent since; a refused account that waits and asks anew, its turn a gap after the other's send; an account alone never waiting; a standing turn given again; the drag of bug B55 and a stall by hand; accounts that load page after page, late and on time, each getting its pages. The caller, in windows of up to four accounts on a test clock (`view_tests/page_turns.rs`) |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance. For AP-3 to AP-6 (`contrast_setting_tests.rs`, 2026-12-22, by neither Verus role, [D77](architecture.md#decision-records)): all nine combinations of `appearance.contrast` and what the OS says, each list built through a `match` with no wildcard, against D401's sentences written as code. For AP-7 and AP-8 (D495): not built, an open item of [TODO.md](../TODO.md) ("The tests of D493, D494 and D495"), for neither Verus role: `row_mark` and `field_outlined` over every input, against D495's sentences |
 | Screen-capture exclusion | `kyubi-ui` | Built 2026-12-23, `capture_notices_tests`, for SC-1 to SC-8: written by neither Verus role ([D77](architecture.md#decision-records)), from D42, privacy-and-security.md's *Screen capture* and bug B60: `capture_exclusion` for all five reads; `capture_notices` for all fifty inputs (five reads, five outcomes of the call, the flag), each list built through a `match` with no wildcard, against sentences written as code; and random runs of calls that hand the flag on, with at most one first-hidden notice a run, at the first window hidden after a good read |
-| Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For RS-10 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), in `tests/gates.rs`, random runs of helper events with openings that fall due at any time, against a list that every `CloseGates` empties, and a reopening on the same port and on another. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
+| Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For RS-10 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), in `tests/gates.rs`, random runs of helper events with openings that fall due at any time, against a list that every `CloseGates` empties, and a reopening on the same port and on another. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system. NP-10, EG-28 and EG-29: `kyubi-matrix`'s `tests/policy.rs` (onion and other hosts with no dot, one and two, under every policy, either scheme, with and without a harness list), `kyubi-net`'s `tests/client.rs` (a redirect to a dotted onion host) and `tests/route.rs` (revocation under IPv4 only), by the shell's implementer, from D822 and Q386 |
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs; for RL-21 and RL-22 (2026-12-13, `tests/space_parent.rs`, by neither Verus role, D77), `parent_offered` and `space_add_permit` over eleven reports of the child room (none, another account's, not joined, below, at and above the level, creators with and without unlimited power) and both choices of the add dialog, against the answer to Q146 written as code, failing on the frozen spec's stubs and passing on the proved bodies; a child room with no level for `m.space.parent`, and whether an add that asks for a parent it may not send is refused whole, are left out; in the actor (2026-12-22, `tests/space_edits.rs`), an add sends one event, or two where the user asked for the parent, a level that dropped since the permit sends none, and a removal sends one. Partial since 2026-12-21: the tab of direct messages (RL-10, RL-11, RL-14, RL-23) is with the `TODO.md` item of the room order's row |
 | Keyboard tools | `kyubi-ui` | For how well a text fits what is typed (KT-23 to KT-27; `src/name_rank_tests.rs`, built 2026-12-23 by the implementer of the lists, by neither Verus role, from [D551](architecture.md#decision-records)'s prose; the implementer had read the specification, so only partly independent, [D77](architecture.md#decision-records)): an entry for each of the twelve steps by hand, and up to eight random entries of a name and another text over `a`, `b`, `1`, `é`, a space and two dashes, with `rank` and `rank_named` against a list made with the standard library, every piece of a text tried for the span, and a stable sort (4,000 cases). For the reserved chords (`conflict_tests::kt20_`, 2026-12-13, by neither Verus role): the design's five examples, each reserved on its system (`ctrl-space` on each) and found at the first keystroke of a binding whatever follows. Not written ([TODO.md](../TODO.md), "The chords the OS reserves"): the other rows of KT-20's table, the examples on the other systems and each row with one modifier more, until [Q273](open-questions.md#for-the-user) is answered; each row as a keystroke GPUI parses and every default binding of kyubi's on every system, with the loader's call. For the conflict findings (`conflict_tests`, written 2026-12-07 and again 2026-12-19 for the amended KT-15 and KT-17, by neither Verus role, from ui-and-keyboard.md's Conflict detection and `gpui-pre` 0.3.14's matcher): an oracle over a probe's lists, run over every small keymap of the four layers with `false` and `unbind` entries and every list the shell's conversion can give, a place the keymap does not hold included, and with two probes at once for KT-17; a second oracle from small real `gpui::Keymap`s of `g`, `g g` and `g x` in two depths of context, with the layers' `KeyBindingMetaIndex` and `NoAction` and `Unbind` entries, which asks the keymap what typing does, every probe held to the shell's conversion invariants; the design's and the amendments' situations with literal findings; and the severities against the table's two columns. Six readings the design does not settle were taken from the proved body (the pairing of clashes, the override past a binding of the same action, text rows on every match, places the keymap does not hold, the binding an ambiguity names, its owner from every match and longer binding); each is stated in the spec's readings. The test's ambiguity where only GPUI's flag shows it (bindings of `extending` bound after the winner) is the design's, against the body proved from the spec of c7ae3ea61; the spec follows it since 2026-12-19 (KT-15, amended again) and is proved. Twelve faults planted in the proved body on 2026-12-23, the planned misreadings and slips among them, each fail two of its tests or more. Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter. For KT-19 (hint rows; `hint_tests::kt19_`, 2026-12-14, by neither Verus role): 500 random lists of targets with heights against rows grouped apart from the core's definition, by merging overlapping extents, and the two targets of Q145 by hand; they fail on the frozen spec's order by top and left edge and pass on the proved one (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q263](open-questions.md#for-the-user) is answered: a chain, touching edges, a target of no height and one left edge in a row ([TODO.md](../TODO.md)). `hint_tests` gives its targets a height less than the distance of its rows, so its sort by top and left is the row order too |
 | Rich-text sanitizer | `kyubi-matrix` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees. Built for the fuzzing (2026-12-06, the `formatted_body` target, [testing-and-automation.md](testing-and-automation.md)). Built for the corpus (2026-12-13, `kyubi_matrix::html::corpus`, compiled locally and first run in CI): 28 synthetic bodies in the shapes clients send (a reply fallback, Matrix links, the five link schemes, lists and a table, unbalanced markup) and the shapes HTML sanitizers are attacked with (`javascript:` targets in mixed case, split by an entity and behind a space; `data:`, `vbscript:`, `file:` and protocol-relative targets; an unknown `matrix:` link; event handlers; script, style, frames, objects and forms; markup in entities and comments; links in SVG and `MathML`; remote images; messages past the nesting, span and text limits, one in two-byte characters), and the fuzzer's 12 seeds, each through html5ever and `sanitize` under a plain and a high-contrast theme. Each result is checked against HS-1 to HS-8 restated over the output (kept schemes, `mxc://` images only, depth, spans, text, character boundaries, and the kept text equal to the text outside `mx-reply`, `script` and `style`, or a start of it when shortened) and, for the 28, against the links, images and text the design keeps and whether it is shortened; colours and spoilers have tests of their own, and since 2026-12-23 spoilers up to 200 levels deep and round every kind of block, and bodies with nothing to show, have theirs in `workspace/rich_rows.rs` (HS-8, HS-9). The spec's examples are the hand-built token lists of `rich_text_tests`, not run through the parser |
