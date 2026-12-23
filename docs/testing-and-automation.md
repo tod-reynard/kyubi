@@ -2462,15 +2462,15 @@ between calls:
   subcommands while one instance is up.
 - **Liveness.** `kyubi-ctl` reads `<data root>/automation/<pid>.json`
   and judges whether its instance is alive from kyubi's single-instance
-  lock on `<data>`
-  ([accounts-and-crypto.md](accounts-and-crypto.md#store-configuration-with-many-accounts)),
-  not from the process ID, which Windows reuses quickly. If a
-  non-blocking attempt to take the lock succeeds, no kyubi holds it:
-  `kyubi-ctl` releases it at once and removes the file as stale,
-  tolerating another `kyubi-ctl` having removed it first. A kyubi
-  starting at that moment retries its own lock for a short time, so a
-  probe cannot make it fail. The lock's mechanism is not designed yet,
-  so this is proposed and untested.
+  lock on `<data>` ([D790](architecture.md#decision-records)), not from
+  the process ID, which Windows reuses quickly. If a non-blocking
+  attempt to take the lock succeeds, no kyubi holds it: `kyubi-ctl`
+  releases it at once and removes the file as stale, tolerating another
+  `kyubi-ctl` having removed it first. A kyubi starting at that moment
+  retries its own lock for a short time, so a probe cannot make it fail.
+  Built 2026-12-23. `launch` and `fixture reset` wait for the lock as
+  well before they replace an instance that was asked to quit, since it
+  holds it until its accounts have ended.
 - **`launch`** starts the app detached
   ([How `launch` detaches](#subcommands)), polls for its discovery file
   and a successful `hello`, prints its JSON and exits, leaving the app
@@ -2954,8 +2954,8 @@ dispatches through the panel's `FocusHandle`. `snapshot --root`,
 `kyubi-ctl`; `focus` lists the dialogs the panels hold open, and
 `blocking` while one waits. `wait` takes every condition of the table.
 `--pid`, `KYUBI_DATA_ROOT` and the bare scan choose the instance in the
-order above; the scan judges an instance live when its endpoint answers
-`hello`, because the single-instance lock is not designed yet.
+order above; the scan judges an instance live when it holds its data
+directory's lock (D790) and its endpoint answers `hello`.
 *Specified, 2026-12-07:* where a call's root comes from, which discovery
 file of a root it uses, what the scan chooses, the `wait` conditions and
 `blocking` are decisions over plain data and so `kyubi-core`'s
