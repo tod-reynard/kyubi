@@ -93,7 +93,10 @@
 //! an entry replaces, the moves in the menu and in the emoji grid, and when a
 //! draft is shown, stored and mirrored ([`completion`]). For slash commands:
 //! what the text behind a command's name says by its table of flags, what the
-//! word at the caret is, and whom a word or a pattern names ([`command`]).
+//! word at the caret is, and whom a word or a pattern names ([`command`]). For
+//! settings that are sealed: which of an account's files counts at its start
+//! and when an old plain one may go, and what becomes of a save, and of the
+//! file, while they are edited as text ([`sealed_settings`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -232,6 +235,8 @@ pub mod room_order;
 pub mod room_tree;
 
 pub mod saved_layouts;
+
+pub mod sealed_settings;
 
 pub mod send;
 
