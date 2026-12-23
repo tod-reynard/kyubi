@@ -9487,6 +9487,35 @@ promote its candidate questions to
 choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
 
+- [ ] Keep mentions in a message to several rooms
+  ([D236](docs/architecture.md#decision-records), as Q407 was answered).
+  *Built and tested, not landed* (2026-12-23): people, rooms and `@room`
+  stay mentions in every room, and the picker and the question say whom
+  they notify. A review found what is left:
+      - *Bug:* `may_notify` is read again after the picker or the
+      question was shown, and nobody compares it. If a room's level
+      changes meanwhile, `@room` notifies a room that was said to stay
+      quiet. Show or ask again when a target went from false to true
+      (`broadcast_ready`, `Stage::Checking` and
+      `Stage::Confirming`). - Trying again (`Origin::Again`) shows no
+      list either, so it asks first when the message notifies
+      somebody, as a flag does. - That rule is made in
+      `plan_broadcast` by giving the core's `plan` no quiet rooms. It
+      belongs in `kyubi_core::broadcast` (D15), as a fact of its own
+      with a property. - A failed message keeps its links after the
+      composer's account is removed (`forget_broadcast_account`): make
+      them names, or drop it. D410's line that no user ID reaches the
+      interface needs a word in D236. - Tests: a message written in
+      the second account, whose links that account makes; `has_keys`,
+      `for_any_account` and `carried` for each kind of mention and an
+      unknown key; a retry with a mention; an answer that comes after
+      `ANSWER_WAIT`; a flag with a person alone and with `@room`
+      alone, also under `broadcast.confirm_accounts = allow`; a level
+      that changes.
+
+      Done when these are settled, the tests pass on Windows too, and it
+      has landed.
+
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
       ([D252](docs/architecture.md#decision-records)), because the pool
@@ -10374,17 +10403,6 @@ to a verified rule begins with the verus-specifier.
       seconds.
 
 ## Done
-
-- [x] A mention in a message to several rooms stays one (2026-12-23,
-      [D236](docs/architecture.md#decision-records), as Q407 was
-      answered). The picker and the question say whom it notifies, and a
-      flag asks first. Evidence: `kyubi-ui`'s `view_tests::broadcast`
-      (`a_mention_stays_one_in_the_rooms_of_two_accounts`,
-      `a_typed_room_mention_is_text`,
-      `a_flag_asks_before_it_notifies_anyone`,
-      `a_mention_that_cannot_be_carried_is_not_sent`), and
-      `actor_timelines::a_broadcast_replies_in_a_thread_and_writes_in_its_room`
-      for what reaches the homeserver.
 
 - [x] Emoji in the composer and the other input fields (2026-12-23,
       [D640](docs/architecture.md#decision-records), B641). They are
