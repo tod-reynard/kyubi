@@ -49,6 +49,9 @@ const FIELD: f32 = 300.;
 const TAB_LINE: f32 = 29.;
 /// How many lines of scope tabs are shown at once.
 const TAB_LINES: f32 = 4.;
+/// How tall the row of tabs is at least: a tab with a button beside it, so
+/// that the settings stay where they are when another tab is chosen.
+const TABS_ROW: f32 = 37.;
 /// The tallest an open list of values grows before it scrolls.
 const CHOICES: f32 = 320.;
 
@@ -353,6 +356,19 @@ fn header(
         .as_ref()
         .filter(|m| !in_row(m))
         .map(|m| message(m, p, t));
+    // Nothing at all where there is neither: in a narrow panel an empty
+    // place would go on a line of its own, below the shown tab's mark.
+    let file = asked.open_file.take();
+    let beside = (message.is_some() || file.is_some()).then(|| {
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(12.))
+            .pb(scaled(5.))
+            .children(message)
+            .children(file)
+    });
     div()
         .flex_none()
         .flex()
@@ -372,18 +388,10 @@ fn header(
                 .flex_wrap()
                 .items_end()
                 .justify_between()
+                .min_h(scaled(TABS_ROW))
                 .gap_x(scaled(12.))
                 .child(scopes(std::mem::take(&mut asked.tabs), p, t))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(scaled(12.))
-                        .pb(scaled(5.))
-                        .children(message)
-                        .children(asked.open_file.take()),
-                ),
+                .children(beside),
         )
         .into_any_element()
 }
