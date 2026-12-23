@@ -1651,8 +1651,30 @@ pub fn focus_frame(
             },
         },
 {
-    let _ = (in_centre, centre_groups, focused, centre_focused, border, room, high_contrast);
-    Frame::Clear
+    if !in_centre || centre_groups < 2 {
+        return Frame::Clear;
+    }
+    if !focused {
+        return if matches!(border, FocusBorder::Dim) && !high_contrast && centre_focused {
+            Frame::Dimmed
+        } else {
+            Frame::Clear
+        };
+    }
+    match border {
+        FocusBorder::Off => Frame::Clear,
+        FocusBorder::Dim => if high_contrast {
+            Frame::Accent
+        } else {
+            Frame::Clear
+        },
+        FocusBorder::Accent => Frame::Accent,
+        FocusBorder::Neutral => Frame::Neutral,
+        FocusBorder::Room => match room {
+            Some(seed) => Frame::Identity(seed),
+            None => Frame::Accent,
+        },
+    }
 }
 
 /// What an element that names an account, a room or a space is drawn in.

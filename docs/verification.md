@@ -153,7 +153,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-58 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18); going back leads to the room last looked at, and a closed room comes back in the preview's place (LT-35, amended for [D205](architecture.md#decision-records) and specified again and proved on 2026-12-22); the contexts of the jump list are read oldest first, all of them (LT-58, [D370](architecture.md#decision-records), specified and proved on 2026-12-22) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-60 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18); going back leads to the room last looked at, and a closed room comes back in the preview's place (LT-35, amended for [D205](architecture.md#decision-records) and specified again and proved on 2026-12-22); the contexts of the jump list are read oldest first, all of them (LT-58, [D370](architecture.md#decision-records), specified and proved on 2026-12-22); a press on a dock's button always shows or hides the dock, by what is drawn in the window, and never ends its auto-hide (LT-59, [D491](architecture.md#decision-records), specified on 2026-12-23 and again the same day, and proved that day); whether going back or forward would lead anywhere is told without going there (LT-60, [D494](architecture.md#decision-records), specified and proved on 2026-12-23) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-26 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)); a security-ordered setting that could not be read in a layer, or in a lost base profile, never resolves to a less safe value than it would have, whatever was lost (SR-23, SR-24, [D147](architecture.md#decision-records), proved 2026-12-22); no layer of another scope than `profile` and `space` has a depth, so no policy file outranks the derived values (SR-25, specified and proved 2026-12-22) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell asks it since 2026-12-22, [D391](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -165,7 +165,7 @@ attempt, successful or not, is recorded in
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-25, NT-27 to NT-29 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive in one room; a title names an account's user ID only when it names that account alone; a thread reply is put to the thread rules first; a room whose sync was cut short is asked for what was missed, three requests at most, and every event of the answers that the session had not heard of is heard, the oldest first, whatever its date ([D432](architecture.md#decision-records)) |
 | 10 | Notification body as markup | `kyubi-core::notify` | NT-26 | A body written for a desktop that reads it as markup holds no tag and reads back as the body (NT-26, [D321](architecture.md#decision-records), specified and verified 2026-12-22) |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
-| 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-6 | The theme mode follows the setting, and the OS when the setting is `system`; the high-contrast themes are used when `appearance.contrast` is `high`, or when it is `system` and the OS reports that high contrast is wanted, and not where the OS cannot say ([D401](architecture.md#decision-records)); AP-3 to AP-6 specified and proved 2026-12-22 |
+| 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-9 | The theme mode follows the setting, and the OS when the setting is `system`; the high-contrast themes are used when `appearance.contrast` is `high`, or when it is `system` and the OS reports that high contrast is wanted, and not where the OS cannot say ([D401](architecture.md#decision-records)); AP-3 to AP-6 specified and proved 2026-12-22; the selected row of the list with the focus has a wedge while keys are used, and always an outline in a high-contrast theme, and a text field an outline where a key put the focus there or the theme is a high-contrast one (AP-7 to AP-9, [D495](architecture.md#decision-records), specified and proved 2026-12-23) |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-10 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule, and closing the gates voids every opening scheduled before it (RS-10, specified and proved 2026-12-22) ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified and proved 2026-12-22); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
@@ -195,7 +195,7 @@ attempt, successful or not, is recorded in
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 | 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin sends the room's whole list of pinned events with the event added at its end, an unpin sends it without any entry of the event, the other entries keep their order and their repeats, and nothing is sent when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events), [D380](architecture.md#decision-records)); specified and proved 2026-12-14; specified again for an unpin that removes every entry (D380), and proved 2026-12-22; `kyubi-matrix` asks it for a pin since 2026-12-14 and for an unpin since 2026-12-22 |
 | 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16; RT-8 with the tab of direct messages ([D176](architecture.md#decision-records)) verified 2026-12-22 |
-| 42 | User colours | `kyubi-core::theme`, `kyubi-core::identity` | UC-1 to UC-13 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16. Widened by D116 (UC-7 to UC-11): a seed is a hue with levels of relative lightness and chroma, and in a palette grown from its anchors the colour whose point is nearest wins, the hue counting most, while the anchors alone, or a grown palette of one lightness and chroma, give the nearest hue as before; the focused group's frame (UC-12, D117) and an element's colour by its switch (UC-13); specified and verified 2026-12-20 |
+| 42 | User colours | `kyubi-core::theme`, `kyubi-core::identity` | UC-1 to UC-14 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16. Widened by D116 (UC-7 to UC-11): a seed is a hue with levels of relative lightness and chroma, and in a palette grown from its anchors the colour whose point is nearest wins, the hue counting most, while the anchors alone, or a grown palette of one lightness and chroma, give the nearest hue as before; the focused group's frame (UC-12, D117) and an element's colour by its switch (UC-13); specified and verified 2026-12-20. Widened by D493: the frame may be off, or give way to dimming the centre's other groups while one of them has the focus, never in a high-contrast theme (UC-12 amended, UC-14; specified and proved 2026-12-23) |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
 | 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17. A whole tab group is dragged by the same rules, beside another group or into it with its tabs in order ([D102](architecture.md#decision-records)); specified and verified on 2026-12-17 |
 | 45 | Sync restarts | `kyubi-core::sync_restart` | SY-1 to SY-10 | An account whose sync stopped on an error or a lost network starts it again after a delay drawn from its own seed in a window that doubles with each failure since its room list last reported `Running`, from 1–2 s to 30–60 s, never at once for any bounds, and never stops trying; a wake restarts it within 0–5 s; a restart is due only for an account that is syncing, offline or stopped on an error, never one signed out, paused, locked, stopped, unsupported or waiting for its Tor bridge ([D107](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-18, amended after its audit and verified the same day |
@@ -509,7 +509,7 @@ existing one:
 | The send-as check and its send permit; what an unread `composer.confirm_send` does to a send, and when a session counts as having confirmed one; which send waits behind a panel's confirmation | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
 | Which flagged events are reported at all, what an unknown encryption state, the settings as they were read and the threads module's activity count as, whether a notification is shown, with what content, and its posted title and body; an account's highlight count from its rooms, whether a "do not disturb" still holds, what the account's mute counts as when it was read, and whether the process hands notifications to the operating system | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
 | Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
-| The theme mode, and whether the high-contrast themes are used | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os), [ui-and-keyboard.md](ui-and-keyboard.md#high-contrast), [D401](architecture.md#decision-records) |
+| The theme mode, and whether the high-contrast themes are used; how the row the keys are on and a focused text field are marked | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os), [ui-and-keyboard.md](ui-and-keyboard.md#high-contrast), [D401, D495](architecture.md#decision-records) |
 | Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets, also in a panel whose policy the shell does not know, and what a Matrix link opens; which isolated slot a third party's request takes over Tor, which ICE server URIs a calls module keeps, whether a homeserver URL preview is requested and whether one media item loads; which network policies an account may have, and whether the system the markers name counts; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
 | The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit and which of them is shown, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
@@ -1984,6 +1984,64 @@ The properties:
   a zoom the shell draws `zoomed`'s group alone over the whole window,
   in whichever region it is, and walks no region's tree; `draw_state`
   gives that group `Full` and every other group `Hidden`.
+- LT-59. A dock's button (added 2026-12-23 for
+  [D491](architecture.md#decision-records); specified the same day, and
+  again after D491 was corrected; audited and proved the same day).
+  `dock_drawn(d, window_em, window_lines)` says whether dock `d` is on
+  screen: it has a panel, and `dock_extents` draws it or a group of it
+  is zoomed. The button is lit, and its menu says "Hide", exactly then.
+  `dock_press(d, window_em, window_lines)` says what a press does, and
+  changes nothing. The shell carries the answer out on the same
+  workspace, with the edit in brackets. `Refuse` is exactly for the
+  centre and for a dock with no panel. For a dock that is on screen the
+  answer is `Leave` (`toggle_dock_focus`) when it is an auto-hide dock
+  or one that yields, and `Hide` (`toggle_dock`) otherwise, with a group
+  of it zoomed as without. For a dock that is not, it is `Show`
+  (`toggle_dock`) when the dock is hidden, no group is zoomed and it
+  would be drawn beside the centre if it were shown, and `Focus`
+  (`focus_dock`) otherwise, so under any zoom elsewhere.
+  - The property is D491's title. After the edit the answer names, by
+    that edit's own contract, the dock is on screen in the same window
+    exactly when it was not before, and no group is zoomed. A dock that
+    was on screen and is drawn over the centre, or would be without the
+    zoom, keeps its stored visibility, and the focus is in the centre.
+    Any other that was on screen is hidden. So an auto-hide dock stays
+    one whatever the answer, and one that yields stays shown. A dock
+    that comes in where a group was zoomed has the focus; one that comes
+    in beside the centre, with no zoom to end, leaves the focus where it
+    was. The stored visibility of the other docks and every dock's size
+    stay.
+  - Second statements: the item above is
+    `lemma_lt59_a_press_shows_or_hides_the_dock`, over the edits' own
+    postconditions. `dock_press` also ensures its answer as a table by
+    the zoom, the stored visibility, where the focus is and whether
+    there is room, with the centre's 30 em and 8 lines in numbers.
+    `dock_drawn` ensures that without a zoom it answers what
+    `draw_state` (LT-27) says of each of the dock's tab groups, and
+    under one whether the zoomed group is in `d`.
+  - Corrected the same day, before any proof. The first text answered
+    `Hide` for every dock with a zoomed group, so that a press ended an
+    auto-hide dock's auto-hide. D491 now says that such a dock, and one
+    that would yield without the zoom, keeps its stored visibility.
+  - Reading 1: a dock with no panel is not drawn, though `dock_extent`
+    gives a shown one its stored size (LT-23). D491: it "has nothing to
+    draw".
+  - Reading 2: a dock counts as drawn while a group of it fills the
+    window by a zoom, so its button is lit then. D491 says "drawn" and
+    "fills the window by a zoom" side by side; the button is lit where a
+    press puts the dock away.
+  - Reading 3: room is LT-23's. A right dock has it when both side docks
+    fit while the left one is stored as shown, drawn or not.
+  - Reading 4: a hidden dock with no room is stored as shown by `Focus`,
+    and `Leave` keeps that. So after two presses it is stored as a dock
+    that yields, and it stands beside the centre once the window has
+    grown.
+  - What a press does to the other docks on screen is LT-23's, and no
+    statement here speaks of it (D491: "a press speaks of its own
+    dock"). In a window of 60 em, a right dock of 26 em is drawn and a
+    left one of 36 em is hidden: after two presses of the left one's
+    button neither is drawn, and the right one's button brings it back,
+    over the centre.
 - LT-24. Links are checked when made. `link` and `unlink` change only
   the link set. `link(Target { from, to })` returns `NotNavigation`
   unless `from` is a live navigation panel or timeline, returns
@@ -2239,6 +2297,26 @@ The properties:
   statements: the clauses that compare entry by entry, and
   `lemma_lt58_what_is_recorded_was_visited_last`, by which the place a
   focus move records is the last. The callers are component 104's.
+- LT-60. Whether there is a way back or forward (added 2026-12-23 for
+  the buttons of [D494](architecture.md#decision-records); specified,
+  audited and proved the same day). `can_jump(back)` is true exactly
+  when `jump(back)` would go to an entry (LT-35, `jump_to`). It changes
+  nothing. The title bar's button is grey where it is false.
+  - Second statements: the clauses of `can_jump` that count entries.
+    Forward, it is true exactly with an entry after the position. Back,
+    it is true with two entries before it, false with none, and with one
+    true exactly while no tab group has that entry's context in front.
+    And `lemma_lt60_a_step_opens_the_way_it_came`, by two jumps: after a
+    jump back that passed the current entry there is a way forward, to
+    that entry, and after a jump forward there is a way back exactly
+    when there was a current entry before it.
+  - Reading 1: true does not promise that the jump succeeds. It is
+    refused with `Exhausted` where a panel is needed and the panel
+    counter is spent, and the shell refuses it while a dialog or another
+    layer has the keys (D494). Neither greys the buttons.
+  - Reading 2: forward does not look at what is in front (LT-35, reading
+    6), so the button may be lit for an entry whose panel has the focus
+    already.
 - LT-36. Layout undo. `undo()` with a non-empty `undo` stack makes `now`
   equal to its top entry up to a renaming of `NodeId`s in which every
   restored node's generation is greater than any generation its slot had
@@ -4092,67 +4170,72 @@ faithfully; pixel rounding when integer units become pixels, and how
 many pixels a dock's text units are (EX-1, EX-2); the conversion of the
 window's size into whole text units for `dock_extents`; mouse gestures
 (what a drop does is [component 44](#44-drops), and the pointer is the
-shell's); auto-hide drawing; that `render` asks `dock_extents`, and
-while a group is zoomed draws that group alone over the whole window
-(tested since 2026-12-23 in `kyubi-ui`'s `extents_tests`, B277); the
-keymap that maps keys to edits; that `kyubi-ui` interns `ContextKey`s so
-that equal keys mean the same view and context, and the `accounts` and
-`per_room` facts truthfully; that the interner keeps the spec behind
-every key that `closed`, `jumps`, `undo` or `redo` names; that the shell
-runs `close_account` in every window when an account is removed; that it
-draws each group as `draw_state` says; that the shell does not duplicate
-a context through `split`, `insert`, `transfer` or a saved layout; the
-serialization format of saved layouts (only that loading checks
-well-formedness, LT-12 and LT-37) and the renaming of a rejected session
-file; and that the focus, opening and link-repair rules match what users
-expect (property tests with hand-drawn workspaces from
-ui-and-keyboard.md check them). A normal form, such as "no split has a
-child split on the same axis", is not part of `wf`; adding it later is a
-strengthening. For LT-44 to LT-46: that `kyubi-ui` opens through
-`open_within`, which it does not yet (plain `open` is public and
-unchecked); that `insert`, `split`, `replace_context`, `open_thread_tab`
-and the loaders are handed only facts of the window's own profile; that
-the other edits keep a workspace confined (none of them takes facts from
-outside, and `reopen_closed`, `jump`, `undo` and `redo` make panels only
-from what the workspace named, but that is not stated or proved); that
-`kyubi-ui` interns one `AcctRef` for an account and one `ProfileRef` for
-a profile across every window, passes the registry's rows as they are at
-the call and the window's own profile, and runs `close_account` in every
-window of an account's old profile when it moves; and that the shell
-holds its `AccountHandle`s by profile, which is D37's other half. For
-LT-47: that `kyubi-ui` asks, which it does not yet, and only for events
-the user did not make, at the moments "When the shell asks" gives; that
-the facts it passes are those of the panel the event is to show, and the
-rows and the profile the ones LT-44 needs; that its views follow the
-workspace without moving focus, since the layout's focus is the group
-and which element of a panel holds the keyboard is GPUI's; and that a
-tab made out of sight is shown to the user in some way. For LT-53 to
-LT-55: that `kyubi-ui` saves through `describe`, which it does for the
-session since 2026-12-18 and for a saved layout since 2026-12-23; that
-it writes the description's tables into the nested file form and reads
-them back without changing what they say, and writes for each
-`ContextKey` the context it interned; that it calls `shape_only` before
-`describe` for a shape-only save and for no other; and that the file
-reaches the disk. For D110, as the shell asks since 2026-12-19: that it
-names as `unavailable` exactly the session entries whose `acct-id` is
-not in the registry; that it reads the registry's rows in the turn of
-the load; that a placeholder carries its account and the role its entry
-needs; that a placeholder shown again shows the room its file entry
-names, for the account its facts name; that an account answers a room
-gone only from a complete room list, and each panel of that room is then
-closed; that the file is set aside exactly as "When the shell asks
-(D110)" says; and that a panel restored as a preview is drawn as one.
-That the closes of rooms answered gone leave the workspace as LT-50's
-drops would is not stated: they are `close`'s, recorded in the
-closed-panel list and undo. For LT-57: that `kyubi-ui` calls
-`open_in_place` (and `open_in_place_within`, once its edits go through
-the checked forms) only on a new-tab panel, with the facts of an entry
-the new-tab list offered; that the list offers a view only while no
-panel shows it, so that only rooms are opened twice; that
-`workspace::NewTab` puts a new-tab panel in the focused centre group or
-where an open from the focused panel lands (D112); that it drops the
-new-tab panel's entity and makes the new panel's; and that the split
-keys pass `split` a new-tab panel's facts (D105).
+shell's); auto-hide drawing; that a dock's button, key and menu ask
+`dock_press` and `dock_drawn` with the size of the window `render` draws
+in, and carry out the answer with the edit LT-59 names before anything
+else changes the workspace; that the title bar asks `can_jump` for each
+of its two buttons on the workspace it draws; that `render` asks
+`dock_extents`, and while a group is zoomed draws that group alone over
+the whole window (tested since 2026-12-23 in `kyubi-ui`'s
+`extents_tests`, B277); the keymap that maps keys to edits; that
+`kyubi-ui` interns `ContextKey`s so that equal keys mean the same view
+and context, and the `accounts` and `per_room` facts truthfully; that
+the interner keeps the spec behind every key that `closed`, `jumps`,
+`undo` or `redo` names; that the shell runs `close_account` in every
+window when an account is removed; that it draws each group as
+`draw_state` says; that the shell does not duplicate a context through
+`split`, `insert`, `transfer` or a saved layout; the serialization
+format of saved layouts (only that loading checks well-formedness, LT-12
+and LT-37) and the renaming of a rejected session file; and that the
+focus, opening and link-repair rules match what users expect (property
+tests with hand-drawn workspaces from ui-and-keyboard.md check them). A
+normal form, such as "no split has a child split on the same axis", is
+not part of `wf`; adding it later is a strengthening. For LT-44 to
+LT-46: that `kyubi-ui` opens through `open_within`, which it does not
+yet (plain `open` is public and unchecked); that `insert`, `split`,
+`replace_context`, `open_thread_tab` and the loaders are handed only
+facts of the window's own profile; that the other edits keep a workspace
+confined (none of them takes facts from outside, and `reopen_closed`,
+`jump`, `undo` and `redo` make panels only from what the workspace
+named, but that is not stated or proved); that `kyubi-ui` interns one
+`AcctRef` for an account and one `ProfileRef` for a profile across every
+window, passes the registry's rows as they are at the call and the
+window's own profile, and runs `close_account` in every window of an
+account's old profile when it moves; and that the shell holds its
+`AccountHandle`s by profile, which is D37's other half. For LT-47: that
+`kyubi-ui` asks, which it does not yet, and only for events the user did
+not make, at the moments "When the shell asks" gives; that the facts it
+passes are those of the panel the event is to show, and the rows and the
+profile the ones LT-44 needs; that its views follow the workspace
+without moving focus, since the layout's focus is the group and which
+element of a panel holds the keyboard is GPUI's; and that a tab made out
+of sight is shown to the user in some way. For LT-53 to LT-55: that
+`kyubi-ui` saves through `describe`, which it does for the session since
+2026-12-18 and for a saved layout since 2026-12-23; that it writes the
+description's tables into the nested file form and reads them back
+without changing what they say, and writes for each `ContextKey` the
+context it interned; that it calls `shape_only` before `describe` for a
+shape-only save and for no other; and that the file reaches the disk.
+For D110, as the shell asks since 2026-12-19: that it names as
+`unavailable` exactly the session entries whose `acct-id` is not in the
+registry; that it reads the registry's rows in the turn of the load;
+that a placeholder carries its account and the role its entry needs;
+that a placeholder shown again shows the room its file entry names, for
+the account its facts name; that an account answers a room gone only
+from a complete room list, and each panel of that room is then closed;
+that the file is set aside exactly as "When the shell asks (D110)" says;
+and that a panel restored as a preview is drawn as one. That the closes
+of rooms answered gone leave the workspace as LT-50's drops would is not
+stated: they are `close`'s, recorded in the closed-panel list and undo.
+For LT-57: that `kyubi-ui` calls `open_in_place` (and
+`open_in_place_within`, once its edits go through the checked forms)
+only on a new-tab panel, with the facts of an entry the new-tab list
+offered; that the list offers a view only while no panel shows it, so
+that only rooms are opened twice; that `workspace::NewTab` puts a
+new-tab panel in the focused centre group or where an open from the
+focused panel lands (D112); that it drops the new-tab panel's entity and
+makes the new panel's; and that the split keys pass `split` a new-tab
+panel's facts (D105).
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
@@ -10049,16 +10132,73 @@ AP-3 and AP-4 are stated first by `spec_use_high_contrast`, the one
 condition under which the themes are used, and again by the five
 clauses, which give the answer for all nine inputs without naming it.
 
-**The caller** is `kyubi-ui`'s `apply_appearance`: it converts the
-setting and the OS's answer (`kyubi_ui::os_contrast`), calls
-`use_high_contrast` beside `resolve` and picks one of the four built-in
-themes from the two answers.
+**The keyboard's marks** ([D495](architecture.md#decision-records)). Two
+functions over plain data say how the row the keys are on shows it, and
+whether the text field with the focus has an outline. They stand here
+because they turn on the answer of `use_high_contrast`. Specified on
+2026-12-23 by the verus-specifier; audited and proved the same day.
 
-**What the core assumes of the shell.** "Cannot say" arrives as
-`OsContrast::Unknown`: no desktop portal, a failed call and a system
-with nothing to ask are all that, and never `Normal`. The answer would
-be the same today; the value is kept apart so that the choice is made
-here. On Linux the desktop portal's `org.freedesktop.appearance`
+*Sketch (as frozen):*
+
+```rust
+pub enum LastInput { Key, Pointer }
+pub enum RowMark { None, Wedge, Outline }
+pub fn row_mark(list_focused: bool, selected: bool, last_input: LastInput,
+                high_contrast: bool) -> (mark: RowMark);
+pub fn field_outlined(came_by: LastInput, high_contrast: bool) -> (outlined: bool);
+```
+
+- AP-7. The row the keys are on. A row has a mark only when its list has
+  the focus and it is the selected row. In a high-contrast theme the
+  mark is the outline, whatever was used last. In any other theme it is
+  the wedge while a key was used last, and there is none after the
+  mouse. First stated by the two clauses that say exactly when the mark
+  is the outline and when it is the wedge. Second statement: the clauses
+  under "AP-7 again", which give the answer for a row the keys are not
+  on, and for the other rows as a table by the last input and the theme.
+- AP-8. A field's outline. The text field that has the focus has an
+  outline where a key put the focus there, and in a high-contrast theme
+  always; otherwise none. Second statement: the four literal clauses
+  under "AP-8 again", one for each pair of inputs.
+- AP-9. Totality. `row_mark` and `field_outlined` have no precondition
+  and never panic. The signatures carry it.
+
+**The caller** of these two is planned in `kyubi-ui`, in the change that
+proves them: the navigator's and the inbox's rows, and the outline every
+text field takes from the theme (`workspace/keys_mark.rs`, whose
+prototype decides both itself).
+
+**What the core assumes of the shell** for them. `last_input` is GPUI's
+`Window::last_input_was_keyboard`: at 0.3.0 a key press sets it, a press
+or a move of the mouse and a touch clear it, and the wheel, the release
+of a key and a modifier alone leave it as it was (`window.rs`,
+`dispatch_event`, read 2026-12-23). A window starts without it. A frame
+is drawn again when it changes. `came_by` is the same fact as it was
+when the focus came to the field, kept while the focus stays there.
+
+**Readings chosen** for them, where D495 is silent:
+
+- A touch counts as the mouse does, and so does a window in which
+  nothing was used yet: no wedge, and no outline of a field.
+- Where the app itself moves the focus to a field, what counts is the
+  input that made it do so: a room opened by a key has the outline in
+  its composer, one opened by a click has not.
+- A list whose selected row is filled in the `selection` colour has no
+  wedge (D495). It does not ask `row_mark`; the core is not told which
+  list it is.
+- What a screen reader is told is no answer of `row_mark`: D495 has it
+  told the row the keys are on in every case.
+
+**The caller** of `use_high_contrast` is `kyubi-ui`'s
+`apply_appearance`: it converts the setting and the OS's answer
+(`kyubi_ui::os_contrast`), calls `use_high_contrast` beside `resolve`
+and picks one of the four built-in themes from the two answers.
+
+**What the core assumes of the shell** of the contrast. "Cannot say"
+arrives as `OsContrast::Unknown`: no desktop portal, a failed call and a
+system with nothing to ask are all that, and never `Normal`. The answer
+would be the same today; the value is kept apart so that the choice is
+made here. On Linux the desktop portal's `org.freedesktop.appearance`
 `contrast` is 0 for no preference and 1 for higher contrast, and its
 documentation asks that an unknown number be treated as 0
 ([the portal's interface file](https://github.com/flatpak/xdg-desktop-portal/blob/main/data/org.freedesktop.portal.Settings.xml),
@@ -10075,7 +10215,10 @@ read 2026-12-22).
 that delivers OS changes
 ([Q58](open-questions.md#settled-by-a-test-or-prototype)), the reading
 of the OS's high-contrast setting, its conversion and when it is read
-again (D401), and the theme files.
+again (D401), and the theme files. Nor that the shell asks for the marks
+with the list, the selection and the input as they are, that it keeps
+what put the focus in a field, how the marks are drawn, and that the
+wedge cannot be taken for another mark (D495).
 
 **Effort.** Under 50 exec lines and 100 proof lines; a day.
 
@@ -23013,6 +23156,15 @@ colours made in the shell, the focused frame's colour and an element's
 colour by its switch, are the core's under D15 (no exception class
 covers them) and are UC-12 and UC-13.
 
+**Widened by [D493](architecture.md#decision-records)** (specified
+2026-12-23 by the verus-specifier; audited and proved the same day). The
+setting `appearance.focus_border` has two more values, `off` and `dim`.
+`focus_frame` takes two more facts, whether a group of the centre has
+the focus and whether the theme is a high-contrast one, and has one more
+answer, `Dimmed`. It is one function with one answer, so that no group
+can have both a frame and a dimming. UC-12 is amended and UC-14 is new;
+what `room`, `accent` and `neutral` give stays as it was proved.
+
 *Sketch (as frozen):*
 
 ```rust
@@ -23027,10 +23179,11 @@ pub fn identity_colour(seed: u64, palette: &Palette) -> (place: Option<usize>)
     ensures place is None <==> palette@.len() == 0,
             place matches Some(at) ==> at < palette@.len()
                 && spec_identity_colour(seed, palette@, palette.grown(), at as int);
-pub enum FocusBorder { Room, Accent, Neutral }
-pub enum Frame { Clear, Accent, Neutral, Identity(u64) }
+pub enum FocusBorder { Room, Accent, Neutral, Off, Dim }
+pub enum Frame { Clear, Accent, Neutral, Identity(u64), Dimmed }
 pub fn focus_frame(in_centre: bool, centre_groups: usize, focused: bool,
-                   border: FocusBorder, room: Option<u64>) -> (frame: Frame);
+                   centre_focused: bool, border: FocusBorder, room: Option<u64>,
+                   high_contrast: bool) -> (frame: Frame);
 pub enum Paint { Identity(u64), Theme }
 pub fn element_paint(on: bool, seed: Option<u64>) -> (paint: Paint);
 ```
@@ -23095,20 +23248,34 @@ pub fn element_paint(on: bool, seed: Option<u64>) -> (paint: Paint);
 - UC-11. Totality. `Palette::new`, `Palette::colours` and
   `identity_colour` have no precondition and never panic; `None` exactly
   for an empty palette.
-- UC-12. The focused frame (D117). A tab group has a frame exactly when
-  it is the focused group of a centre of two or more groups. The frame
+- UC-12. The focused frame (D117; amended 2026-12-23 for D493). Only the
+  focused group of a centre of two or more groups has a frame. The frame
   is the accent or the neutral border as `appearance.focus_border` says,
   or, by default (`room`), the identity colour of the room its active
-  tab shows, and the accent when that tab shows no room. A lone centre
-  group and a group in a dock have no frame, as the built shell draws it
-  since `180f62839` ([configuration.md](configuration.md),
-  `appearance.focus_border`). Second statement: the contract is the
-  cases in literal terms; an exhaustive test is the second check.
+  tab shows, and the accent when that tab shows no room, in every theme.
+  With `off` no group has a frame. With `dim` none has one either, but
+  in a high-contrast theme, where the focused group has the accent. A
+  lone centre group and a group in a dock have no frame, as the built
+  shell draws it since `180f62839`
+  ([configuration.md](configuration.md), `appearance.focus_border`).
+  Second statement: the first clauses say exactly when there is a frame
+  and which each setting gives the focused group; the last clause,
+  "UC-12 and UC-14 again", gives the answer by the setting for every
+  group. An exhaustive test is the second check.
 - UC-13. An element's colour (D116). An element that names an account, a
   room or a space is drawn in the identity colour of its seed exactly
   when its switch is on and its seed is known, and in the theme's colour
   otherwise. Second statement: the literal cases; an exhaustive test is
   the second check.
+- UC-14. The dimmed groups (D493, added 2026-12-23). A tab group is
+  dimmed exactly when the setting is `dim`, the theme is not a
+  high-contrast one, the centre has two or more groups, one of them has
+  the focus, and this group is another of them. So the focused group is
+  never dimmed, a group in a dock is not, and with the focus in a dock
+  nothing is. That no group has both a frame and a dimming is the
+  type's: the answer is one value. Second statement: the last clause of
+  `focus_frame`, by the setting, shared with UC-12. An exhaustive test
+  is the second check.
 
 **Readings chosen**, where D116, D117 and the mockup are silent or the
 mockup's floating point needs an integer form:
@@ -23147,6 +23314,15 @@ mockup's floating point needs an integer form:
   [D120](architecture.md#decision-records): the built rule for now. A
   frame of the room's colour from an empty palette is the shell's to
   draw (it shows `text`, as `Tokens::hashed` does).
+- For D493: the centre's groups are counted as UC-12 counted them,
+  collapsed ones too, and a collapsed group is dimmed as any other is.
+  While a group is zoomed it is the focused one and alone on screen, so
+  nothing dimmed is to be seen. `dim` in a high-contrast theme gives the
+  accent also where the panel shows a room. How strong the dimming is
+  (35%, proposed) is the shell's. The two facts about the focus can
+  contradict each other in a call, though not in a layout: a group of
+  the centre that is told to be the focused one is never dimmed,
+  whatever `centre_focused` says.
 - An element's switch and seed are the only inputs of UC-13: which theme
   colour an element keeps with its switch off (text, muted text, accent,
   link, the raised tile; the account marker's colour until D140) is the
@@ -23163,12 +23339,14 @@ mockup's floating point needs an integer form:
 UC-7 describes, from the ninth byte of the same digest, and sends no
 more of it; that no seed reaches a log, a snapshot, an accessible label
 or a `Debug`; that an @-mention pill's seed is made the same way; that
-the shell passes the centre's group count, the focus and the active
-tab's room as the layout has them; that `Palette::new` is given the
-palette `expand_palette` returned and the number of anchors it was
-given; that an orange room stays orange across themes and palette sizes
-(D116's aim), which holds only as far as each palette has a colour near
-the seed's point.
+the shell passes the centre's group count, the focus, whether it is in
+the centre and the active tab's room as the layout has them, and the
+theme's contrast; that it draws a dimmed group as D493 describes, in a
+veil that takes no press; that `Palette::new` is given the palette
+`expand_palette` returned and the number of anchors it was given; that
+an orange room stays orange across themes and palette sizes (D116's
+aim), which holds only as far as each palette has a colour near the
+seed's point.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -32882,7 +33060,7 @@ every component is attempted, whatever the earlier ones cost (D18).
 ```mermaid
 flowchart LR
     p0["0. Plumbing<br/>pins, CI, empty trusted.rs,<br/>erasure job (Q13)"]
-    lt["1. Workspace and layout tree<br/>LT-0 to LT-58"]
+    lt["1. Workspace and layout tree<br/>LT-0 to LT-60"]
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
     sr["3. Settings resolver<br/>SR-0 to SR-26"]
     id["4. Identifier parsers<br/>ID-1 to ID-12"]
@@ -32986,7 +33164,7 @@ island lands.
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`). Since 2026-12-12 (D79) the tests of `transfer_within` and the transfers of the random runs are gone with the edit, each window is made with its profile, and `open_within` is handed none. For LT-48 to LT-51 (2026-12-14, by neither Verus role): each of the four other checked edits against the table and against the plain edit on a twin, with the plain edit's refusals passed on; random runs of all five checked edits with closes, the histories and `close_account`, after each of which every window holds only its profile's accounts and keeps its profile; each checked loader over descriptions built by hand as the plain loader, and no window a checked loader gives holding a panel of another profile's account; they fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q267](open-questions.md#for-the-user) is answered: what a loader answers for a description holding such a panel, whether pruned panels, replaced regions and unused fallbacks are asked about, and the four edits' order of refusals and their answer for a context open already ([TODO.md](../TODO.md)) |
 | A background open (LT-47, LT-52) | `kyubi-ui` | Built 2026-12-13 by neither Verus role ([D77](architecture.md#decision-records)), from ui-and-keyboard.md, accounts-and-crypto.md and the answer to Q251, in `tests/layout/background.rs`: hand-drawn workspaces with the expected arrangement written out for each case of LT-47 (a tab after the active one, the centre's most recent group with focus in a dock, a zoom, a start panel out of focus replaced and a focused one refusing, an open context left as it is, one undo step); for LT-52 a workspace of each profile with rows the test writes itself; and sixty random runs of edits with a background open after each, after which focus, the focused panel, the zoom and every group's `previous_group` are what they were and the panel is where the test's own record of focus puts it. Not tested, as nothing designs it: which refusal wins when two apply, a start panel's facts, a spent counter |
 | A workspace as its description (LT-53 to LT-55) | `kyubi-ui` | Not built: `describe` is specified and proved, the shell does not call it, and its test that does not come from the specification is an open item of [TODO.md](../TODO.md), by neither Verus role |
-| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112; 2026-12-23, `tests/layout/in_place.rs`, but for a spent counter): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them. The edits' refusals (2026-12-22, `tests/layout/refusals.rs`): for each edit a workspace it must carry out and one it must refuse, with the error ui-and-keyboard.md names; every edit that makes a group carried out where a split fits, so none may answer `Full` there; and calls with nothing to do, after which `redo` still holds the step undone before them. For LT-37's focus and LT-23's docks (2026-12-23, `tests/layout/restored.rs`): sessions one region of which fails its check, with the focus history, the links and the report written out for each kind of dock the history leads to; the docks of a window at the design's sizes, at the widths where one yields and under a zoom, and in random windows against the page on regions. For LT-30, LT-43 and LT-18 as amended for D330 (2026-12-22, `tests/layout/thread_places.rs`): hand-drawn workspaces with the arrangement and the links written out for the first and the next thread of a timeline beside another conversation, in a group too small to split, in a dock and with the thread open already, for `open_thread_tab` with `replaces` off, and for a close whose link has two groups to choose from. What an edit leaves alone (LT-3 to LT-5, LT-26, LT-32, LT-33 and LT-37, 2026-12-23, `tests/layout/frames.rs`): hand-drawn workspaces with the weights, the tabs, the docks, the zoom, a thread's mark and the focus history written out after each edit. For LT-35 as amended for D205 (2026-12-23, `tests/layout/jumps.rs`): hand-drawn workspaces with the arrangement, the marks, the closed list and the position written out for back from a panel outside the jump list, twice in a row, with one entry, with the entry in front in another split and behind another tab; for back and forward to a room no panel shows with one preview, with previews in two centre groups, with a preview in a dock only and with none; and random runs of the shell's edits with jumps among them, against the test's own jump list |
+| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112; 2026-12-23, `tests/layout/in_place.rs`, but for a spent counter): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them. The edits' refusals (2026-12-22, `tests/layout/refusals.rs`): for each edit a workspace it must carry out and one it must refuse, with the error ui-and-keyboard.md names; every edit that makes a group carried out where a split fits, so none may answer `Full` there; and calls with nothing to do, after which `redo` still holds the step undone before them. For LT-37's focus and LT-23's docks (2026-12-23, `tests/layout/restored.rs`): sessions one region of which fails its check, with the focus history, the links and the report written out for each kind of dock the history leads to; the docks of a window at the design's sizes, at the widths where one yields and under a zoom, and in random windows against the page on regions. For LT-30, LT-43 and LT-18 as amended for D330 (2026-12-22, `tests/layout/thread_places.rs`): hand-drawn workspaces with the arrangement and the links written out for the first and the next thread of a timeline beside another conversation, in a group too small to split, in a dock and with the thread open already, for `open_thread_tab` with `replaces` off, and for a close whose link has two groups to choose from. What an edit leaves alone (LT-3 to LT-5, LT-26, LT-32, LT-33 and LT-37, 2026-12-23, `tests/layout/frames.rs`): hand-drawn workspaces with the weights, the tabs, the docks, the zoom, a thread's mark and the focus history written out after each edit. For LT-35 as amended for D205 (2026-12-23, `tests/layout/jumps.rs`): hand-drawn workspaces with the arrangement, the marks, the closed list and the position written out for back from a panel outside the jump list, twice in a row, with one entry, with the entry in front in another split and behind another tab; for back and forward to a room no panel shows with one preview, with previews in two centre groups, with a preview in a dock only and with none; and random runs of the shell's edits with jumps among them, against the test's own jump list. For LT-60 (D494): not built, an open item of [TODO.md](../TODO.md) ("The tests of D493, D494 and D495"): before each jump of the random runs in `jumps.rs`, `can_jump` against whether a copy of the workspace then jumps, and the hand-drawn ones with the answer written out for both ways. For LT-59 (D491): not built, an open item of [TODO.md](../TODO.md) ("The test of a press on a dock's button"), by neither Verus role: the design's docks in windows with and without room for them, each hidden, shown and auto-hide, with the focus in it, in the centre and in another dock, and with a zoom in it, in the centre and in another dock; each answer carried out, after which the dock is on screen exactly when it was not, by `dock_extents` and the zoom, and an auto-hide dock is one still |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping. For KS-41 (2026-12-13, `tests/pool_confirm.rs`, by neither Verus role, D77): `asks_first` over every action, both provenances and every read of `key_pool.confirm` (`ask`, `allow`, failed, nothing read), each list built through a `match` with no wildcard, against the answer to Q138 written as code; the tests fail on the frozen spec's stub and pass on the proved body. The actor test that a pin, an unpin, a report and a reply on a pooled row go out unconfirmed under `allow` waits until the actor reads the setting ([Q284](open-questions.md#for-the-user), [TODO.md](../TODO.md)). For KS-42 (2026-12-22, `key_pool/fetch_tests.rs` and `a_pooled_attempt_asks_no_backup`, against a mock homeserver): the requests that leave for a page of rows of one session, under `once`, for an ID that names no session, and for a pooled attempt, and how many run at a time; and the same rule (2026-12-23, `tests/backup_refetch.rs`, by neither Verus role, D77): every run of four sights and answers over a session of three rows, under both values of the setting, against a reference that looks back over what happened and holds no record; and every record, plan, cause, reason and sight. For KS-30, KS-32, KS-33, KS-37 and KS-43 to KS-45 as specified on 2026-12-19 (2026-12-23, `tests/pool_own_answer.rs`, by neither Verus role): every answer of the own client against every result, candidate and state; every run of four sights of two rows; every run of five steps of a taken row, whose reads begin and end with keys between them; every ask of up to two accounts; every set of keys over two accounts, rooms and sessions; and every case of the permit. 24 planted faults were caught by the two |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. For DN-9 to DN-13, by neither Verus role ([D77](architecture.md#decision-records)): `typed_name::`, the empty name, each `White_Space` character alone and mixed, invisible characters outside it, 64 and 65 bytes in characters of one to four bytes, a flagged name with no confirmation, its own and another's, and the name sent byte for byte. The test of `rename_step`'s call waits for the call ([Q261](open-questions.md#for-the-user)). For DN-14 to DN-16 (2026-12-23): random runs of the dialog's steps, late flags of the same and of another account's dialog among them, against a model of what the user has in front of them |
@@ -32997,7 +33175,7 @@ island lands.
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-13, by neither Verus role, D77): the NT-2 table with `notifications.show_encrypted_text` on and off, the room named or not under `notifications.show_room` with an empty name among them, two accounts that agree on both settings, each setting read as a value and failed, and the room's name in what is posted, against the answer to Q136 written as code, failing on the frozen spec's bodies and passing on the proved ones; the cases that rest on a reading of [Q265](open-questions.md#for-the-user) wait ([TODO.md](../TODO.md)); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for. Not built for NT-27 to NT-29 (specified and frozen 2026-12-22, frozen again after their audit, proved 2026-12-23; [TODO.md](../TODO.md), "The test of what a cut sync left out"), owed by neither Verus role ([D77](architecture.md#decision-records)), written from D432 without reading the specification functions: `asks_for_missed` over both states of a session, every combination of the flags, the three values of the room's mute and the times of NT-16's table; `missed_events` over every run of up to five events, known or not and new, old or undated, against the standard library's `enumerate`, `filter` and `rev`, with D432's order in values (of two events not known, a known one, three not known and a known one: 5, 4, 3, 1, 0); `asks_again` over every batch of up to four such events, the empty one too, every count of requests from 1 to 4 and both answers on the start; and a room's history with known events scattered in it, cut into batches of random sizes, where what the whole search hears is every event not known of the batches asked for, up to three, the oldest first |
 | Notification body as markup | `kyubi-matrix` | For NT-26 (2026-12-22) not built: owed by neither Verus role, from D321's text, in `kyubi-ui`: random texts over an alphabet of `&`, `<`, `>`, `;`, quotes and the letters of the entities, against `str::replace` of `&` first and then of the two brackets, and read back by an XML parser the workspace already has, where one is |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
-| Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance. For AP-3 to AP-6 (`contrast_setting_tests.rs`, 2026-12-22, by neither Verus role, [D77](architecture.md#decision-records)): all nine combinations of `appearance.contrast` and what the OS says, each list built through a `match` with no wildcard, against D401's sentences written as code |
+| Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance. For AP-3 to AP-6 (`contrast_setting_tests.rs`, 2026-12-22, by neither Verus role, [D77](architecture.md#decision-records)): all nine combinations of `appearance.contrast` and what the OS says, each list built through a `match` with no wildcard, against D401's sentences written as code. For AP-7 and AP-8 (D495): not built, an open item of [TODO.md](../TODO.md) ("The tests of D493, D494 and D495"), for neither Verus role: `row_mark` and `field_outlined` over every input, against D495's sentences |
 | Screen-capture exclusion | `kyubi-ui` | Built 2026-12-23, `capture_notices_tests`, for SC-1 to SC-8: written by neither Verus role ([D77](architecture.md#decision-records)), from D42, privacy-and-security.md's *Screen capture* and bug B60: `capture_exclusion` for all five reads; `capture_notices` for all fifty inputs (five reads, five outcomes of the call, the flag), each list built through a `match` with no wildcard, against sentences written as code; and random runs of calls that hand the flag on, with at most one first-hidden notice a run, at the first window hidden after a good read |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For RS-10 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), in `tests/gates.rs`, random runs of helper events with openings that fall due at any time, against a list that every `CloseGates` empties, and a reopening on the same port and on another. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs; for RL-21 and RL-22 (2026-12-13, `tests/space_parent.rs`, by neither Verus role, D77), `parent_offered` and `space_add_permit` over eleven reports of the child room (none, another account's, not joined, below, at and above the level, creators with and without unlimited power) and both choices of the add dialog, against the answer to Q146 written as code, failing on the frozen spec's stubs and passing on the proved bodies; a child room with no level for `m.space.parent`, and whether an add that asks for a parent it may not send is refused whole, are left out; in the actor (2026-12-22, `tests/space_edits.rs`), an add sends one event, or two where the user asked for the parent, a level that dropped since the permit sends none, and a removal sends one. Partial since 2026-12-21: the tab of direct messages (RL-10, RL-11, RL-14, RL-23) is with the `TODO.md` item of the room order's row |
@@ -33039,7 +33217,7 @@ island lands.
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. For an unpin, `pins::an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end` (2026-12-22, by the shell's author): the same lists, against [D380](architecture.md#decision-records) written with the standard library (every entry of the event removed) and against what the SDK's `Room::unpin_event` has sent once it is asked until the event is gone |
 | Room order | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: the random space graphs of the room tree's test, with random names, drawn in each of the three orders by a reference written from D175's sentences (RO-1 to RO-6), the round of the orders (RO-7) and the four cases of the file an order is written to (RO-8). Passes on the proved bodies (2026-12-22) |
 | Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel. RT-8 and RT-13 with a direct room and the tab of direct messages since 2026-12-22 |
-| User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red. For UC-10 to UC-13, built 2026-12-20 in `tests/core/identity_colours.rs`: `focus_frame` and `element_paint` over every input, and an unexpanded palette as `user_colour`; the rest is an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77) |
+| User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red. For UC-10 to UC-13, built 2026-12-20 in `tests/core/identity_colours.rs`: `focus_frame` and `element_paint` over every input, and an unexpanded palette as `user_colour`; the rest is an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77). For UC-12 as amended and UC-14 (D493): partial. `the_frame_of_every_case` covers the three older settings and is written against the older signature; the two new settings, the focus in a dock and the theme's contrast are an open item ("The tests of D493, D494 and D495") |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |
 | Drops, and previews since D99 (LT-20) | `kyubi-ui` | Not built for either, as open items of [TODO.md](../TODO.md), for neither Verus role ([D77](architecture.md#decision-records)). Drops: `drop_zone` over every point of small panels against a comparison in fractions written from D100; a table of plans for hand-drawn workspaces, with whole groups dragged among them (D102), each carried out by the shell's own steps and compared with the tabs drawn by hand; and random drops, after which the panel set has grown by one only for a room no panel showed, and a dragged group's tabs stand together in their order. Previews: random runs of edits, with the test's own record of which panel is a preview and what ends it by D99 |
 | Sync restarts | `kyubi-matrix` | Written by the shell's author from D107, not from the spec functions, for neither Verus role ([D77](architecture.md#decision-records)), in `tests/sync_restart.rs` in the same branch: every report against a table of D107 (a failure exactly for `Error` and `Offline`), the windows of D107 for counts 0 to 40 and `u32::MAX` over many seeds, every delay within its window and a seed's place in it, the top without a seed, a delay of at least 1 ms for bounds of none, the count raised, held, reset by the list's `Running` and kept by `SettingUp` and `Recovering`, a wake's delay within 0–5 s, `restart_due` and `responded` over every state through a `match` with no wildcard; and, in `kyubi-e2e`'s `tests/outage.rs`, the actor's restart against the harness's mock homeserver behind the harness relay, an account's network cut and restored, which shows `Offline` and syncs again (the `TODO.md` item's done condition), a refused sync that shows `Error` and comes back, and a wake that comes back before its delay |

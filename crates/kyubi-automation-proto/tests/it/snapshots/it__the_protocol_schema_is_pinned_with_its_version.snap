@@ -1613,14 +1613,6 @@ expression: schema
                   "null"
                 ]
               },
-              "identity": {
-                "description": "The selected member's identity, as the panel's account trusts\nit: `reading`, `verified`, `unverified`, `unknown` (no identity\nin the account's store) or `failed` (protocol 20).",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "default": null
-              },
               "report": {
                 "description": "The report dialog, while it is open (`reporting::ReportUser`).",
                 "anyOf": [

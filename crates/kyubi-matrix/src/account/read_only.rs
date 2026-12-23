@@ -206,7 +206,6 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ViewImage { .. }
         | Command::BrowseTab { .. }
         | Command::IdentityStatus { .. }
-        | Command::MemberIdentityStatus { .. }
         | Command::RefreshServerFacts { .. }
         | Command::WatchRoomFacts { .. }
         | Command::RefreshRoomSettings

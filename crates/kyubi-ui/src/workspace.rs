@@ -16,7 +16,7 @@ use gpui::{
     relative, rems,
 };
 use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
-use kyubi_core::appearance::{ThemeMode, ZoomStep};
+use kyubi_core::appearance::{LastInput, ThemeMode, ZoomStep};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
@@ -135,6 +135,7 @@ pub use membership::{InvitationSnap, LeavingSnap};
 mod invite_tests;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
+mod keys_mark;
 pub(crate) mod labels;
 mod layout_list;
 #[cfg(test)]
@@ -553,6 +554,8 @@ pub struct Workspace {
     data_revision: u64,
     /// The shortcuts of this frame's bound elements (`select.rs`).
     frame_keys: select::FrameKeys,
+    /// What has the keyboard focus, and whether a key put it there.
+    focus_came: (Option<gpui::WeakFocusHandle>, LastInput),
     /// The feature modules' gate state for each account.
     features: FeatureState,
     /// The new-tab panels' context keys and filters (`new_tab.rs`).
@@ -801,6 +804,7 @@ impl Workspace {
             recoveries: HashMap::new(),
             data_revision: 0,
             frame_keys: select::FrameKeys::default(),
+            focus_came: (None, LastInput::Pointer),
             features: FeatureState::default(),
             new_tabs: new_tab::NewTabs::default(),
             browsers: HashMap::new(),
@@ -2993,9 +2997,11 @@ impl Workspace {
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
             });
+        let veil = self.veil(id);
         if drawn == Drawn::Strip {
             return group
                 .children(self.render_strip(id, panels, active, within))
+                .children(veil)
                 .into_any_element();
         }
         group = group.child(self.render_tabs(id, panels, active, cx));
@@ -3325,7 +3331,7 @@ impl Workspace {
             };
             group = group.child(body.children(acting).children(self.render_landing(id)));
         }
-        group.into_any_element()
+        group.children(veil).into_any_element()
     }
 
     /// Account `account`'s marker (accounts-and-crypto.md, Account
@@ -3844,8 +3850,7 @@ impl Render for Workspace {
                 this.edit(w, cx, |l| l.focus_dock(d));
             }))
             .on_action(cx.listener(|this, a: &actions::ToggleDock, w, cx| {
-                let d = Self::dock(a.side);
-                this.edit(w, cx, |l| l.toggle_dock(d));
+                this.press_dock(Self::dock(a.side), w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::ToggleDockAutoHide, w, cx| {
                 let d = Self::dock(a.side);

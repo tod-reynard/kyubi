@@ -1865,7 +1865,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             filter,
             members,
             selected,
-            identity,
             report,
             chat,
         } => PanelModel::Members {
@@ -1889,7 +1888,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             selected: selected.map(|k| format!("user:{k}")),
-            identity: identity.map(str::to_owned),
             report: report.as_ref().map(|r| ReportSnapshot {
                 subject: r.subject.to_owned(),
                 row: r.row.map(|k| format!("msg:{k}")),

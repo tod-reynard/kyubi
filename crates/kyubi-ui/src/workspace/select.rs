@@ -23,8 +23,10 @@ use std::collections::HashMap;
 
 use gpui::{App, Context, Entity, Focusable as _, SharedString, Window};
 use gpui_base::input::InputState;
+use kyubi_core::appearance::LastInput;
 use kyubi_core::layout::NodeView;
 
+use super::keys_mark::last_input;
 use super::members::actions as member_actions;
 use super::status_bar::Lead;
 use super::timeline_view::RowButton;
@@ -39,6 +41,8 @@ use crate::views::ViewKind;
 /// `select_handler` take arguments no default binding names.
 #[derive(Default, PartialEq)]
 pub(super) struct FrameKeys {
+    /// What was used last in the window.
+    pub(super) last_input: Option<LastInput>,
     /// A navigator panel's rail marker `n` (from 1):
     /// `navigator::BrowseAccount { account: n }`'s binding.
     rail: HashMap<(u64, usize), SharedString>,
@@ -145,6 +149,7 @@ impl Workspace {
             at.is_some_and(|at| at.is_rendered(window))
         });
         let mut keys = FrameKeys {
+            last_input: Some(last_input(window)),
             palette_target,
             ..FrameKeys::default()
         };
@@ -262,6 +267,7 @@ impl Workspace {
     /// right ones (B66). Drawn again, the keys agree, so this asks once.
     pub(super) fn read_frame_keys(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         self.palette_follows(window, cx);
+        self.outline_fields(window, cx);
         self.frame_keys = self.frame_keys_now(window, cx);
         cx.defer_in(window, |this, window, cx| {
             if this.frame_keys_now(window, cx) != this.frame_keys {

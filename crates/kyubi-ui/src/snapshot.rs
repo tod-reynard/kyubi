@@ -438,9 +438,6 @@ pub enum ModelSnap {
         members: Vec<MemberSnap>,
         /// The selected member's key.
         selected: Option<u64>,
-        /// The selected member's identity, as the account trusts it:
-        /// `reading`, `verified`, `unverified`, `unknown` or `failed`.
-        identity: Option<&'static str>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         report: Option<ReportSnap>,
         /// The question before a new direct chat with a member, while it

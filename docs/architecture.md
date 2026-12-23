@@ -8829,6 +8829,48 @@ came back as a tab that said "Unavailable view" and could only be closed
 What it shows the server: one request for a space's rooms after a start,
 for each space browser left open, from the account that had it open.
 
+### D491. A dock's button always shows or hides the dock (accepted)
+
+2026-12-23. In a window too small for a dock beside the centre's least
+size, the dock yields: it is drawn over the centre, and only while it
+has the focus (LT-23). The dock's button in the window bar, its key and
+the *Show the dock* entry of its menu changed only the stored
+visibility. In such a window, and for an auto-hide dock in any, nothing
+on screen changed with them, and the button was lit for a dock that
+nobody saw (B493). A newcomer with a small window could not open the
+room list with the mouse.
+
+`workspace::ToggleDock` now goes by what is drawn:
+
+- **A dock that is not drawn is drawn.** With no group zoomed it is
+  shown beside the centre where there is room, and the focus stays where
+  it is, as before. Otherwise it gets the focus: that ends a zoom and
+  draws the dock, over the centre where it has no room or is an
+  auto-hide dock.
+- **A dock that is drawn goes away**, and so does one whose group fills
+  the window by a zoom, which ends the zoom. A dock that stands beside
+  the centre, or would without the zoom, is hidden. An auto-hide dock,
+  and one that yields, hands the focus back to the centre and keeps its
+  stored visibility: an auto-hide dock stays one, and a dock that
+  yielded comes back beside the centre once the window has grown.
+- **A press speaks of its own dock.** A left dock that comes in can make
+  the right one yield, by LT-23's order; the right dock's button brings
+  that one back.
+- **A dock with no panel** has nothing to draw, and the press is
+  refused.
+
+The button is lit, and the menu says *Hide*, exactly while the dock is
+drawn. A dock counts as drawn while one of its groups fills the window
+by a zoom. The core decides which of these a press is.
+
+One thing is left as it is: a hidden dock that is looked at in a window
+too small for it stays stored as shown once it is put away, since the
+core does not remember what it was before. It comes back beside the
+centre when the window grows, and one more press hides it.
+
+Reason: D200. A button that does nothing one can see is broken, whatever
+it did to the layout.
+
 ### D492. Notices are fainter, and a menu points at what it is for (accepted)
 
 2026-12-23. The owner asked for both.
@@ -8844,6 +8886,31 @@ for each space browser left open, from the account that had it open.
   place, else left of it, else under it, else over it, whichever is the
   first with room for the whole menu and its tip. Where no side has
   room, it stays inside the window and has no tip.
+
+### D493. The focused group may go without a frame, or dim the others (accepted)
+
+2026-12-23. The owner asked for both. `appearance.focus_border` gets two
+more values beside `room`, `accent` and `neutral` (D117, D141):
+
+- **`off`**: no group has a frame. The tab bar's colour and the status
+  bar still say which group has the focus.
+- **`dim`**: no group has a frame either, and while a group of a split
+  centre has the focus, the centre's other groups are drawn dimmer. With
+  the focus in a dock nothing is dimmed: no group of the centre is the
+  one to look at then, and dimming all of them would say that nothing
+  there can be read.
+
+In a high-contrast theme nothing is drawn faint (D400), so there `dim`
+draws the frame in the theme's `accent` instead and dims nothing. `off`
+stays off: the user chose it by name.
+
+A group is dimmed by a veil of the panel's own background over it at 35%
+(**proposed**), so colours lose strength evenly. Text on it keeps a
+contrast of 5.3:1 or more (computed 2026-12-23 from the light and the
+dark theme), and the muted text about 3:1, which is under the 4.5:1 it
+has elsewhere: a dimmed group is one the user is not reading, and a
+high-contrast theme dims nothing. The veil takes no press and has no
+node in the accessibility tree.
 
 ### D494. The title bar has back and forward buttons, and the profile's name in its colour (accepted)
 
@@ -8863,11 +8930,76 @@ for each space browser left open, from the account that had it open.
 - **A jump from a text field leaves the draft there and puts the caret
   in the composer it arrives at**, so that typing goes on. While a
   dialog or another layer holds the keys, a jump is refused and says so.
+- **A button that leads nowhere is grey**: back at the first place, and
+  forward at the last.
 - **The switcher's button is the profile's name on a tint of its
   identity colour**, with a border and text of that colour, as the mark
   of an encrypted room is drawn. The square with two letters that D240's
   button had looked like the picture of an account, which a profile does
   not have. The switcher's list draws its names the same way.
+
+### D495. A mark for the row the keys are on, only while keys are used (accepted)
+
+2026-12-23. In the navigator and the inbox the keys move a selection
+that is not the room that is open, so the row they are on needs a mark
+of its own. It was an outline in the `focus_ring` colour, drawn after a
+click too. The owner found it distracting and agreed to this instead, on
+the condition that it cannot be taken for the bars drawn elsewhere:
+
+- **The mark is a small wedge at the row's left edge that points at the
+  row**, in the `focus_ring` colour. Every bar in the window says whose
+  a thing is, in that thing's identity colour: the open room's row, the
+  space shown, a room's header, a composer. The wedge differs from them
+  by its shape and by its colour. On the row of the open room it stands
+  past that row's bar, so both can be seen.
+- **It is drawn only while the list has the focus and the last input was
+  a key.** A press or a move of the mouse takes it away, and the next
+  key brings it back. The selected row keeps its quiet background either
+  way.
+- **A text field has its outline only where a key put the focus there.**
+  After a press of the mouse the caret says enough, and what is typed
+  then does not bring the outline. Where the app moves the focus itself,
+  the input that made it do so counts.
+- **A high-contrast theme keeps the full outlines**, of the row and of
+  the field, whichever input was last (D400).
+
+A screen reader is told the row the keys are on in every case. Lists in
+which the selected row is filled in the `selection` colour, and nothing
+else is, have no wedge: the fill is their mark.
+
+### D496. A tab carries its account as a badge, and its bar is the room's colour and then the account's (accepted; the sizes are proposed)
+
+2026-12-23. The owner asked for both. A group whose tabs are of more
+than one account showed the account's avatar beside the room's (D92),
+two pictures of one size of which neither said which was which.
+
+- **The account's avatar is a badge on the lower right corner of the
+  room's**, or of the person's or the space's the tab shows. It is 11 px
+  on a picture of 18 px, reaches 4 px past the corner, and a gap in the
+  tab's own colour keeps the two apart. It has one letter where the
+  account has no picture: two are unreadable at that size.
+- **The bar over the shown tab is split in the middle**: its first half
+  in the room's colour, its second in the account's, with a switch of
+  its own, `appearance.identity_colours.tab_account_indicator`, on by
+  default (D116). With it off, or before the account's user ID is known,
+  the whole bar is the room's.
+- **Only where the group's tabs are of more than one account**, as the
+  avatar was: elsewhere every badge would be the same.
+
+"On screen" and the thread's strip show the account alone and keep its
+whole avatar. The inbox shows both side by side and is to take the same
+badge (`TODO.md`).
+
+### D497. A member's identity is told in their profile, not under the member list (accepted)
+
+2026-12-23. The member list ended in a line about the identity of the
+selected member, such as "Identity not verified by this account". The
+owner did not know what it was about, since it named nobody and stood
+far from the row it meant. It is gone, and with it the command that read
+it and the snapshot's `identity` of a members view (automation protocol
+61). The person panel (D440), one click away, says it in a sentence that
+names the person and follows each change by itself. The list never told
+that a verified person's identity had changed; the person panel does.
 
 ### D269. Matrix links and names typed as text are links (accepted; the choices listed as proposed are proposed)
 

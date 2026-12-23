@@ -1178,10 +1178,10 @@ impl Workspace {
     /// The entries of the dock at `side`.
     fn dock_items(&self, items: &mut Items, side: Side) {
         let visibility = self.layout.dock_visibility(Self::dock(side));
-        let toggle = if visibility == Visibility::Hidden {
-            "Show the dock"
-        } else {
+        let toggle = if self.dock_is_drawn(Self::dock(side)) {
             "Hide the dock"
+        } else {
+            "Show the dock"
         };
         let auto = if visibility == Visibility::AutoHide {
             "Stop auto-hiding the dock"

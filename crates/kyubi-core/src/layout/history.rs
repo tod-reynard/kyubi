@@ -515,8 +515,16 @@ impl Layout {
                     g,
                 )[self@.now.nodes[g].kind->active as int]].facts.context != self@.jumps[0].context),
     {
-        let _ = (self, back);
-        false
+        proof {
+            use_type_invariant(self);
+        }
+        if !back {
+            self.jump_at < self.jumps.len()
+        } else if self.jump_at == 1 {
+            !self.arena.in_front_op(get(&self.jumps, 0).context)
+        } else {
+            self.jump_at >= 2
+        }
     }
 }
 

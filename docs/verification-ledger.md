@@ -56489,3 +56489,537 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: what section 59 lists under *Not proved*.
+
+### 2026-12-23, Workspace and layout tree (a press on a dock's button), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-59, a new property for [D491](architecture.md#decision-records):
+  `Layout::dock_press`, with the enum `DockPress`, and
+  `Layout::dock_drawn`, in `layout/extents.rs`. Specified and frozen;
+  not audited; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D491 (Claude
+  Code harness), at a reasoning-effort setting of 8. No switch of model;
+  no subagent was started.
+
+- **Size**: 150 lines added to `extents.rs`, without blank and comment
+  lines: an enum, two specification functions, one lemma with an empty
+  body and two exec functions, whose stubs are two lines each. And the
+  `Debug` impl of the enum in `fmt.rs`.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI, on the module alone (`focus`, `--verify-module`), about 100
+  s a run. The first run of Verus on the text was well formed. The
+  frozen text: 5 verified and 3 errors, which are the two stubs and the
+  lemma. The whole crate was not run. Clippy with warnings denied and
+  the API scan (0 findings) passed. verusfmt was not at hand, so its
+  layout is not checked.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: `lemma_lt59_a_press_shows_or_hides_the_dock`,
+  D491's sentence over the postconditions of `toggle_dock`,
+  `toggle_dock_focus` and `focus_dock`. For `dock_press` also its
+  clauses on `Refuse` and by the stored visibility, with the centre's
+  least size in numbers. For `dock_drawn` its three clauses on a dock
+  with no panel, on `draw_state` of the dock's tab groups, and on the
+  zoomed group.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together: (1) a zoomed group's dock that is auto-hide or would yield
+  is left and not hidden: the lemma's clause that it is then hidden, the
+  table; (2) `Show` under a zoom: the lemma's first two clauses, the
+  table; (3) `Show` for any hidden dock, room not asked, as when
+  `yields` is asked of the workspace as it is: the lemma's first clause,
+  the table; (4) `Focus` for every dock that is not drawn: the lemma's
+  last clause, the table; (5) `Hide` for every dock that is drawn, so
+  that an auto-hide dock stops being one: the lemma's clause on an
+  overlay, the table; (6) the right dock's room without the left dock's
+  size, or with it while the left one is hidden: the table, and for the
+  former the lemma's first clause; (7) a zoomed group's dock counted as
+  not drawn: the clause of `dock_drawn` on a zoom, the lemma's first
+  two; (8) a shown dock with no panel counted as drawn: the clause of
+  `dock_drawn` on it; (9) drawn read off the stored visibility: the
+  clause on `draw_state`, the lemma's first. Slips, the body alone: (10)
+  `>` for `>=` in the test for room; (11) the bottom dock measured
+  against the window's width; (12) any zoom taken for one in `d`.
+
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes the test, and the `TODO.md`
+  item "The test of a press on a dock's button" is open for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D491, the bullet on
+  auto-hide in [ui-and-keyboard.md](ui-and-keyboard.md), LT-21, LT-23,
+  LT-27 and LT-42, and against the shell's `ToggleDock` handler, window
+  bar and dock menu. On a copy of the tree, not committed, a draft of
+  the two bodies and of the lemma's proof verified, so the statements
+  hold together and D491's sentence holds in every case, a zoom in the
+  dock, in the centre and in another dock among them. There (1) to (5),
+  (7) to (9) and the three slips were refused, (1) with only the
+  specification function changed; (6) was not run. These runs are the
+  specifier's own and no verdict of the mutation pass. Two consequences
+  of D491 were proved there in values, and stand in verification.md as
+  readings 2 and 5: an auto-hide dock hidden out of a zoom comes back as
+  a shown one, and two presses on the left dock's button can leave the
+  right dock undrawn. The stubs, which always refuse and always say that
+  nothing is drawn, fail both contracts. Not yet audited (D89). Not on
+  the high-stakes list. Not reviewed by a person.
+
+  Superseded on 2026-12-23, before any audit or proof: D491 was
+  corrected on the dock of a zoomed group, and LT-59 was specified
+  again. See the entry "Workspace and layout tree (a dock's button
+  again, and whether a jump leads anywhere)".
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemma, the verus-prover's;
+  that the shell asks and carries out the answer, listed under the
+  section's *Not proved*.
+
+- **Notes**: for the prover. The lemma needs that `region_target`'s
+  group is in the region it names: `lemma_first_such` for the focus
+  history, and `is_reading_order` for its other case. The clause of
+  `dock_drawn` on `draw_state` needs `lemma_region_root` for each tab
+  group.
+
+### 2026-12-23, Workspace and layout tree (a dock's button again, and whether a jump leads anywhere), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree).
+  LT-59 again, after [D491](architecture.md#decision-records) was
+  corrected (`Layout::dock_press`; `Layout::dock_drawn` is unchanged),
+  in `layout/extents.rs`; and LT-60, new, for
+  [D494](architecture.md#decision-records) (`Layout::can_jump`), in
+  `layout/history.rs`. Specified and frozen; not audited; not proved,
+  but for the lemma of LT-60. It replaces the frozen text of the entry
+  "Workspace and layout tree (a press on a dock's button)".
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote both records
+  (Claude Code harness), at a reasoning-effort setting of 8. No switch
+  of model; no subagent was started.
+
+- **Size**: LT-59: one specification function changed by a condition,
+  the lemma by five clauses, the table by one row. LT-60: one exec
+  function, whose stub is two lines, and one lemma with an empty body.
+
+- **Effort**: one session for this entry and the two below, with Verus
+  in the session's own container and not on CI, on the five modules
+  touched (`focus`, `--verify-module`), about 60 to 90 s a run. The
+  frozen text of all three: 221 verified and 7 errors, which are the six
+  stubs and the lemma of LT-59. The whole crate was not run. Clippy with
+  warnings denied, rustdoc and the API scan (0 findings) passed on
+  `kyubi-core`. verusfmt was not at hand, so its layout is not checked.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: LT-59:
+  `lemma_lt59_a_press_shows_or_hides_the_dock`, which tells the dock
+  that keeps its visibility by how it would be drawn without the zoom,
+  where the specification function asks its visibility and `yields`; and
+  the table of `dock_press`. LT-60: the clauses of `can_jump` that count
+  the entries on either side of the position, and
+  `lemma_lt60_a_step_opens_the_way_it_came`, over the contract of
+  `jump`.
+
+- **Mutants**: planned for the independent mutation pass (D84). LT-59:
+  (1) of the earlier entry's plan is now the rule and leaves the plan;
+  its (2) to (12) stand. In its place, misreadings: (13) a zoomed
+  group's dock is hidden whatever its visibility, as the first text had
+  it: the lemma's clauses on a dock drawn over the centre and on
+  auto-hide, the table; (14) a zoomed group's dock always gives up the
+  focus: the lemma's first clause and the one on a dock drawn over the
+  centre, the table. LT-60: `can_jump` names LT-35's `jump_to`, so a
+  misreading of which entry a jump goes to is LT-35's to catch. Slips:
+  (15) back is false with one entry, whatever is in front: the clause
+  for one entry; (16) back asks what is in front with two entries too:
+  the clause for two; (17) forward needs two entries after the position:
+  the clause for forward. A misreading of `can_jump` and its first
+  clause together: (18) "back" read as an entry before the current one,
+  whatever is in front: the clause for one entry.
+
+- **Second check**: missing for both. The component's row in
+  verification.md's *Property tests in the shell* describes them, and
+  the `TODO.md` items "The test of a press on a dock's button" and "The
+  tests of D493, D494 and D495" are open for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D491 as corrected,
+  D494, D205, LT-21, LT-23, LT-27, LT-35 and LT-42, and against the
+  shell's `ToggleDock` handler, window bar and `jump`. On a copy of the
+  tree, not committed, a draft of the bodies and of the lemma's proof
+  verified (229 verified, 0 errors in the five modules), so the
+  statements hold together. There (2), (7) and (13) to (17) were
+  refused, each by the clauses named; these runs are the specifier's own
+  and no verdict of the mutation pass. The stubs, which always refuse,
+  say that nothing is drawn and that no jump leads anywhere, fail their
+  contracts. Not yet audited (D89). Not on the high-stakes list. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemma of LT-59, the
+  verus-prover's; that the shell asks and carries out the answers,
+  listed under the section's *Not proved*.
+
+- **Notes**: for the prover, besides the earlier entry's: one helper was
+  enough for the lemma in the draft, that `region_target` names a group
+  of its region, called for `d` and for the centre. A hidden dock never
+  has the zoomed group (WF-15), so the table's answer for one is never
+  given.
+
+### 2026-12-23, User colours (no frame, and dimmed groups), not verified
+
+- **Component and properties**:
+  [42. User colours](verification.md#42-user-colours), UC-12 amended and
+  UC-14 new, for [D493](architecture.md#decision-records):
+  `focus_frame`, `FocusBorder` and `Frame` in `kyubi-core::identity`.
+  Specified and frozen; not audited; not proved. `focus_frame` was
+  proved on 2026-12-20 for three settings (entry "Identity colours,
+  verified"); its body is a stub again.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D493 (Claude
+  Code harness), at a reasoning-effort setting of 8. No switch of model;
+  no subagent was started.
+
+- **Size**: two enums widened by three variants, and one exec function
+  of two more arguments and eight clauses, whose stub is two lines.
+
+- **Effort**: part of the session above.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: UC-12 and UC-14: the last clause of
+  `focus_frame`, the answer by the setting for every group, beside the
+  clauses that say when each kind of mark is given. No specification
+  function is named.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the body and to the first clauses together:
+  (1) with the focus in a dock every group of the centre is dimmed: the
+  last clause; (2) `dim` dims in a high-contrast theme too and frames
+  nothing there: the clause on `dim` in one, the last; (3) `off` gives
+  way to a frame in a high-contrast theme: the last; (4) a lone centre
+  group has a frame: the clause on dimming, the last; (5) `dim` in a
+  high-contrast theme takes the room's colour: the clause on `dim` in
+  one, the last; (6) a dock's groups are dimmed while the centre has the
+  focus: the last. Slips, the body alone: (7) the focused group dimmed
+  and the others not; (8) `focused` and `centre_focused` swapped; (9)
+  `neutral` dims the others.
+
+- **Second check**: partial. `the_frame_of_every_case` in `kyubi-ui`'s
+  `tests/core/identity_colours.rs` covers the three older settings and
+  is written for the older signature. The rest is the open `TODO.md`
+  item "The tests of D493, D494 and D495", for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D493, D117, D120,
+  D141 and D400, the frozen contract of 2026-12-20, whose clauses for
+  `room`, `accent` and `neutral` are kept, and the shell's
+  `group_frame`. On the copy named above a draft of the body verified,
+  and (1) to (4) were refused. The stub, which marks nothing, fails the
+  contract. Not yet audited (D89). Not on the high-stakes list. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; what the shell
+  passes and how it draws the answer, listed under the section's
+  *Not proved*.
+
+- **Notes**: at this commit `kyubi-ui` does not compile: `group_frame`
+  and the test above call `focus_frame` with five arguments, and both
+  match on the enums that grew. They follow in the change that proves
+  the body.
+
+### 2026-12-23, Appearance resolution (the keyboard's marks), not verified
+
+- **Component and properties**:
+  [12. Appearance resolution](verification.md#12-appearance-resolution),
+  three new properties, AP-7 to AP-9, for
+  [D495](architecture.md#decision-records): `row_mark` and
+  `field_outlined`, with `LastInput` and `RowMark`, in
+  `kyubi-core::appearance`. Specified and frozen; not audited; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the two entries above.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D495 (Claude
+  Code harness), at a reasoning-effort setting of 8. No switch of model;
+  no subagent was started.
+
+- **Size**: two enums and two exec functions, whose stubs are two lines
+  each, and the enums' `Debug` in `fmt.rs`.
+
+- **Effort**: part of the session above.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: AP-7: the clauses under "AP-7 again", a table
+  by the last input and the theme. AP-8: the four clauses under "AP-8
+  again". AP-9: the signatures. No specification function is named.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the body and to the first clauses together:
+  (1) the mouse takes the outline away in a high-contrast theme too: the
+  table; (2) the selected row is marked while another panel has the
+  focus: the clause on a list without it; (3) the wedge stays after the
+  mouse: the table; (4) a field has no outline in a high-contrast theme
+  after a click: the clause for that pair. Slips, the body alone: (5)
+  the wedge in a high-contrast theme; (6) a mark on every row of the
+  list with the focus; (7) a field always outlined.
+
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes the test, over every input,
+  and the `TODO.md` item "The tests of D493, D494 and D495" is open for
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D495 and D400, and
+  then against the shell's prototype (`workspace/keys_mark.rs`), which
+  answers the same but takes "the list has the focus and the row is
+  selected" as one fact; here they are two. How GPUI keeps the last
+  input was read in its source at 0.3.0. On the copy named above a draft
+  of the bodies verified, and (1) to (4) were refused. The stubs, which
+  mark nothing, fail the contracts. Not yet audited (D89). Not on the
+  high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; what the shell
+  passes and how it draws the marks, listed under the section's
+  *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-23, Workspace and layout tree (a dock's button, and whether a jump leads anywhere), verified
+
+- **Component and properties**: LT-59 and LT-60 of
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  against the spec frozen in `c659bff0`: `Layout::dock_press`,
+  `Layout::dock_drawn` and `lemma_lt59_a_press_shows_or_hides_the_dock`
+  in `layout/extents.rs`, and `Layout::can_jump` in `layout/history.rs`.
+  Proved: all of them. Not proved: none.
+  `lemma_lt60_a_step_opens_the_way_it_came` had verified with its empty
+  body when the spec was frozen. The entry of the specification is
+  "Workspace and layout tree (a dock's button again, and whether a jump
+  leads anywhere)", above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in that entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: the diff against `c659bff0`, without blank and comment
+  lines: `extents.rs` 87 lines added and 21 removed, `history.rs` 10
+  added and 2 removed. Of the 87, 6 are imports, 15 the private lemma, 6
+  the body of the LT-59 lemma and 12 two `proof` blocks; the other 48
+  are exec code and the contract of one private function. Of the 10, 3
+  are a `proof` block.
+
+- **Effort**: one session for this entry and the two below, with Verus
+  in the session's own container and not on CI. The proofs went through
+  at the first run: 0 errors in `layout::extents`, `layout::history`,
+  `identity` and `appearance` (`focus`, `--verify-module`, 77 s), and
+  with `layout::props` 230 verified, 0 errors.
+  - Two runs failed on purpose, to see which hints are needed. Without
+    the step that says a reading order's first item is in it, without
+    the call of the private lemma for `d`, or without the step in
+    `dock_drawn` that a tab group's region has a root, 7 verified and 3
+    errors; without the call for the centre, 9 verified and 1 error. So
+    every hint stays.
+  - The whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    on four cores: 7,802 verified, 0 errors, 4 min 15 s of wall-clock
+    time. It ran once more before that, with the same result in 4 min 23
+    s, before `can_jump`'s branches were put in another order.
+  - `cargo clippy -p kyubi-core --all-targets --all-features` with
+    warnings denied passed, and `scripts/verus-api-check.py` had 0
+    findings in 687 files. `cargo test -p kyubi-core` passed, and holds
+    no test: the crate's tests stand in the shell crates. verusfmt was
+    not at hand, so its layout is not checked.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the specification's entry; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet; the `TODO.md` items "The test of a press
+  on a dock's button" and "The tests of D493, D494 and D495" stay open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The spec was audited before the proof (D89), and
+  the audit found nothing to fix first; that is the word of the session
+  that launched the proof, and the prover did not read the report. Not
+  read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell asks and carries out the answers,
+  listed under the section's *Not proved*.
+
+- **Notes**: `lemma_region_target_is_in_its_region`, private, says that
+  the group `region_target` names is a tab group of its region; the
+  lemma of LT-59 calls it for `d` and for the centre, as the specifier's
+  draft did. `dock_extent_of`, proved before, had LT-23's test for room
+  in its body. It is now the private function `lacks_room`, which
+  `dock_press` asks too, for a hidden dock as well; the contract of
+  `dock_extent_of` is unchanged.
+
+### 2026-12-23, User colours (no frame, and dimmed groups), verified
+
+- **Component and properties**: UC-12 as amended and UC-14 of
+  [42. User colours](verification.md#42-user-colours), against the spec
+  frozen in `c659bff0`: `focus_frame` in `kyubi-core::identity`. Proved:
+  both. Not proved: none. The entry of the specification is "User
+  colours (no frame, and dimmed groups)", above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as in the entry above, for the specification and
+  for the proof.
+
+- **Size**: 24 lines added and 2 removed, by the method of the entry
+  above, all exec: the body of `focus_frame`. No line of proof.
+
+- **Effort**: part of the session above. It verified at the first run,
+  without a hint. The runs of the whole crate, of clippy and of the API
+  scan are those above.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the specification's entry; proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: partial, as in the specification's entry; the
+  `TODO.md` item "The tests of D493, D494 and D495" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above; no clause was changed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and how it draws the
+  answer, listed under the section's *Not proved*.
+
+- **Notes**: at this commit `kyubi-ui` still does not compile: its call
+  of `focus_frame` and that function's test have the older signature.
+  The shell's change follows this one.
+
+### 2026-12-23, Appearance resolution (the keyboard's marks), verified
+
+- **Component and properties**: AP-7 to AP-9 of
+  [12. Appearance resolution](verification.md#12-appearance-resolution),
+  against the spec frozen in `c659bff0`: `row_mark` and `field_outlined`
+  in `kyubi-core::appearance`. Proved: all three. Not proved: none. The
+  entry of the specification is "Appearance resolution (the keyboard's
+  marks)", above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as in the two entries above, for the
+  specification and for the proof.
+
+- **Size**: 11 lines added and 4 removed, by the method of the entries
+  above, all exec: the two bodies. No line of proof.
+
+- **Effort**: part of the session above. Both verified at the first run,
+  without a hint. The runs of the whole crate, of clippy and of the API
+  scan are those above.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the specification's entry; proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing; the `TODO.md` item "The tests of D493, D494
+  and D495" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the two entries above; no clause was changed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and how it draws the marks,
+  listed under the section's *Not proved*.
+
+- **Notes**: none.

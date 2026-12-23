@@ -5634,6 +5634,49 @@ What M6 built is under Done. What is left of the rules in
       run with each survivor fixed or explained. Its slips on the second
       pass concern `keys::highest_first`, which `rank` shares.
 
+- [ ] The test of a press on a dock's button (LT-59,
+      [D491](docs/architecture.md#decision-records)), by neither Verus
+      role and by an agent that has not read LT-59's specification
+      functions (D77). What it covers is in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      "Workspace and layout tree". Done when it stands in `kyubi-ui`'s
+      `tests/layout`, fails on the frozen spec's stubs and passes on the
+      proved bodies. Among its cases: with a group of the dock zoomed, a
+      dock that is shown with room for it, one that is shown without,
+      and an auto-hide one, of which the press hides only the first
+      (D491 as corrected on 2026-12-23).
+
+- [ ] The account as a badge in the inbox
+      ([D496](docs/architecture.md#decision-records)). A room's line in
+      the inbox shows the account's avatar and the room's side by side.
+      Intended outcome: the badge a tab has (`Workspace::with_account`),
+      with the account's name still in a tooltip. Done when a view test
+      finds the badge on the room's avatar.
+
+- [ ] A dock that is empty and stored as shown takes room from the right
+      dock (found 2026-12-23 while D491's specification was read). LT-23
+      gives the left dock its place first, and does not ask whether it
+      has a panel. `ToggleDockAutoHide` can store such a state, since it
+      has no guard for a dock with no panel. Intended outcome: an empty
+      dock counts as hidden in `dock_extents`, or is never stored as
+      shown. Done when LT-23 says so and is proved.
+
+- [ ] The tests of D493, D494 and D495
+      ([architecture.md](docs/architecture.md#decision-records)), by
+      neither Verus role and by an agent that has not read the
+      specification functions (D77), in `kyubi-ui`. What they cover is
+      in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
+      Done when they fail on the frozen spec's stubs and pass on the
+      proved bodies: `focus_frame` over every input, with `off`, `dim`,
+      the focus in the centre and in a dock and both kinds of theme
+      (UC-12, UC-14; `the_frame_of_every_case` in
+      `tests/core/identity_colours.rs` covers them, but its author had
+      seen the specification); `row_mark` and `field_outlined` over
+      every input (AP-7, AP-8), each list built through a `match` with
+      no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
+      what a jump then does (LT-60).
+
 ## Testing and automation
 
 - [ ] Two tests of the readers beside messages fail when the machine is
@@ -8958,7 +9001,7 @@ What is left:
       events, in the `.identity` status and the snapshot's `identity`;
       the view test
       `the_selected_members_identity_is_read_through_the_panels_account`
-      (compiled by clippy here, run by CI). The invite dialog
+      (compiled by clippy here, run by CI; line, command and test were removed on 2026-12-23, D497). The invite dialog
       (`invite::Open`, `space i u` in a timeline; the user ID read by the
       core's parser through `Invitee::parse`, its field's value kept out
       of the accessibility tree and the snapshot) and the failed-invite
