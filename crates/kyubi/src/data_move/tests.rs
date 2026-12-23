@@ -315,7 +315,7 @@ fn data_that_cannot_be_moved_are_used_where_they_are() {
     assert!(!home.folders.new.exists());
     // Until this kyubi ends no other computer moves the folder.
     let roaming = home.root.join("Roaming/kyubi");
-    assert!(hold_instance(&roaming, Duration::ZERO).is_err());
+    let _held = hold_instance(&roaming, Duration::ZERO).unwrap_err();
     drop(settled);
     let next = home.settle(&TestDisk::default()).expect("the next start");
     assert_eq!((&next.data, next.behind), (&home.folders.new, None));
