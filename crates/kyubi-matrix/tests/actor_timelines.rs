@@ -18,8 +18,8 @@ use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{
-    self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, PageAnswer,
-    SendError, SessionWriter, page_reply, resets_list,
+    self, AccountEvent, AccountHandle as _, AccountState, ActorHandle, Command, Events, Options,
+    PageAnswer, SendError, SessionWriter, page_reply, resets_list,
 };
 use kyubi_matrix::account::attachments::{self, NotSent, Reviewed, ReviewedFile, RoomAttachments};
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
@@ -267,8 +267,31 @@ pub(crate) struct Account {
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
     /// Whether the actor listed a space.
     pub(crate) spaces: bool,
+    /// Whether the account was connected.
+    pub(crate) syncing: bool,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
+}
+
+/// Whether `event` puts a space in the list of spaces, which is empty at
+/// first.
+fn lists_a_space(event: &AccountEvent) -> bool {
+    let AccountEvent::Spaces(diffs) = event else {
+        return false;
+    };
+    let mut spaces = Vector::new();
+    for diff in diffs {
+        if let VectorDiff::Reset { values } | VectorDiff::Append { values } = diff {
+            spaces.append(values.clone());
+        }
+        if let VectorDiff::PushBack { value }
+        | VectorDiff::PushFront { value }
+        | VectorDiff::Insert { value, .. } = diff
+        {
+            spaces.push_back(value.clone());
+        }
+    }
+    !spaces.is_empty()
 }
 
 impl Account {
@@ -319,9 +342,14 @@ impl Account {
         let (handle, mut events) = actor::start_with(writer.acct, client.clone(), writer, options)
             .await
             .expect("the actor starts");
+        // Both may come before the room does.
+        let (mut spaces, mut syncing) = (false, false);
         let (room, listed) = tokio::time::timeout(STEP, async {
             loop {
-                if let AccountEvent::Rooms(diffs) = events.recv().await.expect("the actor runs") {
+                let event = events.recv().await.expect("the actor runs");
+                spaces |= lists_a_space(&event);
+                syncing |= matches!(event, AccountEvent::State(AccountState::Syncing));
+                if let AccountEvent::Rooms(diffs) = event {
                     let mut listed = Vector::new();
                     for diff in diffs {
                         diff.apply(&mut listed);
@@ -348,7 +376,8 @@ impl Account {
             listed,
             packs: Vec::new(),
             other_packs: Vec::new(),
-            spaces: false,
+            spaces,
+            syncing,
             resets: Vec::new(),
         }
     }
@@ -365,7 +394,8 @@ impl Account {
         {
             self.held = *held;
         }
-        self.spaces |= matches!(event, AccountEvent::Spaces(_));
+        self.spaces |= lists_a_space(&event);
+        self.syncing |= matches!(event, AccountEvent::State(AccountState::Syncing));
         let (room, diffs) = match event {
             AccountEvent::Timeline { room, diffs, .. } => (room, diffs),
             AccountEvent::Threads(ThreadEvent::Timeline { diffs, .. }) => {

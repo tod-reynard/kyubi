@@ -5979,3 +5979,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none, nothing had landed.
 - **Follow-up**: the list uses `stating` too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `image_packs` tests that waited for what had passed, wrong check
+
+- **Check**: `kyubi-matrix`'s integration tests, three at a time in a
+  cloud container, before a landing.
+- **Change under test**: rooms that open at the unread mark (D520).
+- **What failed**: one of the six tests of `image_packs` in every third
+  run or so, with "the events come: Elapsed". The entry of the same day
+  above, left open, is the same failure.
+- **Cause**: three in the tests, none in kyubi. The pretend homeserver
+  gave each answer once, whatever place in the sync the request named.
+  Opening a room cuts the running request off and asks again (matrix-sdk
+  does), so the answer with the space and the third room could be lost.
+  The tests took the first list of spaces, which is empty, for the list,
+  and `Account::start_over` threw away what came before the list of
+  rooms.
+- **Bug**: none in kyubi.
+- **Follow-up**: the pretend homeserver answers by the place named; the
+  harness notes a space and the connection from the first event on, and
+  the tests wait for both.
+- **Model**: `claude-opus-5-6`, in Claude Code.

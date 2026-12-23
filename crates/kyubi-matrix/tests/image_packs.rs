@@ -7,8 +7,7 @@
 //! and how often, how a sticker, a custom emoji and a custom reaction reach
 //! the UI, and what goes out for each. Every identifier is synthetic.
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_matrix::account::actor::{
@@ -36,11 +35,12 @@ const ELSEWHERE: &str = "!elsewhere:hs.test";
 const SPACE: &str = "!space:hs.test";
 const WAVE: &str = "mxc://hs.test/wave";
 
-/// The room list's answers, in order, and what the request for the
-/// older-named packs is answered with.
+/// The room list's answers, by the place the request names, as a homeserver
+/// gives them: one that is cut off, as a room is opened, is asked for again.
+/// And what the request for the older-named packs is answered with.
 #[derive(Clone)]
 struct Server {
-    list: Arc<Mutex<VecDeque<Value>>>,
+    list: [Value; 2],
     older: Value,
 }
 
@@ -48,8 +48,16 @@ impl Respond for Server {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let body = serde_json::from_slice::<Value>(&request.body).unwrap_or_default();
         let answer = match body["conn_id"].as_str() {
-            Some("room-list") => self.list.lock().expect("the answers").pop_front(),
-            Some("image-packs") => Some(self.older.clone()),
+            Some("room-list") => {
+                let mut query = request.url.query_pairs();
+                let pos = query.find(|(name, _)| name == "pos");
+                match pos.as_ref().map(|(_, pos)| &**pos) {
+                    None => Some(&self.list[0]),
+                    Some("1") => Some(&self.list[1]),
+                    Some(_) => None,
+                }
+            }
+            Some("image-packs") => Some(&self.older),
             _ => None,
         };
         match answer {
@@ -192,7 +200,7 @@ fn server() -> Server {
     on["images"]["wave"]["usage"] = json!(["emoticon"]);
     let off = pack("Not enabled", &[("off", "mxc://hs.test/off")]);
     Server {
-        list: Arc::new(Mutex::new([first, second].into())),
+        list: [first, second],
         older: json!({
             "pos": "1",
             "rooms": {
@@ -229,7 +237,10 @@ async fn start(name: &str) -> Account {
         .mount()
         .await;
     account.open(TimelineClaims::none()).await;
-    account.until(|account| account.spaces).await;
+    // An account that is not connected yet asks for no packs.
+    account
+        .until(|account| account.spaces && account.syncing)
+        .await;
     account.settle().await;
     account
 }
