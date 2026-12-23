@@ -8,7 +8,8 @@
 //! that has used up tokio's budget those locks never give way, so the test
 //! spins for good, in a few of a hundred runs on a busy machine
 //! (`docs/check-ledger.md`, 2026-12-22). [`Server`] is dropped on a thread
-//! of its own, where tokio counts nothing.
+//! of its own, where tokio counts nothing. A later wiremock is the
+//! upstream wait `wiremock-drop` (docs/upstream.toml).
 
 use std::ops::Deref;
 use std::task::Poll;

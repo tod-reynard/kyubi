@@ -46,12 +46,14 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `scripts/ctl-fetch.sh` | Installs CI's automation build of a pushed commit for a live session (`just ctl-fetch`; tested end to end with a launch on Windows, 2026-12-14) |
 | `scripts/land.py`, `scripts/app-install.py` | Land a feature through CI and install the landed app (D93; `just land`, `just app-install`); `scripts/land-test.py` tests both (`just land-test`) |
 | `scripts/attention.py` | Lists what no landing waits for: failed nightlies, issues workflows filed, security alerts (`just attention`) |
+| `docs/upstream.toml`, `scripts/upstream.py` | What kyubi waits for in other projects, and the check of it (D760; `just upstream`); `scripts/upstream-test.py` tests it (`just upstream-test`) |
 | `scripts/origin_repo.py` | Names this clone's own repository to `gh`, in a fork too (`just gh`) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | The full CI for Windows and Linux (macOS nightly, in `ci-macos.yml`); its `gate` job decides whether a commit may reach `origin/master` (D93) |
 | `.github/workflows/check.yml`, `check-verus.yml` | Feedback on a push to a working branch; gates nothing |
 | `.github/workflows/on-ci.yml` | Runs any command on a CI machine on request |
 | `.github/workflows/app.yml` | Builds the app `just app-install` installs, after each landing |
+| `.github/workflows/upstream.yml` | Checks each Monday what kyubi waits for in other projects, and keeps one issue on what has come |
 | `.github/workflows/landing-lock.yml` | Deletes `ci/landing` and the requests `land/*` once their landing is over (D142, D220) |
 | `justfile` | The build, check and harness recipes below |
 | [LICENSE](../LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
@@ -70,10 +72,10 @@ checks (D25), are in
 - `just md-check` runs `rumdl check .` and enforces the 22,000-byte cap
   on [AGENTS.md](../AGENTS.md).
 - `just lint` (D83) runs what builds nothing: `md-check`,
-  `skills-check`, `reuse`, `fmt-check-changed` (the format check
-  narrowed to the Rust files changed since the merge base with
-  `origin/master`: `cargo fmt --check` on each changed crate formatted
-  as Rust, verusfmt on each changed file of `kyubi-core` and
+  `skills-check`, `reuse`, `upstream-lint`, `fmt-check-changed` (the
+  format check narrowed to the Rust files changed since the merge base
+  with `origin/master`: `cargo fmt --check` on each changed crate
+  formatted as Rust, verusfmt on each changed file of `kyubi-core` and
   `kyubi-socks`; the whole `fmt-check` when a formatter setting, the
   toolchain, a workspace manifest or the justfile changed) and
   `api-check` (`scripts/verus-api-check.py`, D75). Use it while
@@ -168,6 +170,12 @@ checks (D25), are in
 - `just attention` lists what the nightly and after-landing runs and
   GitHub's scanners have found on master
   ([testing-and-automation.md](testing-and-automation.md#what-the-runs-after-a-landing-find)).
+- `just upstream` checks what kyubi waits for in other projects
+  ([docs/upstream.toml](upstream.toml), D760) and says what has come and
+  what to do then; `just upstream <name>` checks one entry.
+  `just upstream-lint`, part of `just lint`, finds a wait that is not on
+  the list
+  ([testing-and-automation.md](testing-and-automation.md#what-kyubi-waits-for-in-other-projects)).
 - `just gh <args>` is `gh` on this clone's `origin`. Use it for every
   `gh` call, so that a fork's clone uses the fork.
 - `just ctl-fetch [<commit>]` downloads CI's automation build of a

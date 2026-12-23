@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# What kyubi waits for in other projects (D760; docs/upstream.toml): checked
+# each Monday, and when the list changes on master. What has come, or never
+# will, stands in one issue of this repository, which `just attention` lists;
+# it closes itself once the list no longer holds it. The job reads other
+# projects and writes nothing there. Actions are pinned by commit SHA; each
+# comment names the tag the SHA was read from.
+name: upstream
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  push:
+    branches: [master]
+    paths:
+      - "docs/upstream.toml"
+      - "scripts/upstream.py"
+      - ".github/workflows/upstream.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, or two could each open the issue.
+concurrency:
+  group: upstream
+
+jobs:
+  upstream:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the list, and keep the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # On a branch it only prints what it finds.
+          ISSUE: ${{ github.ref == 'refs/heads/master' && '--issue' || '' }}
+        run: python3 scripts/upstream.py $ISSUE

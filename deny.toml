@@ -13,19 +13,19 @@ ignore = [
   # an arti client only verifies RSA signatures and holds no RSA private key
   # (arti's own maint/cargo-audit ignores it for that reason, at arti-v2.8.0).
   # Fixed in rsa 0.10, which arti has not adopted.
-  { id = "RUSTSEC-2023-0071", reason = "arti clients only verify RSA signatures; no private-key operation", expiry = "2027-03-01", allow = ["ssh-key-fork-arti", "tor-key-forge", "tor-llcrypto"] },
+  { id = "RUSTSEC-2023-0071", reason = "arti clients only verify RSA signatures; no private-key operation; upstream wait `arti-rsa`", expiry = "2027-03-01", allow = ["ssh-key-fork-arti", "tor-key-forge", "tor-llcrypto"] },
   # tor/ only. The SQLite that libsqlite3-sys 0.38.2 bundles is affected when a
   # process opens a database, with its -wal, that a less trusted party wrote.
   # kyubi-tor's only database is arti's directory cache in kyubi's own data
   # directory, written only by kyubi-tor. The fix (libsqlite3-sys 0.39) needs
-  # rusqlite 0.41, which arti 0.48 excludes (the D5 conflict); arti main allows
-  # it since 2026-11-26, so the next arti release should clear this.
+  # rusqlite 0.41, which arti 0.48 excludes (the D5 conflict); arti 0.49
+  # of 2026-12-01 allows it, so the bump of tor/ to it clears this.
   # kyubi-ui only, through syntect 5.3.0's `dump-load`, which two-face needs to
   # read the syntax set compiled into the binary (D136). bincode 1.3.3 only ever
   # decodes that bundled dump, never data from outside the binary. The advisory
   # is `unmaintained`, not a vulnerability; syntect 5.3.0 is the newest release.
-  { id = "RUSTSEC-2025-0141", reason = "bincode only decodes syntect's syntax dump bundled in the binary (D136)", expiry = "2027-06-01", allow = ["syntect"] },
-  { id = "RUSTSEC-2026-0459", reason = "only kyubi-tor writes arti's directory cache; fix waits on an arti release (D5)", expiry = "2027-01-15", allow = ["rusqlite"] },
+  { id = "RUSTSEC-2025-0141", reason = "bincode only decodes syntect's syntax dump bundled in the binary (D136); upstream wait `syntect-bincode`", expiry = "2027-06-01", allow = ["syntect"] },
+  { id = "RUSTSEC-2026-0459", reason = "only kyubi-tor writes arti's directory cache; fixed by arti 0.49 (D5); upstream wait `arti-rusqlite`", expiry = "2027-01-15", allow = ["rusqlite"] },
 ]
 
 [licenses]
