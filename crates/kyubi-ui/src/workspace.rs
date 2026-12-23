@@ -4029,7 +4029,7 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
-                cx.listener(|_, _: &user_files::actions::Reload, _, cx| Self::reload_keymap(cx)),
+                cx.listener(|this, _: &user_files::actions::Reload, _, cx| this.reload_keymap(cx)),
             )
             .on_action(cx.listener(|this, _: &settings_editor::SelectNext, w, cx| {
                 this.editor_action(EditorAction::Step(Step::Next), w, cx);

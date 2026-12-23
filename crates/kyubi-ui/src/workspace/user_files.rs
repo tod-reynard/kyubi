@@ -40,6 +40,9 @@ pub mod actions {
 /// What a file that is not there is made for.
 const NO_FILE: &str = "Refused: an account's and a room's settings are not a file to edit";
 
+/// What is said where Kyubi runs without a folder for its settings.
+const NO_FOLDER: &str = "Not opened: there is no folder for your settings";
+
 /// How a message about the keymap file's problems begins
 /// ([`UserKeymap::problems`]).
 const KEYMAP_FILE: &str = "Your keyboard shortcuts file";
@@ -70,6 +73,7 @@ impl Workspace {
             return;
         };
         if !cx.has_global::<SettingsGlobal>() {
+            self.say_no_folder(cx);
             return;
         }
         let made = cx.global_mut::<SettingsGlobal>().0.file_to_edit(&id);
@@ -82,6 +86,7 @@ impl Workspace {
             .try_global::<UserKeymap>()
             .and_then(|user| user.config().cloned())
         else {
+            self.say_no_folder(cx);
             return;
         };
         let format = cx
@@ -91,6 +96,11 @@ impl Workspace {
             });
         let made = kyubi_settings::keymap::file_to_edit(&config, format);
         self.open_file(made, cx);
+    }
+
+    fn say_no_folder(&mut self, cx: &mut Context<'_, Self>) {
+        self.status = Some(StatusLine::failed(NO_FOLDER));
+        cx.notify();
     }
 
     /// Opens the file, or says why there is none.
@@ -162,7 +172,15 @@ impl Workspace {
     }
 
     /// `keymap::Reload`.
-    pub(super) fn reload_keymap(cx: &mut Context<'_, Self>) {
-        user::reload(cx);
+    pub(super) fn reload_keymap(&mut self, cx: &mut Context<'_, Self>) {
+        if cx
+            .try_global::<UserKeymap>()
+            .is_some_and(|user| user.config().is_some())
+        {
+            user::reload(cx);
+        } else {
+            self.status = Some("There is no keyboard shortcuts file to read".into());
+            cx.notify();
+        }
     }
 }
