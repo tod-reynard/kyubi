@@ -58068,9 +58068,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [143. Previews of rooms not joined](verification.md#143-previews-of-rooms-not-joined),
   RV-1 to RV-13, in the new module `kyubi-core::room_preview`, for
   [D730 and D731](architecture.md#decision-records). Specified and
-  frozen as `be00f077`, audited, and frozen again, which holds the state
-  of a preview in the core and adds RV-12 and RV-13; the eight deciding
-  functions have stub bodies. Not proved: all thirteen.
+  frozen as `be00f077`, audited, and frozen again as `70c6ca80`, which
+  holds the state of a preview in the core and adds RV-12 and RV-13; the
+  eight deciding functions have stub bodies. Not proved: all thirteen.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -58099,7 +58099,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   CI before it was committed. The first such run (51382317305) did not
   type-check, since `->` does not read a field that two variants of an
   enum have ([check-ledger.md](check-ledger.md)). With a `match` in its
-  place it did. Before that a script outside the tree, in Python,
+  place it did, and the push of `70c6ca80` says the same (CI run
+  51388268646): the whole crate gave 8,143 verified and 11 errors, which
+  are the eight stubs, each failing its mirror clause and, but for
+  `under_way`, a literal one, and `lemma_rv5_one_act_sends_little`,
+  `lemma_rv5_a_preview_sends_little` and `lemma_rv12_whatever_comes`,
+  whose inductions are the prover's. The other seven lemmas verify as
+  they stand. The erasure build, clippy, rustdoc and verusfmt passed on
+  the same commit. Before that a script outside the tree, in Python,
   modelled the specification functions: over 60,000 random runs of acts
   and answers, which reached 2,836 states, the literal clauses, the type
   invariant and the lemmas over a run held; and from 250 of these
