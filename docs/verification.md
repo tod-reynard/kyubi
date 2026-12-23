@@ -105,6 +105,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [97. Received files](#97-received-files)
   - [78. Row readers](#78-row-readers)
   - [86. Copied text](#86-copied-text)
+  - [92. Profiles](#92-profiles)
   - [93. Message edits and deletions](#93-message-edits-and-deletions)
   - [95. Joining and leaving a room](#95-joining-and-leaving-a-room)
   - [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with)
@@ -199,6 +200,7 @@ attempt, successful or not, is recorded in
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 97 | Received files | `kyubi-core::received` | RF-1 to RF-11 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 92 | Profiles | `kyubi-core::profiles` | PF-1 to PF-16 | Launch activates the profile named or last shown and never another in its place ([D241](architecture.md#decision-records)); each profile is in one phase, and one that is stopping is not shown until it has stopped; disconnecting the one shown brings back the one shown before it ([D240](architecture.md#decision-records)); at a quit the active profiles stop at random places within a total, and an account waits before its own start or stop only where its setting asks for it ([D134](architecture.md#decision-records)); a new profile's name is valid and free; a window is open to capture during a switch only when both profiles allow it; specified, audited, amended and proved 2026-12-22 |
 | 93 | Message edits and deletions | `kyubi-core::message_edit` | ME-1 to ME-12 | An edit of a message that hides text never starts from a draft that would show it; the draft an edit puts aside comes back once, however many edits follow one another; an edit that changes nothing is not sent, and an emptied one asks to delete; a message is redacted only by the right that fits its sender, and one that never reached the homeserver is dropped from the send queue ([D250](architecture.md#decision-records)); what is said to hold back a room's sends is the first request refused for good, or with the queue off the one that failed last, and never one that did not fail ([D251](architecture.md#decision-records)); a message with a file is forwarded as the file and its name never as a text or a caption, one that only another account's key opens is not forwarded from here, and a forward never joins an edit or a message on its way and never replaces an open attachment review (D252); specified and proved 2026-12-22, ME-10 to ME-12 after the rest |
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
 | 96 | What a re-encoded picture is written with | `kyubi-core::attachment` | WR-1 to WR-8 | The colour of a pixel nobody can see (alpha 0) is written as transparent black, no other sample changes, and whether a pixel is transparent is read off the samples that are written; an original name the user keeps says the format that is sent, changing no more than an image extension and only when it names another format ([D290](architecture.md#decision-records)); specified and verified 2026-12-22 |
@@ -530,6 +532,7 @@ existing one:
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
 | Which targets a relation of the window names, why a target cannot receive, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
+| Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch | [92. Profiles](#92-profiles) | [D134, D240, D241](architecture.md#decision-records) |
 | Whether a stopped add may be dropped at once, what an add that is not kept undoes, and what it may leave on the server; whether two user IDs are one user, and which account is a user already; which login through the browser is taken, and whether OAuth is asked about first; whether the page of a login through the browser is opened, asked about, shown or refused; what is warned of about a proxy's address | [98. Adding an account](#98-adding-an-account) | [accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account), [privacy-and-security.md](privacy-and-security.md#dns), [D96, D310, D311](architecture.md#decision-records) |
 | Whether a timed mute or quiet hours hold, what they silence and leave out of the total, and why a message or a room does or does not notify | [101. Quiet and its reasons](#101-quiet-and-its-reasons) | [accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons), [D340, D341, D342](architecture.md#decision-records), [Q640](open-questions.md#for-the-user) |
 | Which message may be edited, which one `up` in an empty composer edits, which text an edit starts from, what becomes of the draft it puts aside and what sending it does; whether a message may be deleted, and whether by a redaction or from the send queue; which request holds back a room's sends; what of a message is forwarded, and what becomes of it in the chosen room's panel | [93. Message edits and deletions](#93-message-edits-and-deletions) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D250](architecture.md#decision-records), [D251](architecture.md#decision-records), [D252](architecture.md#decision-records) |
@@ -26491,6 +26494,251 @@ wording and the drawing of the warnings.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 92. Profiles
+
+**Purpose.** Accounts that must not be linked go in different profiles,
+and only an activated profile connects
+([D134](architecture.md#decision-records)). Which profile launch
+activates ([D241](architecture.md#decision-records)), which are active,
+shown and stopping ([D240](architecture.md#decision-records)), how long
+an account or a profile waits, and what a new profile is called are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::profiles`, specified on 2026-12-22 by the verus-specifier
+(ledger entry "Profiles, not verified"), audited by the verus-auditor
+the same day and amended for what it found. Not proved yet: the bodies
+are stubs. The missing numbers below 92 belong to other branches.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Wanted { Unset, Unknown, Known(ProfileRef) }
+pub enum Start { Last, Ask, Named(Wanted) }
+pub enum Launch { Activate(ProfileRef), Ask, Refuse }
+pub fn launch_profile(flag: Wanted, start: Start, last: Wanted, default: ProfileRef) -> Launch;
+
+pub enum Phase { Inactive, Active, Stopping }
+pub enum ShowStep { Already, Switched, Started, Refused }
+pub enum UnloadStep { Refused, Stop { next: Option<ProfileRef>, shown_changes: bool } }
+pub enum MoveStep { Refused, Go { stop: bool, start: bool } }
+impl Profiles {
+    pub fn new() -> Profiles;
+    pub fn phase(&self, p: ProfileRef) -> Phase;
+    pub fn shown(&self) -> Option<ProfileRef>;
+    pub fn show(&mut self, p: ProfileRef) -> ShowStep;
+    pub fn unload(&mut self, p: ProfileRef) -> UnloadStep;
+    pub fn stopped(&mut self, p: ProfileRef) -> bool;
+    pub fn active(&self) -> Vec<ProfileRef>;
+    pub fn neighbour(&self, order: &[ProfileRef], forward: bool) -> Option<ProfileRef>;
+    pub fn move_account(&self, from: ProfileRef, to: ProfileRef) -> MoveStep;
+}
+
+pub fn own_delay(spread: bool, seed: u64, max_secs: u32) -> u32;
+pub struct ProfileDraw { pub profile: ProfileRef, pub seed: u64 }
+pub struct ProfileStep { pub profile: ProfileRef, pub at: u32 }
+pub fn quit_schedule(draws: &[ProfileDraw]) -> Vec<ProfileStep>;
+pub enum Exit { Direct, Proxy(u32), Isolated }
+pub fn share_an_exit(a: &[Exit], b: &[Exit]) -> bool;
+pub fn profile_name(label: &[char], taken: &[Vec<u8>]) -> Option<Vec<u8>>;
+pub fn hide_while_switching(leaving_excluded: bool, entering_excluded: bool) -> bool;
+```
+
+A profile is a `layout::ProfileRef`, a number the shell interns from its
+name. The model of the table is `Table`: the active profiles in the
+order they were last shown in, the one shown now last, and the set of
+those stopping.
+
+**Properties.**
+
+- PF-1. The launch choice. `--profile` with a profile's name activates
+  that profile, and with any other name refuses, whatever else is set;
+  nothing else refuses. Without it `application.start_profile` decides:
+  `ask` asks; a profile's name activates that profile, and a name that
+  is no profile asks; `last` activates the profile recorded, asks when
+  what was recorded is gone, and activates `default` when nothing was
+  recorded. So a profile is activated only where it was named or
+  recorded, or on a first start, and never in the place of another.
+  Second statements: the literal clause on `Activate`, which lists its
+  four causes, with those on each cause and on `Refuse`; and
+  `lemma_pf1_launch_in_values`.
+- PF-2. One phase each. A profile is active, stopping or neither, and is
+  active once at most. One is shown exactly when one is active, and it
+  is active. At first every profile is inactive and none is shown.
+  Second statements: the literal clauses of `phase`, `shown` and `new`
+  over the table's list and set, and
+  `lemma_pf2_each_profile_in_one_phase`, that every step keeps this.
+- PF-3. To show a profile. An active one is shown now; an inactive one
+  becomes active and is shown; one still stopping is refused. `Already`,
+  for the one shown, and `Refused` change nothing. No other profile's
+  phase changes. Second statements: the literal clauses, each answer
+  with its condition, and `lemma_pf3_a_run_in_values`.
+- PF-4. To disconnect a profile. An active one is stopping from then on;
+  any other is refused and nothing changes. `next` is what is shown
+  afterwards: none exactly when it was the last active one, what was
+  shown already when the profile was in the background, and otherwise
+  the profile shown just before it. `shown_changes` says which of the
+  two it was. No other profile's phase changes. Second statements: the
+  literal clauses and `lemma_pf3_a_run_in_values`.
+- PF-5. A stop reported. A stopping profile is inactive; for any other
+  the answer is false and nothing changes. What is active, and in which
+  order it was shown, stays. Second statements: the literal clauses and
+  `lemma_pf3_a_run_in_values`.
+- PF-6. The order of showing. To show a profile and then to disconnect
+  it brings back the one shown before, and a profile that was not active
+  leaves the order as it was. Of two other profiles, the one shown later
+  stays the one shown later through every step. The property is a
+  relation: `lemma_pf6_unloading_returns_to_the_one_shown_before` and
+  `lemma_pf6_the_others_keep_their_order`.
+- PF-7. The list of active profiles holds each once and no other, the
+  one shown first, and each before those shown earlier. Second
+  statement: the literal clauses, beside the reversal of the table's
+  list.
+- PF-8. The next and the previous profile. In the switcher's order, from
+  the one shown and round at the ends, the first active profile that is
+  not the one shown; none exactly when the list holds no such profile.
+  So a step never activates a profile, and never answers one that is
+  stopping. Second statements: the literal clauses and
+  `lemma_pf8_neighbours_in_values`.
+- PF-9. An account's own delay within its profile. None unless the
+  account's setting asks for one, and then
+  `delay_in(seed, 0, max_secs)`. It is told of no other account. Second
+  statements: the literal clauses, with the remainder written out, and
+  `lemma_pf9_own_delays_in_values`.
+- PF-10. A quit. Every profile given has a step, in its place; some
+  profile stops at once, none later than ten seconds, a total the core
+  fixes and no setting changes, and two profiles are as far apart as
+  `delay_in` of their seeds; so a lone profile stops at once. Second
+  statements: the literal clauses, which alone determine the steps, and
+  `lemma_pf10_quits_in_values`.
+- PF-11. A shared address. The answer is yes exactly when an account of
+  each profile goes out directly, or an account of each through one
+  proxy. Second statements: the literal clause over what the lists
+  contain, and `lemma_pf11_exits_in_values`, which also says that the
+  order of the two profiles does not matter.
+- PF-12. A move of an account. Refused exactly when the two profiles are
+  one or either is stopping. Else the account is stopped first exactly
+  when its old profile is active, and started afterwards exactly when
+  its new one is. Second statements: the literal clauses and
+  `lemma_pf12_moves_in_values`, each pair of phases.
+- PF-13. A new profile's name is valid (`[a-z0-9][a-z0-9_-]{0,31}`), not
+  taken and not reserved: `last`, `ask`, `default`, `private`, and the
+  device names of Windows (`con`, `prn`, `aux`, `nul`, `com1` to `com9`,
+  `lpt1` to `lpt9`), which name no directory there. It is the first such
+  name of the stem, the stem with `-2`, with `-3` and so on to `-999`;
+  there is none only when all are taken. Second statements: the literal
+  clauses, and `lemma_pf13_valid_names_in_values`,
+  `lemma_pf13_names_tried_in_values` and
+  `lemma_pf13_the_first_free_name_in_values`.
+- PF-14. The stem, from the label: its ASCII letters as small letters,
+  its digits and its `_`, with each run of other characters as one `-`;
+  without the `-` and `_` at either end; cut to 28 bytes and trimmed at
+  the end again; and `profile` when nothing is left. Second statements:
+  `lemma_pf14_stems_in_values` and the relation
+  `lemma_pf14_letters_and_digits_stay`, that a label of small letters
+  and digits is its own stem.
+- PF-15. Capture during a switch. The window is hidden from capture
+  exactly when the profile it leaves or the one it enters is excluded.
+  Each argument is [SC-1 to SC-4](#23-screen-capture-exclusion)'s answer
+  for that profile, so a setting that could not be read hides the window
+  here too. Second statement: the literal clauses, one a case.
+- PF-16. Totality. No function has a precondition, and none panics.
+  Carried by the signatures.
+
+**What the shell supplies and must do.**
+
+- **Launch.** `Wanted::Unset` for `last` means that no session ever
+  recorded one. A record that cannot be read or unsealed is `Unknown`,
+  and a `start_profile` that cannot be read is `Start::Ask`: otherwise a
+  damaged file would connect `default` unasked. `Refuse` ends the
+  process before any store is opened.
+- **One table for the process**, and one step at a time: the shell
+  carries out each answer before it asks for the next. It calls
+  `stopped` for a profile once every account of it has ended and every
+  store is closed, also for a profile without accounts, and not before,
+  since the profile can be activated again from then on. An account that
+  still waits for its own start delay when its profile is disconnected
+  never starts.
+- **A move.** The registry changes at once, and the account is not
+  started in its new profile before it has ended in the old one, whoever
+  activates that profile meanwhile. `start` was true when it was
+  answered: before it starts the account the shell asks `phase(to)`
+  again, since the profile may have been disconnected while the account
+  stopped.
+- **Seeds.** One for each account and each start or stop (`own_delay`),
+  and one for each profile and each quit, fresh from the operating
+  system.
+- **A quit.** One draw for each profile of `active()` and for each still
+  stopping, whose accounts all stop at its step, whatever their own
+  delays had left: a quit does not wait for them, and none of them stops
+  at the quit's first instant for having been disconnected before it.
+- **Exits.** One for each account that connects when the profile is
+  active. Proxy numbers are equal exactly for equal endpoints, compared
+  after `kyubi-net` has parsed them. `Isolated` rests on `kyubi-tor`
+  giving each account its own circuits, and for `tor-external` on the
+  user's Tor keeping apart streams with different SOCKS credentials
+  (`IsolateSOCKSAuth`, Tor's default), which kyubi cannot see.
+- **Names.** `taken` holds, as ASCII small letters, every entry of
+  `<config>/profiles/`, also one that is no valid name, since Windows
+  and macOS compare file names without case; every profile the registry
+  names; and every profile `session/windows.enc` has an entry for, whose
+  layout a new one of that name would restore.
+- **Capture.** The window's exclusion is set before the entered
+  profile's workspace is drawn, and set to that profile's own answer
+  after its first frame.
+
+**Readings chosen**, where the design is silent or says less:
+
+- *One at a time.* D134 has a quit stop the profiles "one at a time".
+  The steps are independent places within the total, so two can fall in
+  one instant, with a chance of one in 10,001 for each pair, and within
+  a quarter of a second of each other at about one quit in twenty. A
+  least gap would make one profile's place depend on another's, and an
+  observer who sees one quit learns little from it either way. Noted in
+  [Q414](open-questions.md#for-the-user).
+- The least delay is taken off all of them, so a quit's length is the
+  spread of the draws and not the total.
+- The delays within a profile are not added at a quit: its accounts stop
+  together at the profile's step, also those that opted into delays
+  (D240, Q414).
+- An answer of `Refused` while a profile is stopping: it is not queued.
+  The user asks again once it has stopped.
+- `last` is the profile last shown (Q416). A session that ends with no
+  profile active records that, and the next launch passes `Unknown`,
+  which asks: it never reconnects what the user had disconnected.
+- The profile next to the one shown, where the list does not hold it
+  (the switcher's list is filtered or old): the list is walked from its
+  start, and backwards from its end. A list that holds a profile twice
+  is read from the first place of the one shown.
+- A setting that names nothing, `Named(Unset)`, asks. The shell never
+  gives it.
+- Two draws for one profile each get a step. The shell gives one.
+- Paused and signed-out accounts of a profile do not count for the
+  shared address unless the shell lists them.
+- The device names of Windows are not in D241. They are reserved on
+  every system, so that a settings directory can be copied between
+  systems. A profile that already has such a name keeps it.
+- Letters outside ASCII are dropped and not transliterated: `Büro` gives
+  `b-ro`. The label keeps what the user typed. A label in another script
+  gives `profile`, `profile-2` and so on.
+- The trim of the end before the cut is left out of the specification
+  function: what it would take off, the trim after the cut takes off
+  too.
+
+**Not proved.** That no schedule names accounts of two profiles: the
+shell calls `timing`'s schedules within one profile's workspace or
+activation, which holds no other's accounts (D240). That the shell
+carries out the answers, that its table is the only one, and that the
+seeds are random and independent. That a timing, however drawn, hides
+that two profiles belong to one person: a shared address, a shared
+server and the user's own back-and-forth still can link them (D134).
+
+**Cost.** Every list here is as long as the number of profiles or of one
+profile's accounts, so nested loops are fine. The table's steps cannot
+borrow its lists mutably in place: Verus refuses a mutable reference to
+a field of a type with an invariant in a function that is not marked
+`no_unwind`, so a body builds the new list and assigns it.
+
+**Effort.** Measured, not estimated: the ledger entries give it.
+
 ### 93. Message edits and deletions
 
 **Purpose.** The composer edits a message in place of writing one, and a
@@ -28931,6 +29179,7 @@ island lands.
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 | The inbox | `kyubi-ui` | Not built: `kyubi-core::inbox` is specified and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, ui-and-keyboard.md and the prose of IB-1 to IB-14 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct and repeated rooms, against a reference that hands each room's unread count out to its messages from the newest and sorts with the standard library, under every filter and with and without the read messages; `next_unread` against the groups; `note_added` over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; and `reselect` over every pair of short lists |
 | Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it |
+| Profiles | `kyubi-ui` | Built 2026-12-22 (`profiles_tests.rs`), by a subagent of the implementer that played neither Verus role (D77) and read no specification function: every launch of three profiles against the numbered list of configuration.md; random runs of the table's steps against a history of showings kept by the test, with the neighbours and the moves after each step; quits over many seeds; every pair of short lists of exits; names of labels against a model written by hand and what is taken; the four cases of capture |
 | Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). It is an open item of [TODO.md](../TODO.md) ("The property test of adding an account"). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |
 | The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order |
 | Quiet and its reasons | `kyubi-ui` | Not built: `kyubi-core::quiet` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D340 to D342 without reading `quiet`'s specification functions: quiet hours at every minute of a week, for spans within a day, over midnight and of equal times, against a week of 10,080 minutes painted span by span; mutes around their ends and at the largest time; `next_end` against a sorted list; `decide_with_quiet` over every setting, mute and quiet hours on and off, against `decide_notification` and the first line of a table of reasons that holds; `room_outlook` against `decide_with_quiet` for a plain message, for every push rule state, setting and quiet, with settings and a local time that are not known; "do not disturb" as the window passes it, by its own name; `keep_outcome` over every run of three outcomes; `why_message` over every outcome and push rule; and `classify_rule` and `classify_room` over every input and, in `kyubi-matrix`, over rule sets that ruma and matrix-sdk evaluate themselves (the server's defaults, a muted room, mentions only, a muted sender, the master rule on), each list built through a `match` with no wildcard |
