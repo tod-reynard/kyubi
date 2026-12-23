@@ -29,6 +29,7 @@ import datetime as dt
 import os
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -48,6 +49,9 @@ WAIT_SECONDS = 60
 # How long after a run has passed another script lands it: those whose
 # features it holds ask every minute, so theirs are gone by then.
 LEFT_MINUTES = 5
+# What `put_on` answered, by its two commits, which decide it. Merging a dozen
+# requests takes minutes.
+SETTLED: dict[tuple[str, str], str | Exception] = {}
 # Who made a commit, when, and its message: what a request and the commit that
 # lands it have in common, and nothing else does.
 FIELDS = "%H%x01%an%x01%ae%x01%at%x01%cn%x01%ce%x01%ct%x01%B"
@@ -214,6 +218,20 @@ def requests() -> list[Request]:
 
 def put_on(tip: str, asked: Request) -> str:
     """The commit, or two with a spec, that land a request on `tip`."""
+    key = (land.out("rev-parse", tip), asked.sha)
+    if key not in SETTLED:
+        try:
+            SETTLED[key] = merged(key[0], asked)
+        except (Nothing, land.Conflict) as why:
+            SETTLED[key] = why
+    answer = SETTLED[key]
+    if isinstance(answer, Exception):
+        raise answer
+    return answer
+
+
+def merged(tip: str, asked: Request) -> str:
+    """`put_on` for a pair it has not seen."""
     tree = land.merged_tree(tip, asked.head)
     parent = tip
     for spec in asked.specs:
@@ -223,7 +241,8 @@ def put_on(tip: str, asked: Request) -> str:
     return made_as(asked.sha, tree, parent)
 
 
-def build(base: str, own: Request, waiting: list[Request], failed: list[frozenset]) -> tuple[str, list[Request]]:
+def build(base: str, own: Request, waiting: list[Request], failed: list[frozenset],
+          say: Callable[[str], None] = land.say) -> tuple[str, list[Request]]:
     """The commits to check on `base`: this script's request, then what else
     waits and merges. Whoever was in a batch that failed goes into one of at
     most half its size, so the culprit is alone after a few runs, and what
@@ -246,7 +265,7 @@ def build(base: str, own: Request, waiting: list[Request], failed: list[frozense
         try:
             tip = put_on(tip, asked)
         except land.Conflict:
-            land.say(f"{asked.ref.removeprefix('refs/heads/')} conflicts with this batch and waits for the next")
+            say(f"{asked.ref.removeprefix('refs/heads/')} conflicts with this batch and waits for the next")
             continue
         except Nothing:
             continue
@@ -300,6 +319,7 @@ def acquire(own: Request, env: dict[str, str], head: str, branch: str, known: di
     """Get this landing's commit into a CI run: one that holds it already, or
     one of its own once the lock is free. None when it is on master."""
     waiting_for = None
+    prepared = None
     refused = 0
     while True:
         fetch()
@@ -328,6 +348,10 @@ def acquire(own: Request, env: dict[str, str], head: str, branch: str, known: di
                     land.say(f"another thread is landing {holder[:9]}; waiting for it")
                     foresee(own, base, holder)
                     waiting_for = holder
+                there = (holder, requests() if land.together() else [])
+                if there != prepared:
+                    prepared = there
+                    foresee_batch(own, holder, there[1], failures(env, [own, *there[1]], known))
                 time.sleep(WAIT_SECONDS)
                 continue
             if wrong:
@@ -370,6 +394,15 @@ def foresee(own: Request, base: str, holder: str) -> None:
         land.say(f"this branch conflicts with {holder[:9]}. Once that lands, merge origin/master, resolve and land "
                  f"again:\n  {conflict.files}")
     except Nothing:
+        pass
+
+
+def foresee_batch(own: Request, holder: str, waiting: list[Request], failed: list[frozenset]) -> None:
+    """Merge the next batch while the run before it is checked, for `put_on`
+    to remember, so that the next run starts as soon as that one lands."""
+    try:
+        build(holder, own, waiting, failed, say=lambda _: None)
+    except (land.Conflict, land.Stop):
         pass
 
 

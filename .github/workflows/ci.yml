@@ -14,8 +14,9 @@
 # has passed on the last. The workflow has no path filter,
 # so `gate` always reports; the `plan` job chooses what runs instead. A change
 # to documentation alone runs `fmt` and nothing that compiles the app, and a
-# commit on master that passed on ci/landing is not checked again, unless the
-# build caches, which only master saves for everyone, have to be renewed.
+# commit on master that passed on ci/landing is not checked again. If the build
+# caches, which only master saves for everyone, have to be renewed, the jobs
+# that save one run there (D228).
 name: ci
 
 on:
@@ -63,7 +64,7 @@ jobs:
   # Markdown, the skill mirror, REUSE and Rust formatting: Linux only.
   fmt:
     needs: plan
-    if: needs.plan.outputs.run != 'none'
+    if: needs.plan.outputs.run == 'all' || needs.plan.outputs.run == 'docs'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,7 +93,7 @@ jobs:
   # Linux.
   clippy:
     needs: plan
-    if: needs.plan.outputs.run == 'all'
+    if: needs.plan.outputs.run == 'all' || needs.plan.outputs.run == 'caches'
     strategy:
       fail-fast: false
       matrix:
@@ -127,7 +128,7 @@ jobs:
   # nextest and doctests on Linux and Windows.
   test:
     needs: plan
-    if: needs.plan.outputs.run == 'all'
+    if: needs.plan.outputs.run == 'all' || needs.plan.outputs.run == 'caches'
     strategy:
       fail-fast: false
       matrix:
@@ -296,7 +297,7 @@ jobs:
   # pin the archive no longer has shows as a failure, not as a skip.
   e2e:
     needs: plan
-    if: needs.plan.outputs.run == 'all'
+    if: needs.plan.outputs.run == 'all' || needs.plan.outputs.run == 'caches'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -428,7 +429,7 @@ jobs:
   # first (Q87, Q89).
   gui-linux:
     needs: plan
-    if: needs.plan.outputs.run == 'all'
+    if: needs.plan.outputs.run == 'all' || needs.plan.outputs.run == 'caches'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -580,7 +581,7 @@ jobs:
           case "$RUN" in
             all) allowed="success" ;;
             docs) [ "$FMT" = success ] || exit 1; allowed="success skipped" ;;
-            none) allowed="success skipped" ;;
+            none | caches) allowed="success skipped" ;;
             *) exit 1 ;;
           esac
           for result in $RESULTS; do
