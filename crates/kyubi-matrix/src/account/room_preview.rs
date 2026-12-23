@@ -88,6 +88,8 @@ pub enum PreviewOf {
     },
     /// A room the account is invited to, or was in before.
     Room(RoomKey),
+    /// The room that a preview of the same number was of.
+    Again,
 }
 
 impl std::fmt::Debug for PreviewOf {
@@ -97,6 +99,7 @@ impl std::fmt::Debug for PreviewOf {
             Self::Link(_) => "Link",
             Self::Child { .. } => "Child",
             Self::Room(_) => "Room",
+            Self::Again => "Again",
         })
     }
 }
@@ -228,13 +231,16 @@ pub struct PreviewState {
     pub failed: Option<Request>,
 }
 
+/// The room of a preview.
+struct Met {
+    /// The room as it was met.
+    target: Target,
+    /// The room's ID, once known.
+    room: Arc<OnceLock<OwnedRoomId>>,
+}
+
 /// An open preview.
 struct Open {
-    /// The room as it was met, for the join.
-    target: Target,
-    /// The room's ID, once known: the join is of the room that was read,
-    /// wherever its alias points by then.
-    room: Arc<OnceLock<OwnedRoomId>>,
     commands: mpsc::UnboundedSender<(Told, BusyGuard)>,
     task: AbortHandle,
 }
@@ -281,6 +287,10 @@ pub struct RoomPreviews {
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
     open: HashMap<u64, Open>,
+    /// The rooms of the previews, those of closed ones too: a panel that is
+    /// opened again asks for the room that was read, and so does a join,
+    /// wherever an alias points by then.
+    met: HashMap<u64, Met>,
     /// The tasks of the open previews, and of others until they ended.
     tasks: JoinSet<()>,
 }
@@ -299,6 +309,7 @@ impl RoomPreviews {
             events,
             busy,
             open: HashMap::new(),
+            met: HashMap::new(),
             tasks: JoinSet::new(),
         }
     }
@@ -340,15 +351,16 @@ impl RoomPreviews {
             opened: Some(done),
         };
         let task = self.tasks.spawn(reader.run(told).in_current_span());
-        self.open.insert(
-            preview,
-            Open {
-                target,
-                room,
-                commands,
-                task,
-            },
-        );
+        self.open.insert(preview, Open { commands, task });
+        self.met.insert(preview, Met { target, room });
+    }
+
+    /// The room of preview `preview`, by its ID once that is known.
+    pub(super) fn target(&self, preview: u64) -> PreviewOutcome<Target> {
+        self.met
+            .get(&preview)
+            .map(|met| met.target.of_room(met.room.get()))
+            .ok_or(PreviewError::Closed)
     }
 
     /// Tells the preview's task that its panel opened.
@@ -369,8 +381,10 @@ impl RoomPreviews {
 
     /// Joins the preview's room over the servers it was met with.
     pub(super) async fn join(&self, preview: u64) -> PreviewOutcome<RoomKey> {
-        let open = self.open.get(&preview).ok_or(PreviewError::Closed)?;
-        let target = open.target.of_room(open.room.get());
+        if !self.open.contains_key(&preview) {
+            return Err(PreviewError::Closed);
+        }
+        let target = self.target(preview)?;
         let joined = self
             .client
             .join_room_by_id_or_alias(&target.id, &target.via)
@@ -1112,3 +1126,7 @@ fn about(keys: &Keys, room: &OwnedRoomId, summary: &RoomSummary) -> RoomAbout {
         face: keys.room_face(room, summary.avatar_url.as_deref()),
     }
 }
+
+#[cfg(test)]
+#[path = "room_preview_tests.rs"]
+mod tests;

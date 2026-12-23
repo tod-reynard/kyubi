@@ -203,6 +203,7 @@ pub use room_commands::RoomsSnap;
 pub use room_commands::actions as room_commands_actions;
 mod room_info;
 mod room_picker;
+mod room_preview;
 mod room_settings;
 #[cfg(test)]
 mod room_settings_tests;
@@ -306,6 +307,7 @@ pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
 pub use room_info::actions as room_info_actions;
+pub use room_preview::actions as room_preview_actions;
 pub use room_settings::actions as room_settings_actions;
 use row_actions::{Act, TimelineUi};
 pub use search::actions as search_actions;
@@ -603,6 +605,9 @@ pub struct Workspace {
     edits: message_edit::EditsUi,
     /// The event panels (`focused.rs`, D68).
     focused: focused::FocusedUi,
+    /// The preview of a room that waits for the homeserver's word
+    /// (`room_preview.rs`, D730).
+    preview_asked: Option<room_preview::Asked>,
     /// The members views (`members.rs`).
     members: members::MembersUi,
     /// The Manage views (`manage.rs`).
@@ -836,6 +841,7 @@ impl Workspace {
             pins: pins::PinsUi::default(),
             edits: message_edit::EditsUi::default(),
             focused: focused::FocusedUi::default(),
+            preview_asked: None,
             members: members::MembersUi::default(),
             manage: manage::ManageUi::default(),
             search: search::SearchUi::default(),
@@ -1975,7 +1981,9 @@ impl Workspace {
             PanelKind::SpaceBrowser(context) => self.browser_title(reader, context),
             PanelKind::Thread(account, room, _) => self.thread_title(reader, account, room),
             PanelKind::ThreadList(account, room) => self.thread_list_title(reader, account, room),
-            PanelKind::Event(account, room, _) => self.focused_title(reader, account, room),
+            PanelKind::Event(account, room, focus) => {
+                self.focused_title(reader, account, room, focus)
+            }
             PanelKind::Members(account, room) => self.members_title(reader, account, room),
             PanelKind::Manage(account, room) => self.manage_title(reader, account, room),
             PanelKind::Search(account, room) => self.search_title(reader, account, room),
@@ -3115,6 +3123,9 @@ impl Workspace {
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
+                PanelKind::Event(_, _, focus) if self.focused.preview(focus).is_some() => {
+                    "EventPanel previewing"
+                }
                 PanelKind::Event(..) => "EventPanel",
                 PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
                     "Navigation Members chat_asking"
@@ -4923,6 +4934,7 @@ impl Render for Workspace {
                 }),
             )
             .map(|d| membership::on_actions(d, cx))
+            .map(|d| room_preview::on_actions(d, cx))
             .map(|d| room_commands::on_actions(d, cx))
             .map(|d| acting::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
@@ -5461,6 +5473,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Focused(event) => {
                 this.focused.apply(index, event);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::RoomPreview(state) => {
+                this.preview_event(index, state);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {

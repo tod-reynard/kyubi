@@ -375,7 +375,7 @@ impl Kyubi {
                 | AccountEvent::Search(_)
                 | AccountEvent::RoomInfo(_)
                 | AccountEvent::Person(_)
-            | AccountEvent::RoomPreview(_)
+                | AccountEvent::RoomPreview(_)
                 | AccountEvent::Typing { .. }
                 | AccountEvent::RedactRights { .. }
                 | AccountEvent::Held { .. }

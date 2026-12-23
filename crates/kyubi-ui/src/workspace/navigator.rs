@@ -730,6 +730,8 @@ impl Workspace {
     /// The account and room a panel shows, if it shows one room's.
     pub(super) fn panel_room(&self, panel: PanelId) -> Option<(usize, RoomKey)> {
         match self.panel_kind(panel) {
+            // A preview is of a room that no account's list has.
+            PanelKind::Event(_, _, focus) if self.focused.preview(focus).is_some() => None,
             PanelKind::Timeline(account, room)
             | PanelKind::Thread(account, room, _)
             | PanelKind::ThreadList(account, room)

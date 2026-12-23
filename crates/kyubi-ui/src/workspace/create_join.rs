@@ -564,6 +564,46 @@ impl Workspace {
             .is_some_and(|m| m.handle.command(command).is_ok())
     }
 
+    /// The room's address in the open dialog, as a link, with the dialog's
+    /// account and number; none on another page, for an address that names
+    /// no room, or while the dialog waits.
+    pub(super) fn create_address(&self, cx: &App) -> Option<(usize, u64, String)> {
+        let dialog = self.navigator.create.as_ref()?;
+        if dialog.page != Page::Address || dialog.sending {
+            return None;
+        }
+        let href = super::room_preview::room_href(&dialog.address.read(cx).value())?;
+        Some((dialog.account, dialog.id, href))
+    }
+
+    /// Whether dialog `id` waits for the homeserver, on behalf of a preview.
+    pub(super) fn set_dialog_waiting(&mut self, id: u64, waits: bool) {
+        if let Some(dialog) = self.navigator.create.as_mut().filter(|d| d.id == id) {
+            dialog.sending = waits;
+            dialog.problem = None;
+        }
+    }
+
+    /// Dialog `id` asked for a preview, and it did not come.
+    pub(super) fn preview_failed_in_dialog(&mut self, id: u64, why: &str) {
+        self.create_failed(id, Problem::Link(sentence(why)));
+    }
+
+    /// Closes dialog `id`, whose preview opens. Whether it was still there.
+    pub(super) fn close_create_dialog(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let open = self.navigator.create.as_ref().is_some_and(|d| d.id == id);
+        if open {
+            self.navigator.create = None;
+            self.sync_focus(window, cx);
+        }
+        open
+    }
+
     /// What dialog `id` asked for is there: the dialog closes, if it is
     /// still open, and the navigator shows the room once its account lists
     /// it, while the user has not gone on to browse something else. Whether
@@ -879,6 +919,15 @@ impl Workspace {
                 true,
                 Box::new(actions::Submit),
             ))
+            .when(self.create_address(cx).is_some(), |row| {
+                row.child(self.text_button(
+                    p,
+                    format!("{base}.preview"),
+                    "Preview",
+                    false,
+                    Box::new(super::room_preview::actions::Open),
+                ))
+            })
         };
         row.child(self.text_button(
             p,

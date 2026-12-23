@@ -25,6 +25,11 @@
 //! hides the trust notice, as on a timeline panel (D46). Closing it closes
 //! the actor's timeline at the next reconcile.
 //!
+//! A preview of a room the account is not in (D730, `room_preview.rs`) is
+//! an event panel without an event: its rows come the same way, from the
+//! actor's own task for it, under a head of its own, its list starts at the
+//! newest message, and only the user asks for older ones.
+//!
 //! The rows are drawn through a GPUI `ListState` that holds one item for
 //! each row, oldest first, drawn or not, as a timeline panel's list does
 //! (`timeline_list.rs`): the rows arrive whole once, as a reset, and then
@@ -80,6 +85,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendStat
 
 use super::focused_row::Shows;
 use super::rich_rows::as_said;
+use super::room_preview::PreviewPanel;
 use super::runs::{self, LastRuns, Run};
 use super::timeline_list::{Ask, OnScreen, Record, RowMove, screen_of, waits};
 use super::timeline_view::{ROW_ABOUT, RowFrame};
@@ -132,7 +138,10 @@ fn carry_out(list: &ListState, call: ListCall) {
 struct FocusedPanel {
     account: usize,
     room: RoomKey,
-    target: FocusTarget,
+    /// The event it was opened on; none for a preview of a room.
+    target: Option<FocusTarget>,
+    /// What a preview's panel holds beside its rows (D730).
+    preview: Option<PreviewPanel>,
     /// The rows, one for each item of the actor's timeline, oldest first.
     rows: Vector<TimelineRow>,
     /// The focused event's row, once loaded.
@@ -279,14 +288,38 @@ pub(super) struct FocusedUi {
     contexts: HashMap<u64, FocusedPanel>,
     /// What the closed event panels showed, by their context key: the
     /// account, the room and the event, for a panel that comes back
-    /// (`history.rs`). An account's are dropped with it.
-    closed: HashMap<u64, (usize, RoomKey, FocusTarget)>,
+    /// (`history.rs`), and none for a preview's. An account's are dropped
+    /// with it.
+    closed: HashMap<u64, (usize, RoomKey, Option<FocusTarget>)>,
 }
 
 impl FocusedUi {
     /// The selected row of event panel `context`.
     pub(super) fn chosen_in(&self, context: u64) -> Option<RowKey> {
         self.contexts.get(&context).and_then(FocusedPanel::chosen)
+    }
+
+    /// What preview `context`'s panel holds beside its rows, if it is one.
+    pub(super) fn preview(&self, context: u64) -> Option<&PreviewPanel> {
+        self.contexts.get(&context)?.preview.as_ref()
+    }
+
+    /// [`Self::preview`], to change.
+    pub(super) fn preview_mut(&mut self, context: u64) -> Option<&mut PreviewPanel> {
+        self.contexts.get_mut(&context)?.preview.as_mut()
+    }
+
+    /// The open preview of (`account`, `room`).
+    pub(super) fn preview_of(&self, account: usize, room: RoomKey) -> Option<u64> {
+        self.contexts
+            .iter()
+            .find(|(_, f)| f.preview.is_some() && (f.account, f.room) == (account, room))
+            .map(|(context, _)| *context)
+    }
+
+    /// The account of event panel `context`.
+    pub(super) fn account_of(&self, context: u64) -> Option<usize> {
+        self.contexts.get(&context).map(|f| f.account)
     }
 
     /// What a context key names, if it is an event panel's.
@@ -463,14 +496,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Ok(raw) = u32::try_from(account + 1) else {
-            return;
-        };
         let existing = self
             .focused
             .contexts
             .iter()
-            .find(|(_, f)| f.account == account && f.room == room && f.target == target)
+            .find(|(_, f)| f.account == account && f.room == room && f.target == Some(target))
             .map(|(key, f)| (*key, f.loading));
         let (key, ask) = if let Some((key, loading)) = existing {
             (key, loading == Loading::Failed)
@@ -481,15 +511,37 @@ impl Workspace {
                 .focused
                 .closed
                 .iter()
-                .find(|(_, closed)| **closed == (account, room, target))
+                .find(|(_, closed)| **closed == (account, room, Some(target)))
                 .map(|(key, _)| *key);
             let key = before.unwrap_or_else(|| {
                 let key = self.next_context;
                 self.next_context += 1;
                 key
             });
-            self.make_focused(key, account, room, target);
+            self.make_focused(key, account, room, Some(target));
             (key, true)
+        };
+        let opened = self.open_focused_panel(from, account, key, window, cx);
+        // The homeserver is asked only once a panel shows the answer.
+        if ask && opened {
+            self.ask_focused(key, account, room, target);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Opens the panel of context `key`, or goes to it, from `from`, where
+    /// the layout core's open rules place it. Whether it is there.
+    pub(super) fn open_focused_panel(
+        &mut self,
+        from: PanelId,
+        account: usize,
+        key: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Ok(raw) = u32::try_from(account + 1) else {
+            return false;
         };
         let facts = PanelFacts {
             context: ContextKey::new(key),
@@ -497,15 +549,8 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        let opened = self
-            .edited(window, cx, |l| l.open(from, facts, OpenKind::Target))
-            .is_some();
-        // The homeserver is asked only once a panel shows the answer.
-        if ask && opened {
-            self.ask_focused(key, account, room, target);
-        }
-        self.data_revision += 1;
-        cx.notify();
+        self.edited(window, cx, |l| l.open(from, facts, OpenKind::Target))
+            .is_some()
     }
 
     /// Makes closed event panel `context` again, if it was one, and asks
@@ -515,7 +560,10 @@ impl Workspace {
             return;
         };
         self.make_focused(context, account, room, target);
-        self.ask_focused(context, account, room, target);
+        match target {
+            Some(target) => self.ask_focused(context, account, room, target),
+            None => self.ask_preview_again(account, context, cx),
+        }
         self.data_revision += 1;
         cx.notify();
     }
@@ -527,18 +575,31 @@ impl Workspace {
             .retain(|_, (account, ..)| *account != index);
     }
 
-    /// Makes the state of event panel `key`, which has no rows yet.
+    /// Makes the state of event panel `key`, which has no rows yet: a
+    /// preview's where it has no `target`, whose list starts at its newest
+    /// message.
     /// A scroll needs no handler: the layout that follows it steps the
     /// watch (`laid_out`).
-    fn make_focused(&mut self, key: u64, account: usize, room: RoomKey, target: FocusTarget) {
+    pub(super) fn make_focused(
+        &mut self,
+        key: u64,
+        account: usize,
+        room: RoomKey,
+        target: Option<FocusTarget>,
+    ) {
         self.focused.closed.remove(&key);
-        let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
+        let alignment = match target {
+            Some(_) => ListAlignment::Top,
+            None => ListAlignment::Bottom,
+        };
+        let list = ListState::new(0, alignment, px(OVERDRAW));
         self.focused.contexts.insert(
             key,
             FocusedPanel {
                 account,
                 room,
                 target,
+                preview: target.is_none().then(PreviewPanel::default),
                 rows: Vector::new(),
                 at: None,
                 selected: None,
@@ -596,18 +657,21 @@ impl Workspace {
             // Nothing brings back a panel of a removed account (LT-32).
             let kept = self.accounts.get(account).is_some_and(|a| !a.removed);
             let gone = self.focused.contexts.remove(&key);
+            let preview = gone.as_ref().is_some_and(|gone| gone.preview.is_some());
             if let Some(gone) = gone.filter(|_| kept) {
                 self.focused
                     .closed
                     .insert(key, (account, gone.room, gone.target));
             }
-            if let Some(model) = self.accounts.get(account) {
+            if preview {
+                self.close_preview(account, key);
+            } else if let Some(model) = self.accounts.get(account) {
                 let _sent = model
                     .handle
                     .command(Command::Focus(FocusCommand::Close { focus: key }));
             }
         }
-        let unfit: Vec<(u64, usize, RoomKey, FocusTarget)> = self
+        let unfit: Vec<(u64, usize, RoomKey, Option<FocusTarget>)> = self
             .focused
             .contexts
             .iter()
@@ -619,7 +683,10 @@ impl Workspace {
                 "The messages shown were out of step with the account; they are loaded again"
                     .into(),
             );
-            self.ask_focused(key, account, room, target);
+            match target {
+                Some(target) => self.ask_focused(key, account, room, target),
+                None => self.resend_preview(account, key),
+            }
         }
     }
 
@@ -661,6 +728,10 @@ impl Workspace {
         let panel = self.focused.contexts.get_mut(&focus)?;
         let screen = screen_of(panel.on_screen());
         panel.stepped = Some((panel.revision, screen));
+        // A preview asks for older messages only when the user does (D731).
+        if panel.preview.is_some() {
+            return None;
+        }
         let seen = PageSeen {
             first_visible: screen.map(|s| s.first),
             selected: panel.chosen_place(),
@@ -721,7 +792,19 @@ impl Workspace {
     }
 
     /// An event panel's tab title.
-    pub(super) fn focused_title(&self, reader: Reader, account: usize, room: RoomKey) -> String {
+    pub(super) fn focused_title(
+        &self,
+        reader: Reader,
+        account: usize,
+        room: RoomKey,
+        focus: u64,
+    ) -> String {
+        if self.focused.preview(focus).is_some()
+            && let Some(model) = self.accounts.get(account)
+        {
+            let name = self.preview_name(account, room, focus);
+            return format!("Preview of {name} - {}", model.name(reader));
+        }
         self.accounts.get(account).map_or_else(
             || "Event".to_owned(),
             |a| format!("Message in {} - {}", a.room_name(room), a.name(reader)),
@@ -742,6 +825,8 @@ impl Workspace {
             return div().into_any_element();
         };
         let state = match focused.loading {
+            // A preview's head says how it stands.
+            _ if focused.preview.is_some() => None,
             Loading::Asked => Some("Loading the message and those around it"),
             Loading::Failed => Some("The message could not be loaded"),
             Loading::Shown if focused.at.is_none() => Some("The message is not among those loaded"),
@@ -767,6 +852,7 @@ impl Workspace {
             .gap_1()
             .flex_grow(1.)
             .min_h_0()
+            .children(self.render_preview_head(panel, focus, (focused.account, focused.room)))
             .when_some(state, |d, state| {
                 d.child(
                     div()
@@ -783,7 +869,11 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("event-{p}-rows")))
                     .role(Role::List)
-                    .aria_label("The message and those around it")
+                    .aria_label(if focused.preview.is_some() {
+                        "The room's messages, oldest first"
+                    } else {
+                        "The message and those around it"
+                    })
                     .accessibility_id(format!("kyubi.panel.{EVENT_VIEW}.{p}.rows"))
                     .relative()
                     .flex()
@@ -911,12 +1001,18 @@ impl Workspace {
             account: focused.account + 1,
             account_label: model.label.clone(),
             room: focused.room.0,
-            room_name: model.room_name(focused.room),
-            opened_from: match focused.target {
-                FocusTarget::Pinned(_) => "pinned",
-                FocusTarget::Thread(_) => "thread",
-                FocusTarget::Link(_) => "link",
+            room_name: if focused.preview.is_some() {
+                self.preview_name(focused.account, focused.room, focus)
+            } else {
+                model.room_name(focused.room)
             },
+            opened_from: match focused.target {
+                Some(FocusTarget::Pinned(_)) => "pinned",
+                Some(FocusTarget::Thread(_)) => "thread",
+                Some(FocusTarget::Link(_)) => "link",
+                None => "preview",
+            },
+            preview: self.preview_snap(focused.account, focused.room, focus),
             state: focused.loading.name(),
             rows,
             target: focused.at.map(|k| k.0),

@@ -347,6 +347,15 @@ impl LeaveUi {
     }
 }
 
+/// The button that opens the room's messages (D730).
+fn read_first() -> Answer {
+    Answer::plain(
+        "read",
+        "Read messages".to_owned(),
+        super::room_preview::actions::Open,
+    )
+}
+
 impl BrowserUi {
     /// The rows the browser shows, in order: each child of its space, and
     /// under each expanded subspace, that subspace's children.
@@ -1550,6 +1559,23 @@ impl Workspace {
         Ok(())
     }
 
+    /// The room of browser `context` that is asked about, or whose summary
+    /// it shows, or else the selected one, with the browser's account and
+    /// the number of the list that holds it.
+    pub(super) fn browser_room(&self, context: u64) -> Option<(usize, u64, RoomKey)> {
+        let ui = self.browsers.get(&context)?;
+        let room = ui
+            .confirm
+            .or_else(|| ui.preview.as_ref().map(|preview| preview.room))
+            .or_else(|| ui.selected().map(|s| s.child.room))?;
+        let browser = match ui.list_of(room) {
+            HeldBy::Own => context,
+            HeldBy::Expansion(number) => number,
+            HeldBy::Nothing => return None,
+        };
+        Some((ui.account, browser, room))
+    }
+
     /// `spaces::Preview`: asks the browser's own account for a summary of
     /// the selected child (D11), and shows it when it comes.
     fn browser_preview(
@@ -2170,6 +2196,7 @@ impl Workspace {
                 let id = format!("{base}.confirm");
                 let answers = vec![
                     Answer::module("join", "Join", true, "spaces::ConfirmJoin", cx),
+                    Some(read_first()),
                     Answer::module("cancel", "Cancel", false, "spaces::CancelJoin", cx),
                 ];
                 self.question(
@@ -2193,6 +2220,7 @@ impl Workspace {
             let title = s.name.clone().unwrap_or_else(|| "Unnamed room".to_owned());
             let id = format!("{base}.preview");
             let close = Answer::module("close", "Close", false, "spaces::ClosePreview", cx);
+            let answers = [Some(read_first()), close];
             self.question(
                 Role::Group,
                 &id,
@@ -2205,7 +2233,7 @@ impl Workspace {
             )
             .child(self.question_note(text))
             .children(s.topic.clone().map(crate::emoji::text))
-            .child(self.answers(p, &id, close.into_iter().collect(), &[]))
+            .child(self.answers(p, &id, answers.into_iter().flatten().collect(), &[]))
         });
         let leaving = leave.map(|(loading, rooms, chosen, cursor, places)| {
             let size = rooms.len();

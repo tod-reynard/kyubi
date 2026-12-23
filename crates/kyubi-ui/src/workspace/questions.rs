@@ -77,6 +77,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(link::Confirm),
         Box::new(link::Copy),
         Box::new(link::Cancel),
+        Box::new(super::room_preview::actions::Open),
         Box::new(report::Send),
         Box::new(report::Cancel),
         Box::new(invite::Send),

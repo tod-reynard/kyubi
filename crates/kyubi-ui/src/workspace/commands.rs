@@ -361,6 +361,10 @@ impl Workspace {
         needs(offered.decline, &["room::DeclineInvitation"]);
         needs(offered.withdraw, &["room::WithdrawRequest"]);
         needs(offered.leave, &["room::Leave"]);
+        needs(self.preview_offered(cx), &["preview::Open"]);
+        needs(self.preview_joinable(), &["preview::Join"]);
+        needs(self.previewed().is_some(), &["preview::Reload"]);
+        needs(self.preview_has_older(), &["preview::LoadOlder"]);
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
         needs(self.pins_offered(), &["timeline::ShowPinned"]);
         needs(

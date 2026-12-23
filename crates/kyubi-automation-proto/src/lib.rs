@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 63;
+pub const PROTOCOL_VERSION: u32 = 64;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1114,8 +1114,12 @@ pub enum PanelModel {
         room: String,
         /// The room's name, or a length marker.
         room_name: String,
-        /// `pinned` or `thread`: what the timeline opened it from.
+        /// `pinned`, `thread` or `link`: what the timeline opened it from;
+        /// `preview` for a preview of a room (`preview::Open`).
         opened_from: String,
+        /// How the preview of a room stands, where it is one (D730).
+        #[serde(default)]
+        preview: Option<Box<RoomPreviewSnapshot>>,
         /// `loading`, `shown` or `failed`.
         state: String,
         /// The rows, oldest first.
@@ -1655,6 +1659,29 @@ pub struct SpaceEntrySnapshot {
     /// Whether it is a subspace shown in place.
     #[serde(default)]
     pub expanded: bool,
+}
+
+/// How a preview of a room the account is not in stands (D730).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RoomPreviewSnapshot {
+    /// What the panel says: `joined`, `loading`, `no_such_room`,
+    /// `summary_failed`, `members_only`, `not_given`, `messages_failed`,
+    /// `empty`, `none_yet` or `shown`.
+    pub says: String,
+    /// The request under way: `summary`, `newest` or `older`.
+    pub asking: Option<String>,
+    /// The request that failed last, while what came before it stays.
+    pub failed: Option<String>,
+    /// Whether older messages may be asked for.
+    pub older: bool,
+    /// What `preview::Join` does: `go`, `accept` or `join`.
+    pub way_in: Option<String>,
+    /// Whether a join is under way.
+    pub joining: bool,
+    /// How many are in the room, once the homeserver said so.
+    pub members: Option<u64>,
+    /// How long its topic is, in characters.
+    pub topic_chars: Option<usize>,
 }
 
 /// A child's summary in a space browser, through the panel's account.

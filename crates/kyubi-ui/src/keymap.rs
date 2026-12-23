@@ -797,6 +797,31 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", link::Cancel, LINK),
         ]);
     }
+    // Reading a room before joining it (ui-and-keyboard.md, Reading a room
+    // before joining; D730): from a link's question, a space's list, the
+    // join dialog and an invitation, and in the preview itself. `enter`
+    // alone never joins.
+    {
+        use crate::workspace::room_preview_actions as preview;
+        const LINK: &str = "(Timeline || ThreadPanel || EventPanel) && link_asking && !Input";
+        const PAGE: &str = "Invitation && !Input";
+        const BROWSER: &str = "SpaceBrowser && !Input";
+        const SHOWN: &str = "EventPanel && previewing && !Input";
+        rows.extend([
+            bare("p", preview::Open, LINK),
+            bare("p", preview::Open, PAGE),
+            vim("space i p", preview::Open, NAV),
+            vim("space i p", preview::Open, PAGE),
+            bare("shift-p", preview::Open, BROWSER),
+            all("alt-p", preview::Open, "NavigatorDialog && !Input"),
+            all("alt-p", preview::Open, "CreateJoinField > Input"),
+            bare("a", preview::Join, SHOWN),
+            all("secondary-enter", preview::Join, SHOWN),
+            bare("r", preview::Reload, SHOWN),
+            all("f5", preview::Reload, SHOWN),
+            bare("shift-o", preview::LoadOlder, SHOWN),
+        ]);
+    }
     // The pinned-events list of a timeline panel, offered where the pins
     // module is active for the account, and the report dialog, whose field
     // pushes `Input` inside `ReportDialog` (features-and-mscs.md, Pinned

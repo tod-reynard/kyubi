@@ -38,9 +38,10 @@ use kyubi_automation_proto::{
     PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
     ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
     RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
-    RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
-    SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
+    RoomPreviewSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
+    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
+    ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -2100,12 +2101,25 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             room,
             room_name,
             opened_from,
+            preview,
             state,
             rows,
             target,
             selected,
             link,
         } => PanelModel::Event {
+            preview: preview.as_ref().map(|p| {
+                Box::new(RoomPreviewSnapshot {
+                    says: p.says.to_owned(),
+                    asking: p.asking.map(str::to_owned),
+                    failed: p.failed.map(str::to_owned),
+                    older: p.older,
+                    way_in: p.way_in.map(str::to_owned),
+                    joining: p.joining,
+                    members: p.members,
+                    topic_chars: p.topic_chars,
+                })
+            }),
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
             room: format!("room:{room}"),

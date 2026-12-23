@@ -1039,6 +1039,13 @@ impl Workspace {
                 membership::DeclineInvitation,
             );
         }
+        let direct = self
+            .membership
+            .invitation((account, room))
+            .is_some_and(|read| read.direct);
+        if (offered.accept || offered.withdraw) && !direct {
+            items.on_chosen("preview", "Preview", super::room_preview::actions::Open);
+        }
         if offered.withdraw {
             items.on_chosen(
                 "withdraw",

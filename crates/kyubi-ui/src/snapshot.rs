@@ -616,9 +616,12 @@ pub enum ModelSnap {
         room: u64,
         /// The room's display name.
         room_name: String,
-        /// What it was opened from: `pinned` (a pinned-events entry) or
-        /// `thread` (an "in thread" link, on the thread's root).
+        /// What it was opened from: `pinned` (a pinned-events entry),
+        /// `thread` (an "in thread" link, on the thread's root), `link`, or
+        /// `preview` for a preview of a room, which has no event.
         opened_from: &'static str,
+        /// How the preview of a room stands, where it is one (D730).
+        preview: Option<RoomPreviewSnap>,
         /// `loading`, `shown` or `failed`.
         state: &'static str,
         /// The rows, oldest first.
@@ -919,6 +922,29 @@ pub struct SpaceEntrySnap {
     /// The local accounts that have joined it, by position from 1: the
     /// core's `joined_by` (SH-7).
     pub joined_by: Vec<usize>,
+}
+
+/// How a preview of a room the account is not in stands (D730).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoomPreviewSnap {
+    /// What the panel says: `joined`, `loading`, `no_such_room`,
+    /// `summary_failed`, `members_only`, `not_given`, `messages_failed`,
+    /// `empty`, `none_yet` or `shown`.
+    pub says: &'static str,
+    /// The request under way: `summary`, `newest` or `older`.
+    pub asking: Option<&'static str>,
+    /// The request that failed last, while what came before it stays.
+    pub failed: Option<&'static str>,
+    /// Whether older messages may be asked for.
+    pub older: bool,
+    /// What `preview::Join` does: `go`, `accept` or `join`.
+    pub way_in: Option<&'static str>,
+    /// Whether a join is under way.
+    pub joining: bool,
+    /// How many are in the room, once the homeserver said so.
+    pub members: Option<u64>,
+    /// How long its topic is, in characters.
+    pub topic_chars: Option<usize>,
 }
 
 /// A child's summary in a space browser (`spaces::Preview`).

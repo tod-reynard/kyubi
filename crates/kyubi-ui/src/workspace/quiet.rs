@@ -471,6 +471,8 @@ impl Workspace {
     /// a room the account is only invited to sends it none.
     fn quiet_room(&self) -> Option<Subject> {
         let (account, room) = match self.panel_kind(self.layout.focused_panel()) {
+            // A room the account is not in notifies nobody.
+            PanelKind::Event(_, _, focus) if self.focused.preview(focus).is_some() => return None,
             PanelKind::Timeline(account, room)
             | PanelKind::Thread(account, room, _)
             | PanelKind::ThreadList(account, room)
@@ -750,7 +752,7 @@ impl Workspace {
                     place.selected?,
                 ))
             }
-            PanelKind::Event(_, _, focus) => {
+            PanelKind::Event(_, _, focus) if self.focused.preview(focus).is_none() => {
                 Some((Shown::Event(focus), self.focused.chosen_in(focus)?))
             }
             _ => None,

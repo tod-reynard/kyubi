@@ -396,6 +396,10 @@ impl Workspace {
     fn membership_target(&self) -> Option<(usize, RoomKey, bool)> {
         match self.panel_kind(self.layout.focused_panel()) {
             PanelKind::Timeline(account, room) => Some((account, room, false)),
+            // The preview of a room the account is invited to.
+            PanelKind::Event(account, room, focus) if self.focused.preview(focus).is_some() => {
+                Some((account, room, false))
+            }
             PanelKind::View(ViewKind::Navigator) => {
                 let row = self.nav_rows().into_iter().nth(self.nav.selection)?;
                 Some((self.nav.account, row.room, row.space))
@@ -617,7 +621,10 @@ impl Workspace {
                 self.navigator.arriving = Some(Arriving::new(at.0, at.1, true));
                 self.settle_arrival(cx);
             }
-            MembershipChange::Joined { space: false } | MembershipChange::Asks { .. } => {}
+            MembershipChange::Joined { space: false } => {
+                self.preview_joined(at.0, at.1, window, cx);
+            }
+            MembershipChange::Asks { .. } => {}
         }
     }
 

@@ -3126,6 +3126,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                             super::room_preview::target_of_room(&actor.client, &actor.keys, room)
                                 .await
                         }
+                        PreviewOf::Again => actor.room_previews.target(preview),
                     };
                     actor.room_previews.open(preview, target, done);
                 }

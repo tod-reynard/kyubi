@@ -81,6 +81,10 @@ const IN_MEMBERS: &str = "Members";
 const IN_MANAGE: &str = "Manage";
 /// Where a room the account is not in is shown or selected.
 const NOT_JOINED: &str = "Invitation || Navigator";
+/// Where a room the account may not be in is named.
+const BEFORE_JOINING: &str =
+    "Timeline || ThreadPanel || EventPanel || Invitation || Navigator || SpaceBrowser";
+const IN_EVENT: &str = "EventPanel";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_LOG: &str = "LogViewer";
@@ -578,6 +582,33 @@ pub(crate) const ROWS: &[Row] = &[
         IN_TIMELINE,
         "invite::Open",
         "Invite someone to this room",
+    ),
+    found_by(
+        ROOM,
+        BEFORE_JOINING,
+        "preview::Open",
+        "Preview the room before joining",
+        "read messages peek look",
+    ),
+    found_by(
+        ROOM,
+        IN_EVENT,
+        "preview::Join",
+        "Join the previewed room",
+        "accept go enter",
+    ),
+    found_by(
+        ROOM,
+        IN_EVENT,
+        "preview::Reload",
+        "Load the previewed room's newest messages again",
+        "refresh",
+    ),
+    one(
+        ROOM,
+        IN_EVENT,
+        "preview::LoadOlder",
+        "Load older messages of the previewed room",
     ),
     found_by(
         ROOM,

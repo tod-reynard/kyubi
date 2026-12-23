@@ -318,6 +318,11 @@ impl Workspace {
             return row.child(self.waiting(format!("{base}.sending"), waiting_text(ask)));
         }
         let offered = self.offers_for(account, room);
+        // A direct chat's history is never open to everyone (D730).
+        let direct = self
+            .membership
+            .invitation((account, room))
+            .is_some_and(|read| read.direct);
         row.when(offered.accept, |d| {
             d.child(self.text_button(
                 p,
@@ -345,10 +350,19 @@ impl Workspace {
                 Box::new(actions::WithdrawRequest),
             ))
         })
+        .when(!direct, |d| {
+            d.child(self.text_button(
+                p,
+                format!("{base}.preview"),
+                "Preview",
+                false,
+                Box::new(super::room_preview::actions::Open),
+            ))
+        })
     }
 
     /// A line that says what a request is doing.
-    fn waiting(&self, id: String, text: &'static str) -> AnyElement {
+    pub(super) fn waiting(&self, id: String, text: &'static str) -> AnyElement {
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::Status)

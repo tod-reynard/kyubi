@@ -536,6 +536,9 @@ impl Workspace {
                 None => format!("Thread · {}", room(a, r)),
             },
             PanelKind::ThreadList(a, r) => format!("Threads · {}", room(a, r)),
+            PanelKind::Event(a, r, focus) if self.focused.preview(focus).is_some() => {
+                format!("Preview · {}", self.preview_name(a, r, focus))
+            }
             PanelKind::Event(a, r, _) => format!("Message · {}", room(a, r)),
             PanelKind::Source(a, r, _) => format!("Source · {}", room(a, r)),
             PanelKind::SpaceBrowser(context) => self.browser_name(context),

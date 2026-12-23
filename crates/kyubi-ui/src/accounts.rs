@@ -782,7 +782,8 @@ impl AccountModel {
             | AccountEvent::Person(_)
             // And an event-focused timeline to its event panel.
             | AccountEvent::Focused(_)
-
+            // And how a preview of a room stands to its panel.
+            | AccountEvent::RoomPreview(_)
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
