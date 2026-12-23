@@ -495,9 +495,26 @@ pub fn next_step(old: Place, aside: Place, new: Place) -> (r: MoveStep)
             &&& new == Place::Missing || new == Place::Bare
         },
 {
-    // The verus-prover writes the body.
-    let _ = (old, aside, new);
-    MoveStep::Stop
+    match new {
+        Place::Unusable | Place::Stays => MoveStep::Stop,
+        Place::Holds => match aside {
+            Place::Holds | Place::Bare => MoveStep::DeleteAside,
+            Place::Missing | Place::Unusable | Place::Stays => MoveStep::UseNew {
+                old_left: matches!(old, Place::Holds | Place::Stays),
+            },
+        },
+        Place::Missing | Place::Bare => match aside {
+            Place::Unusable | Place::Stays => MoveStep::Stop,
+            Place::Holds => MoveStep::CopyAside,
+            Place::Bare => MoveStep::DeleteAside,
+            Place::Missing => match old {
+                Place::Unusable => MoveStep::Stop,
+                Place::Holds => MoveStep::MoveOld,
+                Place::Stays => MoveStep::UseOld,
+                Place::Missing | Place::Bare => MoveStep::UseNew { old_left: false },
+            },
+        },
+    }
 }
 
 /// DM-1 to DM-5, DM-9. Every answer, in values.
@@ -615,7 +632,17 @@ pub proof fn lemma_dm6_no_data_is_lost(
         spec_kept(spec_run(start, events.take(moment)), data),
     ensures
         spec_kept(spec_run(start, events), data),
+    decreases events.len(),
 {
+    if moment == events.len() {
+        assert(events.take(moment) =~= events);
+    } else {
+        let before = events.drop_last();
+        assert(before.take(moment) =~= events.take(moment));
+        lemma_dm6_no_data_is_lost(start, before, moment, data);
+        lemma_run_is_sound(start, before);
+        lemma_event_keeps_data(spec_run(start, before), events.last());
+    }
 }
 
 /// DM-6. After whatever happened, a start that is told to use NEW finds
@@ -647,6 +674,62 @@ pub proof fn lemma_dm6_what_is_used_is_complete(
             }
         }),
 {
+    lemma_run_is_sound(start, events);
+}
+
+/// DM-6. What holds of the places at every moment.
+spec fn spec_sound(folders: Folders) -> bool {
+    // What is in NEW is complete, and the same data as ASIDE has complete.
+    &&& folders.new.seen is Holds ==> folders.new.whole is Some
+    &&& folders.new.seen is Holds && folders.aside.whole is Some ==> folders.aside.whole
+        == folders.new.whole
+    // OLD and ASIDE hold a part, or a copy out of date, only beside a NEW that
+    // is there to stay.
+    &&& folders.old.seen is Holds && folders.old.whole is None ==> folders.new.whole is Some
+        && folders.renamed is OnDisk
+    &&& folders.aside.seen is Holds && folders.aside.whole is None ==> folders.new.whole is Some
+        && folders.renamed is OnDisk
+    // Where the rename that made NEW can be undone, nothing is lost by that.
+    &&& folders.renamed is FromOld ==> folders.old.seen is Missing && folders.new.whole is Some
+    &&& folders.renamed is FromPartial ==> folders.new.whole is Some && folders.aside.whole
+        == folders.new.whole
+    // A place looks like what it is, and only one that holds something can
+    // hold complete data.
+    &&& spec_folder_sound(folders.old)
+    &&& spec_folder_sound(folders.aside)
+    &&& spec_folder_sound(folders.new)
+}
+
+/// DM-6. Whether a place looks like what it is.
+spec fn spec_folder_sound(folder: Folder) -> bool {
+    &&& folder.seen is Missing || folder.seen is Bare || folder.seen is Holds
+    &&& folder.whole is Some ==> folder.seen is Holds
+}
+
+/// DM-6. The step of the induction: one more thing that happens leaves the
+/// places sound, and every complete data in one of them.
+proof fn lemma_event_keeps_data(before: Folders, event: MoveEvent)
+    requires
+        spec_sound(before),
+    ensures
+        spec_sound(spec_after(before, event)),
+        forall|data: int|
+            spec_kept(before, data) ==> #[trigger] spec_kept(spec_after(before, event), data),
+{
+}
+
+/// DM-6. The places are sound after every run.
+proof fn lemma_run_is_sound(start: Folders, events: Seq<MoveEvent>)
+    requires
+        spec_first_start(start),
+    ensures
+        spec_sound(spec_run(start, events)),
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        lemma_run_is_sound(start, events.drop_last());
+        lemma_event_keeps_data(spec_run(start, events.drop_last()), events.last());
+    }
 }
 
 /// DM-7. A start that nothing interrupts is told to use NEW or OLD, or to stop,
@@ -671,6 +754,7 @@ pub proof fn lemma_dm7_the_steps_end(folders: Folders, sight: Sight, one_volume:
             }
         }),
 {
+    reveal_with_fuel(spec_goes_on, 5);
 }
 
 /// DM-9. A move of OLD that fails, however far it came, keeps nobody from their
@@ -750,6 +834,7 @@ pub proof fn lemma_dm7_a_move_in_values()
             &&& spec_goes_on(places(one, bare, none), all, false, 4) == places(none, none, one)
         }),
 {
+    reveal_with_fuel(spec_goes_on, 5);
 }
 
 /// DM-6. A copy and a deletion that are stopped or fail, a machine that stops
