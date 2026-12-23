@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 61;
+pub const PROTOCOL_VERSION: u32 = 62;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -932,11 +932,6 @@ pub enum PanelModel {
         members: Vec<MemberSnapshot>,
         /// `user:<k>`: the selected member.
         selected: Option<String>,
-        /// The selected member's identity, as the panel's account trusts
-        /// it: `reading`, `verified`, `unverified`, `unknown` (no identity
-        /// in the account's store) or `failed` (protocol 20).
-        #[serde(default)]
-        identity: Option<String>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         #[serde(default)]
         report: Option<ReportSnapshot>,
@@ -1284,13 +1279,18 @@ pub enum PanelModel {
         /// The kept records in the table's order, at most 200: those around
         /// the selected one.
         rows: Vec<LogRowSnapshot>,
-        /// The selected record's number.
+        /// The number of the record the keys are on.
         selected: Option<u64>,
-        /// The first record of the selected range in the table's order, while
+        /// The first record of the open range in the table's order, while
         /// there is one.
         range_start: Option<u64>,
-        /// The last record of the selected range, while there is one.
+        /// The last record of the open range, while there is one.
         range_end: Option<u64>,
+        /// How many records are selected (protocol 61).
+        chosen: u64,
+        /// Whether records were marked, so that the keys leave the selected
+        /// ones as they are (protocol 61).
+        marking: bool,
         /// Whether the panel follows the newest record.
         follow: bool,
         /// Whether the selected record's fields are listed.
@@ -1325,6 +1325,8 @@ pub struct LogRowSnapshot {
     pub name: String,
     /// The names of its span fields, then of its fields.
     pub fields: Vec<String>,
+    /// Whether it is selected, for a copy to take (protocol 61).
+    pub chosen: bool,
 }
 
 /// One (account, module) row of the Features view (protocol 19).
@@ -1937,14 +1939,14 @@ pub struct RichSnapshot {
     /// open, or `writing`; none for a row without a file.
     #[serde(default)]
     pub file: Option<String>,
-    /// What the message's file gives away (D580, protocol 61); none for a
+    /// What the message's file gives away (D580, protocol 62); none for a
     /// row without a file that was sent.
     #[serde(default)]
     pub metadata: Option<MetadataSnapshot>,
 }
 
 /// What the window shows of what a message's file gives away, by kind and
-/// never by what it says (D580 to D582, protocol 61).
+/// never by what it says (D580 to D582, protocol 62).
 #[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MetadataSnapshot {
     /// `closed` while nothing of it is shown; or else `looking`,
@@ -2174,13 +2176,16 @@ pub struct DeletionSnapshot {
 pub struct EmojiPickerSnapshot {
     /// What it picks for: `composer` or `reaction`.
     pub of: String,
+    /// What it lists: `emoji` or `stickers` (protocol 61).
+    pub shows: String,
     /// How many characters the filter holds.
     pub query_chars: usize,
-    /// How many emoji it lists.
+    /// How many emoji or stickers it lists.
     pub listed: usize,
-    /// The selected emoji's category, while the filter is empty.
+    /// The selected emoji's category while the filter is empty, or the pack
+    /// of the selected picture.
     pub category: Option<String>,
-    /// The selected emoji.
+    /// The selected emoji, or `:name:` of the selected picture.
     pub selected: Option<String>,
 }
 
@@ -2191,7 +2196,8 @@ pub struct CommandSnapshot {
     pub usage: String,
     /// The piece of the usage line the caret stands in, if any.
     pub here: Option<String>,
-    /// What is wrong with it so far, if anything.
+    /// What is wrong with it so far, if anything, or a length marker: it
+    /// can repeat a word that was typed (protocol 61).
     pub problem: Option<String>,
 }
 
@@ -2353,8 +2359,8 @@ pub struct PanelSnapshot {
     pub id: u64,
     /// The view kind, such as `start`, `room_list` or `log`.
     pub view: String,
-    /// The panel's accessible label, or a length marker for a timeline's
-    /// room name.
+    /// The panel's accessible label: the view's title, or a length marker
+    /// when it names an account, a room or a person (protocol 61).
     pub label: String,
     /// Whether the panel is a preview, which the next preview replaces
     /// unless it is kept.

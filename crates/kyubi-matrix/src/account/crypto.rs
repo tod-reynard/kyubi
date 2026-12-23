@@ -388,14 +388,6 @@ pub fn flow_reply() -> (oneshot::Sender<FlowOutcome>, oneshot::Receiver<FlowOutc
 /// What [`super::actor::Command::IdentityStatus`] is answered with.
 pub type IdentityOutcome = Result<IdentityStatus, CryptoError>;
 
-/// The channel [`super::actor::Command::IdentityStatus`] is answered on.
-pub fn identity_reply() -> (
-    oneshot::Sender<IdentityOutcome>,
-    oneshot::Receiver<IdentityOutcome>,
-) {
-    oneshot::channel()
-}
-
 /// What [`super::actor::Command::EnableRecovery`] is answered with.
 pub type RecoveryOutcome = Result<RecoveryKey, CryptoError>;
 

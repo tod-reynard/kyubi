@@ -41,7 +41,8 @@
 //! For the log viewer: its query, which records it keeps,
 //! and the edits of the query its quick keys make ([`log_filter`]), and
 //! the order its table shows them in and the sort a press gives
-//! ([`log_order`]). For
+//! ([`log_order`]), and which rows a click or a key chooses
+//! ([`log_select`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
@@ -104,7 +105,11 @@
 //! and whom a word or a pattern names ([`command`]). For what a file gives
 //! away: which files are looked at for metadata, which are downloaded for that,
 //! which of the values found reach the window, and when the user is warned or a
-//! message marked ([`exposure`]).
+//! message marked ([`exposure`]). For image packs: which are listed and in
+//! which order, what an image of one is for, what a custom emoji is called, and
+//! when a room's packs are asked for again ([`image_packs`]). For the command
+//! palette: which commands it lists for what is typed, and in which order
+//! ([`command_search`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -154,6 +159,8 @@ pub mod capture;
 
 pub mod command;
 
+pub mod command_search;
+
 pub mod completion;
 
 pub mod composer;
@@ -184,6 +191,8 @@ pub mod identity_reset;
 
 pub mod ids;
 
+pub mod image_packs;
+
 pub mod inbox;
 
 pub mod invite;
@@ -197,6 +206,8 @@ pub mod keys;
 pub mod log_filter;
 
 pub mod log_order;
+
+pub mod log_select;
 
 pub mod logs;
 

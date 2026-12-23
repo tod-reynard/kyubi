@@ -663,13 +663,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] The v1.20 additions to the rich-text allowlist
       ([spec v1.20](https://spec.matrix.org/v1.20/client-server-api/#mroommessage-msgtypes),
       read 2026-12-21). *Problem:* the sanitizer follows the v1.19 list;
-      v1.20 lists `target` on `a` and `width`, `height`, `title` and
-      `data-mx-emoticon` on `img`, which custom emoji use, and the
-      deprecated `font` with `data-mx-color` still arrives in old
-      messages. *Intended outcome:* the verus-specifier decides which of
-      them the model keeps (an emoticon drawn inline at text height,
-      `font` read as a coloured `span`), and HS-2 says so. *Done when*
-      the spec is frozen, audited and proved.
+      v1.20 lists `target` on `a` and `width` and `height` on `img`, and
+      the deprecated `font` with `data-mx-color` still arrives in old
+      messages. (`data-mx-emoticon` and `title` are read since
+      2026-12-23, [D510](docs/architecture.md#decision-records).)
+      *Intended outcome:* the verus-specifier decides which of them the
+      model keeps (`font` read as a coloured `span`), and HS-2 says so.
+      *Done when* the spec is frozen, audited and proved.
+
+- [ ] What custom emoji and stickers leave out
+      ([D510 to D512](docs/architecture.md#decision-records), built
+      2026-12-23). Proposed, each on its own:
+  - making and editing a room's image pack, and the account's own, with
+    the pictures going through the metadata step of an attachment;
+  - enabling a room's pack for every room
+    (`Account::set_image_pack_enabled_globally`);
+  - moving pictures, which now stand still;
+  - a message of custom emoji alone drawn larger, as D266 draws one of
+    Unicode's;
+  - custom emoji among the picker's recent ones;
+  - loading by hand a custom emoji the media settings hold back;
+  - the name of a custom reaction
+    ([MSC4027](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)'s
+    `shortcode`), for which matrix-sdk 0.20.1 has no way in or out.
+
+  Done when each is built with its view test or turned down.
 
 - [ ] Late answers that move the focus (B301 in
       [docs/bug-ledger.md](docs/bug-ledger.md)). Going to a pinned
@@ -1403,6 +1421,19 @@ What M6 built is under Done. What is left of the rules in
       secret)", outcome "verified"). Left: the independent mutation pass
       ([D84](docs/architecture.md#decision-records)). Done when it has
       run and what survives has gone to the verus-specifier.
+
+- [ ] The second check of the log table's selection
+      ([D77](docs/architecture.md#decision-records),
+      [verification.md, 59](docs/verification.md#59-the-log-tables-selection)).
+      *Problem:* the view tests of `view_tests/log_view.rs` were written
+      by the specification's author, so nobody else has checked LS-1 to
+      LS-11 against D157; and the mutation pass (D84) has not run over
+      them. *Intended outcome:* a property test in `kyubi-ui`, written
+      from D157 by an agent that has not read the specification
+      functions: random runs of clicks, keys and listings against sets
+      of record numbers kept with the standard library; and the pass's
+      kills written down. *Done when:* the test is in CI and the pass is
+      in the verification ledger.
 
 - [ ] The second checks of the log table's order and of LR-13
       ([verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -2184,17 +2215,6 @@ What M6 built is under Done. What is left of the rules in
       `a_media_setting_is_read_from_the_room_then_the_account` covering
       `false`.
 
-- [ ] The second check of AG-8
-      ([D77](docs/architecture.md#decision-records)), the last of the
-      five repaired specifications of 2026-12-22. The media rules
-      (SR-19, `media_rules_apart`), the notifications (NT-4, NT-25,
-      `tests/notify_apart.rs`), the gate and the data roots (AG-1,
-      ST-18, `start_rules_tests`) have theirs since 2026-12-23, by an
-      agent of neither Verus role, and nothing departed from the design.
-      Done when the check of bug B58 runs: a session with planted text
-      driven outside a fixture session, judged by "no reply carries a
-      planted byte unless a reveal permit for its kind was given".
-
 - [ ] A set setting declared `replace` without a set order compares by
       order in `inspect` and the sync merge
       ([verification.md §2](docs/verification.md#2-settings-resolver),
@@ -2292,36 +2312,32 @@ What M6 built is under Done. What is left of the rules in
       spec, a recorded reading with its Q-number, or the owner's
       word.
 
-- [ ] **The timeline list's fan-out spans frames through one schedule in
-      the core.** The D90 review of the back-pagination shell
-      (2026-12-19) found that `send_asks` in
-      `kyubi-ui/src/workspace/timeline_list.rs` spaces only the requests
-      of one frame (B55): accounts whose panels cross the threshold in
-      different frames of one gesture ask at once, and a second
-      multi-account frame while a schedule waits starts a second
-      schedule. Outcome: one queue of turns for the workspace, held and
-      decided in `kyubi-core` (D15; accounts-and-crypto.md, Timing
-      linkage: the shell only waits for the durations the core returns):
-      a request caused by a layout step goes at once only when no other
-      account's is waiting or went within the maximum gap, and otherwise
-      takes a gap after the latest turn; reading 42 amended through the
-      verus-specifier, audited and proved. The same move takes the
-      review's other shell decisions into the core: `waits` (reading 44)
-      and when `laid_out` and `focused_laid_out` step (reading 41).
-      Tests to add with it (review finding 3): two accounts crossing in
-      different frames; a second multi-account frame during a schedule;
-      a panel closed between the frame and its turn sends nothing; an
-      event panel and a timeline panel of two accounts in one frame; the
-      first turn's gap held to the same floor as the second's (the test
-      holds it to 1 ms); and a seam for `random_seed()` so the refusal
-      with no randomness is tested. Also from the review: one definition
-      of `FAN_OUT_MIN_GAP_MS` and `FAN_OUT_MAX_GAP_MS` shared by this
-      shell and the key pool's, which each hold a private copy today
-      (finding 6); and whether a panel that is not drawn (a collapsed
-      group) has a screen at all, since it keeps answering with its last
-      one and can ask one page nobody sees (finding 5). Done when the
-      rule is proved, the shell calls it, the tests above pass on CI,
-      and B55 names the fix. Depends on Q378 for the bounds.
+- [ ] **The paging shell's other decisions go to the core.** From the D90
+  review of the back-pagination shell (2026-12-19), beside the queue of
+  turns, which is built (B55, D332): `waits` (§36, reading
+      44) and when `laid_out` and `focused_laid_out` step (reading 41)
+      are decided in `kyubi-ui`'s `workspace/timeline_list.rs` and
+      `focused.rs` over plain data (D15). And a panel that is not
+      drawn (a collapsed group) keeps answering with the screen of
+      its last layout, so an answer can ask for a page nobody sees
+      (the review's finding 5). Done when both rules are specified,
+      audited, proved and called, and a hidden panel asks for
+      nothing.
+
+- [ ] **Requests of a workspace that pass no queue of turns.** The first
+      screen of a timeline is loaded by its actor as the timeline opens,
+      so a layout opened with rooms of two accounts asks both
+      homeservers in one instant where the cache holds no rows (B472).
+      More threads in a thread list and the context of an event loaded
+      again go at once too. D332 names the pages after the first alone.
+      The catch: the SDK reads the cache and asks the homeserver in one
+      call, so an open that waits for its turn also holds back rows that
+      are here already, up to five seconds for each account ahead.
+      Outcome: what one user action makes several accounts of a
+      workspace ask for takes turns in `kyubi-ui`'s `page_turns.rs`, the
+      opening of timelines first. Done when a view test opens a saved
+      layout of two accounts and their opens go a gap apart, the one the
+      user looks at first, and B472 names the fix.
 
 - [ ] **The event panel passes its rows to `NewerWatch::step` (TL-20).**
       When the event panel calls the newer watch (nothing does yet), it
@@ -5526,6 +5542,16 @@ What M6 built is under Done. What is left of the rules in
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
 
+- [ ] The property test of image packs
+      ([verification.md](docs/verification.md#118-image-packs)), by
+      neither Verus role and by an agent that has not read
+      `image_packs`' specification functions (D77). `pack_list`,
+      `image_use`, `picture_name` and `packs_due` are specified and have
+      no check that does not come from the specification. What it covers
+      is in verification.md, *Property tests in the shell*, "Image
+      packs". Done when it stands in `kyubi-matrix` and `kyubi-ui` and
+      passes on the proved bodies.
+
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
       neither Verus role and by an agent that has not read
@@ -5599,6 +5625,56 @@ What M6 built is under Done. What is left of the rules in
       outcome: the reason stands before the covered text, as text, with
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
+
+- [ ] Mutate the spec of the palette's order, component 122
+      ([verification.md §122](docs/verification.md#122-the-palettes-order),
+      ledger entry "The palette's order, verified"). Done when the
+      mutation pass ([D84](docs/architecture.md#decision-records)) has
+      run with each survivor fixed or explained. Its slips on the second
+      pass concern `keys::highest_first`, which `rank` shares.
+
+- [ ] The test of a press on a dock's button (LT-59,
+      [D491](docs/architecture.md#decision-records)), by neither Verus
+      role and by an agent that has not read LT-59's specification
+      functions (D77). What it covers is in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      "Workspace and layout tree". Done when it stands in `kyubi-ui`'s
+      `tests/layout`, fails on the frozen spec's stubs and passes on the
+      proved bodies. Among its cases: with a group of the dock zoomed, a
+      dock that is shown with room for it, one that is shown without,
+      and an auto-hide one, of which the press hides only the first
+      (D491 as corrected on 2026-12-23).
+
+- [ ] The account as a badge in the inbox
+      ([D496](docs/architecture.md#decision-records)). A room's line in
+      the inbox shows the account's avatar and the room's side by side.
+      Intended outcome: the badge a tab has (`Workspace::with_account`),
+      with the account's name still in a tooltip. Done when a view test
+      finds the badge on the room's avatar.
+
+- [ ] A dock that is empty and stored as shown takes room from the right
+      dock (found 2026-12-23 while D491's specification was read). LT-23
+      gives the left dock its place first, and does not ask whether it
+      has a panel. `ToggleDockAutoHide` can store such a state, since it
+      has no guard for a dock with no panel. Intended outcome: an empty
+      dock counts as hidden in `dock_extents`, or is never stored as
+      shown. Done when LT-23 says so and is proved.
+
+- [ ] The tests of D493, D494 and D495
+      ([architecture.md](docs/architecture.md#decision-records)), by
+      neither Verus role and by an agent that has not read the
+      specification functions (D77), in `kyubi-ui`. What they cover is
+      in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
+      Done when they fail on the frozen spec's stubs and pass on the
+      proved bodies: `focus_frame` over every input, with `off`, `dim`,
+      the focus in the centre and in a dock and both kinds of theme
+      (UC-12, UC-14; `the_frame_of_every_case` in
+      `tests/core/identity_colours.rs` covers them, but its author had
+      seen the specification); `row_mark` and `field_outlined` over
+      every input (AP-7, AP-8), each list built through a `match` with
+      no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
+      what a jump then does (LT-60).
 
 ## Testing and automation
 
@@ -8924,7 +9000,7 @@ What is left:
       events, in the `.identity` status and the snapshot's `identity`;
       the view test
       `the_selected_members_identity_is_read_through_the_panels_account`
-      (compiled by clippy here, run by CI). The invite dialog
+      (compiled by clippy here, run by CI; line, command and test were removed on 2026-12-23, D497). The invite dialog
       (`invite::Open`, `space i u` in a timeline; the user ID read by the
       core's parser through `Invitee::parse`, its field's value kept out
       of the accessibility tree and the snapshot) and the failed-invite
@@ -9980,19 +10056,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the ring by hand); the table's columns have fixed widths, which
       the user cannot change; the mutation pass (D84) over LO-1 to LO-8
       and LR-13 has not run; no test reads the rendered accessibility
-      tree of a log panel to show that no value is in it; and two small
-      decisions stand in `log_view.rs` and not in the core (D15), found
-      by the shell review of 2026-12-22: which ends of a selected range
-      survive when its records leave the ring (`keep_range`), and the
-      dock height `open_log` asks for. The values in the clear are wiped
-      on eviction (D155); wiping the ring on lock belongs to the D74
-      item above. *Intended outcome:* the e2e test; a test that the poll
+      tree of a log panel to show that no value is in it; and one small
+      decision stands in `log_view.rs` and not in the core (D15), found
+      by the shell review of 2026-12-22: the dock height `open_log` asks
+      for. (The other it found, what is left of a selected range, went
+      to the core with D157.) The values in the clear are wiped on
+      eviction (D155); wiping the ring on lock belongs to the D74 item
+      above. *Intended outcome:* the e2e test; a test that the poll
       picks up a record and stops when the last log panel closes;
       columns that can be made wider by a drag and by an action; the
-      pass's kills written down; a test over the tree; both decisions in
-      the core with contracts. *Done when:* the e2e test and the tree's
+      pass's kills written down; a test over the tree; that decision in
+      the core with a contract. *Done when:* the e2e test and the tree's
       pass on CI, the poll has a test, the widths can be changed, the
-      pass is in the verification ledger, and both decisions are proved.
+      pass is in the verification ledger, and the decision is proved.
 
 - [ ] Say what more kinds of files give away
       ([D580](docs/architecture.md#decision-records),
@@ -10022,11 +10098,54 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] The palette lists what a query names (B550, built 2026-12-23,
+      [D550](docs/architecture.md#decision-records), component 122).
+      `logs` lists "Open the log" first and no command that only has the
+      letters. Evidence: `kyubi-ui`'s
+      `palette_tests::a_word_lists_only_the_commands_that_have_it` and
+      `command_search_tests`, 4,000 random lists against a model.
+
+- [x] The second check of AG-8
+      ([D77](docs/architecture.md#decision-records)), the last of the
+      five repaired specifications of 2026-12-22. *Done 2026-12-23*:
+      `planted_tests` in `kyubi-automation`, by an agent of neither
+      Verus role, drives every kind of request in sessions that are and
+      are not fixture sessions over a window full of planted text. With
+      bug B58 put back it fails; it found B474 and B475, both fixed in
+      the same commit ([bug-ledger.md](docs/bug-ledger.md)).
+
+- [x] **The requests one gesture causes take turns from one queue,
+      whatever frames they come in** (B55, 2026-12-23,
+      [D332](docs/architecture.md#decision-records)). Two accounts whose
+      panels reached the start of their rows in different frames of one
+      drag asked at once. The core's `timing::TurnQueue` holds each
+      account's turn and last send
+      ([verification.md §11](docs/verification.md#11-timing-schedule),
+      TM-11 to TM-25, proved), and `kyubi-ui`'s
+      `workspace/page_turns.rs` calls it for every request for older
+      rows. Evidence: `kyubi-net`'s `tests/turn_queue.rs`, written from
+      D332 without the specification (D77), and `kyubi-ui`'s
+      `view_tests/page_turns.rs`: a drag over several frames, a second
+      frame of several accounts, a closed panel, an event panel beside a
+      timeline, a key press, the page after an answer, a selection after
+      an answer, and no randomness. The key pool, the timeline list and
+      the inbox share one definition of the gaps' bounds.
+
 - [x] Two walk findings that are gone, checked 2026-12-23: the keys left
       with an element not drawn after a zoom and a corner press (B73),
       whose steps are a test now, and a button of the space rail not
       drawn hovered (B314), which B347's commit fixed. The walk passes
       at 200 cases from seeds 1 and 3.
+
+- [x] Records of the log viewer that do not stand together could not be
+      copied at once (asked for and done 2026-12-23,
+      [D157](docs/architecture.md#decision-records)). A click with
+      `ctrl` (`cmd` on macOS) adds a row or takes it off, `shift` draws
+      a range and both together add one, as in a file list; `x`, `v` and
+      `u` do the same by key. Evidence: component 59 (LS-1 to LS-11)
+      proved, and `kyubi-ui`'s `view_tests/log_view.rs`, among them
+      `rows_are_clicked_as_in_a_file_list` with real clicks and
+      `records_are_marked_by_the_keys`.
 
 - [x] Verifying another user stood still for up to 30 seconds at a step,
       or for good (found and fixed 2026-12-23,

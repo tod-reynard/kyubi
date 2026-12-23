@@ -123,6 +123,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
                 utd: None,
                 replaces: kyubi_matrix::account::edits::Replaces::Nothing,
                 unsent: None,
+                emoji: Arc::default(),
             })
         }),
         pooled_html: None,

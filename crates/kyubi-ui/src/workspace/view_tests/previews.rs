@@ -60,6 +60,7 @@ fn image_row(key: u64) -> TimelineRow {
             size: Some((400, 200)),
             bytes: Some(2_000_000),
             captioned: false,
+            sticker: false,
         });
     }
     row

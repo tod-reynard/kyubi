@@ -14,6 +14,7 @@ use kyubi_matrix::account::drafts::DraftPlace;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
+use super::page_turns::AskedBy;
 use super::{PanelKind, Workspace};
 
 /// A panel of messages with a composer, and what it shows.
@@ -92,7 +93,7 @@ impl Workspace {
     }
 
     /// Selects row `key` of `at` and brings it into view, where the panel
-    /// lists it.
+    /// lists it, as the press of a key or a click.
     pub(super) fn choose_message(
         &mut self,
         at: MessagesAt,
@@ -101,7 +102,7 @@ impl Workspace {
     ) {
         match at.thread {
             None => {
-                let _listed = self.select_key(at.panel, key, cx);
+                let _listed = self.select_key(at.panel, key, AskedBy::Press, cx);
             }
             Some(thread) => self.select_in_thread(at, thread, key, cx),
         }

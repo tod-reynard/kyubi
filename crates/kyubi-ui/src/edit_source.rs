@@ -22,7 +22,7 @@ use kyubi_core::ids::MatrixUri;
 use kyubi_core::message_edit::{EditDraft, edit_draft};
 use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
-use kyubi_matrix::markdown::{Named, Outgoing, render_with, typed_with};
+use kyubi_matrix::markdown::{Named, Outgoing, emoji_text, render_with, typed_with};
 
 /// The draft an edit of a message starts from, or `None` where every draft
 /// would show what the message hides. `body` and `html` are the message's,
@@ -37,20 +37,20 @@ pub(crate) fn starting_draft(
     // Escaped only where the plain writing does not do, and a link to a
     // person as Markdown only where a mention does not do.
     let ways = [(true, false), (true, true), (false, false), (false, true)];
-    draft_by(&ways, body, html, hides, markdown)
+    draft_by(&ways, &Laid::of(body, html), body, html, hides, markdown)
 }
 
 /// [`starting_draft`] in the first of `ways` that gives the message: whether
 /// a person is a mention, and whether everything is escaped.
 fn draft_by(
     ways: &[(bool, bool)],
+    message: &Laid,
     body: &str,
     html: Option<&str>,
     hides: bool,
     markdown: bool,
 ) -> Option<DraftText> {
-    let message = Laid::of(body, html);
-    let body_same = gives(&body.into(), &message, markdown);
+    let body_same = gives(&body.into(), message, markdown);
     let rebuilt = if body_same {
         None
     } else {
@@ -60,7 +60,7 @@ fn draft_by(
         };
         ways.iter()
             .map(|&(mentions, escaped)| written(&tree, Way { mentions, escaped }))
-            .find(|draft| gives(draft, &message, markdown))
+            .find(|draft| gives(draft, message, markdown))
     };
     match edit_draft(hides, body_same, rebuilt.is_some()) {
         EditDraft::Body => Some(body.into()),
@@ -71,7 +71,8 @@ fn draft_by(
 
 /// The text a composer gives a message again from, with nothing in it a
 /// mention: a person it names is a Markdown link, or their name. Whoever
-/// forwards a message calls nobody it mentioned (D252).
+/// forwards a message calls nobody it mentioned (D252), and gives a custom
+/// emoji by its name (D512).
 pub(crate) fn unnamed_draft(
     body: &str,
     html: Option<&str>,
@@ -80,6 +81,7 @@ pub(crate) fn unnamed_draft(
 ) -> Option<String> {
     draft_by(
         &[(false, false), (false, true)],
+        &Laid::by(body, html, true),
         body,
         html,
         hides,
@@ -117,7 +119,7 @@ fn as_sent(draft: &DraftText, markdown: bool) -> Option<Outgoing> {
         .map(|mention| Named {
             range: mention.range.clone(),
             href: match &mention.to {
-                MentionTo::Link(href) => Some(href.clone()),
+                MentionTo::Link(href) | MentionTo::Emoji(href) => Some(href.clone()),
                 MentionTo::User(_)
                 | MentionTo::Room(_)
                 | MentionTo::Everyone
@@ -162,6 +164,8 @@ enum Item {
     Rule,
     /// An image, by its source and its alternative text.
     Image(String, Option<String>),
+    /// A custom emoji, by its source and its name.
+    Emoji(String, String),
 }
 
 /// A message laid out for the comparison.
@@ -176,6 +180,11 @@ struct Laid {
 
 impl Laid {
     fn of(body: &str, html: Option<&str>) -> Self {
+        Self::by(body, html, false)
+    }
+
+    /// [`Self::of`], with each custom emoji `named` as in a text.
+    fn by(body: &str, html: Option<&str>, named: bool) -> Self {
         let Some(html) = html else {
             let mut laid = Self::empty();
             for node in &plain_tree(body) {
@@ -184,7 +193,10 @@ impl Laid {
             laid.end();
             return laid;
         };
-        let (nodes, shortened) = parsed(html);
+        let (mut nodes, shortened) = parsed(html);
+        if named {
+            name_emoji(&mut nodes);
+        }
         let mut laid = Self::empty();
         for node in &nodes {
             laid.node(node, false);
@@ -209,7 +221,7 @@ impl Laid {
             None | Some(Item::Gap | Item::Break | Item::Rule) => true,
             Some(Item::Open(key)) => is_block_tag(key.split(' ').next().unwrap_or(key)),
             Some(Item::Close(tag)) => is_block_tag(tag),
-            Some(Item::Text(_) | Item::Image(..)) => false,
+            Some(Item::Text(_) | Item::Image(..) | Item::Emoji(..)) => false,
         }
     }
 
@@ -275,6 +287,7 @@ impl Laid {
                 self.items.push(Item::Rule);
             }
             Node::Image(src, alt) => self.items.push(Item::Image(src.clone(), alt.clone())),
+            Node::Emoji(src, name) => self.items.push(Item::Emoji(src.clone(), name.clone())),
             Node::Inside(Shape::Paragraph, children) => {
                 self.gap();
                 self.all(children, code);
@@ -323,6 +336,17 @@ impl Laid {
     }
 }
 
+/// Puts its name in the place of every custom emoji.
+fn name_emoji(nodes: &mut [Node]) {
+    for node in nodes {
+        match node {
+            Node::Emoji(_, name) => *node = Node::Text(std::mem::take(name)),
+            Node::Inside(_, children) => name_emoji(children),
+            Node::Text(_) | Node::Break | Node::Rule | Node::Image(..) => {}
+        }
+    }
+}
+
 /// Whether a link's content is its address `href` as it is typed, with no
 /// formatting of its own.
 fn is_bare(href: &str, children: &[Node]) -> bool {
@@ -365,7 +389,8 @@ fn hidden(nodes: &[Node], inside: bool) -> String {
                     text.push('\0');
                 }
             }
-            Node::Text(_) | Node::Break | Node::Rule | Node::Image(..) => {}
+            Node::Emoji(_, name) if inside => text.extend(name.split_whitespace()),
+            Node::Text(_) | Node::Break | Node::Rule | Node::Image(..) | Node::Emoji(..) => {}
         }
         text
     })
@@ -386,6 +411,8 @@ enum Node {
     Break,
     Rule,
     Image(String, Option<String>),
+    /// A custom emoji (D510), by its address and its name.
+    Emoji(String, String),
 }
 
 /// What a part of a message is.
@@ -488,6 +515,7 @@ fn text_of(nodes: &[Node]) -> String {
         match node {
             Node::Text(t) => text.push_str(t),
             Node::Break => text.push('\n'),
+            Node::Emoji(_, name) => text.push_str(name),
             Node::Inside(_, children) => text.push_str(&text_of(children)),
             Node::Rule | Node::Image(..) => {}
         }
@@ -534,7 +562,12 @@ fn parsed(html: &str) -> (Vec<Node>, bool) {
             }),
             RichToken::Break { .. } => Node::Break,
             RichToken::Rule { .. } => Node::Rule,
-            RichToken::Image { src, alt, .. } => Node::Image(src.clone(), alt.clone()),
+            RichToken::Image { source, src, alt } => match input.get(*source) {
+                Some(HtmlToken::Open { attrs, .. }) if let Some(name) = emoji_text(attrs) => {
+                    Node::Emoji(src.clone(), name)
+                }
+                _ => Node::Image(src.clone(), alt.clone()),
+            },
         };
         open.last_mut()
             .map_or(&mut top, |(_, children)| children)
@@ -594,6 +627,10 @@ struct Way {
 /// one of them gets no mentions.
 const MARKS: [char; 3] = ['\u{F0100}', '\u{F0101}', '\u{F0102}'];
 
+/// How the address of a custom emoji starts, as no link to a person, a room
+/// or a message does.
+const MXC: &str = "mxc://";
+
 /// `nodes` as Markdown and mentions, as `way` says. What Markdown has no way
 /// to write is left out of it, which the comparison then finds.
 fn written(nodes: &[Node], way: Way) -> DraftText {
@@ -609,9 +646,14 @@ fn written(nodes: &[Node], way: Way) -> DraftText {
         draft.text.push_str(before);
         let start = draft.text.len();
         draft.text.push_str(mention.0);
+        let to = if mention.1.starts_with(MXC) {
+            MentionTo::Emoji(mention.1.to_owned())
+        } else {
+            MentionTo::Link(mention.1.to_owned())
+        };
         draft.mentions.push(DraftMention {
             range: start..draft.text.len(),
-            to: MentionTo::Link(mention.1.to_owned()),
+            to,
         });
         rest = after;
     }
@@ -645,6 +687,17 @@ fn mention(href: &str, children: &[Node], out: &mut String) -> bool {
     let [start, link, end] = MARKS;
     let _ok = write!(out, "{start}{name}{link}{href}{end}");
     true
+}
+
+/// Writes the custom emoji at `src` as a mention is written, or as its name
+/// where nothing is to be one (D512).
+fn emoji(src: &str, name: &str, way: Way, out: &mut String) {
+    let [start, link, end] = MARKS;
+    if way.mentions && src.starts_with(MXC) && !src.contains(MARKS) {
+        let _ok = write!(out, "{start}{name}{link}{src}{end}");
+    } else {
+        out.push_str(name);
+    }
 }
 
 /// Blocks one under another, with an empty line between them, or only a line
@@ -775,6 +828,7 @@ fn inline(node: &Node, way: Way, out: &mut String) {
         Node::Text(text) if way.escaped => return escape(text, out),
         Node::Text(text) => return out.push_str(text),
         Node::Break => return out.push('\n'),
+        Node::Emoji(src, name) => return emoji(src, name, way, out),
         Node::Rule | Node::Image(..) => return,
         Node::Inside(shape, children) => (shape, children),
     };
@@ -1044,6 +1098,44 @@ mod tests {
         assert_eq!((text, names), (format!("[*Carol*]({carol})"), named(&[])));
         let marked = format!("{} \u{F0101}", link("Carol"));
         assert_eq!(mentions("x", &marked, true).1, named(&[]));
+    }
+
+    /// A custom emoji comes back as the unit it was written as (D512), also
+    /// where a spoiler hides it, and an image without the mark does not.
+    #[test]
+    fn a_custom_emoji_is_a_unit_again() {
+        let uri = "mxc://example.org/wave";
+        let emoji = format!(
+            "<img data-mx-emoticon src=\"{uri}\" alt=\":wave:\" title=\":wave:\" height=\"32\">"
+        );
+        for (html, hides, text, range) in [
+            (format!("hi {emoji} there"), false, "hi :wave: there", 3..9),
+            (
+                format!("<strong>{emoji}</strong>"),
+                false,
+                "**:wave:**",
+                2..8,
+            ),
+            (
+                format!("<span data-mx-spoiler>{emoji}</span>"),
+                true,
+                "||:wave:||",
+                2..8,
+            ),
+        ] {
+            let draft = starting_draft("x", Some(&html), hides, true);
+            let draft = draft.unwrap_or_else(|| panic!("{html} is refused"));
+            // Forwarded it is its name (D512).
+            let forwarded = unnamed_draft("x", Some(&html), hides, true);
+            assert_eq!(forwarded.as_deref(), Some(text), "{html}");
+            assert_eq!(draft.text, text);
+            let mentions = draft.mentions.iter().map(|m| (m.range.clone(), &m.to));
+            let to = MentionTo::Emoji(uri.to_owned());
+            assert_eq!(mentions.collect::<Vec<_>>(), [(range, &to)]);
+        }
+        let image = format!("<img src=\"{uri}\" alt=\":wave:\">");
+        let draft = starting_draft("body", Some(&image), false, true).expect("a draft");
+        assert_eq!((draft.text.as_str(), draft.mentions.len()), ("body", 0));
     }
 
     /// Formatting no Markdown makes is lost, and only a message that hides

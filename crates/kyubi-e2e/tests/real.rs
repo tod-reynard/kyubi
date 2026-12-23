@@ -383,6 +383,7 @@ impl Kyubi {
                 | AccountEvent::Avatar { .. }
                 | AccountEvent::Preview { .. }
                 | AccountEvent::FileFacts { .. }
+                | AccountEvent::ImagePacks { .. }
                 | AccountEvent::Mutes(_)
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),

@@ -6,6 +6,7 @@ PanelSnap {
     id: 2,
     view: "timeline",
     label: "general - Account 1",
+    plain_label: false,
     preview: false,
     model: Some(
         Timeline {

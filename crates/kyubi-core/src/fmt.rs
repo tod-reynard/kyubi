@@ -482,6 +482,12 @@ debug_variants!(crate::appearance::OsContrast {
     Normal,
     Unknown
 });
+debug_variants!(crate::appearance::LastInput { Key, Pointer });
+debug_variants!(crate::appearance::RowMark {
+    None,
+    Wedge,
+    Outline
+});
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
 debug_variants!(crate::dirs::BuildKind {
     Development,
@@ -978,6 +984,18 @@ impl fmt::Debug for crate::layout::DockExtents {
             .field("right", &self.right)
             .field("bottom", &self.bottom)
             .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::DockPress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Refuse => "Refuse",
+            Self::Hide => "Hide",
+            Self::Leave => "Leave",
+            Self::Show => "Show",
+            Self::Focus => "Focus",
+        })
     }
 }
 
@@ -1720,6 +1738,21 @@ impl fmt::Debug for crate::timing::GapBounds {
             .field("min", &self.min)
             .field("max", &self.max)
             .finish()
+    }
+}
+
+impl fmt::Debug for crate::timing::Turn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Turn")
+            .field("account", &self.account)
+            .field("at", &self.at)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timing::TurnQueue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TurnQueue").finish_non_exhaustive()
     }
 }
 
@@ -2586,6 +2619,8 @@ impl fmt::Debug for crate::invite::PendingInvites {
 }
 
 debug_model!(crate::invite::InvitesModel => "InvitesModel");
+debug_model!(crate::timing::QueueModel => "QueueModel");
+debug_model!(crate::timing::QueueCall => "QueueCall");
 
 debug_variants!(crate::key_verification::RequestPhase {
     Created,
@@ -7481,6 +7516,18 @@ impl fmt::Debug for crate::switcher::Place {
     }
 }
 
+// A command's title may name an account, a room or a space: counts and lengths
+// are printed.
+impl fmt::Debug for crate::command_search::Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Command")
+            .field("title_words", &self.title.len())
+            .field("hidden_words", &self.hidden.len())
+            .field("text_len", &self.text.len())
+            .finish()
+    }
+}
+
 // A message, as its head reads it (MH-2). Its time says when somebody wrote:
 // whether there is one is printed, never the time.
 impl fmt::Debug for crate::message_heads::Message {
@@ -7962,6 +8009,46 @@ impl fmt::Debug for crate::exposure::Tally {
             .field("places", &self.places)
             .field("others", &self.others)
             .finish()
+    }
+}
+
+// Image packs (IP-1 to IP-7): the shell's own numbers, flags and places, never
+// a room, a state key or a name.
+impl fmt::Debug for crate::image_packs::PackSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackSeen")
+            .field("room", &self.room)
+            .field("key", &self.key)
+            .field("place", &self.place)
+            .field("older", &self.older)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::image_packs::PackUse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackUse")
+            .field("emoji", &self.emoji)
+            .field("stickers", &self.stickers)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::image_packs::PictureName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Title { from, to } => f
+                .debug_struct("Title")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+            Self::Alt { from, to } => f
+                .debug_struct("Alt")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+            Self::Unnamed => f.write_str("Unnamed"),
+        }
     }
 }
 

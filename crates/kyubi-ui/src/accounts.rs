@@ -287,6 +287,9 @@ pub mod composer {
             Complete,
             /// Pick an emoji for the composer from the emoji picker.
             PickEmoji,
+            /// Pick a sticker to send from the stickers of the room's image
+            /// packs.
+            PickSticker,
             /// Put a `/` in the empty composer, which lists the slash
             /// commands.
             StartCommand,
@@ -785,6 +788,8 @@ impl AccountModel {
             | AccountEvent::Preview { .. }
             // What a file holds too (`workspace/file_facts.rs`).
             | AccountEvent::FileFacts { .. }
+            // And a room's image packs too (`workspace/custom_emoji.rs`).
+            | AccountEvent::ImagePacks { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
             // And a notification's facts to the window's notifier, and what

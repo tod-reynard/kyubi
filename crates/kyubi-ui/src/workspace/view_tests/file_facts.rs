@@ -96,6 +96,7 @@ fn photo(key: u64, own: bool) -> TimelineRow {
             size: Some((40, 20)),
             bytes: Some(2_000_000),
             captioned: false,
+            sticker: false,
         });
     }
     row

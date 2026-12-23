@@ -380,7 +380,7 @@ async fn typing_follows_the_setting_and_stops_only_what_it_started() {
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
     assert!(matches!(
         send(&mut off, permit, Some(&timeline), None).await,
-        Ok(Done::TypingOff)
+        Ok(Done::TypingOff { ended: false })
     ));
     let stopped = off
         .command(
@@ -389,7 +389,7 @@ async fn typing_follows_the_setting_and_stops_only_what_it_started() {
             |_, _| None,
         )
         .await;
-    assert!(matches!(stopped, Ok(Done::Stopped)));
+    assert!(matches!(stopped, Ok(Done::Stopped { ended: false })));
     assert_eq!(r.requests("/typing/").await.len(), 0, "nothing while off");
 
     let route = lookups(&[("privacy.typing.send", json!(true))]);
@@ -399,7 +399,7 @@ async fn typing_follows_the_setting_and_stops_only_what_it_started() {
         send(&mut on, permit, Some(&timeline), None).await,
         Ok(Done::Typing)
     ));
-    for _ in 0..2 {
+    for was_on in [true, false] {
         let stopped = on
             .command(
                 ReceiptCommand::StopTyping(stop(ours)),
@@ -407,7 +407,7 @@ async fn typing_follows_the_setting_and_stops_only_what_it_started() {
                 |_, _| None,
             )
             .await;
-        assert!(matches!(stopped, Ok(Done::Stopped)));
+        assert!(matches!(stopped, Ok(Done::Stopped { ended }) if ended == was_on));
     }
     let sent: Vec<Value> = r
         .requests("/typing/")
@@ -452,7 +452,7 @@ async fn a_read_only_room_shows_others_neither_receipt_nor_typing() {
             receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
         assert!(matches!(
             send(&mut receipts, typing, Some(&timeline), None).await,
-            Ok(Done::TypingOff)
+            Ok(Done::TypingOff { ended: false })
         ));
     }
     assert_eq!(r.requests("/typing/").await.len(), 0);
@@ -496,7 +496,7 @@ async fn a_typing_notice_ends_when_the_room_becomes_read_only() {
     read_only.store(true, Ordering::SeqCst);
     assert!(matches!(
         send(&mut receipts, permit(), Some(&timeline), None).await,
-        Ok(Done::TypingOff)
+        Ok(Done::TypingOff { ended: true })
     ));
     let sent: Vec<Value> = r
         .requests("/typing/")
@@ -590,7 +590,7 @@ async fn a_thread_panels_settings_are_looked_up_for_a_thread() {
         assert!(
             matches!(
                 (&done, public),
-                (Ok(Done::Typing), true) | (Ok(Done::TypingOff), false)
+                (Ok(Done::Typing), true) | (Ok(Done::TypingOff { ended: false }), false)
             ),
             "{done:?}"
         );
@@ -644,6 +644,48 @@ async fn what_names_another_account_sends_nothing() {
             |_, _| None,
         )
         .await;
-    assert!(matches!(stopped, Ok(Done::Stopped)));
+    assert!(matches!(stopped, Ok(Done::Stopped { ended: true })));
     assert_eq!(r.requests("/typing/").await.len(), 2, "its own end ends it");
+}
+
+/// "Sent" is said of a command exactly when its request went out (B109):
+/// not of a second receipt for the same message, of a typing notice where
+/// they are off, or of the end of none.
+#[tokio::test(flavor = "multi_thread")]
+async fn sent_is_said_of_requests_alone() {
+    let r = room().await;
+    let ours = context(PANEL_ACCOUNT, r.room, None);
+    let timeline = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .await;
+    let asked =
+        async |r: &Room| r.requests("/receipt/").await.len() + r.requests("/typing/").await.len();
+    for typing in [false, true] {
+        let route = lookups(&[("privacy.typing.send", json!(typing))]);
+        let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
+        let permitted = |kind| {
+            let permit = receipt_permit(focus(Some(ours)), ours, kind).expect("a permit");
+            ReceiptCommand::Permitted(permit)
+        };
+        let commands = [
+            permitted(ReceiptKind::Read),
+            permitted(ReceiptKind::Typing),
+            ReceiptCommand::StopTyping(stop(ours)),
+            ReceiptCommand::StopTyping(stop(ours)),
+        ];
+        let mut said = Vec::new();
+        for command in commands {
+            let before = asked(&r).await;
+            let done = receipts
+                .command(command, |_| Some(Arc::clone(&timeline)), |_, _| None)
+                .await
+                .expect("carried out");
+            let requests = asked(&r).await - before;
+            assert_eq!(done.sent(), requests == 1, "{done:?}: {requests}");
+            said.push(done.sent());
+        }
+        assert_eq!(said[1..], [typing, typing, false]);
+    }
 }

@@ -51,6 +51,8 @@ mod filter;
 mod focused;
 #[path = "../held_by.rs"]
 mod held_by;
+#[path = "../image_packs.rs"]
+mod image_packs;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]

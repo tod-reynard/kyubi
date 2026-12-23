@@ -416,18 +416,24 @@ fn a_message_goes_to_the_ticked_rooms_of_two_accounts(cx: &mut TestAppContext) {
     assert_eq!(home.status().as_deref(), Some("Sent to 3 rooms"));
 }
 
-/// A message with a mention, broadcast from the composer: it goes out as
-/// the name alone, since whom it names is one of the first account's room,
+/// A message with a mention and a custom emoji, broadcast from the composer:
+/// it goes out as the names alone (D512), since whom it names is one of the first account's room,
 /// and the draft leaves every panel of the room for good.
 #[gpui::test]
 fn a_broadcast_mention_calls_nobody_and_its_draft_goes(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
     let draft = DraftText {
-        text: "ask @Carol".to_owned(),
-        mentions: vec![DraftMention {
-            range: 4..10,
-            to: MentionTo::User(UserKey(1)),
-        }],
+        text: "ask @Carol :wave:".to_owned(),
+        mentions: vec![
+            DraftMention {
+                range: 4..10,
+                to: MentionTo::User(UserKey(1)),
+            },
+            DraftMention {
+                range: 11..17,
+                to: MentionTo::Emoji("mxc://example.org/wave".to_owned()),
+            },
+        ],
         ..DraftText::default()
     };
     let panel = home.panel;
@@ -451,7 +457,7 @@ fn a_broadcast_mention_calls_nobody_and_its_draft_goes(cx: &mut TestAppContext) 
     home.keys("secondary-enter");
     assert_eq!(home.stage(), None);
     let sent = home.one.end(home.cx, true);
-    assert_eq!(sent.0, "ask @Carol");
+    assert_eq!(sent.0, "ask @Carol :wave:");
     assert_eq!(home.draft(), "");
     home.open(0, "garden");
     home.open(0, "kitchen");

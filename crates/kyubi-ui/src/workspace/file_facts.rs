@@ -42,6 +42,7 @@ use tokio::sync::mpsc;
 use super::focused_row::{MessagePanel, PanelRow};
 use super::forward::behind;
 use super::media::file_of;
+use super::page_turns::AskedBy;
 use super::saved_layouts::PanelAt;
 use super::staged::InPlace as _;
 use super::{OpenKind, PanelKind, Workspace, labels};
@@ -1337,7 +1338,7 @@ impl Workspace {
         self.open_room(account, room, OpenKind::Target, window, cx);
         let panel = self.layout.focused_panel();
         if self.panel_kind(panel) != PanelKind::Timeline(account, room)
-            || !self.select_key(panel, row, cx)
+            || !self.select_key(panel, row, AskedBy::Press, cx)
         {
             return self.say(
                 "The message is further back than what is loaded of this room",

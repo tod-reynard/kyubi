@@ -305,6 +305,7 @@ impl Account {
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
             | AccountEvent::FileFacts { .. }
+            | AccountEvent::ImagePacks { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Focused(_)

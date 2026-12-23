@@ -169,8 +169,12 @@ pub struct PanelSnap {
     pub id: u64,
     /// Its view kind.
     pub view: &'static str,
-    /// Its accessible label: the view's title, or a timeline's room name.
+    /// Its accessible label: the view's title, with the names of the
+    /// account, the room or the person it is about.
     pub label: String,
+    /// Whether the label is the view kind's own title, which names nobody.
+    /// Any other may hold a name, so only this one is no secret.
+    pub plain_label: bool,
     /// Whether it is a preview, which the next preview replaces (D99).
     pub preview: bool,
     /// Its view model, for the views that have one.
@@ -438,9 +442,6 @@ pub enum ModelSnap {
         members: Vec<MemberSnap>,
         /// The selected member's key.
         selected: Option<u64>,
-        /// The selected member's identity, as the account trusts it:
-        /// `reading`, `verified`, `unverified`, `unknown` or `failed`.
-        identity: Option<&'static str>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         report: Option<ReportSnap>,
         /// The question before a new direct chat with a member, while it
@@ -724,11 +725,16 @@ pub enum ModelSnap {
         /// The kept records in the table's order, at most 200: those around
         /// the selected one.
         rows: Vec<LogRowSnap>,
-        /// The selected record's number.
+        /// The number of the record the keys are on.
         selected: Option<u64>,
-        /// The selected range's first and last record in the table's order,
+        /// The open range's first and last record in the table's order,
         /// while one is.
         range: Option<(u64, u64)>,
+        /// How many records are selected.
+        chosen: usize,
+        /// Whether records were marked, so that the keys leave the selected
+        /// ones as they are.
+        marking: bool,
         /// Whether the panel follows the newest record.
         follow: bool,
         /// Whether the selected record's fields are listed.
@@ -761,6 +767,8 @@ pub struct LogRowSnap {
     pub name: String,
     /// The names of its span fields, then of its fields.
     pub fields: Vec<String>,
+    /// Whether it is selected, for a copy to take.
+    pub chosen: bool,
 }
 
 /// One (account, module) row of the Features view.
@@ -1224,14 +1232,20 @@ pub struct DeletionSnap {
 pub struct EmojiPickerSnap {
     /// What it picks for: `composer` or `reaction`.
     pub of: &'static str,
+    /// What it lists: `emoji` or `stickers`.
+    pub shows: &'static str,
     /// How many characters the filter holds.
     pub query_chars: usize,
-    /// How many emoji it lists.
+    /// How many emoji or stickers it lists.
     pub listed: usize,
-    /// The selected emoji's category, while the filter is empty.
-    pub category: Option<&'static str>,
-    /// The selected emoji.
-    pub selected: Option<&'static str>,
+    /// The selected emoji's category, or the pack of the selected picture.
+    /// A category stands here while the filter is empty.
+    pub category: Option<String>,
+    /// The selected emoji, or `:name:` of the selected picture.
+    pub selected: Option<String>,
+    /// Whether the selected one is a pack's picture, whose name and whose
+    /// pack's name are somebody's text.
+    pub picture: bool,
 }
 
 /// The composer's open completion menu (`completion.rs`).

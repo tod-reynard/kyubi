@@ -1003,6 +1003,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", log::SortNextColumn, LOG),
             bare("shift-s", log::ReverseSort, LOG),
             bare("v", log::SelectRange, LOG),
+            bare("x", log::Mark, LOG),
+            bare("u", log::ClearMarks, LOG),
             all("secondary-a", log::SelectAll, LOG),
             bare("y", log::CopySelected, LOG),
             standard("secondary-c", log::CopySelected, LOG),
@@ -1249,6 +1251,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("ctrl-pagedown", emoji::NextCategory, EMOJI),
             all("ctrl-pageup", emoji::PrevCategory, EMOJI),
             all("alt-t", emoji::NextTone, EMOJI),
+            // The key that opened it turns it over (D512).
+            all("secondary-e", emoji::ToggleStickers, EMOJI),
             all("enter", emoji::Take::default(), EMOJI),
             all("shift-enter", more, EMOJI),
             all("escape", emoji::Close, EMOJI),
