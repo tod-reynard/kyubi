@@ -128,8 +128,9 @@ enum Stage {
     Naming,
     /// The actor flagged this name: it holds what [`Avoided`] names.
     Flagged(Avoided, String),
-    /// A rename was asked for; its answer has not come.
-    Sending,
+    /// The rename of this number ([`ManagerUi::asked`]) was asked for; its
+    /// answer has not come.
+    Sending(u64),
 }
 
 impl Stage {
@@ -138,7 +139,7 @@ impl Stage {
             Stage::Warning => "warning",
             Stage::Naming => "naming",
             Stage::Flagged(..) => "flagged",
-            Stage::Sending => "sending",
+            Stage::Sending(_) => "sending",
         }
     }
 }
@@ -164,6 +165,9 @@ pub(super) struct ManagerUi {
     last: Option<usize>,
     /// Each panel's open rename dialog, by `PanelId`.
     dialogs: HashMap<u64, RenameDialog>,
+    /// How many renames were asked for. An answer is for the dialog that
+    /// waits for its number, and for no later one (B62).
+    asked: u64,
     /// Renames in flight, for the idle signal.
     pub(super) pending: usize,
 }
@@ -353,7 +357,7 @@ impl Workspace {
                 window.focus(&handle, cx);
             }
             RenameAct::Generate => {
-                if matches!(dialog.stage, Stage::Warning | Stage::Sending) {
+                if matches!(dialog.stage, Stage::Warning | Stage::Sending(_)) {
                     return;
                 }
                 let Some(field) = dialog.name.clone() else {
@@ -364,7 +368,7 @@ impl Workspace {
                 dialog.stage = Stage::Naming;
             }
             RenameAct::Submit | RenameAct::SendAnyway => {
-                if matches!(dialog.stage, Stage::Warning | Stage::Sending) {
+                if matches!(dialog.stage, Stage::Warning | Stage::Sending(_)) {
                     return;
                 }
                 let Some(field) = dialog.name.as_ref() else {
@@ -415,8 +419,10 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.manager.asked += 1;
+        let asked = self.manager.asked;
         if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
-            dialog.stage = Stage::Sending;
+            dialog.stage = Stage::Sending(asked);
         }
         self.manager.pending += 1;
         self.data_revision += 1;
@@ -425,7 +431,7 @@ impl Workspace {
             let outcome = answer.await.unwrap_or(Err(RenameError::NoSession));
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.manager.pending = this.manager.pending.saturating_sub(1);
-                this.renamed((panel, account), name, outcome, window, cx);
+                this.renamed((panel, asked), name, outcome, window, cx);
             });
         })
         .detach();
@@ -436,15 +442,15 @@ impl Workspace {
     /// failed, with the field kept.
     fn renamed(
         &mut self,
-        (panel, account): (u64, usize),
+        (panel, asked): (u64, u64),
         name: String,
         outcome: Result<(), RenameError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        // The dialog may be gone and the panel's number another's.
-        let sending =
-            |d: &&mut RenameDialog| d.account == account && matches!(d.stage, Stage::Sending);
+        // The dialog may be gone, the panel's number another's, or another
+        // dialog open in its place.
+        let sending = |d: &&mut RenameDialog| d.stage == Stage::Sending(asked);
         let dialog = self.manager.dialogs.get_mut(&panel).filter(sending);
         match outcome {
             Ok(()) => {
@@ -521,7 +527,7 @@ impl Workspace {
             Stage::Flagged(..) => {
                 "ctrl-enter: send anyway      enter: check again      escape: cancel"
             }
-            Stage::Naming | Stage::Sending => {
+            Stage::Naming | Stage::Sending(_) => {
                 "alt-g: offer a name      enter: rename      escape: cancel"
             }
         };

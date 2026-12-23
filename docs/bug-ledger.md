@@ -1597,9 +1597,10 @@ found is answered under I or V, which would have come before it.
   `..`, links and absolute parts, judged by "every file the app writes
   lies inside its data root". It does not exist: the nightly fuzzers
   judge no panic, round trips and limits only.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "The automation endpoint: what Fable's
-  second look found".
+- **Regression test**: `screenshot_tests` in `kyubi-automation`: a path
+  with `..`, a folder below or a link standing at the name is refused.
+- **Fixed by**: the commit of 2026-12-23 that adds this line: `stays_in`
+  admits only a plain file name right in the screenshot directory.
 
 ### B60. 2026-12-19, at the window's opening a failed read of the screen-capture setting is not reported
 
@@ -1682,8 +1683,13 @@ found is answered under I or V, which would have come before it.
   late between steps, judged by "state tied to a selection refers to
   what is selected": an answer changes only the dialog it was asked for.
   It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md` "The device rename: what is left".
+- **Regression test**:
+  `a_late_answer_leaves_a_later_rename_dialog_alone` (`kyubi-ui`,
+  `workspace/view_tests.rs`).
+- **Fixed by**: in two steps. By 2026-12-23 answers already found the
+  dialog by its account; the commit of 2026-12-23 that adds this line
+  numbers each ask, so a later dialog of the same account is left alone
+  too.
 
 ### B63. 2026-12-19, two events with one ID in different rooms are merged into one notification
 

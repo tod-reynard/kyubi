@@ -2598,20 +2598,6 @@ What M6 built is under Done. What is left of the rules in
       not reproduced. Done when Q620 is answered and a test holds the
       answer.
 
-- [ ] The automation endpoint: what Fable's second look found
-      ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
-      HS19-1 (bug B58) is done (2026-12-22, AG-8). HS19-4 (bug B59): the
-      screenshot path check, `path.starts_with`, admits `..`, so a PNG
-      can be written outside the data root, and the check is a decision
-      over plain data in an `async fn` (D15, D18). HS19-5: `do` without
-      `--panel` dispatches with no availability check, so it answers
-      `dispatched` for an action nothing handled; the `do` row of
-      testing-and-automation.md (proposed) asks for the check, and the
-      companion kyubi-ctl.md claims it for `--panel` only. Done when a
-      path with `..`, or outside the screenshot directory once resolved,
-      is refused; and `do` without a panel checks availability, or the
-      design row is corrected; each with a test.
-
 - [ ] The screen-capture notices
       ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
       HS23-1, bug B60). At the window's opening a failed read of
@@ -3647,15 +3633,6 @@ What M6 built is under Done. What is left of the rules in
     (the dialog's warning takes no submit; a flagged name is not sent; a
     typed name is what `GET /devices` lists). Neither pins a white-space
     name or the 64-byte bound, which wait on Q261;
-
-  - a late rename answer lands on whatever dialog the panel holds then
-    (Fable's second look,
-    [HS-5](docs/audits/2026-12-19-fable-second-look/HS-5.md), HS5-7, bug
-    B62): `renamed` finds the dialog by panel alone, so account A's
-    `Flagged` answer makes B's dialog flagged and `ctrl-enter` sends the
-    name on B with `confirmed`, past B's own check, and a late `Ok`
-    closes B's dialog. Done when an answer reaches only the dialog, and
-    the account, it was asked for, with a test;
 
   - [Q12](docs/open-questions.md#settled-by-a-test-or-prototype) waits
     for an OAuth login.
@@ -10184,6 +10161,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `1b513fe9`, `kyubi-core` with `--no-cheating`, 5,605 verified, 0
       errors, and the erasure build. The independent test is open under
       *Verified core*.
+
+- [x] The automation endpoint: what Fable's second look found
+      ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)). Done
+      2026-12-23. HS19-1 (bug B58) was done on 2026-12-22 (AG-8). HS19-4
+      (bug B59): `screenshot` writes only a file right in the screenshot
+      directory, and through no link (`screenshot_tests`). HS19-5: `do`
+      without `--panel` answers `NotAvailable` for an action nothing
+      handles, as with a panel
+      (`do_answers_refused_only_for_its_own_action`).
 
 - [x] A link inside a masked spoiler is opened before the reveal (bug
       B38). Done 2026-12-23: the first click only reveals, the second

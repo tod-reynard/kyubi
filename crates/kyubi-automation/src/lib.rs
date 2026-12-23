@@ -19,7 +19,7 @@
 #[cfg(not(debug_assertions))]
 compile_error!("kyubi-automation is dev-only and never part of a release build (D25)");
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
@@ -496,6 +496,20 @@ fn withhold_copies(reveal: &RevealInputs, stage: &Entity<Stage>, cx: &mut App) -
     withhold
 }
 
+/// Whether a file written at `path` lands right in the directory `dir`: the
+/// app writes only inside its own root. A `..` would lead out of it (B59),
+/// and so would a link that stands at `path` already.
+fn stays_in(path: &Path, dir: &Path) -> bool {
+    let named = path.strip_prefix(dir).is_ok_and(|rest| {
+        let mut parts = rest.components();
+        matches!(
+            (parts.next(), parts.next()),
+            (Some(Component::Normal(_)), None)
+        )
+    });
+    named && !path.is_symlink()
+}
+
 /// Ends input whose copies were withheld. Keys that begin a longer binding
 /// wait for the rest, without a limit when they have none of their own, and
 /// would run after this: they are dropped, as GPUI drops them when the
@@ -623,6 +637,12 @@ async fn answer(
                         stage.update(cx, |stage, cx| stage.before_action(cx));
                         match handle {
                             None => {
+                                if !window.is_action_available(&*action, cx) {
+                                    return Err(error(
+                                        ErrorCode::NotAvailable,
+                                        "neither the focused element's dispatch path nor the app handles the action",
+                                    ));
+                                }
                                 window.dispatch_action(action, cx);
                                 Ok(())
                             }
@@ -817,11 +837,10 @@ async fn answer(
                 );
             };
             let path = PathBuf::from(path);
-            // The app writes only inside its own root.
-            if !path.starts_with(screenshots) {
+            if !stays_in(&path, screenshots) {
                 return error(
                     ErrorCode::BadRequest,
-                    "screenshots are written only under the root's screenshot directory",
+                    "screenshots are written only as files of the root's screenshot directory",
                 );
             }
             if let Err(e) = std::fs::create_dir_all(screenshots) {
@@ -2407,6 +2426,54 @@ mod tests {
 /// What `do` answers for the action it dispatched, through [`handle`] on a
 /// workspace under GPUI's test platform.
 #[cfg(test)]
+mod screenshot_tests {
+    use std::path::Path;
+
+    use super::stays_in;
+
+    /// B59: a screenshot is a file right in its directory, however its path
+    /// is spelled.
+    #[test]
+    fn a_screenshot_stays_in_its_directory() {
+        let dir = Path::new("root").join("automation").join("screenshots");
+        let at = |rest: &str| dir.join(rest);
+        assert!(stays_in(&at("a.png"), &dir));
+        assert!(stays_in(&at("a..b.png"), &dir));
+        assert!(stays_in(&at("./a.png"), &dir));
+        for out in [
+            "",
+            ".",
+            "..",
+            "../a.png",
+            "../../../a.png",
+            "x/../../a.png",
+            "x/a.png",
+        ] {
+            assert!(!stays_in(&at(out), &dir), "{out:?}");
+        }
+        assert!(!stays_in(Path::new("a.png"), &dir));
+        assert!(!stays_in(
+            &dir.with_file_name("screenshots2").join("a.png"),
+            &dir
+        ));
+    }
+
+    /// A link in the directory would carry the picture out of it.
+    #[cfg(unix)]
+    #[test]
+    fn a_screenshot_is_not_written_through_a_link() {
+        let name = format!("kyubi-screenshot-link-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&dir).expect("a directory");
+        let link = dir.join("a.png");
+        std::os::unix::fs::symlink("elsewhere.png", &link).expect("a link");
+        let stays = (stays_in(&link, &dir), stays_in(&dir.join("b.png"), &dir));
+        std::fs::remove_dir_all(&dir).expect("the directory goes");
+        assert_eq!(stays, (false, true));
+    }
+}
+
+#[cfg(test)]
 mod do_tests {
     use gpui::{Action, AnyWindowHandle, App, Entity, TestAppContext};
     use kyubi_automation_proto::{ErrorCode, Request, Response};
@@ -2651,6 +2718,13 @@ mod do_tests {
             line(cx, &stage),
             (DoAnswer::Dispatched, NO_SOURCE.to_owned())
         );
+        // Without a panel the focused element's path is asked (HS19-5).
+        let Response::Error { code, message } =
+            dispatch(cx, window, &stage, "do_tests::Unhandled", None)
+        else {
+            panic!("an action without a handler was dispatched");
+        };
+        assert!(matches!(code, ErrorCode::NotAvailable), "{message}");
     }
 
     /// AG-11 as the endpoint has it today, which Q331 asks the owner about:
