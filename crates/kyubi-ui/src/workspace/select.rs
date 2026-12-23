@@ -25,6 +25,7 @@ use gpui::{App, Context, Entity, Focusable as _, SharedString, Window};
 use gpui_base::input::InputState;
 use kyubi_core::appearance::LastInput;
 use kyubi_core::layout::NodeView;
+use kyubi_core::room_sidebar::SidebarList;
 
 use super::keys_mark::last_input;
 use super::members::actions as member_actions;
@@ -186,15 +187,16 @@ impl Workspace {
                     }
                 }
                 PanelKind::Timeline(..) => {
-                    // Its member sidebar has the keys only while it is active.
-                    if let Some(sidebar) = self.members.sidebars.get(&p).filter(|s| s.active)
+                    // Its members have the keys only while they are active.
+                    if self.active_list(p) == Some(SidebarList::Members)
+                        && let Some(sidebar) = self.active_sidebar(p)
                         && !self
                             .members
                             .filters
                             .get(&p)
                             .is_some_and(|f| typing(&f.input))
                         && let Some(text) =
-                            shortcut(&member_actions::FocusFilter, &sidebar.focus, window, cx)
+                            shortcut(&member_actions::FocusFilter, sidebar, window, cx)
                     {
                         keys.member_filter.insert(p, text);
                     }

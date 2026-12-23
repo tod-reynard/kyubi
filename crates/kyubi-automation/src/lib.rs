@@ -1491,6 +1491,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             invitation,
             leaving,
             members,
+            threads,
         } => PanelModel::Timeline {
             invitation: invitation.as_ref().map(|i| {
                 Box::new(InvitationSnapshot {
@@ -1632,6 +1633,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             members: members.as_ref().map(|m| Box::new(convert_model(m, clear))),
+            threads: threads.as_ref().map(|t| Box::new(convert_model(t, clear))),
         },
         ModelSnap::Settings {
             account,
@@ -2170,6 +2172,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     participated: e.participated,
                     mentioned: e.mentioned,
                     selected: e.selected,
+                    open: e.open,
                 })
                 .collect(),
             selected: selected.map(|k| format!("thread:{k}")),

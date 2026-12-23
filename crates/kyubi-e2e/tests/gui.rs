@@ -2170,8 +2170,9 @@ fn announcer(ctl: &Ctl, fixture: &Fixture) {
 /// Threads): in account 1's timeline, select the peer's message, open its
 /// thread with `threads::Open`, see the thread panel bound to the same
 /// account with the message as its root, reply in it through its own
-/// composer, close it again, and see the root's row in the room timeline
-/// carry the thread with its reply count.
+/// composer, close it again, see the root's row in the room timeline
+/// carry the thread with its reply count, and list the room's threads
+/// beside its messages and in a panel of their own.
 fn thread_panel(ctl: &Ctl, root: &str) {
     // Account 1's composer has focus, from its last send.
     ctl.act("composer::Leave", None);
@@ -2228,6 +2229,19 @@ fn thread_panel(ctl: &Ctl, root: &str) {
             .as_str()
             .is_some_and(|t| t.starts_with("thread:"))
     );
+
+    // The room's threads at the side of its messages, with the keys, and
+    // hidden again (D610).
+    let listed = |s: &Value| timeline_of(s, "acct:1").map(|a| a["threads"].clone());
+    ctl.act("threads::FocusList", None);
+    ctl.until("the threads in the room", Duration::from_secs(30), |s| {
+        (!listed(s)?["entries"].as_array()?.is_empty()).then_some(())
+    });
+    contract_with_view(ctl, "the threads in the room", "thread-entry-");
+    ctl.act("threads::ToggleList", None);
+    ctl.until("the room without them", Duration::from_secs(10), |s| {
+        listed(s)?.is_null().then_some(())
+    });
 
     // The room's thread list, with the thread in it, under the contract;
     // then account 1's timeline is focused again.

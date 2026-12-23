@@ -32,8 +32,9 @@ use gpui::{
 };
 use kyubi_core::keys::{HintKey, HintLabel, HintState, HintTarget, hint_labels, hint_narrow};
 use kyubi_core::layout::{FilterPair, Link, NodeId, PanelId, SidebarEdit};
+use kyubi_core::room_sidebar::SidebarList;
 
-use super::{Workspace, node_name};
+use super::{Workspace, node_name, room_sidebar};
 use crate::a11y::{Pressables, Pressed};
 use crate::snapshot::HintSnap;
 use crate::theme::scaled;
@@ -261,7 +262,7 @@ impl Workspace {
     }
 
     /// An invisible element that records the bounds of timeline panel
-    /// `panel`'s member sidebar during prepaint, so that a completed hint
+    /// `panel`'s sidebar during prepaint, so that a completed hint
     /// inside it gives the sidebar the panel's keys, as a press there does.
     /// Its parent is the sidebar's own box.
     pub(super) fn sidebar_area(&self, panel: u64) -> impl IntoElement {
@@ -523,9 +524,8 @@ impl Workspace {
             if self.layout.focused_panel() != panel {
                 self.activate_panel(panel.raw(), window, cx);
             }
-            // GPUI focuses what is pressed: the member sidebar, which takes
-            // the panel's keys then (`render_member_sidebar`), or else the
-            // panel.
+            // GPUI focuses what is pressed: the sidebar, which takes the
+            // panel's keys then (`sidebar_box`), or else the panel.
             let focus = match sidebar {
                 Some(p) => {
                     self.activate_sidebar(p, true);
@@ -534,8 +534,14 @@ impl Workspace {
                 None => None,
             };
             let focus = focus.unwrap_or_else(|| self.handle_for(panel, cx));
-            window.focus(&focus, cx);
-            cx.defer_in(window, move |this, w, cx| this.after_press(panel, w, cx));
+            // A header's button of a sidebar's list leaves the keys where
+            // they are, as a click on it does (`keeps_keys`).
+            let lists = [SidebarList::Members, SidebarList::Threads];
+            let of_list = |list| pressed.id == room_sidebar::button_id(panel.raw(), list);
+            if !lists.into_iter().any(of_list) {
+                window.focus(&focus, cx);
+                cx.defer_in(window, move |this, w, cx| this.after_press(panel, w, cx));
+            }
         }
         if let Some(split) = pressed.split.clone().filter(|_| split) {
             window.defer(cx, move |window, cx| split(window, cx));

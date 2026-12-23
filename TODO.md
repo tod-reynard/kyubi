@@ -1361,21 +1361,23 @@ What M6 built is under Done. What is left of the rules in
       specifier's planned mutants. Done when it has run with each
       survivor fixed or explained.
 
-- [ ] The room's sidebar, component 128 (RB-1 to RB-6;
+- [ ] The room's sidebar, component 128 (RB-1 to RB-7;
       [verification.md §128](docs/verification.md#128-the-rooms-sidebar),
-      [D610, D611](docs/architecture.md#decision-records)): whether a
-      timeline panel's list of members or threads is drawn, and what its
-      buttons and keys leave of it. Specified by the verus-specifier and
-      frozen, not proved, on 2026-12-23 (ledger entry "The room's
-      sidebar"). *Left:* the audit
-      ([D89](docs/architecture.md#decision-records)), the bodies and
-      their proof, the independent test
+      [D610, D611, D613](docs/architecture.md#decision-records)):
+      whether a timeline panel's list of members or threads is drawn,
+      what its buttons and keys leave of it, and how wide a thread's new
+      split is. Specified by the verus-specifier and frozen on
+      2026-12-23, audited by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) and proved by the
+      verus-prover the same day (ledger entry "The room's sidebar,
+      verified"); RB-7 came and was audited the same day (ledger entry
+      "The width of a thread's split, verified"). *Left:* the
+      independent property test
       ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
       D77) and the independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). Done when the
-      module verifies, the test passes on the proved bodies, fails on
-      the frozen spec's stubs and that row says so, and each surviving
-      mutant is fixed or explained.
+      ([D84](docs/architecture.md#decision-records)). Done when the test
+      passes on the proved bodies, fails on the frozen spec's stubs and
+      that row says so, and each surviving mutant is fixed or explained.
 
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
