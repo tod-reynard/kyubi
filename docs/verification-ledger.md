@@ -58897,12 +58897,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: the verus-auditor's reading (D89) ran beside the
-  proof, so nothing of it is in this entry. The prover changed no
-  specification function, `requires`, `ensures` or public signature, and
-  found no statement false or unprovable. Four doubts, none of them
-  answered here, all about what the statements suppose or how section
-  149 puts them:
+- **Spec review**: the verus-auditor (Claude Fable 5.2) read the frozen
+  spec beside the proof and found nothing wrong in it. Of its four
+  findings none changed the spec: `DeleteAside` rests on NEW being
+  ASIDE's copy, which the core is not told, and the shell now gives
+  ASIDE as `Unusable` where the copy's own mark is missing or the disk
+  does not say that it holds NEW's name; two machines with one roaming
+  folder, against which the shell takes a second lock; how the last step
+  ended reaches the core only through the places, which cannot lose
+  data; and the bare ASIDE below. For the shell it found that Windows
+  answers "not found" for a server that is away, and that a flush of a
+  folder does nothing but on NTFS. *The caller* says how each is met.
+  The prover changed no specification function, `requires`, `ensures` or
+  public signature, and found no statement false or unprovable. Four
+  doubts, none of them answered here, all about what the statements
+  suppose or how section 149 puts them:
   - A bare ASIDE that cannot be deleted stops the start. With NEW
     missing or bare it is given as `Unusable` after the failure, and
     then the answer is `Stop`, though nothing is in ASIDE and OLD could

@@ -394,6 +394,11 @@ pub const KEY_POOL_OWN_READ: &str = "key_pool.own_read";
 /// module ID and the name kyubi's code declares, never a Matrix
 /// identifier. `kyubi` emits it; it is declared here with the others.
 pub const FEATURES_DUPLICATE: &str = "features.duplicate";
+/// On Windows, the data directory was moved out of the roaming folder, or
+/// something is still there (D792); `moved` is whether this start moved
+/// anything, `behind` what is left: `nothing`, `in_use`, `old` or `aside`.
+/// `kyubi` emits it; it is declared here with the others.
+pub const DATA_MOVE: &str = "data.move";
 /// An attachment went through the processing step, or could not:
 /// `outcome` is what the step did or why it stopped, `findings` how many
 /// kinds of thing the parse of what would be uploaded found.
@@ -1101,6 +1106,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: FEATURES_DUPLICATE,
         level: "warn",
         fields: &[("dropped", "string"), ("kept", "string")],
+    },
+    EventDecl {
+        name: DATA_MOVE,
+        level: "info",
+        fields: &[("moved", "boolean"), ("behind", "string")],
     },
     EventDecl {
         name: ACCOUNT_ATTACHMENT_PREPARED,

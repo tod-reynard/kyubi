@@ -5651,18 +5651,6 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
-- [ ] The tests of the move of the data folder (DM-1 to DM-7 and DM-9,
-      component 149;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::data_move`'s specification functions (D77), in
-      `kyubi`, written from D792 and the prose of
-      [section 149](docs/verification.md#149-the-move-of-the-data-folder).
-      What they cover is in the row "The move of the data folder":
-      `next_step` over all 125 inputs, and moves of real folders stopped
-      at each step or failing. Done when those of the function fail on
-      the frozen spec's stub body, and all pass on the proved one.
-
 - [ ] Mutate the spec of the palette's order, component 122
       ([verification.md §122](docs/verification.md#122-the-palettes-order),
       ledger entry "The palette's order, verified"). Done when the
@@ -8885,15 +8873,6 @@ What is left:
       comment again, none is left after an end or a crash, and the
       command and the app keep each other's changes.
 
-- [ ] Kyubi's data on Windows in the folder that does not roam (B621,
-      [bug-ledger.md](docs/bug-ledger.md)). `<data>` should be
-      `ProjectDirs::data_local_dir`
-      ([privacy-and-security.md](docs/privacy-and-security.md#saved-files))
-      and is `data_dir`. Existing data has to move whole, before
-      anything opens it, or stay usable where it is. Done when a new
-      start on Windows writes nothing under the roaming folder but
-      `<config>`, and an old one's accounts are still there.
-
 - [ ] A lint for settings read in too broad a place (B98,
       [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is
       `room` can be read for `Place::Account` alone, and a room's own
@@ -10151,6 +10130,17 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       joined or a chat made, is done all the same, and the status line
       says so. `view_tests/late_answers.rs` and
       `a_chat_that_comes_late_moves_no_focus` answer late.
+
+- [x] Kyubi's data on Windows in the folder that does not roam (B621).
+      Built 2026-12-23 ([D792](docs/architecture.md#decision-records)):
+      `<data>` is `ProjectDirs::data_local_dir`, and a start moves the
+      data of an earlier version there before anything opens them
+      (`crates/kyubi/src/data_move.rs`, over the verified
+      `kyubi-core::data_move`). Tested over real files on one volume and
+      as if on two, killed at every change, twice in a row; with a full
+      disk, a folder in use, a new folder that is not the copy, and with
+      a key file, a sealed file and an encrypted database that open
+      afterwards; `next_step` over all 125 inputs.
 
 - [x] kyubi's single-instance lock on `<data>` (from "The automation
       endpoint and `kyubi-ctl`"). Built 2026-12-23

@@ -122,6 +122,7 @@ key_pool.lag info permit:boolean,rows:number
 backup.key_fetched info outcome:string
 key_pool.own_read info permit:boolean,answer:string
 features.duplicate warn dropped:string,kept:string
+data.move info moved:boolean,behind:string
 account.attachment_prepared info outcome:string,findings:number
 layout.read info outcome:string
 layout.written info outcome:string,superseded:number
