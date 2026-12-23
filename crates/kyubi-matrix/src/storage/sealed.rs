@@ -10,6 +10,7 @@
 //! another file's place does not open. Files are replaced by writing a
 //! temporary file beside them and renaming it.
 
+use std::borrow::Cow;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -43,11 +44,15 @@ pub enum Purpose {
     Mutes,
     /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
     RoomSettings,
+    /// `<data>/accounts/<acct-id>/settings.enc` of this account, under the
+    /// state key, which all accounts share: the `acct-id` is in the label, so
+    /// that one account's file does not open in another's place.
+    AccountSettings(super::secrets::AcctId),
 }
 
 impl Purpose {
-    fn label(self) -> &'static [u8] {
-        match self {
+    fn label(self) -> Cow<'static, [u8]> {
+        let label: &[u8] = match self {
             Self::Registry => b"kyubi accounts.enc v1",
             Self::WindowLayouts => b"kyubi session/windows.enc v1",
             Self::Session => b"kyubi session.enc v1",
@@ -55,7 +60,11 @@ impl Purpose {
             Self::Drafts => b"kyubi drafts v1",
             Self::Mutes => b"kyubi mutes v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
-        }
+            Self::AccountSettings(acct) => {
+                return format!("kyubi settings.enc v1 {acct}").into_bytes().into();
+            }
+        };
+        label.into()
     }
 }
 
@@ -87,7 +96,7 @@ pub fn seal(key: &[u8; 32], purpose: Purpose, plaintext: &[u8]) -> Result<Vec<u8
             &nonce,
             Payload {
                 msg: plaintext,
-                aad: purpose.label(),
+                aad: &purpose.label(),
             },
         )
         .map_err(|_aead| SealError::Unreadable)?;
@@ -120,7 +129,7 @@ pub fn open(
             &nonce,
             Payload {
                 msg: ciphertext,
-                aad: purpose.label(),
+                aad: &purpose.label(),
             },
         )
         .map(Zeroizing::new)
@@ -162,7 +171,7 @@ pub fn read_sealed(
 }
 
 /// Writes `bytes` to a temporary file beside `path`, flushes it to disk and
-/// renames it over `path`, so a reader sees the old file or the new one,
+/// renames it over `path`, which on Unix is flushed too, so a reader sees the old file or the new one,
 /// never a partial one. The parent directory is created if needed.
 ///
 /// # Errors
@@ -190,7 +199,12 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&temp, path)
+        std::fs::rename(&temp, path)?;
+        // The new name is on the disk too before anything that it replaces
+        // elsewhere goes. Only Unix can open a directory for this.
+        #[cfg(unix)]
+        std::fs::File::open(dir)?.sync_all()?;
+        Ok(())
     })();
     if result.is_err() {
         let _removed = std::fs::remove_file(&temp);

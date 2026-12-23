@@ -42,6 +42,38 @@ impl SchemaFile {
     }
 }
 
+/// Whose settings a text edited outside kyubi holds (D622): a scope whose
+/// settings are sealed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextOf {
+    /// An account.
+    Account,
+    /// A room.
+    Room,
+    /// A space, whose settings its rooms take too.
+    Space,
+}
+
+impl TextOf {
+    /// Its scope.
+    pub fn scope(self) -> Scope {
+        match self {
+            Self::Account => Scope::Account,
+            Self::Room => Scope::Room,
+            Self::Space => Scope::Space,
+        }
+    }
+
+    /// The name of the schema file beside the text.
+    pub fn schema_name(self) -> &'static str {
+        match self {
+            Self::Account => "account.schema.json",
+            Self::Room => "room.schema.json",
+            Self::Space => "space.schema.json",
+        }
+    }
+}
+
 /// The format of a scope file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileFormat {
@@ -52,6 +84,27 @@ pub enum FileFormat {
     /// `.yaml` or `.yml`. Edits keep meaning and comments, not always style
     /// (D40).
     Yaml,
+}
+
+impl FileFormat {
+    /// Its name, which is also its file extension.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Jsonc => "jsonc",
+            Self::Toml => "toml",
+            Self::Yaml => "yaml",
+        }
+    }
+
+    /// The format of a [`Self::name`].
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "jsonc" => Some(Self::Jsonc),
+            "toml" => Some(Self::Toml),
+            "yaml" => Some(Self::Yaml),
+            _ => None,
+        }
+    }
 }
 
 impl SchemaFile {
@@ -526,6 +579,46 @@ pub fn scope_schema(
             head.insert("$defs".to_owned(), defs);
         }
         *obj = head;
+    }
+    Ok(root)
+}
+
+/// The schema of a text edited outside kyubi: what its scope may set, but
+/// for the settings no such text holds
+/// ([`SettingMeta::identifies`]).
+///
+/// # Errors
+///
+/// As [`scope_schema`].
+pub fn text_schema(
+    registry: &Registry,
+    of: TextOf,
+    permits: PermitFn<'_>,
+) -> Result<Value, SchemaError> {
+    let mut generator = SchemaSettings::draft2020_12()
+        .with(|s| s.inline_subschemas = true)
+        .into_generator();
+    let permits = |meta: &SettingMeta, slot: Slot| {
+        if meta.identifies == Some(true) {
+            SlotPermit::Never(Refusal::Restricted)
+        } else {
+            permits(meta, slot)
+        }
+    };
+    let reference = json!({ "type": "string" });
+    let mut root = scope_section(
+        registry,
+        of.scope(),
+        true,
+        &[("$schema", reference)],
+        &permits,
+        &mut generator,
+    )?;
+    if let Value::Object(obj) = &mut root {
+        obj.insert(
+            "$schema".to_owned(),
+            json!("https://json-schema.org/draft/2020-12/schema"),
+        );
     }
     Ok(root)
 }

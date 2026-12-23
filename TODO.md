@@ -8860,10 +8860,35 @@ What is left:
       plan's order: the move of old plain tables into the sealed file,
       and dropping a room's values when the user forgets it, once the
       app can forget a room; presets; the two-window theme test (Q424).
-      Q422 and Q423 are open. Done when a view test sets a setting on
-      two profiles and one room and each context reads its own value,
-      and a test shows that no file under `<config>` holds a room ID
-      after a room edit.
+      Q423 is open. Done when a view test sets a setting on two profiles
+      and one room and each context reads its own value, and a test
+      shows that no file under `<config>` holds a room ID after a room
+      edit.
+
+- [ ] Sealed settings edited as text, and from a terminal
+      ([D620 to D622](docs/architecture.md#decision-records),
+      [configuration.md](docs/configuration.md#editing-sealed-settings-as-text)).
+      Built 2026-12-23: an account's own settings are sealed, and the
+      settings store gives out, checks and takes back the text of one
+      account, room or space. To do: the temporary file and its session
+      in the settings editor, by `kyubi_core::sealed_settings`'s
+      `text_edit_step`; a `kyubi config` subcommand that edits the same
+      texts, authenticated as `kyubi logs` is (D74); the move of old
+      room tables from an account's text into `rooms.enc`
+      (`Settings::fold_rooms`); and a change to `rooms.enc` that starts
+      from the file, under a lock, as one to `settings.enc` does. Done
+      when a test edits each scope through a file and finds every
+      comment again, none is left after an end or a crash, and the
+      command and the app keep each other's changes.
+
+- [ ] Kyubi's data on Windows in the folder that does not roam (B621,
+      [bug-ledger.md](docs/bug-ledger.md)). `<data>` should be
+      `ProjectDirs::data_local_dir`
+      ([privacy-and-security.md](docs/privacy-and-security.md#saved-files))
+      and is `data_dir`. Existing data has to move whole, before
+      anything opens it, or stay usable where it is. Done when a new
+      start on Windows writes nothing under the roaming folder but
+      `<config>`, and an old one's accounts are still there.
 
 - [ ] A lint for settings read in too broad a place (B98,
       [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is

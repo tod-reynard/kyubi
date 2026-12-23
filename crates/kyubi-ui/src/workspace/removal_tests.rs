@@ -81,8 +81,7 @@ fn open_manager(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
 }
 
 /// `account_manager::RemoveAccount` opens the dialog for the selected
-/// account only, with the settings deleted by default; `KeepSettings`
-/// toggles them; `Confirm` has the account's own actor, and no other,
+/// account only; `Confirm` has the account's own actor, and no other,
 /// read the key-loss facts, and with no account manager in the build the
 /// core is never asked and the dialog waits again; the rename dialog does
 /// not open over it; `Cancel` closes it; `ForgetAccount` opens it for
@@ -107,18 +106,9 @@ fn the_removal_dialog_asks_through_the_selected_account_alone(cx: &mut TestAppCo
     cx.run_until_parked();
     let opened = removal_snap(&workspace, cx).expect("the dialog is open");
     assert_eq!(
-        (
-            opened.account,
-            opened.kind,
-            opened.keep_settings,
-            opened.stage
-        ),
-        (2, "remove", false, "confirm")
+        (opened.account, opened.kind, opened.stage),
+        (2, "remove", "confirm")
     );
-
-    cx.dispatch_action(removal::KeepSettings);
-    cx.run_until_parked();
-    assert!(removal_snap(&workspace, cx).is_some_and(|s| s.keep_settings));
 
     // The key-loss answer is taken only where it was asked.
     cx.dispatch_action(removal::ConfirmKeyLoss);
@@ -373,7 +363,8 @@ fn a_removed_account_leaves_the_settings_store(cx: &mut TestAppContext) {
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     for name in [&a_name, &b_name] {
         settings.set_account(
             name,
@@ -509,8 +500,6 @@ fn an_account_is_removed_by_clicks_alone(cx: &mut TestAppContext) {
     assert_eq!(*reads.lock().unwrap(), 0);
 
     click(cx, ".account.remove");
-    click(cx, ".removal.keep_settings");
-    assert!(removal_snap(&workspace, cx).is_some_and(|s| s.keep_settings));
     click(cx, ".removal.confirm");
     assert_eq!(*reads.lock().unwrap(), 1, "the account was asked");
 }

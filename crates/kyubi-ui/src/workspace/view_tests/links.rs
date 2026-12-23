@@ -81,7 +81,8 @@ pub(super) fn settings(
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     settings.set_account(
         &acct.to_string(),
         AccountInfo {

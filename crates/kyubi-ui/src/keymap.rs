@@ -1382,7 +1382,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
             all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
-            all("alt-k", removal::KeepSettings, REMOVING),
             all("escape", removal::Cancel, REMOVING),
             all("enter", rename::Continue, DIALOG),
             all("escape", rename::Cancel, DIALOG),

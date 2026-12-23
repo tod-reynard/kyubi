@@ -499,6 +499,7 @@ fn settings(dir: &std::path::Path) -> kyubi_settings::store::Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }
 
 /// `alt-o` hands a direct account's login page to the system's browser,

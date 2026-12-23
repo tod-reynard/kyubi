@@ -354,7 +354,8 @@ fn load(dir: &std::path::Path) -> Settings {
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .unwrap();
+    .unwrap()
+    .with_memory_accounts();
     settings.set_account(
         ACCT,
         AccountInfo {

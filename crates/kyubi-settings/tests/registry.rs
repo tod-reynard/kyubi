@@ -667,3 +667,42 @@ fn every_lost_value_has_one_that_stands_in_for_it() {
         );
     }
 }
+
+/// Whether a schema admits text nobody chose from a list.
+fn takes_free_text(schema: &Value) -> bool {
+    match schema {
+        Value::Object(map) => {
+            let chosen = map.contains_key("enum") || map.contains_key("const");
+            let text = match map.get("type") {
+                Some(Value::String(one)) => one == "string",
+                Some(Value::Array(types)) => types.contains(&json!("string")),
+                _ => false,
+            };
+            text && !chosen || map.values().any(takes_free_text)
+        }
+        Value::Array(items) => items.iter().any(takes_free_text),
+        _ => false,
+    }
+}
+
+/// A setting that takes free text and can be sealed with an account, a space
+/// or a room says whether its values can identify someone (D621).
+#[test]
+fn free_text_says_whether_it_identifies_someone() {
+    let mut identifying = Vec::new();
+    for meta in registry().settings() {
+        if matches!(meta.max_scope, Scope::Account | Scope::Space | Scope::Room)
+            && takes_free_text(&value_schema(meta))
+        {
+            assert!(
+                meta.identifies.is_some(),
+                "{} takes free text: declare `identifies`",
+                meta.key
+            );
+        }
+        if meta.identifies == Some(true) {
+            identifying.push(meta.key);
+        }
+    }
+    assert_eq!(identifying, ["accounts.marker_tag", "privacy.device_name"]);
+}

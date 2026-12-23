@@ -209,7 +209,8 @@ mod tests {
             },
             new_file_format: FileFormat::Jsonc,
         })
-        .expect("the store loads");
+        .expect("the store loads")
+        .with_memory_accounts();
         settings.set_account(
             ACCT,
             AccountInfo {

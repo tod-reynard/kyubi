@@ -304,9 +304,9 @@ the sealed value.
   application layer stays) were
   [answered by the user](../open-questions.md#for-the-user) on
   2026-12-21: option E, and yes.
-- Q422 (editing room settings as text) and Q423 (a room upgrade) are
-  [open](../open-questions.md#for-the-user), each with a recommendation
-  this plan follows.
+- Q422 (editing room settings as text, answered since by D622) and Q423
+  (a room upgrade) are [open](../open-questions.md#for-the-user), each
+  with a recommendation this plan follows.
 - Q424 (two windows with different themes) is open and
   [needs a test](../open-questions.md#settled-by-a-test-or-prototype).
 

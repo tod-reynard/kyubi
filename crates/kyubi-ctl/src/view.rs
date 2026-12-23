@@ -1063,7 +1063,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     Node::new("dialog", "remove account")
                         .attr("account", removal.account.clone())
                         .attr("kind", removal.kind.clone())
-                        .flag("keep_settings", removal.keep_settings)
                         .attr("stage", removal.stage.clone())
                         .attr_opt("step", removal.step.clone()),
                 ),

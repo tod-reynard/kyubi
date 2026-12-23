@@ -7,10 +7,12 @@
 //! from that section's table.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{
@@ -60,6 +62,9 @@ fn load(dir: &Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the store loads");
+    settings
+        .open_accounts(Arc::new(MemoryVault::default()))
+        .expect("the accounts open");
     settings.set_account(
         ACCT,
         AccountInfo {

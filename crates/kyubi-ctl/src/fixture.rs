@@ -157,20 +157,11 @@ pub(crate) fn reset(cli: &Cli, root: &Path, timeout: Duration) -> Result<Value, 
 }
 
 /// How `fixture remove` removes an account.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct RemoveHow {
-    /// "Forget locally" rather than "Remove account": no sign-out.
-    pub(crate) forget: bool,
-    /// Keep the account's settings.
-    pub(crate) keep_settings: bool,
-}
-
 /// `fixture remove <account>`: removes one account, `acct:<n>` or `<n>`,
 /// through the account manager's own actions, as a user does: it opens or
 /// focuses the account manager (`workspace::OpenAccountManager`), selects
 /// the account (`account_manager::Select`), opens the removal dialog
 /// (`account_manager::RemoveAccount`, or `ForgetAccount` with `--forget`),
-/// keeps the settings with `--keep-settings` (`account_removal::KeepSettings`)
 /// and confirms (`account_removal::Confirm`). A fixture account is
 /// throwaway, so when the dialog warns that encrypted history becomes
 /// unreadable, it goes on (`account_removal::ConfirmKeyLoss`). It waits
@@ -179,7 +170,7 @@ pub(crate) struct RemoveHow {
 pub(crate) fn remove(
     root: &Path,
     account: &str,
-    how: RemoveHow,
+    forget: bool,
     timeout: Duration,
 ) -> Result<Value, Failure> {
     use kyubi_automation_proto::{PanelModel, Response};
@@ -219,16 +210,13 @@ pub(crate) fn remove(
     act("workspace::OpenAccountManager", Value::Null)?;
     act("account_manager::Select", json!({ "account": n }))?;
     act(
-        if how.forget {
+        if forget {
             "account_manager::ForgetAccount"
         } else {
             "account_manager::RemoveAccount"
         },
         Value::Null,
     )?;
-    if how.keep_settings {
-        act("account_removal::KeepSettings", Value::Null)?;
-    }
     act("account_removal::Confirm", Value::Null)?;
     let started = std::time::Instant::now();
     let mut key_loss_confirmed = false;
@@ -242,8 +230,7 @@ pub(crate) fn remove(
             return Ok(json!({
                 "account": reference,
                 "removed": true,
-                "kind": if how.forget { "forget_locally" } else { "remove" },
-                "keep_settings": how.keep_settings,
+                "kind": if forget { "forget_locally" } else { "remove" },
                 "key_loss_confirmed": key_loss_confirmed,
             }));
         }

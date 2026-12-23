@@ -148,9 +148,9 @@ summarises them; the subsections give the detail.
 | `default` | The value when nothing else sets one | Compiled into the binary | trusted |
 | `application` | User-wide values; with policy, the only place application-only settings may be set | `<config>/settings.{jsonc,yaml,toml}` | trusted |
 | `profile` | A named set of overrides that a window activates | `<config>/profiles/<name>/settings.*` | trusted |
-| `account` | Behaviour of one local account | `<config>/accounts/<acct-id>/settings.*`, top level | trusted |
-| `space` | Presentation and notification values shared by a space's rooms, as one account sees them | `spaces."<space-id>"` tables in the account file | untrusted unless pinned |
-| `room` | Values for one room, as one account sees it | `rooms."<room-id>"` tables in the account file | trusted |
+| `account` | Behaviour of one local account | the account's [sealed settings](#sealed-account-settings) | trusted |
+| `space` | Presentation and notification values shared by a space's rooms, as one account sees them | `spaces."<space-id>"` tables in the account's [sealed room settings](#sealed-room-settings) | untrusted unless pinned |
+| `room` | Values for one room, as one account sees it | `rooms."<room-id>"` tables in the same file | trusted |
 | `session` | Temporary toggles that end when kyubi exits | Memory only | trusted |
 | `policy` | Values the user or the machine administrator locks, and values kyubi forces from the environment and the account registry | `<config>/policy.*`, a machine-wide file, and derived policy values computed in memory | trusted |
 
@@ -232,8 +232,9 @@ its condition hold ([the initial set](#the-initial-set)).
   marker tag (`accounts.marker_tag`; its colour is its identity colour,
   D140), notification defaults for its rooms.
 
-- **Stored.** The top level of `<config>/accounts/<acct-id>/settings.*`.
-  The directory carries the random `acct-id`, never the MXID.
+- **Stored.** Sealed, in the account's data directory
+  ([Sealed account settings](#sealed-account-settings)). The directory
+  carries the random `acct-id`, never the MXID.
 
 - **Not settings.** `<data>/accounts.enc`, the account registry, holds
   only each account's identity (its `label`), its homeserver, its
@@ -250,7 +251,6 @@ its condition hold ([the initial set](#the-initial-set)).
 
   ```jsonc
   {
-    "$schema": "../../schemas/account.schema.json",
     "privacy.presence.publish": false,
     "accounts.marker_tag": "W"
   }
@@ -302,6 +302,63 @@ its condition hold ([the initial set](#the-initial-set)).
         timeline.show_membership_events: false
   ```
 
+### Sealed account settings
+
+Built 2026-12-23 ([D620, D621](architecture.md#decision-records)). Which
+accounts kyubi has must not be readable from the disk, and an account's
+own settings can say it, so no file under `<config>` holds one.
+
+- **The file** is `<data>/accounts/<acct-id>/settings.enc`, sealed under
+  the installation's state key, bound to the `acct-id` and padded to a
+  multiple of 4 KiB
+  ([privacy-and-security.md](privacy-and-security.md#kyubis-state-files)).
+  It goes when the account is removed.
+- **Its content** is a JSON document: a version (`v`), the `format` of
+  the text (`jsonc`, `toml` or `yaml`), the `text` as it was typed, and
+  `kept`, the values that identify someone (`identifies` in
+  [the metadata](#setting-metadata)) by condition block. The text is
+  read by the same [pipeline](#pipeline) as a file, and so are the kept
+  values.
+- **Who holds what.** The settings store asks an
+  `accounts::AccountVault` for the document; the binary gives it one
+  over the account registry once that is open
+  (`Settings::open_accounts`). Before that, and after
+  `Settings::close_accounts`, every account's settings count as
+  [unreadable](#what-cannot-be-read) and changes are refused.
+- **A change** takes the lock of `settings.lock` beside the file, starts
+  from what the file holds at that moment, edits the text losslessly and
+  replaces the file, so that two programs do not lose each other's
+  changes.
+- **If it cannot be read**, the window says so and the safest values
+  apply. "Discard unread account settings"
+  (`workspace::DiscardUnreadAccountSettings`) tries once more, then
+  renames the file to `settings.enc.rejected-N`, of which three are
+  kept, and the profile's settings apply again. A lock that another
+  program holds for more than two seconds counts as not read, too.
+- **An old plain file**, `<config>/accounts/<acct-id>/settings.*`, is
+  moved into the sealed one when kyubi next starts, with its comments,
+  and deleted once the sealed copy is on the disk and is read as the old
+  one was. One that does not parse, or that says something else than the
+  sealed one, stays, and the account's settings count as unread. The
+  first is the user's to repair or delete; of the second,
+  `workspace::DiscardUnreadAccountSettings` deletes the old file and
+  keeps the sealed settings.
+- **What is left alone** (`Settings::left_plain`): the folder of an
+  account that is not in this kyubi's registry, such as another
+  computer's that shares `<config>`, and the file that a linked settings
+  file led to. The window says so at every start that finds one. What
+  the disk still holds of a deleted file, and older backups of it, are
+  outside kyubi's reach.
+
+### Editing sealed settings as text
+
+Decided 2026-12-23 ([D622](architecture.md#decision-records)); not in
+the app yet ([TODO.md](../TODO.md)). The settings store's part is built:
+`Settings::draft` gives the text of one account, room or space without
+what identifies anyone, `Settings::check_text` says what is wrong with
+one and where, and `accept_account_text` and `accept_room_text` take it
+back with every comment and space.
+
 ### Sealed room settings
 
 Built 2026-12-22 ([D146](architecture.md#decision-records)). An
@@ -336,14 +393,16 @@ writes holds one.
   passed. If it still does not open, or its text could not be read in
   full, the command renames it to `rooms.enc.rejected-N`, of which three
   are kept, and starts again without room settings.
-- **Old tables.** `rooms` and `spaces` tables in an account's settings
-  file still apply, with the warning `unsealed-rooms`. Where both hold a
-  room, the sealed values are set over the plain ones, key by key. Where
-  one of the two is lost, the other no longer counts for that room or
-  space: the lost one may have had a stricter condition block. No action
-  moves the old tables yet ([TODO.md](../TODO.md)).
+- **Old tables.** `rooms` and `spaces` tables that an account's settings
+  file held before 2026-12-22 were sealed with it (D620) and still
+  apply. Where both hold a room, the sealed values are set over the
+  plain ones, key by key. Where one of the two is lost, the other no
+  longer counts for that room or space: the lost one may have had a
+  stricter condition block. No action moves the old tables yet
+  ([TODO.md](../TODO.md)).
 
-Q422 asks which text editing of these values the app should offer.
+One room's or space's values can be edited as text by
+[D622](#editing-sealed-settings-as-text).
 
 ### session
 
@@ -929,6 +988,7 @@ configuration contribution fields where they mean the same thing
 | `keywords` | list | none | Extra search terms |
 | `deprecated` | message, optional `renamed_to` | none | From `#[deprecated(note = ...)]`; hidden in the UI unless set |
 | enum descriptions | Markdown per variant | the variants' doc comments | Shown in dropdowns, emitted to the schema |
+| `identifies` | bool | none | Whether the value can say who the user is, or name a room or a person. It is then kept out of any text shown outside kyubi ([D621](architecture.md#decision-records)). A setting that takes free text and may be set on an account, a space or a room must say `true` or `false`; a registry test checks it |
 | `feature` | module ID | none | Set for groups a feature module contributes |
 
 Rules on the metadata, checked by the derive at compile time or by a
@@ -1789,8 +1849,7 @@ Initial codes: `syntax`, `two-files`, `not-a-file`, `duplicate`, `null`,
 `max-scope`, `condition-content`, `nonempty-scope`,
 `stored-on-homeserver`, `alias-key`, `reserved-key`, `type` (from the
 schema), `deprecated`, `extends-chain`, `restricted-from-sync`,
-`unsealed-rooms` (an account's settings file that names rooms or
-spaces).
+`unopened` (an account's settings that could not be opened).
 
 ### Where diagnostics appear
 
@@ -1811,9 +1870,10 @@ spaces).
   accounts or network, prints diagnostics (rendered with miette), and
   exits non-zero if any error exists. `--format json` prints
   machine-readable output for scripts and agents. `--scope <scope>`
-  limits it. Siblings: `kyubi config schema` writes the schemas,
-  `kyubi config defaults` prints the defaults, `kyubi config path`
-  prints the scope file paths.
+  limits it. Accounts' settings and their rooms' are sealed, so none of
+  these commands reads them. Siblings: `kyubi config schema` writes the
+  schemas, `kyubi config defaults` prints the defaults,
+  `kyubi config path` prints the scope file paths.
 
   As built (M3, 2026-12-01): `kyubi_settings::check::report` collects
   every scope file's diagnostics from the store, limited by `--scope`,

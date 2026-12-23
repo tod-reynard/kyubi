@@ -233,9 +233,6 @@ enum Command {
         /// device out.
         #[arg(long)]
         forget: bool,
-        /// For `remove`: keep the account's settings.
-        #[arg(long)]
-        keep_settings: bool,
         /// For `load`: seed the scenario on the running harness now, under a
         /// new run ID, and write the fixture file, instead of checking that
         /// it was seeded.
@@ -644,18 +641,11 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             name,
             timeout,
             forget,
-            keep_settings,
             seed,
         } => match (verb.as_str(), name.as_deref()) {
-            ("remove", Some(account)) => fixture::remove(
-                &root()?,
-                account,
-                fixture::RemoveHow {
-                    forget: *forget,
-                    keep_settings: *keep_settings,
-                },
-                parse_duration(timeout)?,
-            ),
+            ("remove", Some(account)) => {
+                fixture::remove(&root()?, account, *forget, parse_duration(timeout)?)
+            }
             ("login", Some(role)) => {
                 let root = root()?;
                 fixture_login(

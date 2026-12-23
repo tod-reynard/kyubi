@@ -172,7 +172,7 @@ fn prune_depth(root: &Node, text: &str, at: &[usize], markers: &[&str]) -> usize
 
 /// Skips spaces, tabs and comments from `at`; returns where the next other
 /// character is, or the line's end.
-fn skip_trivia(text: &str, mut at: usize, format: Format, cross_lines: bool) -> usize {
+pub(crate) fn skip_trivia(text: &str, mut at: usize, format: Format, cross_lines: bool) -> usize {
     loop {
         let rest = text.get(at..).unwrap_or_default();
         let trimmed = rest.trim_start_matches([' ', '\t']);
@@ -193,8 +193,10 @@ fn skip_trivia(text: &str, mut at: usize, format: Format, cross_lines: bool) -> 
         }
         if format.comment_markers.contains(&"/*")
             && trimmed.starts_with("/*")
-            && let Some(end) = trimmed.find("*/")
+            // `/*/` opens a comment and does not close it.
+            && let Some(end) = trimmed.get(2..).and_then(|t| t.find("*/"))
         {
+            let end = end + 2;
             let comment = trimmed.get(..end + 2).unwrap_or_default();
             if comment.contains('\n') && !cross_lines {
                 return at;

@@ -150,6 +150,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::BlockingSleep,
     ),
     (
+        "crates/kyubi-matrix/src/storage/account_settings.rs",
+        "lock",
+        Class::BlockingSleep,
+    ),
+    (
         "crates/kyubi-ui/src/workspace/link_opener.rs",
         "open_in_browser",
         Class::LinkOpener,

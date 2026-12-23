@@ -75,6 +75,7 @@ impl Config {
             new_file_format: FileFormat::Jsonc,
         })
         .expect("the settings load")
+        .with_memory_accounts()
     }
 }
 

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 62;
+pub const PROTOCOL_VERSION: u32 = 63;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1461,8 +1461,6 @@ pub struct RemovalSnapshot {
     pub account: String,
     /// `remove` (sign the device out, then delete) or `forget_locally`.
     pub kind: String,
-    /// Whether the account's settings are kept.
-    pub keep_settings: bool,
     /// `confirm`, `reading` (the key-loss facts), `key_loss` (the warning
     /// waits for `account_removal::ConfirmKeyLoss`), `running` or `failed`.
     pub stage: String,

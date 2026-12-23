@@ -1118,6 +1118,12 @@ pub(crate) const ROWS: &[Row] = &[
         "workspace::DiscardUnreadRoomSettings",
         "Discard unread room settings",
     ),
+    one(
+        SETTINGS,
+        ANYWHERE,
+        "workspace::DiscardUnreadAccountSettings",
+        "Discard unread account settings",
+    ),
     // The log viewer.
     one(LOG, IN_LOG, "log::FocusFilter", "Filter the log"),
     each(LOG, IN_LOG, "log::SetLevel", log_levels),

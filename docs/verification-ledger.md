@@ -56331,6 +56331,33 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   account's settings count as unread, and the tests of `kyubi-settings`
   that read them fail until the body is written.
 
+### 2026-12-23, Sealed settings, verified
+
+- **What**: component 129, `kyubi-core::sealed_settings`: the two bodies
+  of the spec frozen again after its audit
+  ([the entry before](#2026-12-23-sealed-settings-revised-after-the-audit-not-verified)).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in that entry.
+- **Model and effort**: `claude-opus-5-6` in the session that builds the
+  feature (Claude Code, cloud container). No verus-prover was started:
+  both bodies are a `match` over finite enums.
+- **Result**: verified at the first run, on CI (run 51342558956: 7,832
+  verified, 0 errors in `kyubi-core`), all four lemmas with empty
+  bodies. No clause of the spec was changed.
+- **Exec bugs a failed proof exposed**: none.
+- **Spec review**: the audit of the first version was the
+  verus-auditor's (Claude Fable 5.2, its own configuration). In its
+  words: nothing wrong, and gaps where an app change that could not be
+  written is never owed to the file, where the plain file goes after
+  `Move` by the shell's decision, and where no input says whether a
+  taken text was applied; and doubts about a save over a text the app
+  changed since, about "Done" while the file is gone, and about asking
+  in the middle of a run. The revised version has not been audited.
+- **Trusted assumptions added**: none.
+- **Human help**: none.
+- **Left unverified**: what section 129 lists under *Not proved*; the
+  independent test ([TODO.md](../TODO.md)).
+
 ### 2026-12-23, The room's sidebar, not verified
 
 - **Component and properties**:

@@ -9,13 +9,13 @@
 
 use jsonc_parser::ast::{ObjectPropName, Value as Ast};
 use jsonc_parser::common::Ranged;
-use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
+use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
 use jsonc_parser::{CollectOptions, CommentCollectionStrategy, ParseOptions, parse_to_ast};
 use serde_json::Value;
 
 use crate::Registry;
 use crate::edit::{
-    DefaultStyle, EditError, Format, Plan, SettingEdit, plan, remove_lines, split_bom,
+    DefaultStyle, EditError, Format, Plan, SettingEdit, plan, remove_lines, skip_trivia, split_bom,
 };
 use crate::read::FileKind;
 use crate::tree::{Entry, Node, NodeValue};
@@ -246,32 +246,270 @@ pub fn edit(
 }
 
 /// `text` without anything at the literal path `[table, name]`, however
-/// often it is written.
+/// often it is written: each entry goes with everything up to the next one,
+/// the comments behind it included, since those are its text's
+/// ([`table_text`]).
 pub(crate) fn without_table(text: &str, table: &str, name: &str) -> Result<String, EditError> {
+    let root = parse(text).map_err(|_syntax| EditError::Syntax)?;
+    let mut entries: Vec<&Entry> = root
+        .entries()
+        .unwrap_or_default()
+        .iter()
+        .filter(|e| e.key == table)
+        .flat_map(|e| e.value.entries().unwrap_or_default())
+        .filter(|e| e.key == name)
+        .collect();
+    entries.sort_by_key(|e| std::cmp::Reverse(e.key_span.start));
+    let mut out = text.to_owned();
+    for entry in entries {
+        let start = text
+            .get(..entry.key_span.start)
+            .map_or(0, |t| t.trim_end_matches([' ', '\t']).len());
+        let mut end = skip_trivia(text, entry.value.span.end, FORMAT, true);
+        if text.get(end..).is_some_and(|t| t.starts_with(',')) {
+            end += 1;
+        }
+        out.replace_range(start..end, "");
+    }
+    parse(&out).map_err(|_syntax| EditError::Library)?;
+    Ok(out)
+}
+
+fn cst(text: &str) -> Result<(&str, CstRootNode), EditError> {
     parse(text).map_err(|_syntax| EditError::Syntax)?;
     let (bom, body) = split_bom(text);
     let root = CstRootNode::parse(body, &options()).map_err(|_syntax| EditError::Syntax)?;
-    let named = |object: &CstObject, name: &str| -> Vec<_> {
-        object
-            .properties()
-            .into_iter()
-            .filter(|p| p.decoded_name().as_deref() == Some(name))
-            .collect()
-    };
-    let tables = root
+    Ok((bom, root))
+}
+
+/// Whether a text that parses holds comments and spaces only.
+pub(crate) fn is_empty(text: &str) -> bool {
+    cst(text).is_ok_and(|(_, root)| root.value().is_none())
+}
+
+/// `text` without the entries of its object named `key`.
+pub(crate) fn without_key(text: &str, key: &str) -> Result<String, EditError> {
+    let (bom, root) = cst(text)?;
+    let entries = root
         .object_value()
-        .map_or_else(Vec::new, |o| named(&o, table));
-    for table in tables.iter().filter_map(CstObjectProp::object_value) {
-        for property in named(&table, name) {
-            property.remove();
+        .map_or_else(Vec::new, |o| o.properties());
+    for entry in entries {
+        if entry.decoded_name().as_deref() == Some(key) {
+            entry.remove();
         }
     }
     Ok(format!("{bom}{root}"))
 }
 
+/// The one entry at the literal path `[table, name]` of `text`, if there is
+/// one.
+fn table_entry(text: &str, table: &str, name: &str) -> Result<Option<Entry>, EditError> {
+    let root = parse(text).map_err(|_syntax| EditError::Syntax)?;
+    let one = |entries: Option<&[Entry]>, name: &str| {
+        let mut found = entries.unwrap_or_default().iter().filter(|e| e.key == name);
+        match (found.next(), found.next()) {
+            (Some(entry), None) => Ok(Some(entry.clone())),
+            (None, _) => Ok(None),
+            (Some(_), Some(_)) => Err(EditError::Duplicate),
+        }
+    };
+    match one(root.entries(), table)? {
+        Some(table) => one(table.value.entries(), name),
+        None => Ok(None),
+    }
+}
+
+/// The text of the object at the literal path `[table, name]`: everything
+/// between its key's colon and the comma or brace after it, comments
+/// included, moved left by the depth its closing brace has, and with one line
+/// break at its end.
+pub(crate) fn table_text(text: &str, table: &str, name: &str) -> Result<Option<String>, EditError> {
+    let Some(entry) = table_entry(text, table, name)? else {
+        return Ok(None);
+    };
+    let colon = skip_trivia(text, entry.key_span.end, FORMAT, true);
+    let end = skip_trivia(text, entry.value.span.end, FORMAT, true);
+    let after = text.get(colon..end).and_then(|t| t.strip_prefix(':'));
+    let own = after.ok_or(EditError::Ambiguous)?;
+    // One break after the colon, and what indents the next entry, are the
+    // surroundings' and not the text's.
+    let own = own
+        .strip_prefix("\r\n")
+        .or_else(|| own.strip_prefix('\n'))
+        .unwrap_or_else(|| own.trim_start_matches([' ', '\t']));
+    let own = own.trim_end();
+    let depth = own
+        .rsplit('\n')
+        .next()
+        .map_or(0, |last| last.len() - last.trim_start_matches(' ').len());
+    let indent = " ".repeat(depth);
+    let moved = depth > 0
+        && own
+            .lines()
+            .skip(1)
+            .all(|line| line.trim().is_empty() || line.starts_with(&indent));
+    let mut out = if moved {
+        own.split_inclusive('\n')
+            .enumerate()
+            .map(|(i, line)| {
+                if i == 0 {
+                    line
+                } else {
+                    line.strip_prefix(&indent)
+                        .unwrap_or_else(|| line.trim_start_matches(' '))
+                }
+            })
+            .collect()
+    } else {
+        own.to_owned()
+    };
+    out.push('\n');
+    Ok(Some(out))
+}
+
+/// `text` with `own`, the text of an object, at the literal path
+/// `[table, name]`, where nothing is. It becomes the table's first entry,
+/// with its comma on a line of its own, so that comments at its end stay its
+/// own whatever is written after it.
+pub(crate) fn with_table(
+    text: &str,
+    table: &str,
+    name: &str,
+    own: &str,
+) -> Result<String, EditError> {
+    let (bom, root) = cst(text)?;
+    root.object_value_or_set()
+        .object_value_or_create(table)
+        .ok_or(EditError::Ambiguous)?;
+    let made = format!("{bom}{root}");
+    let tree = parse(&made).map_err(|_syntax| EditError::Library)?;
+    let at = tree
+        .entries()
+        .unwrap_or_default()
+        .iter()
+        .find(|e| e.key == table)
+        .map(|e| e.value.span.start + 1)
+        .ok_or(EditError::Library)?;
+    let (Some(before), Some(after)) = (made.get(..at), made.get(at..)) else {
+        return Err(EditError::Library);
+    };
+    let own = own.strip_prefix('\u{feff}').unwrap_or(own);
+    let name = Value::from(name);
+    let out = format!("{before}\n    {name}:\n{own}\n,{after}");
+    parse(&out).map_err(|_syntax| EditError::Library)?;
+    Ok(out)
+}
+
+/// `text` with a `settings_parent` in the table at the literal path
+/// `[table, name]`, which is made if it is not there.
+pub(crate) fn pinned(
+    text: &str,
+    table: &str,
+    name: &str,
+    parent: &str,
+) -> Result<String, EditError> {
+    let (bom, root) = cst(text)?;
+    root.object_value_or_set()
+        .object_value_or_create(table)
+        .and_then(|tables| tables.object_value_or_create(name))
+        .ok_or(EditError::Ambiguous)?
+        .append("settings_parent", CstInputValue::String(parent.to_owned()));
+    Ok(format!("{bom}{root}"))
+}
+
+/// The line [`with_first`] writes, without the comma after it.
+fn first_line(key: &str, value: &str) -> String {
+    let (key, value) = (Value::from(key), Value::from(value));
+    format!("\n  {key}: {value}")
+}
+
+/// `text` with the string `value` as the first entry of its object, under a
+/// `key` it does not have, on a line of its own.
+pub(crate) fn with_first(text: &str, key: &str, value: &str) -> Result<String, EditError> {
+    let root = parse(text).map_err(|_syntax| EditError::Syntax)?;
+    let entries = root.entries().ok_or(EditError::Ambiguous)?;
+    let at = root.span.start + 1;
+    let (Some(before), Some(after)) = (text.get(..at), text.get(at..)) else {
+        return Err(EditError::Ambiguous);
+    };
+    let comma = if entries.is_empty() { "" } else { "," };
+    let line = if after.starts_with(['\n', '\r']) {
+        ""
+    } else {
+        "\n"
+    };
+    Ok(format!(
+        "{before}{}{comma}{line}{after}",
+        first_line(key, value)
+    ))
+}
+
+/// `text` without the entries of its object named `key`: exactly without
+/// what [`with_first`] wrote for `value`, where that still stands.
+pub(crate) fn without_first(text: &str, key: &str, value: &str) -> Result<String, EditError> {
+    let root = parse(text).map_err(|_syntax| EditError::Syntax)?;
+    let at = root.span.start + 1;
+    let line = first_line(key, value);
+    let cut = |line: &str| {
+        let (before, after) = (text.get(..at)?, text.get(at..)?);
+        let rest = after.strip_prefix(line)?;
+        let rest = rest.strip_prefix(',').unwrap_or(rest);
+        Some(format!("{before}{rest}"))
+    };
+    match cut(&line).or_else(|| cut(&line.replace('\n', "\r\n"))) {
+        Some(out) if !has_key(&out, key) => Ok(out),
+        _ if has_key(text, key) => without_key(text, key),
+        _ => Ok(text.to_owned()),
+    }
+}
+
+/// Whether the object of a text that parses has an entry named `key`.
+fn has_key(text: &str, key: &str) -> bool {
+    parse(text).is_ok_and(|root| {
+        root.entries()
+            .unwrap_or_default()
+            .iter()
+            .any(|e| e.key == key)
+    })
+}
+
+/// `text`, which parses to `root`, with spaces in the place of the entries
+/// of its object named `key`.
+pub(crate) fn blanked(text: &str, root: &Node, key: &str) -> String {
+    let mut out = text.to_owned();
+    for entry in root.entries().unwrap_or_default() {
+        if entry.key != key {
+            continue;
+        }
+        let mut end = skip_trivia(text, entry.value.span.end, FORMAT, true);
+        if text.get(end..).is_some_and(|t| t.starts_with(',')) {
+            end += 1;
+        }
+        let range = entry.key_span.start..end;
+        let blank: String = text
+            .get(range.clone())
+            .unwrap_or_default()
+            .bytes()
+            .map(|b| if b == b'\n' { '\n' } else { ' ' })
+            .collect();
+        out.replace_range(range, &blank);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{PARSER_FAILED, SyntaxError, guarded};
+
+    /// `/*/` opens a comment that the next `*/` closes (B620).
+    #[test]
+    fn a_comment_that_starts_with_a_slash_is_skipped_whole() {
+        let skip = |text| crate::edit::skip_trivia(text, 0, super::FORMAT, false);
+        for text in ["/*/*/x", "/*/ a */x", "/**/x", " /* a */ x"] {
+            assert_eq!(skip(text), text.len() - 1, "{text}");
+        }
+        assert_eq!(skip("/*/x"), 0, "it never ends");
+    }
 
     #[test]
     fn a_parser_that_panics_gives_a_syntax_error_over_the_whole_file() {

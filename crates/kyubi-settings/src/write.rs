@@ -155,7 +155,8 @@ pub enum WriteError {
         /// The text the adapter produced.
         new: String,
     },
-    /// Another program changed the file twice while kyubi was editing it.
+    /// Another program changed the file since it was read, or twice while kyubi
+    /// was editing it.
     #[error("the file changed while it was being edited")]
     Conflict,
     /// A value or a setting's metadata did not convert for the core.
@@ -168,14 +169,19 @@ pub enum WriteError {
     /// writes them ([`Settings::edit_rooms`]).
     #[error("a room's settings are written through its account")]
     Sealed,
+    /// The account's own settings could not be read, or are not open yet, or
+    /// their old plain file could not be deleted, so an edit would lose what
+    /// they say.
+    #[error("this account's settings could not be read")]
+    AccountUnread,
     /// The account's sealed room settings could not be read, or were not
     /// given yet, so an edit would lose what they hold.
     #[error("this account's room settings could not be read")]
     RoomsUnread,
-    /// The value to take away is not sealed: it stands in a room's or a
-    /// space's plain table of the account's settings file, which kyubi does
-    /// not write.
-    #[error("the value is in the account's settings file; remove it there")]
+    /// The value stands in a table the account's settings had for a room or a
+    /// space before those were sealed on their own, and was not moved yet
+    /// ([`Settings::fold_rooms`]).
+    #[error("this account's old room settings are not moved yet; start it first")]
     InPlainFile,
     /// The target names no file section kyubi would write: a profile name
     /// or `acct-id` that is not one, a table that is not keyed by a room
@@ -219,6 +225,7 @@ impl std::fmt::Debug for WriteError {
             Self::Conflict => f.write_str("Conflict"),
             Self::Convert(e) => write!(f, "Convert({e:?})"),
             Self::Sealed => f.write_str("Sealed"),
+            Self::AccountUnread => f.write_str("AccountUnread"),
             Self::RoomsUnread => f.write_str("RoomsUnread"),
             Self::InPlainFile => f.write_str("InPlainFile"),
             Self::NotWritable => f.write_str("NotWritable"),
@@ -268,7 +275,7 @@ impl Target {
     /// Whether the target names a section kyubi writes: a valid profile
     /// name or `acct-id` (each becomes a directory name) and a room or
     /// space table keyed by a room ID.
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Application | Self::UserPolicy => true,
             Self::Profile(name) => crate::store::valid_profile_name(name),
@@ -401,8 +408,30 @@ impl Settings {
     pub fn write(&mut self, edit: &Edit) -> Result<(), WriteError> {
         let checked = self.checked(edit)?;
         let id = checked.file.clone();
-        if matches!(id, FileId::Rooms(_)) {
-            return Err(WriteError::Sealed);
+        match &id {
+            FileId::Rooms(_) => return Err(WriteError::Sealed),
+            FileId::Account(account) => {
+                return self.change_account(account, |store, mut old| {
+                    let meta = store.registry().get(checked.edit.key);
+                    if meta.is_some_and(|meta| meta.identifies == Some(true)) {
+                        old.keep(&checked.edit);
+                        // A text that could not be split holds it still.
+                        let gone = Checked {
+                            file: checked.file.clone(),
+                            edit: SettingEdit {
+                                op: EditOp::Remove,
+                                ..checked.edit.clone()
+                            },
+                            expected: core::EditOp::Remove,
+                        };
+                        old.text = store.edited(&gone, &old.text, old.format)?;
+                    } else {
+                        old.text = store.edited(&checked, &old.text, old.format)?;
+                    }
+                    Ok(old)
+                });
+            }
+            _ => {}
         }
         let (path, format) = self.target_path(&id)?;
         for _attempt in 0..2 {
@@ -588,6 +617,16 @@ impl Settings {
             }
             _ => Err(WriteError::TwoFiles),
         }
+    }
+
+    /// Reads a sealed text: an account's, or the one of its rooms, which has
+    /// the same form.
+    pub(crate) fn sealed_read(
+        &self,
+        text: &str,
+        format: FileFormat,
+    ) -> Result<ReadFile, WriteError> {
+        self.pipeline(&FileId::Account(String::new()), text, format)
     }
 
     /// The whole reading pipeline over a text, refusing one that does not

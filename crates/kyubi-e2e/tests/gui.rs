@@ -705,19 +705,22 @@ fn edit_settings(ctl: &Ctl) {
     let row = setting(&editor, "accounts.marker_tag").expect("a row");
     assert_eq!(row["value"], "\"A1\"");
     assert_eq!(row["origin"], "account");
-    let accounts: Vec<PathBuf> = std::fs::read_dir(config.join("accounts"))
-        .expect("the accounts directory")
-        .filter_map(|e| e.ok().map(|e| e.path()))
+    // Sealed, in the account's data directory, and nothing beside the
+    // application's file (D620).
+    assert!(!config.join("accounts").exists());
+    let sealed: Vec<PathBuf> = std::fs::read_dir(config.with_file_name("data").join("accounts"))
+        .expect("the accounts' data directories")
+        .filter_map(|e| e.ok().map(|e| e.path().join("settings.enc")))
+        .filter(|file| file.exists())
         .collect();
-    assert_eq!(accounts.len(), 1, "only account 1's file was written");
-    let text = std::fs::read_to_string(accounts[0].join("settings.jsonc"))
-        .expect("account 1's settings file");
-    assert!(text.contains("\"accounts.marker_tag\": \"A1\""), "{text}");
+    assert_eq!(sealed.len(), 1, "only account 1's settings were written");
+    let bytes = std::fs::read(&sealed[0]).expect("account 1's settings");
+    let shown = String::from_utf8_lossy(&bytes);
+    assert!(!shown.contains("marker_tag") && !shown.contains("composer"));
 
     // A value its type accepts but the schema refuses reaches
     // `Settings::write` and comes back as its `WriteError`: the file is
     // untouched and the field stays open with the typed text.
-    let bytes = std::fs::read(accounts[0].join("settings.jsonc")).expect("the file");
     ctl.act(
         "settings_editor::Select",
         Some(json!({ "key": "accounts.marker_tag" })),
@@ -738,7 +741,7 @@ fn edit_settings(ctl: &Ctl) {
         "the value does not fit the setting's schema"
     );
     assert_eq!(
-        std::fs::read(accounts[0].join("settings.jsonc")).expect("the file"),
+        std::fs::read(&sealed[0]).expect("the file"),
         bytes,
         "a refused write leaves the file as it was"
     );

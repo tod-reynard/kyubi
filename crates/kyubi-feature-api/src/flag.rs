@@ -97,6 +97,7 @@ pub const fn flag_meta(
         effect: Effect::Account,
         session: false,
         restricted,
+        identifies: None,
         nonempty_scopes: None,
         sync: SyncMode::Never,
         storage: Storage::Files,

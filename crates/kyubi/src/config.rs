@@ -14,6 +14,9 @@
 //! - `get <key> [--explain] [--profile <name>]` prints a setting's value for
 //!   a window of the profile, and with `--explain` every layer that set it.
 //!
+//! An account's own settings, and those of its rooms, are sealed (D620,
+//! D146) and need its keys, so none of these reads them.
+//!
 //! Each takes `--data-root <dir>` like the app, so the configuration
 //! directory is the one `kyubi_core::dirs::choose_root` picks. A usage
 //! error or a store that does not load exits 2, as a refused start does.
@@ -92,7 +95,7 @@ pub(crate) fn parse(
                 let word = value("--scope")?;
                 scope = Some(
                     ScopeFilter::parse(&word)
-                        .ok_or("--scope takes application, profile, account or policy")?,
+                        .ok_or("--scope takes application, profile or policy")?,
                 );
             }
             (Some("get"), "--explain") => explain = true,
@@ -209,8 +212,8 @@ fn paths(settings: &Settings) -> String {
         let name = match &file.id {
             FileId::Application => "application".to_owned(),
             FileId::Profile(name) => format!("profile {name}"),
-            FileId::Account(acct) => format!("account {acct}"),
-            FileId::Rooms(acct) => format!("rooms of account {acct}"),
+            // Sealed, so never read here.
+            FileId::Account(_) | FileId::Rooms(_) => continue,
             FileId::UserPolicy => "policy".to_owned(),
             FileId::MachinePolicy => "machine policy".to_owned(),
         };

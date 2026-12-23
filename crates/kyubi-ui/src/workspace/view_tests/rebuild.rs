@@ -321,7 +321,8 @@ fn hint_labels_use_the_focused_panel_s_profile(cx: &mut TestAppContext) {
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let (workspace, cx, _panel) = shown(cx, messages(1..=5));
     workspace.update(cx, |ws, _| ws.accounts[0].profile = "work".to_owned());

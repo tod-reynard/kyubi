@@ -316,6 +316,21 @@ pub fn edit(
     Ok(finish(&doc, crlf, bom))
 }
 
+/// `text` without the entries of its top level named in `keys`, and what is
+/// under them.
+pub(crate) fn without_keys(text: &str, keys: &[&str]) -> Result<String, EditError> {
+    let (bom, body) = split_bom(text);
+    let crlf = body.contains("\r\n");
+    let mut doc: DocumentMut = body
+        .replace("\r\n", "\n")
+        .parse()
+        .map_err(|_parse| EditError::Syntax)?;
+    for key in keys {
+        doc.remove(key);
+    }
+    Ok(finish(&doc, crlf, bom))
+}
+
 /// Puts `text` before the first header a new item writes; `false` if it
 /// writes no header, so the text must go before its key instead.
 fn set_leading(item: &mut Item, text: &str) -> bool {

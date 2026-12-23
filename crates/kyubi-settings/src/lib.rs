@@ -16,6 +16,7 @@
 // line makes valid inside the crate too.
 extern crate self as kyubi_settings;
 
+pub mod accounts;
 pub mod check;
 pub mod convert;
 pub mod edit;
@@ -27,6 +28,7 @@ pub mod rooms;
 pub mod schema;
 pub mod shape;
 pub mod store;
+pub mod text;
 pub mod toml;
 pub mod tree;
 pub mod write;

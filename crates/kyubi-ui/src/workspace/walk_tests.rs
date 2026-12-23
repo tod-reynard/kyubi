@@ -513,6 +513,7 @@ pub(super) fn settings(case: u64) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }
 
 /// The next run's number. The tests of one process share it, so that no
