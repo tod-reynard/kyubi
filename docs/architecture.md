@@ -7449,15 +7449,16 @@ frames asked at once (bug B55).
   closer than the least gap, and a turn given does not move.
 - **When the wait ends**, the queue is asked again whether to send. It
   says to wait on only when another account sent less than the least gap
-  ago, as when a stall ends several timers together, and the account
-  then takes a new turn. So the requests that took a turn keep the least
-  gap from every other account's before them, however late the timers
-  are.
+  ago, as when a stall ends several timers together. The account waits
+  that long, and after the wait it asks, by the clock as it then stands,
+  for a new turn. So the requests that took a turn keep the least gap
+  from every other account's before them, however late the timers are.
 - **What takes a turn**: every request for older rows a workspace makes,
-  the page after an answer included. The one exception is the request a
-  key press or a click asks for in one account at that moment: it goes
-  at once, and the queue notes it, so that the others keep their
-  distance from it
+  the page after an answer included. So does a request that a selection
+  causes once an answer has come, such as going to a pin or a search
+  result. The one exception is a request made in the handler of a key
+  press or a click itself, in one account: it goes at once, and the
+  queue notes it, so that the others keep their distance from it
   ([verification.md §36](verification.md#36-timeline-list), reading 42).
 - **What it costs.** An account alone never waits. With others, a
   request waits up to the greatest gap for each account ahead of it and
@@ -7465,7 +7466,12 @@ frames asked at once (bug B55).
   [Q378](open-questions.md#for-the-user), the third account of a drag up
   to ten seconds, as in a fan-out of three it was up to fifteen. Two
   accounts that both load page after page take turns, one to five
-  seconds between the pages, where each went at its own pace.
+  seconds between the pages, where each went at its own pace. That
+  bounds one asking. A request that is refused when its wait ends waits
+  out the rest of the least gap and then as long as a new asking takes,
+  and nothing bounds how often: in particular, key presses in one
+  account that send requests faster than the least gap can hold another
+  account back while they go on.
 - **Within one profile**, since a workspace holds one profile's accounts
   (D240). D134 promises no unlinkability there and keeps the gaps of a
   schedule that exists; this is one. So the order of the accounts is not

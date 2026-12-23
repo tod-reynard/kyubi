@@ -9782,8 +9782,8 @@ Nothing calls `fan_out_schedule` or the phase yet
 ([TODO.md](../TODO.md)).
 
 **Status of the queue of turns (2026-12-23).** `TurnQueue`, TM-11 to
-TM-25, is specified, audited, revised after the audit and frozen, and
-not proved: `ask`, `due` and `sent` are stubs
+TM-25, is specified, audited, revised, audited again, amended and
+frozen, and not proved: `ask`, `due` and `sent` are stubs
 ([D332](architecture.md#decision-records); ledger entry "Timing schedule
 (the queue of turns)"). The caller planned for it is the timeline list's
 `send_asks` ([36](#36-timeline-list), reading 42).
@@ -9978,13 +9978,14 @@ schedules and the phase)"), each for the owner to confirm:
   [Q120](open-questions.md#for-the-user) is open.
 
 **The queue of turns** ([D332](architecture.md#decision-records),
-specified 2026-12-23, revised the same day after its audit). A fan-out
-needs the list of its accounts beforehand. The requests that one gesture
-of the user's causes come without such a list: while a window is
-dragged, the panels of two accounts ask in different frames, and each
-frame knows its own requests alone (bug B55). `TurnQueue` answers each
-request as it comes, remembers each account's turn and last send, and
-says when a wait has ended whether the requests go now.
+specified 2026-12-23, revised and then amended the same day after its
+two audits). A fan-out needs the list of its accounts beforehand. The
+requests that one gesture of the user's causes come without such a list:
+while a window is dragged, the panels of two accounts ask in different
+frames, and each frame knows its own requests alone (bug B55).
+`TurnQueue` answers each request as it comes, remembers each account's
+turn and last send, and says when a wait has ended whether the requests
+go now.
 
 *As specified:*
 
@@ -10068,10 +10069,12 @@ of its own seed (TM-1).
   clock the queue was called with, whatever the timers did. So any two
   of them are that far apart, and none follows a send without a turn
   more closely.
-- TM-24. On time. Where every send of the other accounts came at a turn
-  of its account, and this `due` does, it answers no wait. Where each
-  came up to `late` after its turn, `late` below the least gap, this one
-  waits at most `late` more.
+- TM-24. On time. Where each send of another account that lies less than
+  the least gap before this `due` came at a turn of its account, and
+  this `due` does, it answers no wait. Where each of them came up to
+  `late` after its turn, `late` below the least gap, and so did this
+  one, it waits at most `late` more. How an earlier send went does not
+  matter: a key press or a late timer counts for one least gap.
 - TM-25. Progress. A refused `due` names a time no more than the least
   gap off. From that time on the account is let through, unless another
   account sent in between.
@@ -10109,9 +10112,12 @@ Worked values, with gaps of 1000 to 5000 ms. Account A's turn was at 50
 000. B asks at 50 999 with a gap of 1000: its turn is 51 000. It asks at
 54 999 with a gap of 1000: at once; with a gap of 5000: 55 000. The
 stall: B's turn is 101 000 and A's 102 000, and both timers end at 109
-000. B sends then; A is told to wait 1000 and sends at 110 000. B asks
-at 110 001 with a gap of 1000: 111 000, after A's send and not after its
-turn.
+000. B sends then; A is told to wait 1000. At 110 000 A asks again, with
+a gap of 1500 after B's send: its new turn is 110 500. B asks at 110 001
+with a gap of 1000: 111 500, after A's new turn. A key press: C's is at
+113 000, and B, whose turn is 113 500, is told then to wait 500. Asked
+for at 113 500, a new turn is the old one; asked for at 114 000 with a
+gap of 1500, it is 114 500.
 
 Readings chosen by the specification (2026-12-23), where the rule as the
 task gave it is silent:
@@ -10164,15 +10170,24 @@ task gave it is silent:
     their distance from it. It does not use up a turn its account has.
 13. **Being held back can repeat.** TM-25 promises nothing while others
     go on sending. An account whose turn passed in a stall no longer
-    holds the others off by it (they count from it only for one gap), so
-    an account whose pages follow each other faster than the least gap
-    can hold it back again and again, until its last page. On a model of
-    a stall with a page every 300 ms, 1927 of 2000 runs held the other
-    account for forty pages. On time nothing of this arises: the turns
-    alternate (TM-13). So after a refused `due` the caller calls `ask`
-    for a new turn, which holds the others off again: on the same model
-    all 2000 runs then sent within six seconds, after four pages at
-    most.
+    holds the others off by it (they count from it only for one gap). If
+    it only called `due` again, an account whose pages follow each other
+    faster than the least gap could hold it back until its last page: on
+    a model of a stall with a page every 300 ms, 1927 of 2000 runs held
+    the other account for forty pages. On time nothing of this arises:
+    the turns alternate (TM-13). So once the wait of a refused `due` is
+    over, the caller calls `ask` for a new turn, which holds the others
+    off again: on the same model all 2000 runs then sent within six
+    seconds, after four pages at most. The wait comes first. At the time
+    of the refusal the account's turn may not have passed, when `due`
+    came right at it, and `ask` would give that same turn back (TM-12),
+    which `due` refuses again.
+14. **Key presses can hold another account back while they go on.** They
+    take no turn, so no turn holds them off. While the requests of key
+    presses in one account follow each other faster than the least gap,
+    each can refuse another account's `due` anew, and the new turn it
+    then asks for as well. Accepted: it ends with the key presses, and a
+    key press that waited would be worse (the second audit's finding 5).
 
 *What the shell is to do.* One queue for all the accounts that can ask
 together: a workspace's, which holds one profile's accounts (D134,
@@ -10183,9 +10198,9 @@ For each request for older rows:
 | The request comes from | The shell calls |
 |---|---|
 | a layout step, or a move that waited for the layout | `ask`, with one reading of the clock for all of the frame's requests (the audit's finding 4) and a fresh seed for each; then waits as told |
-| a step after an answer (the next page, TL-19) | `ask`, with the time of the answer and a fresh seed; then waits as told |
-| any of these, when its wait has ended | `due` with a new reading of the clock (after a wait of none, the ask's own reading); on no wait it sends; otherwise it waits as told and calls `ask` again with a fresh seed, for a new turn (reading 13) |
-| a key press or a click, at that moment, in one account's panel | `sent`, and sends at once; no seed is drawn |
+| a step after an answer (the next page, TL-19), or a selection made once an answer has come (a pin located, an inbox entry's message, an event a link, a search result, a room joined or the unread place led to) | `ask`, with the time of the answer and a fresh seed; then waits as told |
+| any of these, when its wait has ended | `due` with a new reading of the clock (after a wait of none, the ask's own reading); on no wait it sends; otherwise it waits as told, and only after that wait calls `ask` with a new reading of the clock and a fresh seed, for a new turn, and goes on from there (reading 13) |
+| the handler of a key press or a click itself, in one account's panel, with no answer awaited in between | `sent`, and sends at once; no seed is drawn |
 
 An account no seed can be drawn for is refused and `ask` is not called.
 A request whose watch is gone when its turn comes is dropped, without
@@ -10198,9 +10213,12 @@ and `due` or `sent`, that it waits for the turn before `due`, and that
 it sends when told and not later. TM-23 is about the times the queue was
 called at; what leaves the machine follows by the actor's queue and the
 network. That `now` comes from one clock that does not go back. That a
-held-back account is let through while others go on sending (reading
-13). And what the last paragraphs of this section say of seeds and
-observers.
+held-back account is let through while others go on sending (readings 13
+and 14). That the requests of two workspaces keep any distance: each has
+its own queue, so when two profiles have a workspace open, nothing here
+spreads the requests of one from those of the other (what D134 has the
+core delay between profiles is another schedule). And what the last
+paragraphs of this section say of seeds and observers.
 
 **Not proved.** The seed's quality, and how evenly the delays fall
 beyond what TM-9 says of the seeds; that the shell draws an independent
@@ -21953,18 +21971,23 @@ them; 42's gaps are for the owner, in
     account's turn or send is within the request's own random gap, and
     otherwise that gap after the latest of them. When the wait has
     ended, `TurnQueue::due` says whether the request goes now, so that
-    timers which end late together do not send together (finding 1). The
-    one request that takes no turn is the one a key press or a click
-    asks for in one account at that moment: it goes at once, at a time
+    timers which end late together do not send together (finding 1); a
+    refused one waits as told and then asks for a new turn. The one
+    request that takes no turn is the one made in the handler of a key
+    press or a click itself, in one account: it goes at once, at a time
     of the user's own, and `TurnQueue::sent` notes it, so that the
-    others keep their distance from it. So the first account of a frame
-    goes at once and no longer after a gap; a frame of one account only
-    waits when another account's turn is near; and while two accounts
-    both load page after page, their pages alternate, a gap apart. The
-    clock is read once for a frame's requests. Unchanged: the bounds
-    (Q378), and that a request counts as outstanding from the step that
-    asks (TL-12). The shell still does what this reading said before,
-    until the queue is proved and called ([TODO.md](../TODO.md)).
+    others keep their distance from it. A selection made only when an
+    answer has come (a pin, an inbox entry, a link, a search result, the
+    unread place) falls at a time the server's answer sets, like the
+    page after an answer, and its request takes a turn (the second
+    audit's finding 1). So the first account of a frame goes at once and
+    no longer after a gap; a frame of one account only waits when
+    another account's turn is near; and while two accounts both load
+    page after page, their pages alternate, a gap apart. The clock is
+    read once for a frame's requests. Unchanged: the bounds (Q378), and
+    that a request counts as outstanding from the step that asks
+    (TL-12). The shell still does what this reading said before, until
+    the queue is proved and called ([TODO.md](../TODO.md)).
 43. The rows on screen are those whose bounds, as the list prepainted
     them in its latest frame, meet the list's own bounds
     (`ListState::viewport_bounds`). A row the list prepaints because it
@@ -31931,7 +31954,7 @@ island lands.
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-13, by neither Verus role, D77): the NT-2 table with `notifications.show_encrypted_text` on and off, the room named or not under `notifications.show_room` with an empty name among them, two accounts that agree on both settings, each setting read as a value and failed, and the room's name in what is posted, against the answer to Q136 written as code, failing on the frozen spec's bodies and passing on the proved ones; the cases that rest on a reading of [Q265](open-questions.md#for-the-user) wait ([TODO.md](../TODO.md)); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for. Not built for NT-27 to NT-29 (specified and frozen 2026-12-22, frozen again after their audit, proved 2026-12-23; [TODO.md](../TODO.md), "The test of what a cut sync left out"), owed by neither Verus role ([D77](architecture.md#decision-records)), written from D432 without reading the specification functions: `asks_for_missed` over both states of a session, every combination of the flags, the three values of the room's mute and the times of NT-16's table; `missed_events` over every run of up to five events, known or not and new, old or undated, against the standard library's `enumerate`, `filter` and `rev`, with D432's order in values (of two events not known, a known one, three not known and a known one: 5, 4, 3, 1, 0); `asks_again` over every batch of up to four such events, the empty one too, every count of requests from 1 to 4 and both answers on the start; and a room's history with known events scattered in it, cut into batches of random sizes, where what the whole search hears is every event not known of the batches asked for, up to three, the oldest first |
 | Notification body as markup | `kyubi-matrix` | For NT-26 (2026-12-22) not built: owed by neither Verus role, from D321's text, in `kyubi-ui`: random texts over an alphabet of `&`, `<`, `>`, `;`, quotes and the letters of the entities, against `str::replace` of `&` first and then of the two brackets, and read back by an XML parser the workspace already has, where one is |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
-| Timing schedule, the queue of turns | `kyubi-net` | To be written, by an agent that has not read `TurnQueue`'s specification ([TODO.md](../TODO.md)). From D332's words and D11: random runs of the three calls (few accounts, close times, many in one instant, timers on time and late, key presses, some with a clock that goes back or stands near `u64::MAX`, bounds of none, equal and the wrong way round) against a reference that keeps every turn ever given and every send ever made; any two turns of different accounts the least gap apart, and any two sends that `due` let through; no `due` refused while every timer ends on time; a refused `due` let through at the time it named when nobody sent since; an account alone never waiting; a standing turn given again; the drag of bug B55 and a stall by hand |
+| Timing schedule, the queue of turns | `kyubi-net` | To be written, by an agent that has not read `TurnQueue`'s specification ([TODO.md](../TODO.md)). From D332's words and D11: random runs of the three calls (few accounts, close times, many in one instant, timers on time and late, key presses, some with a clock that goes back or stands near `u64::MAX`, bounds of none, equal and the wrong way round) against a reference that keeps every turn ever given and every send ever made; any two turns of different accounts the least gap apart, and any two sends that `due` let through; no `due` at its turn refused where every send of another account in the least gap before it was at its own turn, whatever went earlier; a refused `due` let through at the time it named when nobody sent since; a refused account that waits and asks anew, its turn a gap after the other's send; an account alone never waiting; a standing turn given again; the drag of bug B55 and a stall by hand |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance. For AP-3 to AP-6 (`contrast_setting_tests.rs`, 2026-12-22, by neither Verus role, [D77](architecture.md#decision-records)): all nine combinations of `appearance.contrast` and what the OS says, each list built through a `match` with no wildcard, against D401's sentences written as code |
 | Screen-capture exclusion | `kyubi-ui` | Built 2026-12-23, `capture_notices_tests`, for SC-1 to SC-8: written by neither Verus role ([D77](architecture.md#decision-records)), from D42, privacy-and-security.md's *Screen capture* and bug B60: `capture_exclusion` for all five reads; `capture_notices` for all fifty inputs (five reads, five outcomes of the call, the flag), each list built through a `match` with no wildcard, against sentences written as code; and random runs of calls that hand the flag on, with at most one first-hidden notice a run, at the first window hidden after a good read |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For RS-10 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), in `tests/gates.rs`, random runs of helper events with openings that fall due at any time, against a list that every `CloseGates` empties, and a reopening on the same port and on another. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |

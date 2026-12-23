@@ -2273,7 +2273,7 @@ What M6 built is under Done. What is left of the rules in
       Done when the rule is proved, the shell calls it, the tests above
       pass on CI, and B55 names the fix. Depends on Q378 for the bounds.
 
-      The queue is specified, audited, revised and frozen again
+      The queue is specified, audited twice, amended and frozen again
       (2026-12-23, [D332](docs/architecture.md#decision-records);
       [verification.md §11](docs/verification.md#11-timing-schedule),
       TM-11 to TM-25; `timing::TurnQueue`). Open, in order: its proof by
@@ -2283,10 +2283,18 @@ What M6 built is under Done. What is left of the rules in
       send the request of a move that waited for the layout by
       `move_now` and `move_event_now`, at once, and it has to take its
       turn with the frame's others; the page after an answer
-      (`step_after_answer`, `paginate_focused`) takes a turn too; and
-      the moves and selections taken at the press call `sent`. After a
-      refused `due` has waited, the caller asks for a new turn (§11,
-      reading 13). The other two decisions named above (`waits`, and when `laid_out` steps) are not specified yet.
+      (`step_after_answer`, `paginate_focused`) takes a turn too;
+      and the moves and selections made in the handler of the press
+      itself call `sent`. `select_key` serves both: called after an answer
+      (`pins.rs`, `settle_landing` in `inbox.rs`, and `go_to_linked`
+      from `search.rs`, `unread.rs`, `create_join.rs` and
+      `rich_rows.rs`) its request calls `ask`, so its caller has to say
+      which it is. Once the wait of a refused `due` is over, and not
+      before, the caller asks for a new turn (§11, reading 13). Not
+      covered: a workspace's other server requests (more threads, event
+      contexts loaded again) pass no queue. The other two decisions
+      named above (`waits`, and when `laid_out` steps) are not
+      specified yet.
 
 - [ ] The property test of the queue of turns
       ([verification.md §11](docs/verification.md#11-timing-schedule),

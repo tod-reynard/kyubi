@@ -786,7 +786,8 @@ impl TurnQueue {
     /// for its turn has ended. With no wait they go now, and the send is
     /// noted. Otherwise another account sent less than the least gap ago, as
     /// after a stall that ended several timers late: nothing is noted, and
-    /// the shell waits and then asks for a new turn, which keeps the others
+    /// the shell waits as told and only then, with a new reading of the
+    /// clock, calls [`TurnQueue::ask`] for a new turn, which keeps the others
     /// off again.
     ///
     /// It does not ask whether the account has a turn, nor whether that has
@@ -847,10 +848,11 @@ impl TurnQueue {
         1
     }
 
-    /// Notes that requests of `account` go at `now` without a turn: those a
-    /// key press or a click asks for in one account at that moment. They are
-    /// not held back, and the others keep their distance from them, those
-    /// that ask later (TM-13, TM-14) and those whose wait ends (TM-21).
+    /// Notes that requests of `account` go at `now` without a turn: those
+    /// made in the handler of a key press or a click itself, and none made
+    /// after an answer. They are not held back, and the others keep their
+    /// distance from them, those that ask later (TM-13, TM-14) and those
+    /// whose wait ends (TM-21).
     ///
     /// - TM-22: the send is noted. No turn moves, the account's own
     ///   included.
@@ -2254,11 +2256,12 @@ pub proof fn lemma_tm23_sends_of_different_accounts_are_apart(
 {
 }
 
-/// TM-24. Timers that end on time are never held back. Where every other
-/// account's requests went at a turn of its own, or no more than `late` after
-/// it, a [`TurnQueue::due`] that itself comes so waits no longer than `late`
-/// more, for any `late` below the least gap; so not at all when all of them
-/// came at their turns.
+/// TM-24. Timers that end on time are not held back. Where the other
+/// accounts' sends of the last least gap before it each went at a turn of its
+/// account, or no more than `late` after it, a [`TurnQueue::due`] that itself
+/// comes so waits no longer than `late` more, for any `late` below the least
+/// gap; so not at all when they came at their turns. How an earlier send
+/// went, a key press or a late timer, does not matter.
 pub proof fn lemma_tm24_timers_on_time_are_not_held_back(
     bounds: GapBounds,
     calls: Seq<QueueCall>,
@@ -2272,7 +2275,10 @@ pub proof fn lemma_tm24_timers_on_time_are_not_held_back(
         on_time(bounds, calls, k, late),
         forall|i: int|
             0 <= i < k && #[trigger] goes(bounds, calls, i) && calls[i].account()
-                != calls[k].account() ==> on_time(bounds, calls, i, late),
+                != calls[k].account() && called_at(calls, i) + spec_gap_floor(bounds) > called_at(
+                calls,
+                k,
+            ) ==> on_time(bounds, calls, i, late),
     ensures
         spec_answer(bounds, calls, k) <= called_at(calls, k) + late,
         late == 0 ==> goes(bounds, calls, k),
@@ -2281,7 +2287,8 @@ pub proof fn lemma_tm24_timers_on_time_are_not_held_back(
 
 /// TM-25. Progress. An account held back is told a time no further off than
 /// the least gap, and from that time on it is let through, unless another
-/// account sent in between.
+/// account sent in between. The shell asks for a new turn at that time; this
+/// says that the time named is the right one to wait for.
 pub proof fn lemma_tm25_an_account_held_back_is_let_through(
     bounds: GapBounds,
     calls: Seq<QueueCall>,
@@ -2343,14 +2350,20 @@ pub proof fn lemma_tm11_to_tm22_a_drag_in_values(a: AcctId, b: AcctId, c: AcctId
                 QueueCall::Ask { now: 112_499, draw: Draw { account: b, seed: 0 } },
                 QueueCall::Due { now: 112_500, account: a },
                 // 13, 14. The user presses a key in the third's panel. The
-                // second, due half a second later, waits out the least gap.
+                // second, due half a second later, is held back until the
+                // least gap is over.
                 QueueCall::Sent { now: 113_000, account: c },
                 QueueCall::Due { now: 113_500, account: b },
-                QueueCall::Due { now: 114_000, account: b },
-                // 16. A gap counts from that later send, not from the turn.
-                QueueCall::Ask { now: 114_100, draw: Draw { account: a, seed: 0 } },
-                // 17. A clock that went back counts as it stood: the second's
-                // turn at 113,500 has passed.
+                // 15. Asked for at once, a new turn is the old one.
+                QueueCall::Ask { now: 113_500, draw: Draw { account: b, seed: 500 } },
+                // 16, 17. After the wait it is a new one: its gap, 1500,
+                // after the key press, which has no turn.
+                QueueCall::Ask { now: 114_000, draw: Draw { account: b, seed: 500 } },
+                QueueCall::Due { now: 114_500, account: b },
+                // 18. The first asks: its gap, 1000, after that turn.
+                QueueCall::Ask { now: 114_600, draw: Draw { account: a, seed: 0 } },
+                // 19. A clock that went back counts as it stood: the second's
+                // turn at 114,500 has passed.
                 QueueCall::Ask { now: 113_000, draw: Draw { account: b, seed: 0 } },
             ];
             &&& spec_answer(bounds, calls, 0) == 100_000
@@ -2368,9 +2381,11 @@ pub proof fn lemma_tm11_to_tm22_a_drag_in_values(a: AcctId, b: AcctId, c: AcctId
             &&& goes(bounds, calls, 12)
             &&& spec_answer(bounds, calls, 14) == 114_000
             &&& !goes(bounds, calls, 14)
-            &&& goes(bounds, calls, 15)
-            &&& spec_answer(bounds, calls, 16) == 115_000
-            &&& spec_answer(bounds, calls, 17) == 116_000
+            &&& spec_answer(bounds, calls, 15) == 113_500
+            &&& spec_answer(bounds, calls, 16) == 114_500
+            &&& goes(bounds, calls, 17)
+            &&& spec_answer(bounds, calls, 18) == 115_500
+            &&& spec_answer(bounds, calls, 19) == 116_500
         }),
 {
 }
@@ -2404,8 +2419,8 @@ pub proof fn lemma_tm13_at_once_in_values(a: AcctId, b: AcctId)
 }
 
 /// TM-21 to TM-25 in values: a stall ends the timers of two accounts together
-/// (the audit's finding 1). One sends, the other a least gap later, and the
-/// next turn counts from that send.
+/// (the audit's finding 1). One sends; the other waits until the least gap is
+/// over, asks for a new turn, and the first's next one counts from that.
 pub proof fn lemma_tm21_to_tm25_a_stall_in_values(a: AcctId, b: AcctId)
     requires
         a != b,
@@ -2417,20 +2432,31 @@ pub proof fn lemma_tm21_to_tm25_a_stall_in_values(a: AcctId, b: AcctId)
                 QueueCall::Due { now: 100_000, account: a },
                 QueueCall::Ask { now: 100_010, draw: Draw { account: b, seed: 0 } },
                 QueueCall::Ask { now: 100_020, draw: Draw { account: a, seed: 0 } },
+                // 4, 5. Both timers end late. The second account sends, and
+                // the first is held back.
                 QueueCall::Due { now: 109_000, account: b },
                 QueueCall::Due { now: 109_000, account: a },
-                QueueCall::Due { now: 109_999, account: a },
-                QueueCall::Due { now: 110_000, account: a },
+                // 6. After the wait it asks: its gap, 1500, after that send.
+                QueueCall::Ask { now: 110_000, draw: Draw { account: a, seed: 500 } },
+                // 7. The second asks: its gap, 1000, after the new turn.
                 QueueCall::Ask { now: 110_001, draw: Draw { account: b, seed: 0 } },
+                QueueCall::Due { now: 110_500, account: a },
+                // 9, 10. One millisecond early the second is held back, and
+                // at the time it was told it is let through (TM-25).
+                QueueCall::Due { now: 111_499, account: b },
+                QueueCall::Due { now: 111_500, account: b },
             ];
             &&& spec_answer(bounds, calls, 2) == 101_000
             &&& spec_answer(bounds, calls, 3) == 102_000
             &&& goes(bounds, calls, 4)
             &&& spec_answer(bounds, calls, 5) == 110_000
             &&& !goes(bounds, calls, 5)
-            &&& !goes(bounds, calls, 6)
-            &&& goes(bounds, calls, 7)
-            &&& spec_answer(bounds, calls, 8) == 111_000
+            &&& spec_answer(bounds, calls, 6) == 110_500
+            &&& spec_answer(bounds, calls, 7) == 111_500
+            &&& goes(bounds, calls, 8)
+            &&& spec_answer(bounds, calls, 9) == 111_500
+            &&& !goes(bounds, calls, 9)
+            &&& goes(bounds, calls, 10)
         }),
 {
 }
