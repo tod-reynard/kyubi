@@ -213,7 +213,7 @@ struct Carried {
 }
 
 /// A message `/msg` carries to a chat the user is asked about.
-struct Chat {
+pub(super) struct Chat {
     panel: u64,
     account: usize,
     href: String,
@@ -1122,20 +1122,24 @@ impl Workspace {
         })
     }
 
-    /// The link `href` has its answer in panel `panel`. Where it `opens`, the
-    /// command that waited for the chat leaves its composer, and its message
-    /// is given; otherwise the command stays as it was typed.
-    pub(super) fn chat_answered(
+    /// The link `href` has its answer in panel `panel`: the command that
+    /// waited for the chat, which asks nothing any more. It stays in its
+    /// composer as it was typed until the chat opens ([`Self::chat_opens`]).
+    pub(super) fn take_chat(&mut self, (panel, account, href): (u64, usize, &str)) -> Option<Chat> {
+        let its = |c: &mut Chat| (c.panel, c.account, c.href.as_str()) == (panel, account, href);
+        self.room_commands.chat.take_if(its)
+    }
+
+    /// The chat `/msg` waited for opens now: takes the command out of its
+    /// composer and gives the message for the chat's.
+    pub(super) fn chat_opens(
         &mut self,
-        (panel, account, href): (u64, usize, &str),
-        opens: bool,
+        chat: Chat,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) -> Option<DraftText> {
-        let its = |c: &mut Chat| (c.panel, c.account, c.href.as_str()) == (panel, account, href);
-        let chat = self.room_commands.chat.take_if(its).filter(|_| opens)?;
+    ) -> DraftText {
         self.take_command(chat.typed, window, cx);
-        Some(chat.message)
+        chat.message
     }
 
     /// The question of panel `panel` was declined: the command that waited

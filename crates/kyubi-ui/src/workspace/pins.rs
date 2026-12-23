@@ -310,11 +310,11 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let at = self.panel_at(from);
+        let asked = self.asked_at(from);
         cx.spawn_in(window, async move |this, cx| {
             let found = answer.await.ok().flatten();
             let _updated = this.in_place(cx, |this, window, cx| {
-                if !this.still_shows(at, cx) {
+                if !this.still_asking(asked) {
                     return;
                 }
                 if let Some(row) = found {

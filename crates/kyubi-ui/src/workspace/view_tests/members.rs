@@ -604,6 +604,39 @@ fn a_chat_being_started_blocks_a_second_one(cx: &mut TestAppContext) {
     assert_eq!(focused, PanelKind::Timeline(0, RoomKey(9)));
 }
 
+/// A direct chat that is there only once the user went elsewhere takes no
+/// focus (D11); the status line says that it was started.
+#[gpui::test]
+fn a_chat_that_comes_late_moves_no_focus(cx: &mut TestAppContext) {
+    let held = Arc::new(Mutex::new(None));
+    let handle: Arc<dyn AccountHandle> = Arc::new(Slow {
+        acct: AcctId::new_random(),
+        held: Arc::clone(&held),
+        started: Arc::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open_with(&workspace, cx, room_members());
+    cx.dispatch_action(members::SelectNext);
+    cx.dispatch_action(members::OpenChat);
+    cx.run_until_parked();
+    cx.dispatch_action(members::StartDm);
+    cx.run_until_parked();
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(3), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let answer = held.lock().unwrap().take().expect("the held answer");
+    answer(Ok(RoomKey(9)));
+    cx.run_until_parked();
+    let (focused, status) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let status = ws.status.as_ref().map(ToString::to_string);
+        (ws.panel_kind(ws.layout.focused_panel()), status)
+    });
+    assert_eq!(focused, PanelKind::Timeline(0, RoomKey(3)));
+    assert_eq!(status.as_deref(), Some("The direct chat was started"));
+}
+
 /// `members::Select`, which a member's accessibility Click dispatches,
 /// selects a member the view lists, by key; a member of another
 /// membership, which the view does not list, is refused and the selection

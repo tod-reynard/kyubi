@@ -475,15 +475,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   Done when each is built with its view test or turned down. The
   proposal is the upstream wait `sdk-custom-reactions`.
 
-- [ ] Late answers that move the focus (B301 in
-      [docs/bug-ledger.md](docs/bug-ledger.md)). Going to a pinned
-      message (`go_to_pinned`) and following a link to a message ask the
-      account where it is and go there when the answer comes, wherever
-      the user is by then. Done when both give up once the panel they
-      were asked from has lost the focus, as `search::Open` and
-      `timeline::GoToUnread` do, each with a view test whose account
-      answers late.
-
 - [ ] What the message search and the room info view leave out
       ([D360 to D362](docs/architecture.md#decision-records), built
       2026-12-22). Proposed, each on its own:
@@ -5943,6 +5934,17 @@ to a verified rule begins with the verus-specifier.
       and `emoji::faces::tests`, and on Windows
       `a_typed_emoji_is_drawn_from_the_setting_s_face` in
       `crates/kyubi/tests/faces.rs`.
+
+- [x] Late answers that move the focus (2026-12-23, B301 and B801 in
+      [docs/bug-ledger.md](docs/bug-ledger.md)). An answer opens a room,
+      a message or a thread only where the user still is where they
+      asked: the same panel has the focus, shows the same, and nothing
+      over it has the keys (`Workspace::still_asking`). It holds for a
+      pinned message, a followed link, the thread of a message and a
+      direct chat from the member list. What the user agreed to, a room
+      joined or a chat made, is done all the same, and the status line
+      says so. `view_tests/late_answers.rs` and
+      `a_chat_that_comes_late_moves_no_focus` answer late.
 
 - [x] One order for every list that searches names (B551, built
       2026-12-23, [D551](docs/architecture.md#decision-records)). The
