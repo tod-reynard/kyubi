@@ -1738,7 +1738,6 @@ proof fn lemma_drawn(seen: Seq<Seen>, rows: Seq<Drawn>)
         (#[trigger] rows[k]).event as int,
         rows[k].text as int,
     ) by {
-        assert(rows[k]@ == model[k]);
         lemma_text(seen, model[k].event, 0);
         lemma_counts(seen, model[k].event);
         lemma_counts(seen, model[k].text);
@@ -1748,11 +1747,6 @@ proof fn lemma_drawn(seen: Seq<Seen>, rows: Seq<Drawn>)
     |
         0 <= k < rows.len() && (#[trigger] rows[k]).event == i by {
         let k = choose|k: int| 0 <= k < model.len() && (#[trigger] model[k]).event == i;
-        assert(rows[k]@ == model[k]);
-    }
-    assert forall|j: int, k: int| 0 <= j < k < rows.len() implies (#[trigger] rows[j]).event > (
-    #[trigger] rows[k]).event by {
-        assert(rows[j]@ == model[j]);
         assert(rows[k]@ == model[k]);
     }
 }
@@ -1924,20 +1918,10 @@ pub proof fn lemma_rv5_one_act_sends_little(was: PreviewModel, steps: Seq<Step>)
                 })
         }),
 {
-    let (after, sent) = spec_step(was, steps[0]);
+    let after = spec_step(was, steps[0]).0;
     let rest = steps.drop_first();
-    assert forall|i: int| 0 <= i < rest.len() implies (#[trigger] rest[i]) is Answers by {
-        assert(rest[i] == steps[i + 1]);
-    }
     if after.under_way == Some(Request::Summary) {
         lemma_answers_to_the_summary(after, rest);
-        if spec_sent(after, rest).len() > 0 {
-            let i = choose|i: int|
-                0 <= i < rest.len() && (#[trigger] rest[i])->answer == (Answer::Summary {
-                    open: true,
-                });
-            assert(steps[i + 1] == rest[i]);
-        }
     } else {
         lemma_answers_to_a_page(after, rest);
     }
@@ -1966,7 +1950,6 @@ proof fn lemma_answers_to_a_page(was: PreviewModel, steps: Seq<Step>)
     decreases steps.len(),
 {
     if steps.len() > 0 {
-        assert(steps[0] is Answers);
         lemma_answers_to_a_page(spec_step(was, steps[0]).0, steps.drop_first());
     }
 }
@@ -1996,18 +1979,10 @@ proof fn lemma_answers_to_the_summary(was: PreviewModel, steps: Seq<Step>)
     decreases steps.len(),
 {
     if steps.len() > 0 {
-        assert(steps[0] is Answers);
         let after = spec_step(was, steps[0]).0;
         let rest = steps.drop_first();
         if after.under_way == Some(Request::Summary) {
             lemma_answers_to_the_summary(after, rest);
-            if spec_sent(after, rest).len() > 0 {
-                let i = choose|i: int|
-                    0 <= i < rest.len() && (#[trigger] rest[i])->answer == (Answer::Summary {
-                        open: true,
-                    });
-                assert(steps[i + 1] == rest[i]);
-            }
         } else {
             lemma_answers_to_a_page(after, rest);
         }
@@ -2044,7 +2019,6 @@ proof fn lemma_a_run_sends_little(was: PreviewModel, steps: Seq<Step>)
     if steps.len() > 0 {
         let (after, sent) = spec_step(was, steps[0]);
         let rest = spec_sent(after, steps.drop_first());
-        lemma_step_well_formed(was, steps[0]);
         lemma_a_run_sends_little(after, steps.drop_first());
         if let Some(model) = sent {
             assert((seq![model.request] + rest).drop_first() =~= rest);
