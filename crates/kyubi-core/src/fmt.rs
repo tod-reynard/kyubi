@@ -7982,7 +7982,7 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
     }
 }
 
-// The room's sidebar (RB-1 to RB-6): which list and a flag, which name
+// The room's sidebar (RB-1 to RB-7): which list and a flag, which name
 // nothing.
 debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
 debug_variants!(crate::room_sidebar::SidebarPlace {
