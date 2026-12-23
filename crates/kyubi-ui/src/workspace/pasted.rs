@@ -22,6 +22,7 @@ use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ImageDecoder as _, Limits};
 use kyubi_core::layout::PanelId;
 
+use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 
 /// The largest side of a pasted bitmap, and the most memory its pixels may
@@ -131,7 +132,12 @@ impl Workspace {
             let made = made.await;
             let _opened = this.update_in(cx, |this, window, cx| match made {
                 Some(bytes) => this.open_review(panel, bytes, String::new(), window, cx),
-                None => this.say_attaching("The copied picture could not be read", cx),
+                None => {
+                    this.say_attaching(
+                        StatusLine::failed("The copied picture could not be read"),
+                        cx,
+                    );
+                }
             });
         })
         .detach();
@@ -156,7 +162,11 @@ impl Workspace {
     }
 
     /// Says `words` in the status line.
-    pub(super) fn say_attaching(&mut self, words: &'static str, cx: &mut Context<'_, Self>) {
+    pub(super) fn say_attaching(
+        &mut self,
+        words: impl Into<StatusLine>,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.status = Some(words.into());
         self.data_revision += 1;
         cx.notify();
