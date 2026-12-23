@@ -68,6 +68,7 @@ found is answered under I or V, which would have come before it.
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 16: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B612 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 12: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
+| Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 8: B52, B53, B54, B55, B193, B195, B472, B473 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 18: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
@@ -9280,3 +9281,83 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `under_ipv4_only_the_os_checks_no_revocation` in
   `kyubi-net`.
 - **Fixed by**: this entry's commit.
+
+### B810. 2026-12-23, the window that asks for the passphrase has no title
+
+- **Found by**: the trial of the AppImage in a new container, which
+  looks for a window named Kyubi.
+- **Where**: `kyubi-ui`'s `unlock.rs`, unverified shell.
+- **What goes wrong**: on a system without a keyring the first window is
+  the one that asks for a passphrase. The taskbar, the window switcher
+  and a screen reader have no name for it.
+- **Since**: 7f6e472, which added the window.
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)), which looks for the window by its
+  title on a system without a keyring.
+- **Regression test**: `kyubi-ui`'s
+  `a_new_passphrase_is_typed_twice_and_makes_the_key_file`.
+- **Fixed by**: this entry's commit.
+
+### B811. 2026-12-23, the Linux build starts on the newest distributions only
+
+- **Found by**: reading what the built program asks of the system.
+- **Where**: `app.yml`, which built on Ubuntu 26.04.
+- **What goes wrong**: `kyubi` needs glibc 2.43 and `kyubi-tor` 2.39 and
+  `liblzma`. On Debian 13, Ubuntu 24.04 or openSUSE Leap 16 the
+  installed app ends at once with "version `GLIBC_2.43' not found".
+- **Since**: the first `app.yml` (D93).
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)), which did not exist.
+- **Regression test**: `scripts/package.py` refuses such a program, and
+  `packages.yml` starts it on seven distributions.
+- **Fixed by**: this entry's commit (D801).
+
+### B812. 2026-12-23, the Windows build does not start on a clean Windows
+
+- **Found by**: reading which DLLs the built program names.
+- **Where**: `app.yml` and the build settings.
+- **What goes wrong**: `kyubi.exe` and `kyubi-tor.exe` need
+  `vcruntime140.dll`, which comes with other programs and not with
+  Windows. Without it Windows refuses to start them.
+- **Since**: the first `app.yml` (D93).
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)). The runner that tries the
+  packages has the DLL, so there the list of allowed ones judges.
+- **Regression test**: `scripts/package.py` refuses a program that needs
+  a DLL outside its list.
+- **Fixed by**: this entry's commit (D801).
+
+### B813. 2026-12-23, the installed app has no icon in a Linux menu
+
+- **Found by**: reading `scripts/app-install.py` for the packages.
+- **Where**: the menu entry it writes on Linux.
+- **What goes wrong**: the entry names no icon and none is installed, so
+  the menu and the taskbar show a blank one.
+- **Since**: the first `just app-install` (D93).
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)), judging that the menu entry names
+  an icon that is there.
+- **Regression test**: none for `just app-install`; it now writes the
+  packages' entry and icons.
+- **Fixed by**: this entry's commit (D800).
+
+### B814. 2026-12-23, on Linux kyubi sometimes ends while it starts
+
+- **Found by**: the trial of the AppImage on Debian and openSUSE, with
+  four containers at work at once.
+- **Where**: `crates/kyubi/src/contrast.rs`, unverified shell, with
+  `ashpd` 0.13.13 and `zbus` 5.19.0.
+- **What goes wrong**: "there is no reactor running", from zbus on a
+  thread of GPUI's. `ashpd` keeps one connection to the session bus for
+  the whole program, and zbus ties a connection to the runtime of the
+  thread that opens it. Kyubi asked for the desktop's contrast on tokio;
+  where that came before GPUI's own first question, GPUI used a tokio
+  connection outside tokio. On a machine with seven kyubis starting at
+  once, 10 of 94 starts ended so. On an idle one, none of 24.
+- **Since**: D401.
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)), with several starts at once.
+- **Regression test**: `packages.yml`, whose containers start it some 30
+  times on a busy machine.
+- **Fixed by**: this entry's commit: the question goes out on GPUI's
+  background threads.

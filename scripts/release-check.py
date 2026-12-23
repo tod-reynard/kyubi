@@ -4,8 +4,10 @@
 (`just release-check`; docs/testing-and-automation.md, Gating: dev builds
 only, and the CI matrix row for the release artifact).
 
-Release artifacts are built with `cargo build --release -p kyubi`. This
-script checks such a build in two ways, and runs each check against an
+Release artifacts are built with `scripts/release_build.py`, which is
+`cargo build --release -p kyubi` with the building machine's paths renamed
+(D801). This script checks such a build in three ways, and runs each check
+against an
 automation build as a positive control, so a broken check cannot pass
 vacuously (the same rule as the lint canary):
 
@@ -28,6 +30,9 @@ vacuously (the same rule as the lint canary):
    that always runs reaches it). Control: the automation build copied to
    `<target>/kyubi-ctl/bin/dev/` must contain it; `just automation-build`
    makes it when it is missing.
+3. The paths. The built `kyubi` must hold no path of the machine that built
+   it (scripts/build_paths.py). Control: the automation build, whose paths
+   nothing renames, must hold some.
 
 Every line it prints starts with PASS, FAIL or a step name; it exits 0 only
 when every check and every control passed. `--no-build` checks the release
@@ -43,6 +48,12 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import build_paths  # noqa: E402
+import release_build  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -170,17 +181,17 @@ def main() -> int:
     target = target_dir()
     binary = target / "release" / f"kyubi{EXE}"
     if not args.no_build:
-        print("build: cargo build --release -p kyubi", flush=True)
-        built = subprocess.run(
-            ["cargo", "build", "--release", "-p", "kyubi", "--locked"], cwd=ROOT, check=False
-        )
-        if built.returncode != 0:
-            print(f"FAIL the release build exited {built.returncode}")
+        if code := release_build.build("kyubi"):
+            print(f"FAIL the release build exited {code}")
             return 1
     if not binary.is_file():
         print(f"FAIL no release binary at {binary}; build it or drop --no-build")
         return 1
     check(not contains(binary, needle), "release binary lacks the sentinel", failures)
+    paths = build_paths.of_files([binary])
+    check(not paths, "release binary holds no path of the machine that built it", failures)
+    for item in paths:
+        print(f"  found {item}")
 
     control = target / "kyubi-ctl" / "bin" / "dev" / f"kyubi{EXE}"
     if not control.is_file():
@@ -194,6 +205,7 @@ def main() -> int:
             print("FAIL could not build the automation control binary")
             return 1
     check(contains(control, needle), "control: automation binary has the sentinel", failures)
+    check(bool(build_paths.of_files([control])), "control: automation binary holds such paths", failures)
 
     if failures:
         print(f"FAILED release-check: {len(failures)} check(s) failed")

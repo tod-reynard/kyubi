@@ -664,14 +664,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       *Done 2026-12-20 for Windows and the window bar:* `kamon.svg` is
       the nine-tails mark and the window bar reads `Kyubi`; the `kyubi`
       binary's build script embeds `crates/kyubi/resources/kyubi.ico` (9
-      sizes, 16 to 256 px, made by `scripts/make-windows-icon.py`) as
-      icon resource 1, which `gpui-pre-windows` loads for the window and
-      the taskbar. Left: the `.icns` and the Linux desktop file's PNGs,
-      and the mascots on the start panel. *2026-12-21:* the mark is now
-      the nine-stroke mark, and the `.ico` takes its sizes up to 48 px
-      from `kyubi-icon-small.png`
-      ([D129](docs/architecture.md#decision-records)); the `.icns` and
-      the Linux PNGs should do the same.
+      sizes, 16 to 256 px, made by `scripts/make-icons.py`) as icon
+      resource 1, which `gpui-pre-windows` loads for the window and the
+      taskbar. Left: the `.icns` and the mascots on the start panel.
+      *2026-12-21:* the mark is now the nine-stroke mark, and the `.ico`
+      takes its sizes up to 48 px from `kyubi-icon-small.png`
+      ([D129](docs/architecture.md#decision-records)); the `.icns`
+      should do the same. *2026-12-23:* the Linux menu's PNGs, 16 to 512
+      px, are in `packaging/linux/icons/` and go with the AppImage and
+      `just app-install`
+      ([D800](docs/architecture.md#decision-records)).
 
 - [ ] Identity colours: follow-ups
       ([D116, D117, D120](docs/architecture.md#decision-records),
@@ -3665,36 +3667,6 @@ What M6 built is under Done. What is left of the rules in
       word on when the trial jobs gate a landing. Done when each runs
       from `just leak-test` and `just e2e`.
 
-- [ ] Packages for Windows and Linux
-      ([D826](docs/architecture.md#decision-records), M6). *Problem:*
-      the repository builds nothing a person can install.
-      *Intended outcome:* an installer for one user on Windows that asks
-      for no administrator rights, and an AppImage on Linux, both
-      unsigned, holding `kyubi` and the `kyubi-tor` helper, built in CI
-      from a tag, each with a checksum. Neither looks for updates. To
-      choose on the way: the tools that build them (a new dependency of
-      CI), and whether an uninstall leaves `<data>` and says so. Done
-      when each was installed, started, updated over an older version
-      and removed on a clean machine, and the release-artifact check
-      runs on what the packages hold.
-
-- [ ] Build paths in a release binary. A release build embeds the
-      absolute paths of its sources (panic locations and line tables):
-      the cargo registry under the building user's cargo home and the
-      checkout. Found 2026-12-14 in the local `just release-check` run:
-      the local `kyubi.exe` holds the local user's home path about a
-      thousand times, and the CI-built automation binary
-      `just ctl-fetch` installed holds the runner's (`runneradmin`,
-      `D:\a\kyubi\kyubi`). Release artifacts are built in CI, so a
-      shipped binary names no person, but a binary a user builds and
-      shares names them, and the paths make builds differ by machine.
-      Proposed, not decided: pass `--remap-path-prefix` for the cargo
-      home and the checkout in the release build (stable rustc;
-      `-Z trim-paths` is unstable), and have `release-check` scan for
-      the builder's home path. Done when a decision is recorded and, if
-      taken, the release check fails on a binary holding the builder's
-      home path.
-
 - [ ] verify-heavy's Windows workaround rests on a private cargo
       variable. `just verify-heavy` sets
       `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1` on Windows
@@ -3801,17 +3773,37 @@ What M6 built is under Done. What is left of the rules in
       recorded with a D-record, and either the walks replace the crates
       or each crate has kyubi's own `cargo vet certify`.
 
-- [ ] Audit the keyring crates before a public release. `keyring-core`
-      and its three store crates (`apple-native-keyring-store`,
-      `windows-native-keyring-store`,
-      `zbus-secret-service-keyring-store`) each have one owner and hold
-      the store keys ([D14](docs/architecture.md#decision-records));
-      together they are about 6,600 lines with 21 unsafe sites (Watch).
-      They are thin OS bindings, so the rule keeps them rather than
-      replacing them. *Intended outcome:* kyubi's own review of each
-      locked version, recorded with `cargo vet certify`. *Done when* the
-      four are certified in a committed cargo-vet store (the last item
-      below) and each bump re-certifies by `cargo vet diff`.
+- [ ] Audit the keyring crates before a public release.
+      *Read 2026-12-23:* `keyring-core` and its three store crates, at
+      the locked versions, with nothing found against them
+      ([review](docs/research/2026-12-23-keyring-crates-review.md)).
+      *Left:* record it with `cargo vet certify` once the store of
+      "Commit a cargo-vet store for both workspaces" exists, and
+      re-certify each bump by `cargo vet diff`. *Done when* the four are
+      certified.
+
+- [ ] Put the AppImage in the menu by mouse. `--install` does it from a
+      terminal ([D800](docs/architecture.md#decision-records)); someone
+      who only clicks starts the file and finds no way to keep it.
+      *Done when* a kyubi that runs from an AppImage and is not
+      installed offers it once, as a named action with a palette entry,
+      and the answer is kept.
+
+- [ ] Remove link types with the Windows package. Kyubi is to write
+      registry entries for `matrix:` and `kyubi:` links itself, and the
+      uninstaller knows nothing of them. *Done when* `kyubi.nsi` deletes
+      them where they start the removed program, and `try.ps1` looks for
+      them.
+
+- [ ] Try the keyring on a KDE desktop. KDE's Secret Service had a fault
+      in its key exchange until 2026-03-20
+      ([bug 514194](https://bugs.kde.org/show_bug.cgi?id=514194)), so on
+      a distribution with an older Frameworks some starts of kyubi may
+      find a keyring that fails (inferred,
+      [review](docs/research/2026-12-23-keyring-crates-review.md)).
+      *Done when* the packaged kyubi has kept a key in KDE's wallet over
+      20 starts, with a fixed and an unfixed version, and what it says
+      in the unfixed case tells the user what to do.
 
 - [ ] Certify the stale interface crates kyubi keeps. `secrecy` (286
       lines), `tower-layer` (596), `tower-service` (377), `eyeball`
@@ -6090,6 +6082,30 @@ to a verified rule begins with the verus-specifier.
       `kyubi-settings` for a value of `features.spaces` left in a file.
       The one exception, an open thread panel, is an item under Feature
       modules.
+
+- [x] Packages for Windows and Linux
+      ([D800, D826](docs/architecture.md#decision-records)).
+      *Done 2026-12-23*: an installer for one Windows user and an
+      AppImage, unsigned, with `kyubi` and `kyubi-tor`, made by
+      `packages.yml` on each landing and on a version's tag, with
+      SHA-256 sums. Neither looks for updates. A removal leaves the
+      user's data and says where. `scripts/package.py` refuses a program
+      that holds the automation endpoint, a build path or an unknown
+      library. Evidence: `packages.yml` run 51409741276 installed,
+      started, updated and removed both, on Windows Server 2025, Debian
+      12 and 13, Ubuntu 24.04 and 26.04, Fedora 45, openSUSE Leap 16.0
+      and Arch. Not tried: a Windows 10 or 11 desktop, and the build of
+      a tag, since there is none yet.
+
+- [x] Build paths in a release binary. A release build embedded the
+      paths of the machine that built it: the cargo registry under the
+      building user's home and the checkout. *Done 2026-12-23*
+      ([D801](docs/architecture.md#decision-records)):
+      `scripts/release_build.py` renames them, for `app.yml` and
+      `just release-check`, and `scripts/build_paths.py` fails both on a
+      program that still holds one. Evidence, 2026-12-23: the CI builds
+      of both programs for both systems passed the scan, which finds
+      thousands of paths in an unrenamed build.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is

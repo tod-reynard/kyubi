@@ -11934,6 +11934,89 @@ who may write. Zed and VS Code use such a socket besides, to hand a file
 to the window that is open; kyubi's own hand-over of links comes with
 their registration.
 
+### D800. Kyubi comes as an installer for Windows and an AppImage for Linux (accepted for the kinds, D826; the tools and details proposed)
+
+The owner chose on 2026-12-23 that a first release is usable and
+installable, with the kinds of package D826 names.
+
+- **Windows: `Kyubi-<version>-x86_64-setup.exe`**, made with NSIS from
+  `packaging/windows/kyubi.nsi`. It installs for one user in
+  `%LOCALAPPDATA%\Programs\Kyubi`, asks for no administrator, and makes
+  the Start menu entry, the line in Windows' list of apps and the name
+  and picture that notifications show. It never replaces a kyubi that is
+  running: it asks for it to be closed, and with `/S` it ends with exit
+  code 2.
+- **Linux: `Kyubi-<version>-x86_64.AppImage`**, made with `mksquashfs`
+  and the AppImage project's static runtime. It runs as it is, and
+  `--install` copies the program to `$XDG_DATA_HOME/kyubi-app` with a
+  link in `~/.local/bin`, a menu entry and icons. An installed kyubi
+  needs neither FUSE nor the file it came from. `--remove`, or the
+  installed `setup --remove`, takes all of it away again.
+- **The same places as `just app-install`** (D93), so that the two
+  replace each other.
+- **Accounts, messages and settings are never touched**, by an update or
+  a removal. The removal says where they are.
+- **`kyubi-tor` lies beside `kyubi`**, where kyubi looks for it
+  (`HelperCommand::beside_executable`).
+- **No link types.** A package registers nothing for `matrix:` or
+  `kyubi:` links. Kyubi writes and removes those entries itself, when
+  the user switches them on or off.
+- **The licences of others** come along in `THIRD-PARTY.txt`, collected
+  from the locked crates (`scripts/third_party.py`).
+- **Built and tried on CI.** `packages.yml` makes both after each build
+  of the app, and installs, starts, updates and removes them on new
+  machines: seven Linux distributions in containers and a Windows
+  runner. They stay CI artifacts until the owner publishes a release.
+- **The version** is the workspace's, and between releases the commit's
+  time and hash too, so a later build has a higher version.
+
+Not taken, each read on 2026-12-23:
+
+- *MSIX* cannot be installed unsigned by an ordinary user.
+- *WiX and MSI* bring a per-machine model and no gain for one user.
+- *Inno Setup* asks commercial users to buy a licence and compiles on
+  Windows only. NSIS is free for any use (zlib licence) and compiles on
+  Linux, so one CI job makes both packages.
+- *Flatpak* confines the Tor helper, the keyring and automation in ways
+  that need work of their own; *.deb* and *.rpm* need one build for each
+  family. Either can follow.
+
+Reason: the fewest files that cover the two systems without an
+administrator, a store or an account anywhere.
+
+### D801. Release binaries hold no build paths and run on older systems (accepted)
+
+Three faults of the binaries that `app.yml` built until 2026-12-23,
+found by reading them (B811, B812, and `TODO.md`'s "Build paths in a
+release binary"). `scripts/release_build.py` is the one way to make a
+release binary, for `app.yml` and for `just release-check`. It runs
+`cargo build --release` with these settings, which leave the crates and
+the profile as they are:
+
+- **Paths are renamed.** `--remap-path-prefix` for rustc and
+  `-ffile-prefix-map` for the C compilers name the home directory, the
+  cargo home, the toolchain and the checkout `/builder`, `/cargo`,
+  `/rust` and `/kyubi`. `scripts/build_paths.py` then reads the finished
+  file, as bytes and as UTF-16, and the build fails on a path of the
+  building machine. Reports of a panic keep their crate, file and line.
+  Microsoft's compiler has no switch that renames; `/d1trimfile:` in the
+  variable `CL` cuts the directory off instead. It is undocumented, so
+  the scan is what vouches for it (tried on CI on 2026-12-23, for a path
+  with a space too).
+- **Linux builds on Debian 12**, in Docker's official Rust image, pinned
+  by digest. A program asks for the C library of the system it was built
+  on: built there, kyubi runs on every distribution with glibc 2.36 or
+  newer. `scripts/package.py` refuses one that asks for more.
+- **Windows links the C runtime in** (`+crt-static`), because a clean
+  Windows has no `vcruntime140.dll`. `scripts/package.py` refuses a
+  program that needs a DLL outside its list.
+
+Kept out: `-Z trim-paths`, which is unstable, and shipping Microsoft's
+redistributable, which needs an administrator.
+
+Reason: a user who shares a binary they built would share their user
+name, and a package that starts only on the newest system is none.
+
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
 M6 asked for every *Verified core* item to be closed. Each new feature
