@@ -178,6 +178,18 @@ impl ProfileIds {
         Some((room.clone(), id.clone()))
     }
 
+    /// The profile's number for a room.
+    #[must_use]
+    pub fn room(&self, room: &RoomId) -> u64 {
+        let mut inner = self.inner();
+        if let Some(id) = inner.rooms.get(room) {
+            return *id;
+        }
+        let id = inner.fresh();
+        inner.rooms.insert(room.to_owned(), id);
+        id
+    }
+
     /// The profile's number for a user.
     #[must_use]
     pub fn user(&self, user: &UserId) -> u64 {

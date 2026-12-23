@@ -41,6 +41,7 @@ use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::space::{BrowserContext, HierarchyPermit, PreviewSource, preview_source};
 use matrix_sdk::room_preview::RoomPreview;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
 use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomId, RoomOrAliasId};
 use matrix_sdk::{Client, RoomState};
@@ -365,6 +366,10 @@ pub enum HierarchyError {
     /// No leave question is open for the browser.
     #[error("no leave was asked for")]
     NoLeave,
+    /// The homeserver does not allow the account to join the room. It may be
+    /// one that takes requests to join (D740).
+    #[error("the room does not let this account join")]
+    Forbidden,
     /// The server refused or failed the request. A failed leave may have
     /// left some of the chosen rooms already.
     #[error("the request failed")]
@@ -655,21 +660,19 @@ impl Hierarchies {
         Ok(())
     }
 
-    /// Joins child `room` of browser `browser` through this account, over
-    /// the `via` servers its `m.space.child` event names.
+    /// Child `room` of browser `browser` by its ID, with the `via` servers
+    /// its `m.space.child` event names.
     ///
     /// # Errors
     ///
-    /// [`HierarchyError::NotOpen`], [`HierarchyError::UnknownChild`] when the
-    /// browser does not list the room, or [`HierarchyError::Failed`] when the
-    /// join failed.
-    pub async fn join(
+    /// [`HierarchyError::NotOpen`], or [`HierarchyError::UnknownChild`] when
+    /// the browser does not list the room.
+    pub(super) fn child(
         &self,
-        client: &Client,
         keys: &Keys,
         browser: u64,
         room: RoomKey,
-    ) -> Result<(), HierarchyError> {
+    ) -> Result<(OwnedRoomId, Vec<OwnedServerName>), HierarchyError> {
         let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
         let via = open
             .vias
@@ -677,12 +680,38 @@ impl Hierarchies {
             .ok()
             .and_then(|map| map.get(&room).cloned())
             .ok_or(HierarchyError::UnknownChild)?;
-        let room_id = keys.room_id(room).ok_or(HierarchyError::UnknownChild)?;
+        let id = keys.room_id(room).ok_or(HierarchyError::UnknownChild)?;
+        Ok((id, via))
+    }
+
+    /// Joins child `room` of browser `browser` through this account, over
+    /// the `via` servers its `m.space.child` event names.
+    ///
+    /// # Errors
+    ///
+    /// [`HierarchyError::NotOpen`], [`HierarchyError::UnknownChild`] when the
+    /// browser does not list the room, [`HierarchyError::Forbidden`] when the
+    /// homeserver does not allow the account to join it, or
+    /// [`HierarchyError::Failed`] when the join failed.
+    pub async fn join(
+        &self,
+        client: &Client,
+        keys: &Keys,
+        browser: u64,
+        room: RoomKey,
+    ) -> Result<(), HierarchyError> {
+        let (room_id, via) = self.child(keys, browser, room)?;
         client
             .join_room_by_id_or_alias(<&RoomOrAliasId>::from(&*room_id), &via)
             .await
             .map(|_room| ())
-            .map_err(|_e| HierarchyError::Failed)
+            .map_err(|error| {
+                if matches!(error.client_api_error_kind(), Some(ErrorKind::Forbidden)) {
+                    HierarchyError::Forbidden
+                } else {
+                    HierarchyError::Failed
+                }
+            })
     }
 
     /// A summary of child `room` of browser `browser`, through this
@@ -703,14 +732,7 @@ impl Hierarchies {
         browser: u64,
         room: RoomKey,
     ) -> Result<ChildPreview, HierarchyError> {
-        let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
-        let via = open
-            .vias
-            .lock()
-            .ok()
-            .and_then(|map| map.get(&room).cloned())
-            .ok_or(HierarchyError::UnknownChild)?;
-        let room_id = keys.room_id(room).ok_or(HierarchyError::UnknownChild)?;
+        let (room_id, via) = self.child(keys, browser, room)?;
         let id = <&RoomOrAliasId>::from(&*room_id);
         // Where the preview comes from is the core's answer, over the
         // account's membership as the SDK holds it (SH-8).

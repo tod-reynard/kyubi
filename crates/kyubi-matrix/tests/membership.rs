@@ -91,7 +91,7 @@ async fn ask(
         confirmed,
         done,
     };
-    run(client, keys, command).await;
+    run(client, keys, command, |_| {}).await;
     answer.await.expect("an answer")
 }
 

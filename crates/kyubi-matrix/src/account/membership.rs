@@ -178,7 +178,7 @@ impl MembershipError {
         }
     }
 
-    fn of(error: &matrix_sdk::Error) -> Self {
+    pub(super) fn of(error: &matrix_sdk::Error) -> Self {
         Self::from_code(
             error.client_api_error_kind(),
             error
@@ -419,14 +419,14 @@ async fn others(room: &Room) -> Option<Others> {
 /// 15 minutes while the homeserver answers with a fault of its own
 /// (matrix-sdk 0.20.1, `http_client/native.rs`), so without a bound a server
 /// that recovers would act on an ask the user has long given up.
-const ASK_WAITS: Duration = Duration::from_secs(120);
+pub(super) const ASK_WAITS: Duration = Duration::from_secs(120);
 
 /// How long the leave question waits for the room's members.
 const MEMBERS_WAIT: Duration = Duration::from_secs(20);
 
 /// What `ask` answers within `limit`. After that nothing more is sent, and
 /// whether the homeserver did it is not known.
-async fn within<T>(
+pub(super) async fn within<T>(
     limit: Duration,
     ask: impl Future<Output = Result<T, MembershipError>>,
 ) -> Result<T, MembershipError> {
@@ -487,8 +487,14 @@ async fn change(
     }
 }
 
-/// Carries out `command` and answers it, for the account's actor.
-pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
+/// Carries out `command` and answers it, for the account's actor. `withdrew`
+/// is told of a request to join that was taken back.
+pub async fn run(
+    client: &Client,
+    keys: &Keys,
+    command: ChangeMembership,
+    withdrew: impl FnOnce(RoomKey),
+) {
     let ChangeMembership {
         room,
         ask,
@@ -504,6 +510,9 @@ pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
             Err(error) => error.name(),
         },
     );
+    if ask == MembershipAsk::Withdraw && outcome.is_ok() {
+        withdrew(room);
+    }
     let _gone = done.send(outcome);
 }
 

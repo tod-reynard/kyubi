@@ -83,6 +83,7 @@ use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::held::{self, Held, HeldSends};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
+use super::knocking::{self, KnockCommand};
 use super::late;
 use super::links::{self, LinkCommand};
 use super::mark_read::{MarkRead, MarkReader};
@@ -103,6 +104,7 @@ use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
+use super::requests::{self, Answered, Requests, RoomRequests};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_settings::{
     Discarded, LookupFor, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
@@ -758,6 +760,9 @@ pub enum Command {
     /// Accept or decline an invitation, leave a room or withdraw a request
     /// to join (`super::membership`, D280).
     ChangeMembership(ChangeMembership),
+    /// Read how the account gets into a room, or ask to join one
+    /// (`super::knocking`, D740).
+    Knock(KnockCommand),
     /// Mark rooms read without opening them (D431).
     MarkRead(MarkRead),
     /// Read a room's invitation from the account's store
@@ -1130,6 +1135,13 @@ pub enum AccountEvent {
     Members(MembersEvent),
     /// What a followed room is set to was read (`super::moderation`).
     Moderation(ModerationEvent),
+    /// Who asks to join a room, where this account may answer them
+    /// (`super::requests`, D742): all of the room's list, each time it
+    /// changed.
+    Requests(RoomRequests),
+    /// This account's own request to join a room came to an end
+    /// (`super::requests`, D741).
+    Answered(Answered),
     /// What a followed room is changed (`super::room_info`).
     RoomInfo(RoomInfoEvent),
     /// What the account knows of a followed person changed
@@ -1894,7 +1906,7 @@ pub async fn start_prepared(
     let to_device = incoming.clone();
     let in_room = incoming.clone();
     let seen = Arc::clone(&requests);
-    let handlers = vec![
+    let mut handlers = vec![
         client.add_event_handler(
             move |event: ToDeviceKeyVerificationRequestEvent, client: Client| {
                 let to_device = to_device.clone();
@@ -1966,6 +1978,23 @@ pub async fn start_prepared(
         .await;
         tasks.push(tokio::spawn(reported.instrument(span.clone())));
     }
+
+    let read_only = ReadOnly::new(
+        client.clone(),
+        keys.clone(),
+        acct,
+        options.room_settings.clone(),
+    );
+    let (join_requests, watched) = Requests::start(requests::Parts {
+        acct,
+        client: client.clone(),
+        keys: keys.clone(),
+        ids: options.notify.clone(),
+        lookups: options.room_settings.clone(),
+        read_only: read_only.clone(),
+        events: events.clone(),
+    });
+    handlers.extend(watched);
 
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
@@ -2039,12 +2068,6 @@ pub async fn start_prepared(
         threaded: !matches!(options.threading, Threading::Off),
     };
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
-    let read_only = ReadOnly::new(
-        client.clone(),
-        keys.clone(),
-        acct,
-        options.room_settings.clone(),
-    );
     let moderation = Moderation::new(
         client.clone(),
         keys.clone(),
@@ -2125,6 +2148,7 @@ pub async fn start_prepared(
             pins,
             members,
             moderation,
+            join_requests,
             room_infos,
             people,
             searches,
@@ -2240,6 +2264,8 @@ struct Actor {
     /// The followed member lists.
     members: Members,
     moderation: Moderation,
+    /// Who asks to join the account's rooms, and its own requests (D742).
+    join_requests: Requests,
     /// The rooms the room info views follow.
     room_infos: RoomInfos,
     /// The people the person panels follow.
@@ -2450,6 +2476,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 continue;
             }
             Some(()) = actor.list_loaded.recv() => {
+                actor.join_requests.loaded();
                 actor
                     .finds
                     .completed(&actor.client, &actor.keys, actor.threads.ids());
@@ -3211,6 +3238,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 new_room::create(&actor.client, &actor.keys, command).await;
             }
             Command::ChangeMembership(command) => actor.change_membership(command),
+            Command::Knock(command) => actor.knock(command).await,
             Command::MarkRead(command) => actor.mark_read(command),
             Command::ReadInvitation { room, done } => {
                 let _busy = actor.busy.raise();
@@ -3280,6 +3308,7 @@ async fn serve(mut actor: Actor) {
     actor.pins.stop();
     actor.members.stop();
     actor.moderation.stop();
+    actor.join_requests.stop();
     actor.room_infos.stop().await;
     actor.people.stop().await;
     actor.searches.stop().await;
@@ -3708,11 +3737,37 @@ impl Actor {
     fn change_membership(&mut self, command: ChangeMembership) {
         let client = self.client.clone();
         let keys = self.keys.clone();
+        let own = self.join_requests.own();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                room_membership::run(&client, &keys, command).await;
+                room_membership::run(&client, &keys, command, |room| own.withdrew(room)).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::Knock`], on a task of its own as
+    /// [`Self::change_membership`] is: another server may have to answer.
+    async fn knock(&mut self, command: KnockCommand) {
+        let place = match &command {
+            KnockCommand::Look { place, .. } | KnockCommand::Ask { place, .. } => place,
+        };
+        let target = knocking::target(&self.client, &self.keys, place, |browser, room| {
+            let (id, via) = self.hierarchies.child(&self.keys, browser, room).ok()?;
+            Some(knocking::Target { id: id.into(), via })
+        })
+        .await;
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let own = self.join_requests.own();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                knocking::run(&client, &keys, target, command, |room| own.asked(room)).await;
                 drop(busy);
             }
             .in_current_span(),

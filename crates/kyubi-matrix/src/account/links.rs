@@ -60,6 +60,7 @@ use kyubi_core::wrong_account::Act;
 use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::alias::get_alias;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::{
     EventId, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
     OwnedUserId, RoomId, UserId,
@@ -195,6 +196,10 @@ pub enum LinkError {
     /// The homeserver did not let the account join the room.
     #[error("the room could not be joined")]
     JoinFailed,
+    /// The homeserver does not allow the account to join the room. It may be
+    /// one that takes requests to join (D740).
+    #[error("the room does not let this account join")]
+    JoinForbidden,
     /// The homeserver did not create the direct chat.
     #[error("the chat could not be started")]
     ChatFailed,
@@ -211,6 +216,7 @@ impl LinkError {
             Self::NotMatrix => "not_matrix",
             Self::Identifier => "identifier",
             Self::JoinFailed => "join_failed",
+            Self::JoinForbidden => "join_forbidden",
             Self::ChatFailed => "chat_failed",
             Self::HeldBack(why) => why.name(),
         }
@@ -487,9 +493,10 @@ pub(super) async fn locate(
     LinkedEvent::NotLoaded(links.number(room, event))
 }
 
-/// Joins the room the link names, over its routing servers (inventory row
-/// 29), on the account's own client.
-async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
+/// The room the link names, by its ID or alias, and the servers it gives.
+pub(super) fn address(
+    uri: &MatrixUri,
+) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), LinkError> {
     let id =
         OwnedRoomOrAliasId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
     let via = uri
@@ -502,10 +509,23 @@ async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
                 .ok_or(LinkError::Identifier)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    Ok((id, via))
+}
+
+/// Joins the room the link names, over its routing servers (inventory row
+/// 29), on the account's own client.
+async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
+    let (id, via) = address(uri)?;
     client
         .join_room_by_id_or_alias(&id, &via)
         .await
-        .map_err(|_failed| LinkError::JoinFailed)
+        .map_err(|error| {
+            if matches!(error.client_api_error_kind(), Some(ErrorKind::Forbidden)) {
+                LinkError::JoinForbidden
+            } else {
+                LinkError::JoinFailed
+            }
+        })
 }
 
 /// Starts a direct chat with the user the link names (inventory row 47):

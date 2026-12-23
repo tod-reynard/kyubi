@@ -10466,8 +10466,8 @@ The owner asked on 2026-12-23 for requests to be answered in the inbox.
   join a room"), and comes once a room and profile until the user has
   looked at the requests (**proposed**). Somebody seen who withdraws and
   asks again brings no second one, before or after that look, as far as
-  the last 2000 who asked are remembered. The requests a start finds
-  bring none.
+  those who asked are remembered, at most 2000 a room. The requests a
+  start finds bring none.
 - **It keeps to the quiet settings.** A muted room, quiet hours and "do
   not disturb" drop the notification; the count stays.
 - **What a stranger wrote is untrusted**: plain text, at most 500
