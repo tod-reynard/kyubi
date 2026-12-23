@@ -409,7 +409,7 @@ impl Workspace {
 
     /// The live region, always in the tree so a screen reader knows it.
     pub(super) fn render_announcer(&self) -> impl IntoElement {
-        LiveRegion::drawn(ANNOUNCER_ID, EMPTY_LABEL, self.announcer.text.clone())
+        LiveRegion::new(ANNOUNCER_ID, EMPTY_LABEL, self.announcer.text.clone())
             .assertive(self.announcer.assertive)
             .again(self.announcer.again)
     }

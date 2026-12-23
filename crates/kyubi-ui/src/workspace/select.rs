@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use gpui::{App, Context, Focusable as _, SharedString, Window};
 use kyubi_core::layout::NodeView;
 
+use super::status_bar::Lead;
 use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
 use crate::a11y::shortcut;
@@ -61,8 +62,8 @@ pub(super) struct FrameKeys {
     /// The buttons of a timeline's selected message, by name: the keys of
     /// each one's action (`timeline_view::RowButton`).
     row_buttons: HashMap<(u64, &'static str), SharedString>,
-    /// The keys the status line names, each with what it leads to.
-    hints: Vec<(SharedString, &'static str)>,
+    /// The keys the status bar names, each with what it leads to.
+    hints: Vec<(SharedString, Lead)>,
 }
 
 impl FrameKeys {
@@ -112,8 +113,8 @@ impl FrameKeys {
         self.switcher.clone()
     }
 
-    /// The keys the status line names, each with what it leads to.
-    pub(super) fn hints(&self) -> &[(SharedString, &'static str)] {
+    /// The keys the status bar names, each with what it leads to.
+    pub(super) fn hints(&self) -> &[(SharedString, Lead)] {
         &self.hints
     }
 }
@@ -187,15 +188,8 @@ impl Workspace {
         if let Some(handle) = self.focus_handles.get(&self.layout.focused_panel().raw()) {
             keys.palette = shortcut(&crate::actions::palette::Open, handle, window, cx);
             keys.switcher = shortcut(&crate::actions::switcher::Open, handle, window, cx);
-            let leads: [(&dyn gpui::Action, &'static str); 2] = [
-                (&super::hints::actions::Start, "hints"),
-                (&nav_actions::RevealFocused, "show room"),
-            ];
-            keys.hints = leads
-                .into_iter()
-                .filter_map(|(action, what)| Some((shortcut(action, handle, window, cx)?, what)))
-                .collect();
         }
+        keys.hints = self.leads_now(window, cx);
         keys
     }
 

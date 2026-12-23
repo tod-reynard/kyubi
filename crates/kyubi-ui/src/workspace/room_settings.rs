@@ -44,9 +44,9 @@ impl Workspace {
         let lost = lost(cx);
         if !lost.is_subset(&self.lost_rooms) {
             self.notice = Some(match self.notice.take() {
-                None => LOST.into(),
+                None => StatusLine::failed(LOST),
                 Some(said) if said.contains(LOST) => said,
-                Some(said) => format!("{LOST} {said}").into(),
+                Some(said) => StatusLine::failed(format!("{LOST} {said}")),
             });
             cx.notify();
         }
@@ -152,7 +152,7 @@ mod tests {
         cx.update(|_, cx| {
             let ws = ws.read(cx);
             (
-                ws.notice.clone().unwrap_or_default().to_string(),
+                ws.notice.as_deref().unwrap_or_default().to_owned(),
                 ws.status
                     .as_ref()
                     .map_or_else(String::new, |s| s.text().to_string()),

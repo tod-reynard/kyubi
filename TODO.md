@@ -1251,6 +1251,16 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The status bar's independent test (BA-1 to BA-8, component 109;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      D77). `kyubi-core::status_bar` is proved (2026-12-22) and has no
+      test that does not come from its specification. Written by neither
+      Verus role, from [D420](docs/architecture.md#decision-records) and
+      [The status bar](docs/ui-and-keyboard.md#the-status-bar), without
+      reading the module's specification functions. Done when a test in
+      `kyubi-ui` holds the five functions to the cases in the row "The
+      status bar" of that table, and the row says so.
+
 - [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
       and QT-12, component 101;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1265,17 +1275,6 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
-
-- [ ] The status bar's independent test (BA-1 to BA-8, component 109;
-      [verification.md](docs/verification.md#property-tests-in-the-shell),
-      D77). `kyubi-core::status_bar` is specified (2026-12-22) and has
-      no test that does not come from its specification. Written by
-      neither Verus role, from
-      [D420](docs/architecture.md#decision-records) and
-      [The status bar](docs/ui-and-keyboard.md#the-status-bar), without
-      reading the module's specification functions. Done when a test in
-      `kyubi-ui` holds the five functions to the cases in the row "The
-      status bar" of that table, and the row says so.
 
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -10418,6 +10417,17 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] A status bar that says where you are, what just happened and how
+      each account is (the owner's request, 2026-12-22;
+      [D420](docs/architecture.md#decision-records),
+      [The status bar](docs/ui-and-keyboard.md#the-status-bar)). Done
+      2026-12-22: every part is a button, messages leave after 6 to 20
+      seconds and failures stay, an account speaks up only with
+      something to say, and a right click hides the keys, the accounts
+      or the bar. Rules in `kyubi_core::status_bar`, proved. Tested:
+      `view_tests/status_bar.rs`; looked at in the running app in light
+      and dark, from 500 to 2400 pixels, and with the server gone.
 
 - [x] Message search, room info, paging keys and the first unread
       message ([D360 to D362](docs/architecture.md#decision-records),

@@ -30,6 +30,7 @@ use kyubi_matrix::account::threads::{
 use kyubi_matrix::storage::AcctId;
 
 use super::super::send_as::SEND_WAITS;
+use super::super::status::StatusLine;
 use super::super::threads::{KEPT_FOR_DRAFT, POOLED_THREAD_REPLY};
 use super::super::{PanelKind, Workspace};
 use super::{message_row, workspace, workspace_of};
@@ -490,8 +491,8 @@ fn a_list_that_fails_at_once_drops_the_waiting_move(cx: &mut TestAppContext) {
         (ws.notice.clone(), ws.threads.unread_waits(panel.raw()))
     });
     assert_eq!(
-        notice.as_deref(),
-        Some("The room's threads could not be loaded")
+        notice,
+        Some(StatusLine::failed("The room's threads could not be loaded"))
     );
     assert!(!waits, "the move was dropped");
     assert_eq!(

@@ -908,7 +908,7 @@ impl Workspace {
             .entry(account)
             .or_default()
             .trouble = Some(why.to_owned());
-        self.status = Some(why.to_owned().into());
+        self.status = Some(StatusLine::failed(why.to_owned()));
     }
 
     /// `verification::SetUpRecovery`: has the focused panel's account set
