@@ -6086,6 +6086,36 @@ Backfilled on 2026-12-19 (issue 2).
   compares; the other target says that it does not.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, a run of one Verus module stops at vstd's warnings, environment
+
+- **Check**: `cargo verus focus` on `room_order`, through `on-ci.yml`.
+- **Change under test**: who a latest message is named after (D452).
+- **What failed**: a warning in a dependency, which the workflow turns
+  into an error; no proof was at fault.
+- **Cause**: the command lacked `CARGO_BUILD_WARNINGS=warn`, which
+  `just verus` sets, while `on-ci.yml` sets `deny`.
+- **Bug**: none.
+- **Follow-up**: run again with it, passed.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-23, tests of the sender in the navigator's rows, wrong tests
+
+- **Check**: `latest_names` of `kyubi-matrix`, and the view test
+  `a_long_sender_leaves_the_message_the_larger_part`.
+- **Change under test**: the sender before a room's latest message
+  (D452).
+- **What failed**: "no request for a name" counted the account's own
+  profile, asked at every start; and the view test's bounds for a name's
+  width were wrong in the narrowest list, first for a short name, then
+  by half a pixel of rounding. A third test expected the name in a
+  person's leave event, where matrix-sdk keeps the last one before it.
+- **Cause**: the tests, not the code.
+- **Bug**: none.
+- **Follow-up**: the filter leaves the account's own profile out. The
+  look at the narrowest list also changed the design: there the message
+  now has the line alone.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the view test of declining with a reason, caught a mistake before landing
 
 - **Check**: `an_invitation_is_declined_with_a_reason`, a new view test

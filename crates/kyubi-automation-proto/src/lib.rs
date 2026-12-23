@@ -2030,8 +2030,8 @@ pub struct EntrySnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub membership: Option<String>,
     /// The line under the name while the rows are `preview`, or a length
-    /// marker: the room's latest message, and `You: ` before the account's
-    /// own (protocol 36).
+    /// marker: the room's latest message (protocol 36), and before it its
+    /// sender, where the line names them (D452).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest: Option<String>,
 }

@@ -59772,6 +59772,184 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   one. The lemmas of TM-15, TM-16, TM-17, TM-23, TM-24 and TM-25 follow
   from that of TM-18 without the queue.
 
+### 2026-12-23, Room order (whom a latest message names), not verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-9, new, for
+  [D452](architecture.md#decision-records): `latest_names` with
+  `LatestSays` and `LatestNames` in `kyubi-core::room_order`. Specified
+  and frozen; not audited; not proved. RO-1 to RO-8 and their functions,
+  proved in the entry of 2026-12-22, are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D452 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started.
+
+- **Size**: one specification function, two enums, one exec function of
+  four clauses whose stub is two lines, and one lemma of sixteen cases.
+
+- **Effort**: one session. **Verus has not run on this specification**:
+  it runs on CI alone here, and the branch was not pushed. It is
+  therefore not known to type-check in Verus. `cargo check` and clippy
+  pass on `kyubi-core`, which check the macro's syntax and the erased
+  code only. verusfmt has not run on it either.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RO-9: three clauses of `latest_names` that say,
+  without the specification function, exactly when each answer is given,
+  and `lemma_ro9_names_in_values`, sixteen cases in values. The lemma's
+  body is empty; its statement is in values and does not restate the
+  definition.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to `spec_latest_names` and the body together: (1)
+  `members` as the number of the others, one at most (`members <= 1`):
+  the clauses on `Before` and `Nobody`, the lemma at 2; (2) at most two
+  others (`members <= 3`): the same clauses, the lemma at 3; (3) a
+  direct room of any size names nobody: the same clauses, the lemma at 3
+  and at the greatest count; (4) a room of two that is not direct names
+  nobody: the same clauses, the lemma's room of two; (5) exactly two
+  members, not at most: the same clauses, the lemma at 0 and 1; (6) the
+  account's own message unnamed in a direct room of two, or (7) in every
+  room: the same clauses, the lemma's own messages; (8) another's emote,
+  or (9) another's happening, unnamed in a direct room of two: the
+  clauses on `Begins` and `Nobody`, the lemma; (10) an emote named
+  before and not at its beginning: the clauses on `Before` and `Begins`,
+  the lemma; (11) an invitation named as a message is: the clauses on
+  `Before` and `Nobody`, the lemma; (12) the account's own happening
+  unnamed: the clauses on `Begins` and `Nobody`, the lemma. Slips, the
+  body alone: (13) `own` not negated; (14) `<` for `<=` at two; (15)
+  `||` for `&&` between `direct` and the count; (16) `Before` and
+  `Begins` swapped. The specifier tried (1) to (12) on a model outside
+  Verus, a thrown-away script over every kind, both booleans and seven
+  counts: each breaks a clause and a case of the lemma, and the rule as
+  meant breaks none. None has been run in Verus.
+
+- **Second check**: missing; its row is in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+  The `TODO.md` item is left to the session that wrote D452, which held
+  that file.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the rules of D452 as
+  its author gave them (the record was not yet written), D175,
+  `account/latest.rs`, whose kinds of message each fall under one
+  variant once an emote is told from a text, `latest_line` in
+  `nav_style.rs`, the caller to be, and matrix-sdk-base 0.20.1 for the
+  count of members. The stub, which names nobody, fails the contract in
+  the same model. The readings are listed in the section; that a bot's
+  message in a direct room of two reads as the other person's was
+  reported to D452's author. Not yet audited (D89). Not on the
+  high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; and what the shell
+  passes and draws, listed under the section's *Not proved*.
+
+- **Notes**: the caller, the navigator's line, is being written in the
+  same change by the session that wrote D452.
+
+### 2026-12-23, Room order (whom a latest message names), verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-9, for
+  [D452](architecture.md#decision-records): `latest_names` in
+  `kyubi-core::room_order`. Proved: RO-9, that is the contract's four
+  clauses and `lemma_ro9_names_in_values`. Not proved: none. It closes
+  the entry "Room order (whom a latest message names), not verified" of
+  the same day. The specification was frozen in `d982e0769`; the meaning
+  of the parameter `direct` was made precise in `c13339c5b` and, after
+  the audit, in `d6169ceae`. No specification function, clause or lemma
+  has changed since the freeze.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6` as the
+  verus-specifier (the earlier entry). The audit, `claude-fable-5-2` as
+  the verus-auditor. The body, `claude-opus-5-6` as the verus-prover, a
+  subagent (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8. Nothing went back to the specifier from the proof. No
+  switch of model.
+
+- **Size**: the body is one `match` of three arms: 9 lines added and the
+  stub's 2 removed (`git diff --numstat`). No proof line was added: no
+  assert, no hint, and the lemma's body is empty as it was frozen.
+
+- **Effort**: one session. The proof went through at the first run. All
+  runs are on CI, on commit `cf9a29f1d`:
+  - 51359106877 (`check-verus`), the gate: `cargo verus verify` on
+    `kyubi-core`, unfocused, with `--no-cheating` and
+    `--check-toolchain`: 8026 verified, 0 errors. `kyubi-settings` and
+    `kyubi-media`, whose islands are empty, and the erasure build passed
+    in the same run.
+  - 51359106902 (`check`): `verusfmt --check` on `room_order.rs` and
+    `fmt.rs`, and clippy, passed.
+  - 51361208101 (`on-ci`), the module alone with its times: 29 verified,
+    0 errors, 2.5 s in all, 1.8 s of it in the solver, for the whole
+    module.
+  - 51359122106 (`on-ci`) **failed**, and not by the proof:
+    `latest_names` alone had 1 verified and 0 errors, and then the build
+    was refused for its warnings, since the command did not set
+    `CARGO_BUILD_WARNINGS=warn`.
+
+  `scripts/verus-api-check.py`, run in the container: 704 files, 0
+  findings. No function has a resource limit of its own.
+
+- **Exec bugs a failed proof exposed**: none. No proof failed.
+
+- **Second statements**: as in the earlier entry: the three `<==>`
+  clauses of `latest_names` and `lemma_ro9_names_in_values`, sixteen
+  cases. All are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  earlier entry.
+
+- **Second check**: missing; its row is in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited on 2026-12-23, before the proof, by
+  `claude-fable-5-2` as the verus-auditor (D89). It found the contract
+  exact, and one narrow fault in what the caller passes as `direct`:
+  `m.direct` goes on listing someone who has left the room, so in a room
+  of two their last message would have read as that of the person who
+  stayed. It is answered in the meaning of the parameter, which now asks
+  that the sender is not known to have left (`d6169ceae`, the section's
+  *What a caller must give* and reading 1 of RO-9). No clause changed.
+  The core cannot check it: it is the caller's to keep. The amended
+  meaning has not been audited again. Not on the high-stakes list. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and draws, listed under the
+  section's *Not proved*.
+
+- **Notes**: that the other person of a direct room goes unnamed, and
+  that an invitation names nobody, are choices D452 lists as proposed.
+  If the owner decides otherwise, RO-9 changes with them.
+
 ### 2026-12-23, Reactions of one meaning, not verified
 
 - **Component and properties**:
@@ -60056,184 +60234,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: a relation between two calls found what the clauses of each
   call by itself did not say.
 
-### 2026-12-23, Room order (whom a latest message names), not verified
-
-- **Component and properties**:
-  [70. Room order](verification.md#70-room-order), RO-9, new, for
-  [D452](architecture.md#decision-records): `latest_names` with
-  `LatestSays` and `LatestNames` in `kyubi-core::room_order`. Specified
-  and frozen; not audited; not proved. RO-1 to RO-8 and their functions,
-  proved in the entry of 2026-12-22, are unchanged.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that wrote D452 (Claude
-  Code harness, cloud container), at a reasoning-effort setting of 8. No
-  switch of model; no subagent was started.
-
-- **Size**: one specification function, two enums, one exec function of
-  four clauses whose stub is two lines, and one lemma of sixteen cases.
-
-- **Effort**: one session. **Verus has not run on this specification**:
-  it runs on CI alone here, and the branch was not pushed. It is
-  therefore not known to type-check in Verus. `cargo check` and clippy
-  pass on `kyubi-core`, which check the macro's syntax and the erased
-  code only. verusfmt has not run on it either.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: RO-9: three clauses of `latest_names` that say,
-  without the specification function, exactly when each answer is given,
-  and `lemma_ro9_names_in_values`, sixteen cases in values. The lemma's
-  body is empty; its statement is in values and does not restate the
-  definition.
-
-- **Mutants**: planned for the independent mutation pass (D84).
-  Misreadings, applied to `spec_latest_names` and the body together: (1)
-  `members` as the number of the others, one at most (`members <= 1`):
-  the clauses on `Before` and `Nobody`, the lemma at 2; (2) at most two
-  others (`members <= 3`): the same clauses, the lemma at 3; (3) a
-  direct room of any size names nobody: the same clauses, the lemma at 3
-  and at the greatest count; (4) a room of two that is not direct names
-  nobody: the same clauses, the lemma's room of two; (5) exactly two
-  members, not at most: the same clauses, the lemma at 0 and 1; (6) the
-  account's own message unnamed in a direct room of two, or (7) in every
-  room: the same clauses, the lemma's own messages; (8) another's emote,
-  or (9) another's happening, unnamed in a direct room of two: the
-  clauses on `Begins` and `Nobody`, the lemma; (10) an emote named
-  before and not at its beginning: the clauses on `Before` and `Begins`,
-  the lemma; (11) an invitation named as a message is: the clauses on
-  `Before` and `Nobody`, the lemma; (12) the account's own happening
-  unnamed: the clauses on `Begins` and `Nobody`, the lemma. Slips, the
-  body alone: (13) `own` not negated; (14) `<` for `<=` at two; (15)
-  `||` for `&&` between `direct` and the count; (16) `Before` and
-  `Begins` swapped. The specifier tried (1) to (12) on a model outside
-  Verus, a thrown-away script over every kind, both booleans and seven
-  counts: each breaks a clause and a case of the lemma, and the rule as
-  meant breaks none. None has been run in Verus.
-
-- **Second check**: missing; its row is in
-  [Property tests in the shell](verification.md#property-tests-in-the-shell).
-  The `TODO.md` item is left to the session that wrote D452, which held
-  that file.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against the rules of D452 as
-  its author gave them (the record was not yet written), D175,
-  `account/latest.rs`, whose kinds of message each fall under one
-  variant once an emote is told from a text, `latest_line` in
-  `nav_style.rs`, the caller to be, and matrix-sdk-base 0.20.1 for the
-  count of members. The stub, which names nobody, fails the contract in
-  the same model. The readings are listed in the section; that a bot's
-  message in a direct room of two reads as the other person's was
-  reported to D452's author. Not yet audited (D89). Not on the
-  high-stakes list. Not reviewed by a person.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the body, the verus-prover's; and what the shell
-  passes and draws, listed under the section's *Not proved*.
-
-- **Notes**: the caller, the navigator's line, is being written in the
-  same change by the session that wrote D452.
-
-### 2026-12-23, Room order (whom a latest message names), verified
-
-- **Component and properties**:
-  [70. Room order](verification.md#70-room-order), RO-9, for
-  [D452](architecture.md#decision-records): `latest_names` in
-  `kyubi-core::room_order`. Proved: RO-9, that is the contract's four
-  clauses and `lemma_ro9_names_in_values`. Not proved: none. It closes
-  the entry "Room order (whom a latest message names), not verified" of
-  the same day. The specification was frozen in `d982e0769`; the meaning
-  of the parameter `direct` was made precise in `c13339c5b` and, after
-  the audit, in `d6169ceae`. No specification function, clause or lemma
-  has changed since the freeze.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6` as the
-  verus-specifier (the earlier entry). The audit, `claude-fable-5-2` as
-  the verus-auditor. The body, `claude-opus-5-6` as the verus-prover, a
-  subagent (Claude Code harness, cloud container), at a reasoning-effort
-  setting of 8. Nothing went back to the specifier from the proof. No
-  switch of model.
-
-- **Size**: the body is one `match` of three arms: 9 lines added and the
-  stub's 2 removed (`git diff --numstat`). No proof line was added: no
-  assert, no hint, and the lemma's body is empty as it was frozen.
-
-- **Effort**: one session. The proof went through at the first run. All
-  runs are on CI, on commit `cf9a29f1d`:
-  - 51359106877 (`check-verus`), the gate: `cargo verus verify` on
-    `kyubi-core`, unfocused, with `--no-cheating` and
-    `--check-toolchain`: 8026 verified, 0 errors. `kyubi-settings` and
-    `kyubi-media`, whose islands are empty, and the erasure build passed
-    in the same run.
-  - 51359106902 (`check`): `verusfmt --check` on `room_order.rs` and
-    `fmt.rs`, and clippy, passed.
-  - 51361208101 (`on-ci`), the module alone with its times: 29 verified,
-    0 errors, 2.5 s in all, 1.8 s of it in the solver, for the whole
-    module.
-  - 51359122106 (`on-ci`) **failed**, and not by the proof:
-    `latest_names` alone had 1 verified and 0 errors, and then the build
-    was refused for its warnings, since the command did not set
-    `CARGO_BUILD_WARNINGS=warn`.
-
-  `scripts/verus-api-check.py`, run in the container: 704 files, 0
-  findings. No function has a resource limit of its own.
-
-- **Exec bugs a failed proof exposed**: none. No proof failed.
-
-- **Second statements**: as in the earlier entry: the three `<==>`
-  clauses of `latest_names` and `lemma_ro9_names_in_values`, sixteen
-  cases. All are proved.
-
-- **Mutants**: planned, not run by the prover (D84). The plan is in the
-  earlier entry.
-
-- **Second check**: missing; its row is in
-  [Property tests in the shell](verification.md#property-tests-in-the-shell).
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: audited on 2026-12-23, before the proof, by
-  `claude-fable-5-2` as the verus-auditor (D89). It found the contract
-  exact, and one narrow fault in what the caller passes as `direct`:
-  `m.direct` goes on listing someone who has left the room, so in a room
-  of two their last message would have read as that of the person who
-  stayed. It is answered in the meaning of the parameter, which now asks
-  that the sender is not known to have left (`d6169ceae`, the section's
-  *What a caller must give* and reading 1 of RO-9). No clause changed.
-  The core cannot check it: it is the caller's to keep. The amended
-  meaning has not been audited again. Not on the high-stakes list. Not
-  reviewed by a person.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: what the shell passes and draws, listed under the
-  section's *Not proved*.
-
-- **Notes**: that the other person of a direct room goes unnamed, and
-  that an invitation names nobody, are choices D452 lists as proposed.
-  If the owner decides otherwise, RO-9 changes with them.
-
 ### 2026-12-23, Encrypted databases, not verified
 
 - **Component and properties**:
@@ -60507,6 +60507,164 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
+
+### 2026-12-23, Room order (a latest message's sender named in every room), not verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-9, changed for the
+  changed [D452](architecture.md#decision-records): `latest_names` in
+  `kyubi-core::room_order`. Specified and frozen again; not audited; not
+  proved. It follows the entries "Room order (whom a latest message
+  names)", whose rule and proof it replaces. RO-1 to RO-8 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: one specification function, one exec function of four
+  clauses whose stub is two lines, and one lemma of four cases. The two
+  enums are as they were.
+
+- **Effort**: one session. **Verus has not run on this specification**:
+  it is not installed in the container, and no CI run was started for
+  the stub. `cargo check` and clippy pass on `kyubi-core`, which check
+  the macro's syntax and the erased code only. verusfmt has not run
+  either.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RO-9: three clauses of `latest_names` that say,
+  without the specification function, exactly when each answer is given,
+  and `lemma_ro9_names_in_values`, all four cases in values.
+
+- **Mutants**: planned for the independent mutation pass (D84); they
+  replace those of the earlier entry. Misreadings, applied to
+  `spec_latest_names` and the body together: (1) a message names nobody,
+  the old rule of a direct room taken for every room: the clauses on
+  `Before` and `Nobody`, the lemma; (2) an emote, or (3) a happening,
+  named before and not at its beginning: the clauses on `Before` and
+  `Begins`, the lemma; (4) an invitation named as a message is: the
+  clauses on `Before` and `Nobody`, the lemma; (5) an invitation taken
+  for a happening: the clauses on `Begins` and `Nobody`, the lemma.
+  Slip, the body alone: (6) `Before` and `Begins` swapped. None has been
+  run.
+
+- **Second check**: the test of the old rule exists and is being
+  rewritten to the new one; its row is in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+
+- **Human help**: the owner changed the rule: the other person of a
+  direct room is named like anyone else. No help with the specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the changed D452.
+  `own`, `direct` and `members` are gone from the specification
+  function, the contract and the lemma, since no rule reads them. The
+  reason is the changed rule and no difficulty of a proof. With them go
+  the readings on who a direct room is with and on the count of members,
+  and what the first audit found about `direct`. The contract gives each
+  answer exactly when, for all four kinds, so no constant answer meets
+  it; the stub, which names nobody, fails it for all but an invitation.
+  Not audited (D89). Not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; and what the shell
+  passes and draws, listed under the section's *Not proved*.
+
+- **Notes**: the caller in `kyubi-matrix` is being changed to the new
+  signature in the same change, and does not compile until it is. That
+  an invitation names nobody is still a choice D452 lists as proposed.
+
+### 2026-12-23, Room order (a latest message's sender named in every room), the proof, verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-9, for the changed
+  [D452](architecture.md#decision-records): `latest_names` in
+  `kyubi-core::room_order`, as frozen in `0d045caa9`. Proved: RO-9, that
+  is the contract's four clauses and `lemma_ro9_names_in_values`. Not
+  proved: none. It closes the entry "Room order (a latest message's
+  sender named in every room), not verified" of the same day. No
+  specification function, clause or lemma has changed since the freeze.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6` as the
+  verus-specifier (the earlier entry). The audit, `claude-fable-5-2` as
+  the verus-auditor. The body, `claude-opus-5-6` as the verus-prover, a
+  subagent (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8. Nothing went back to the specifier from the proof. No
+  switch of model.
+
+- **Size**: the body is one `match` of three arms: 5 lines added and the
+  stub's 2 removed (`git diff --numstat`). No proof line was added: no
+  assert, no hint, and the lemma's body is empty as it was frozen.
+
+- **Effort**: one session. The proof went through at the first run. The
+  runs are on CI, on commit `9d3cfb099`:
+  - `check-verus` run 771 (51394396897), the gate: `cargo verus verify`
+    on `kyubi-core`, unfocused, with `--no-cheating` and
+    `--check-toolchain`: 8115 verified, 0 errors. `kyubi-settings` and
+    `kyubi-media`, whose islands are empty, had 0 verified and 0 errors,
+    and the erasure build of `kyubi-core` passed. The step for
+    `kyubi-core` took 4 min 48 s with its build; the function was not
+    timed alone.
+  - `check` run 916 (51394396964): the lint job passed, with
+    `verusfmt --check` on `room_order.rs`. The clippy job **failed**,
+    and not by the proof: `kyubi-matrix` still called `latest_names`
+    with its four old arguments, as expected at this commit.
+
+  In the container, `cargo fmt --all --check` and clippy on `kyubi-core`
+  with `-D warnings` passed, and `scripts/verus-api-check.py` read 725
+  files with 0 findings. No function has a resource limit of its own.
+
+- **Exec bugs a failed proof exposed**: none. No proof failed.
+
+- **Second statements**: as in the earlier entry: the three `<==>`
+  clauses of `latest_names` and `lemma_ro9_names_in_values`, all four
+  cases. All are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  earlier entry.
+
+- **Second check**: the test of the old rule is being rewritten to the
+  new one; its row is in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited on 2026-12-23, before the proof, by
+  `claude-fable-5-2` as the verus-auditor (D89), which passed it for
+  proof. One finding, low, which does not block: the mapping of an
+  event's kind to the four classes of `LatestSays` is shell code, so a
+  wrong mapping would pass the proof. The section's *Not proved* already
+  says so, and nothing was changed for it. Not on the high-stakes list.
+  Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and draws, listed under the
+  section's *Not proved*, the mapping of event kinds among it.
+
+- **Notes**: the shell crates call the old signature at this commit and
+  do not compile until the commit that follows it. That an invitation
+  names nobody is still a choice D452 lists as proposed.
 
 ### 2026-12-23, What a file gives away, not verified
 
@@ -61248,80 +61406,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
-
-### 2026-12-23, Room order (a latest message's sender named in every room), not verified
-
-- **Component and properties**:
-  [70. Room order](verification.md#70-room-order), RO-9, changed for the
-  changed [D452](architecture.md#decision-records): `latest_names` in
-  `kyubi-core::room_order`. Specified and frozen again; not audited; not
-  proved. It follows the entries "Room order (whom a latest message
-  names)", whose rule and proof it replaces. RO-1 to RO-8 are unchanged.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent (Claude Code harness, cloud container), at
-  a reasoning-effort setting of 8. No switch of model; no subagent was
-  started.
-
-- **Size**: one specification function, one exec function of four
-  clauses whose stub is two lines, and one lemma of four cases. The two
-  enums are as they were.
-
-- **Effort**: one session. **Verus has not run on this specification**:
-  it is not installed in the container, and no CI run was started for
-  the stub. `cargo check` and clippy pass on `kyubi-core`, which check
-  the macro's syntax and the erased code only. verusfmt has not run
-  either.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: RO-9: three clauses of `latest_names` that say,
-  without the specification function, exactly when each answer is given,
-  and `lemma_ro9_names_in_values`, all four cases in values.
-
-- **Mutants**: planned for the independent mutation pass (D84); they
-  replace those of the earlier entry. Misreadings, applied to
-  `spec_latest_names` and the body together: (1) a message names nobody,
-  the old rule of a direct room taken for every room: the clauses on
-  `Before` and `Nobody`, the lemma; (2) an emote, or (3) a happening,
-  named before and not at its beginning: the clauses on `Before` and
-  `Begins`, the lemma; (4) an invitation named as a message is: the
-  clauses on `Before` and `Nobody`, the lemma; (5) an invitation taken
-  for a happening: the clauses on `Begins` and `Nobody`, the lemma.
-  Slip, the body alone: (6) `Before` and `Begins` swapped. None has been
-  run.
-
-- **Second check**: the test of the old rule exists and is being
-  rewritten to the new one; its row is in
-  [Property tests in the shell](verification.md#property-tests-in-the-shell).
-
-- **Human help**: the owner changed the rule: the other person of a
-  direct room is named like anyone else. No help with the specification.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against the changed D452.
-  `own`, `direct` and `members` are gone from the specification
-  function, the contract and the lemma, since no rule reads them. The
-  reason is the changed rule and no difficulty of a proof. With them go
-  the readings on who a direct room is with and on the count of members,
-  and what the first audit found about `direct`. The contract gives each
-  answer exactly when, for all four kinds, so no constant answer meets
-  it; the stub, which names nobody, fails it for all but an invitation.
-  Not audited (D89). Not on the high-stakes list.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the body, the verus-prover's; and what the shell
-  passes and draws, listed under the section's *Not proved*.
-
-- **Notes**: the caller in `kyubi-matrix` is being changed to the new
-  signature in the same change, and does not compile until it is. That
-  an invitation names nobody is still a choice D452 lists as proposed.

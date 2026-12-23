@@ -1039,7 +1039,7 @@ expression: s
       "x-kyubi-session": true
     },
     "navigator.rows": {
-      "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "type": "string",
       "enum": [
         "compact",
@@ -1047,14 +1047,14 @@ expression: s
       ],
       "enumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "markdownEnumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "title": "Room rows",
-      "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "default": "compact",
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
@@ -3550,7 +3550,7 @@ expression: s
       "type": "object",
       "properties": {
         "rows": {
-          "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
           "enum": [
             "compact",
@@ -3558,14 +3558,14 @@ expression: s
           ],
           "enumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "markdownEnumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "title": "Room rows",
-          "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "default": "compact",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",

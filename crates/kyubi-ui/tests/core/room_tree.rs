@@ -15,7 +15,8 @@ use std::collections::BTreeSet;
 
 use kyubi_core::room_list::Tab;
 use kyubi_core::room_order::{
-    NamedRoom, RoomOrder, WriteScope, next_order, ordered_rows, write_scope,
+    LatestNames, LatestSays, NamedRoom, RoomOrder, WriteScope, latest_names, next_order,
+    ordered_rows, write_scope,
 };
 use kyubi_core::room_tree::{
     Presence, SpaceChildren, TreeRoom, opened_for, presence, reveal_tab, tree_rows,
@@ -326,5 +327,26 @@ fn a_change_goes_where_the_setting_is() {
     for profile in [false, true] {
         assert_eq!(write_scope(true, profile), WriteScope::Account);
         assert_eq!(write_scope(false, profile), WriteScope::Profile);
+    }
+}
+
+/// RO-9: the line under a room's name names whom D452 says, over every
+/// kind of latest message.
+#[test]
+fn a_latest_message_names_whom_d452_says() {
+    use LatestSays::{Emote, Happening, Invitation, Message};
+
+    for says in [Message, Emote, Happening, Invitation] {
+        // A new kind does not compile until it has a place here; it needs
+        // one in the list above too.
+        let expected = match says {
+            // "name: message".
+            Message => LatestNames::Before,
+            // An emote, and what is told of a person, begin with the name.
+            Emote | Happening => LatestNames::Begins,
+            // An invitation says only that.
+            Invitation => LatestNames::Nobody,
+        };
+        assert!(latest_names(says) == expected, "kind {}", says as u8);
     }
 }
