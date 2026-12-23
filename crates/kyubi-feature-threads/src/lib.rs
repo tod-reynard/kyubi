@@ -204,13 +204,13 @@ actions!(
         NextUnread,
         /// Go to the previous thread with something unread.
         PrevUnread,
-        /// Open the room's thread list.
+        /// Open the room's thread list in a panel of its own.
         OpenList,
         /// Select the thread's root.
         SelectRoot,
         /// Focus the room's timeline, opening it if it is closed.
         FocusParent,
-        /// Mark the thread read (a threaded read receipt, MSC3771).
+        /// Mark the thread, or the thread list's selected one, read (a threaded read receipt, MSC3771).
         MarkRead,
         /// Show every thread, or only yours: subscribed, taken part in or mentioned in.
         ToggleFilter,
@@ -220,11 +220,17 @@ actions!(
         SelectNext,
         /// Select the previous thread or reply.
         SelectPrev,
+        /// Show or hide the room's threads at the side of the focused timeline, in the member list's place.
+        ToggleList,
+        /// Put the keys in the threads at the timeline's side, showing them if they are hidden.
+        FocusList,
+        /// Open the selected thread where the setting does not say: in a tab for a split, or in a split for a tab.
+        OpenOther,
     ]
 );
 
 /// Every action with its palette entry and the request it hands the host.
-const ACTIONS: [(PaletteEntry, HostRequest); 14] = [
+const ACTIONS: [(PaletteEntry, HostRequest); 17] = [
     (
         palette(
             "Open thread",
@@ -265,7 +271,10 @@ const ACTIONS: [(PaletteEntry, HostRequest); 14] = [
         HostRequest::PrevUnreadThread,
     ),
     (
-        palette("Open thread list", "List this room's threads"),
+        palette(
+            "Open thread list in a panel",
+            "List this room's threads in a panel of their own",
+        ),
         HostRequest::OpenThreadList,
     ),
     (
@@ -305,6 +314,29 @@ const ACTIONS: [(PaletteEntry, HostRequest); 14] = [
         ),
         HostRequest::SelectPrevThread,
     ),
+    (
+        palette(
+            "Show or hide the room's threads",
+            "List this room's threads at the timeline's side, in the member list's place",
+        ),
+        HostRequest::ToggleThreadSidebar,
+    ),
+    (
+        palette(
+            "Go to the room's threads",
+            "Focus the threads at the timeline's side, showing them if they are hidden",
+        ),
+        HostRequest::FocusThreadSidebar,
+    ),
+    (
+        PaletteEntry {
+            title: "Open thread the other way",
+            description: "Open the selected thread in a tab where threads open in a split, or in a split where they open in a tab",
+            category: "Threads",
+            when: "ThreadsSidebar",
+        },
+        HostRequest::OpenThreadElsewhere,
+    ),
 ];
 
 const fn palette(title: &'static str, description: &'static str) -> PaletteEntry {
@@ -335,14 +367,18 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
 const TIMELINE: &str = "Timeline && !Input";
 const PANEL: &str = "ThreadPanel && !Input";
 const LIST: &str = "ThreadList && !Input";
+/// The thread list at a timeline's side, which stands in the timeline's
+/// own context as well.
+const SIDEBAR: &str = "ThreadsSidebar && !Input";
 
 /// The default bindings (ui-and-keyboard.md, `TimelineEvent` and
 /// `ThreadPanel`). `t` opens a thread from the timeline's selected event;
 /// `shift-p` in a thread panel is the core's `panel::KeepOpen`, not the
 /// module's.
-static BINDINGS: [KeyBindingSpec; 21] = [
+static BINDINGS: [KeyBindingSpec; 28] = [
     bind(TIMELINE, "t", "threads::Open"),
     bind(TIMELINE, "space o h", "threads::OpenList"),
+    bind(TIMELINE, "shift-t", "threads::FocusList"),
     bind(PANEL, "g r", "threads::SelectRoot"),
     bind(PANEL, "g p", "threads::FocusParent"),
     bind(PANEL, "q", "threads::Close"),
@@ -353,6 +389,7 @@ static BINDINGS: [KeyBindingSpec; 21] = [
     bind(PANEL, "shift-n", "threads::PrevUnread"),
     bind(PANEL, "j", "threads::SelectNext"),
     bind(PANEL, "k", "threads::SelectPrev"),
+    bind(PANEL, "shift-t", "threads::FocusList"),
     bind(LIST, "enter", "threads::Open"),
     bind(LIST, "o", "threads::Open"),
     bind(LIST, "shift-s", "threads::ToggleSubscription"),
@@ -362,6 +399,11 @@ static BINDINGS: [KeyBindingSpec; 21] = [
     bind(LIST, "shift-n", "threads::PrevUnread"),
     bind(LIST, "j", "threads::SelectNext"),
     bind(LIST, "k", "threads::SelectPrev"),
+    bind(LIST, "down", "threads::SelectNext"),
+    bind(LIST, "up", "threads::SelectPrev"),
+    bind(LIST, "shift-r", "threads::MarkRead"),
+    bind(SIDEBAR, "shift-t", "threads::ToggleList"),
+    bind(SIDEBAR, "shift-enter", "threads::OpenOther"),
 ];
 
 const fn bind(
@@ -440,6 +482,9 @@ impl FeatureModule for Threads {
         register::<LoadMore>(reg, 11);
         register::<SelectNext>(reg, 12);
         register::<SelectPrev>(reg, 13);
+        register::<ToggleList>(reg, 14);
+        register::<FocusList>(reg, 15);
+        register::<OpenOther>(reg, 16);
     }
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {

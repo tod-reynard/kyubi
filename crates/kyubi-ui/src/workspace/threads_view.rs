@@ -16,21 +16,25 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, list, px,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement, Styled as _, Window, div,
+    list, px,
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::PanelId;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules::{self, Subscription, ThreadFilter};
 use kyubi_matrix::account::rows::{Person, RoomKey};
 use kyubi_matrix::account::threads::{ThreadEntry, ThreadKey, subscription_name};
 
 use super::Workspace;
+use super::context_menu::HasMenu as _;
+use super::context_menu::actions::Subject;
 use super::identity::Element;
 use super::labels;
 use super::navigator_view::id_text;
 use super::people::{label_of, plain_name};
 use super::questions::module_action;
+use super::room_sidebar::THREADS_WIDTH;
 use super::thread_rows::replies_text;
 use super::threads::{
     THREAD_LIST_VIEW, THREAD_VIEW, actions, badge_text, paging_name, room_badge_text, wants_reading,
@@ -49,8 +53,8 @@ const STRIP: f32 = 34.;
 const ENTRY_AVATAR: f32 = 28.;
 
 /// What a listed thread's entry is called in the accessibility tree,
-/// without a user ID (D92).
-pub(super) fn entry_label(e: &ThreadEntry) -> String {
+/// without a user ID (D92); `open` says that a thread panel shows it.
+pub(super) fn entry_label(e: &ThreadEntry, open: bool) -> String {
     let mut label = format!(
         "{}: {}, {}, {}",
         label_of(&e.root),
@@ -62,15 +66,19 @@ pub(super) fn entry_label(e: &ThreadEntry) -> String {
         label.push_str(", ");
         label.push_str(subscription_name(e.info.subscription));
     }
+    if open {
+        label.push_str(", open");
+    }
     label
 }
 
 impl Workspace {
     /// The strip under a thread view's header: the account it is seen
-    /// through, `what`, and `buttons` at the right.
+    /// through, where no header beside it says that already, `what`, and
+    /// `buttons` at the right.
     fn thread_strip(
         &self,
-        account: usize,
+        account: Option<usize>,
         what: impl gpui::IntoElement,
         buttons: Vec<AnyElement>,
     ) -> Div {
@@ -86,7 +94,7 @@ impl Workspace {
             .border_b_1()
             .border_color(self.tokens.divider)
             .text_size(scaled(12.5))
-            .child(self.account_avatar(account, 16., Element::TabAccountAvatar))
+            .children(account.map(|a| self.account_avatar(a, 16., Element::TabAccountAvatar)))
             .child(what)
             .child(
                 div()
@@ -351,11 +359,11 @@ impl Workspace {
                 "threads",
                 Icon::Thread,
                 "All threads of the room",
-                "threads::OpenList",
+                "threads::FocusList",
             ),
             press("room", Icon::Chat, "Show the room", "threads::FocusParent"),
         ];
-        self.thread_strip(account, what, buttons.into_iter().flatten().collect())
+        self.thread_strip(Some(account), what, buttons.into_iter().flatten().collect())
             .into_any_element()
     }
 
@@ -377,6 +385,44 @@ impl Workspace {
             } else {
                 id_text(person.name.clone(), &[person.name.as_str()])
             })
+    }
+
+    /// What the `accessibility_id`s of the thread list panel `panel` shows
+    /// start with: a thread list's own, or a timeline's with its part.
+    pub(super) fn threads_id(&self, panel: u64) -> String {
+        if self.threads_shown(panel) {
+            format!("kyubi.panel.timeline.{panel}.{THREAD_LIST_VIEW}")
+        } else {
+            format!("kyubi.panel.{THREAD_LIST_VIEW}.{panel}")
+        }
+    }
+
+    /// The threads at the side of timeline panel `panel`: the thread list,
+    /// whose keys work here while it has the panel's.
+    pub(super) fn render_thread_sidebar(
+        &self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let p = panel.raw();
+        let Some(focus) = self.sidebar_focus(p) else {
+            return div().into_any_element();
+        };
+        self.sidebar_box(
+            panel,
+            format!("threads-{p}-sidebar"),
+            THREADS_WIDTH,
+            focus,
+            cx,
+        )
+        .role(Role::Complementary)
+        .aria_label("Threads")
+        .accessibility_id(self.threads_id(p))
+        .key_context("Navigation ThreadList ThreadsSidebar")
+        .child(self.render_thread_list(panel, account, room, cx))
+        .into_any_element()
     }
 
     /// Draws a thread list: its strip with the filter, and one entry per
@@ -435,7 +481,7 @@ impl Workspace {
                     .justify_center()
                     .py(scaled(6.))
                     .child(self.strip_button(
-                        format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.more"),
+                        format!("{}.more", self.threads_id(p)),
                         "Show older threads",
                         "Show older threads",
                         false,
@@ -525,7 +571,7 @@ impl Workspace {
                         badge.map_or_else(|| "not loaded".to_owned(), room_badge_text),
                         list.map_or("loading", paging_name),
                     ))
-                    .accessibility_id(format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.filter"))
+                    .accessibility_id(format!("{}.filter", self.threads_id(p)))
                     .text_color(t.text_muted)
                     .child(count.to_string()),
             );
@@ -534,7 +580,7 @@ impl Workspace {
         let answer = |which: ThreadFilter, name: &str, text, label| {
             let action = module_action("threads::ToggleFilter", cx)?;
             let on = filter == which;
-            let id = format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.{name}");
+            let id = format!("{}.{name}", self.threads_id(p));
             Some(if on {
                 self.chosen_answer(id, text, label).into_any_element()
             } else {
@@ -542,6 +588,22 @@ impl Workspace {
                     .into_any_element()
             })
         };
+        // The timeline's header says which account and room it is beside.
+        let beside = self.threads_shown(p);
+        let close = beside
+            .then(|| module_action("threads::ToggleList", cx))
+            .flatten()
+            .map(|action| {
+                self.icon_button(
+                    format!("{}.close", self.threads_id(p)),
+                    Icon::Close,
+                    "Hide the threads",
+                    false,
+                    Some(p),
+                    action,
+                )
+                .into_any_element()
+            });
         let buttons = [
             answer(ThreadFilter::All, "all", "All", "Every thread"),
             answer(
@@ -550,8 +612,10 @@ impl Workspace {
                 "Mine",
                 "Threads you started, answered or follow",
             ),
+            close,
         ];
-        self.thread_strip(account, what, buttons.into_iter().flatten().collect())
+        let own = (!beside).then_some(account);
+        self.thread_strip(own, what, buttons.into_iter().flatten().collect())
             .into_any_element()
     }
 
@@ -596,6 +660,10 @@ impl Workspace {
         let select = Box::new(actions::Select { thread: key });
         let (me, thread) = (cx.weak_entity(), e.thread);
         let unread = wants_reading(badge);
+        let open = self.thread_is_open(account, room, thread);
+        // At a timeline's side it is chosen in only while it has the keys.
+        let held = !self.threads_shown(p) || self.active_list(p) == Some(SidebarList::Threads);
+        let id = format!("{}.entry.{key}", self.threads_id(p));
         let head = div()
             .flex()
             .flex_row()
@@ -657,8 +725,12 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("thread-entry-{p}-{key}")))
             .role(Role::ListItem)
-            .aria_label(entry_label(e))
-            .keys_on(selected)
+            .aria_label(entry_label(e, open))
+            .aria_selected(selected)
+            .when(
+                selected && held,
+                StatefulInteractiveElement::aria_active_descendant,
+            )
             .aria_position_in_set(at + 1)
             .aria_size_of_set(count)
             .on_a11y_action(
@@ -666,7 +738,7 @@ impl Workspace {
                 a11y::select_handler(Some(p), select),
             )
             .pressable(
-                format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.entry.{key}"),
+                id,
                 // Hint mode presses from inside an update of the workspace,
                 // so the press waits for its end.
                 move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
@@ -678,6 +750,10 @@ impl Workspace {
                     });
                 },
             )
+            .menu_of(Subject::Thread {
+                panel: p,
+                thread: key,
+            })
             .debug_selector(|| format!("thread-entry-{p}-{key}"))
             .cursor_pointer()
             .flex_none()
@@ -688,8 +764,23 @@ impl Workspace {
             .flex_row()
             .gap(scaled(9.))
             .rounded(RADIUS_CONTROL)
-            .when(selected, |d| d.bg(t.selection))
-            .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+            .relative()
+            .when(selected && held, |d| d.bg(t.selection))
+            .when(!(selected && held), |d| {
+                d.when(open, |d| d.bg(t.hover)).hover(|d| d.bg(t.hover))
+            })
+            .when(open, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(scaled(6.))
+                        .bottom(scaled(6.))
+                        .w(scaled(2.5))
+                        .rounded(RADIUS_CONTROL)
+                        .bg(t.accent),
+                )
+            })
             .child(self.person_avatar(
                 account,
                 room,

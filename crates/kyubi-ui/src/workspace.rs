@@ -30,6 +30,7 @@ use kyubi_core::layout::{
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::timeline_list::{Move, PageMove};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
@@ -200,6 +201,7 @@ mod room_picker;
 mod room_settings;
 #[cfg(test)]
 mod room_settings_tests;
+mod room_sidebar;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
@@ -523,6 +525,8 @@ pub struct Workspace {
     lists: timeline_list::TimelineLists,
     /// The thread panels and thread lists (`threads`).
     threads: threads::ThreadsUi,
+    /// The members or threads at the side of the timeline panels.
+    sidebars: room_sidebar::Sidebars,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
     /// The accounts the status line said were disconnected or not started
@@ -778,6 +782,7 @@ impl Workspace {
             sends: 0,
             lists: timeline_list::TimelineLists::default(),
             threads: threads::ThreadsUi::default(),
+            sidebars: room_sidebar::Sidebars::default(),
             pending_logins: 0,
             tor_told: HashSet::new(),
             pending_recoveries: 0,
@@ -2089,6 +2094,7 @@ impl Workspace {
         all.extend(self.lists.panel_keys());
         all.extend(self.threads.panel_keys());
         all.extend(self.members.panel_keys());
+        all.extend(self.sidebars.panel_keys());
         all.extend(self.search.panel_keys());
         all.extend(self.person.panel_keys());
         all.extend(self.receipts.panel_keys());
@@ -2691,7 +2697,16 @@ impl Workspace {
                     failed_invites: self.failed_invites_snap(account, room),
                     invitation: self.invitation_snap(account, room).map(Box::new),
                     leaving: self.leaving_snap(panel.raw()).map(Box::new),
-                    members: self.sidebar_model(panel, cx).map(Box::new),
+                    members: self
+                        .sidebar_on(panel.raw(), SidebarList::Members)
+                        .then(|| self.sidebar_model(panel, cx))
+                        .flatten()
+                        .map(Box::new),
+                    threads: self
+                        .sidebar_on(panel.raw(), SidebarList::Threads)
+                        .then(|| self.thread_list_model(panel, account, room))
+                        .flatten()
+                        .map(Box::new),
                 })
             }
             PanelKind::Settings(of) => self.settings_model(panel.raw(), of, cx),
@@ -3558,6 +3573,8 @@ impl Render for Workspace {
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
+        let live: Vec<u64> = self.layout.panels().iter().map(PanelId::raw).collect();
+        self.sidebars.keep(&live);
         self.reconcile_threads(window, cx);
         self.mirror_drafts(window, cx);
         self.place_carried(window, cx);
@@ -4761,12 +4778,12 @@ impl Render for Workspace {
             )
             .on_action(
                 cx.listener(|this, _: &members::actions::ToggleMembers, w, cx| {
-                    this.toggle_members(w, cx);
+                    this.toggle_sidebar(SidebarList::Members, w, cx);
                 }),
             )
             .on_action(
                 cx.listener(|this, _: &members::actions::FocusMembers, w, cx| {
-                    this.focus_members(w, cx);
+                    this.focus_sidebar(SidebarList::Members, w, cx);
                 }),
             )
             .on_action(

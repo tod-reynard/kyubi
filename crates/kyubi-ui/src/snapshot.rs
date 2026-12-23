@@ -302,6 +302,8 @@ pub enum ModelSnap {
         /// the panel's room, without the report dialog, which is the
         /// panel's.
         members: Option<Box<Self>>,
+        /// The room's threads, while they are drawn at the timeline's side.
+        threads: Option<Box<Self>>,
     },
     /// A settings editor: its context, its edited scope and its rows.
     Settings {
@@ -871,6 +873,8 @@ pub struct ThreadEntrySnap {
     pub mentioned: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether the thread is open in a thread panel.
+    pub open: bool,
 }
 
 /// One child of a space browser.
