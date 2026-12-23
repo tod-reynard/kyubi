@@ -335,6 +335,10 @@ pub enum CryptoError {
     /// it or sends it without history (Q70).
     #[error("the invite failed")]
     InviteFailed(InviteKey),
+    /// The invite went out, but the request that gives its reason after it
+    /// failed (D463).
+    #[error("the invite was sent, but without its reason")]
+    ReasonNotSent,
     /// The room, or the account, is read-only (D350), or whether it is could
     /// not be read; nothing was sent.
     #[error(transparent)]

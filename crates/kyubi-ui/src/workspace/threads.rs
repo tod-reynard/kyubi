@@ -769,7 +769,7 @@ pub(super) fn room_badge_text(badge: RoomBadge) -> String {
 }
 
 /// How many mentions, in words.
-fn mentions_text(count: u64) -> String {
+pub(super) fn mentions_text(count: u64) -> String {
     match count {
         1 => "1 mention".to_owned(),
         _ => format!("{count} mentions"),
@@ -2871,7 +2871,7 @@ impl Workspace {
                     unsent: self.held_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
                     command: self.command_snap(panel, cx).map(Box::new),
-                    rooms: self.rooms_snap(panel.raw()).map(Box::new),
+                    rooms: self.rooms_snap(panel.raw(), cx).map(Box::new),
                     emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
                     link: self.link_snap(panel.raw()),
                     send_as: self

@@ -206,6 +206,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::DiscardAttachment { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::LookAtFiles { .. }
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }

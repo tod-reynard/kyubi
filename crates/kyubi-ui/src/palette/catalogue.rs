@@ -25,7 +25,7 @@ use crate::accounts::{self, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
-use crate::workspace::quiet_actions::{Mute, Unmute, Why};
+use crate::workspace::quiet_actions::{LevelArg, Levels, Mute, SetLevel, Unmute, Why};
 use crate::workspace::status_bar::actions as status_bar;
 
 /// An entry made from what the workspace offers: the action with its
@@ -236,6 +236,8 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::Mute", mute),
     each(ROOM, ANYWHERE, "notifications::Unmute", unmute),
     each(ROOM, ANYWHERE, "notifications::Why", why),
+    each(ROOM, ANYWHERE, "notifications::Levels", levels),
+    each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
     found_by(
@@ -499,6 +501,34 @@ pub(crate) const ROWS: &[Row] = &[
         "Save the selected message's file",
         "download",
     ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::ShowDetails",
+        "Show or hide the metadata of the selected message's file",
+        "exif location gps camera details privacy",
+    ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::HideWarning",
+        "Hide the warning about the selected message's file",
+        "metadata exif",
+    ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::TellSender",
+        "Tell the sender what the selected message's file gives away",
+        "metadata exif location warn",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::ShowExposed",
+        "Go to your newest file that gives something away",
+        "metadata exif location own privacy",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,
@@ -533,6 +563,10 @@ pub(crate) const ROWS: &[Row] = &[
     on_message(
         "timeline::ShowReactions",
         "Show who reacted to the selected message",
+    ),
+    on_message(
+        "timeline::ShowEmoji",
+        "Show the selected message's emoji large, with their names",
     ),
     on_message(
         "timeline::ViewSource",
@@ -605,6 +639,13 @@ pub(crate) const ROWS: &[Row] = &[
         "room::DeclineInvitation",
         "Decline the invitation",
         "reject refuse room",
+    ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::DeclineWithReason",
+        "Decline the invitation with a reason",
+        "reject refuse why room",
     ),
     one(
         ROOM,
@@ -1608,6 +1649,44 @@ fn why(offer: &Offer) -> Vec<Filled> {
         .mutable
         .then(|| filled(Why { room: true }, "Does this room notify, and why?"));
     message.into_iter().chain(room).collect()
+}
+
+fn levels(offer: &Offer) -> Vec<Filled> {
+    let room = offer
+        .mutable
+        .then(|| filled(Levels::default(), "Notifications in this room"));
+    let space = offer
+        .on_space
+        .then(|| filled(Levels { space: true }, "Notifications in this space"));
+    room.into_iter().chain(space).collect()
+}
+
+fn set_level(offer: &Offer) -> Vec<Filled> {
+    if !offer.mutable {
+        return Vec::new();
+    }
+    [
+        (LevelArg::Default, "Notify in this room: the default"),
+        (LevelArg::All, "Notify in this room: all messages"),
+        (
+            LevelArg::Mentions,
+            "Notify in this room: mentions and keywords",
+        ),
+        (
+            LevelArg::Quiet,
+            "Notify in this room: mentions and keywords, no unread dot",
+        ),
+        (LevelArg::Mute, "Notify in this room: nothing"),
+    ]
+    .into_iter()
+    .map(|(level, title)| {
+        let set = SetLevel {
+            level,
+            space: false,
+        };
+        filled(set, title)
+    })
+    .collect()
 }
 
 fn theme_modes(_: &Offer) -> Vec<Filled> {

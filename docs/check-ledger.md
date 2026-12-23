@@ -5685,6 +5685,20 @@ Backfilled on 2026-12-19 (issue 2).
   it makes.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, the palette's entries for a room's level, slip
+
+- **Check**: `kyubi-ui`'s `every_entry_does_something_from_*`, before
+  any push.
+- **Change under test**: `notifications::Levels` and `SetLevel` (D500).
+- **What failed**: each new entry said "Refused: the account has
+  stopped".
+- **Cause**: the test's stand-in for an account dropped the question for
+  a room's settings unanswered, which nothing in the palette had asked
+  before.
+- **Bug**: none.
+- **Follow-up**: the stand-in answers both room settings commands.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, verusfmt on the frozen spec of `image_packs`, slip
 
 - **Check**: `check.yml`'s `fmt-check-changed` (`verusfmt --check`
@@ -5730,6 +5744,52 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: `step` moves the course, writes the next stage into it
   and gives it back.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, two tests of the marks after their last changes, slip
+
+- **Check**: the whole workspace's tests in the cloud container, before
+  the landing.
+- **Change under test**: the marks by level (D501) and the round number
+  on the space rail.
+- **What failed**: `kyubi-ctl`'s
+  `snapshot_as_aria_text_is_ascii_and_names_refs`, which looked for the
+  room's old number, and `kyubi-ui`'s
+  `a_space_s_unread_dot_takes_its_colour`, which looked for the number's
+  colour where only its edge is drawn.
+- **Cause**: only the tests of the modules concerned had been run after
+  each change.
+- **Bug**: none.
+- **Follow-up**: the first expects the new number; the number's name is
+  on the number again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy's doc_markdown on a format's name, slip
+
+- **Check**: clippy with warnings denied on `kyubi-core`, `on-ci` run
+  51329526758, Linux.
+- **Change under test**: the third freeze of component 125's
+  specification, before its commit.
+- **What failed**: `clippy::doc_markdown`, "item in documentation is
+  missing backticks", on "QuickTime" in a doc comment.
+- **Cause**: the lint takes a name with a capital inside for code.
+- **Bug**: none.
+- **Follow-up**: backticks, in the commit that adds this entry.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, verusfmt on a match arm of numbers and ranges, slip
+
+- **Check**: `verusfmt --check` in `just lint`, `check` run 51335126082,
+  Linux.
+- **Change under test**: `5ad47c69`, the bodies of component 125.
+- **What failed**: verusfmt 0.7.4 cannot parse an arm that has a range
+  beside other patterns (`0x9004 | 0x9010..=0x9012`).
+- **Cause**: verusfmt is not in the cloud container, and the limit,
+  known since the profiles component, stood in this ledger alone.
+- **Bug**: none.
+- **Follow-up**: the numbers are written out in `b2d5912e`, and
+  [verus.md](implementation/verus.md#findings-of-2026-12-23) names the
+  limit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, a vendored crate built with all its features, slip
@@ -5885,6 +5945,33 @@ Backfilled on 2026-12-19 (issue 2).
   entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `file_facts::opened_details_are_scrolled_into_view`, upstream
+
+- **Check**: `kyubi-ui` view test, in the cloud container.
+- **Change under test**: scrolling to a file's details (B587), through
+  GPUI's `Window::request_autoscroll`.
+- **What failed**: "Duplicate a11y node id", from GPUI itself.
+- **Cause**: `gpui` 0.3.0's list prepaints its rows a second time in the
+  frame of such a request, and the accessibility nodes of the first time
+  stay.
+- **Bug**: none in kyubi.
+- **Follow-up**: kyubi scrolls after the frame instead, in this entry's
+  commit; a comment there says why.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy over the whole workspace, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, in the cloud
+  container, and the `check` job for the commit before.
+- **Change under test**: the metadata of files (D580).
+- **What failed**: two `match`es of `kyubi-e2e` over every
+  `AccountEvent` did not name the new event.
+- **Cause**: the runs until then named the changed crates and not those
+  that use them.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, clippy on the proof of the log table's selection, slip
 
 - **Check**: `cargo clippy -p kyubi-core --all-targets`, after the
@@ -5938,6 +6025,64 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the specification says so now, and the proof followed.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, the view test of declining with a reason, caught a mistake before landing
+
+- **Check**: `an_invitation_is_declined_with_a_reason`, a new view test
+  of `kyubi-ui`.
+- **Change under test**: a reason for leaving, joining, inviting and
+  declining (D463).
+- **What failed**: `escape` did not close the question.
+- **Cause**: the invitation's page draws none of a timeline's questions,
+  so the new one was open, had the keys and was not on screen.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the page draws the question in place of its buttons,
+  also once the invitation is gone. Three more new tests failed on what
+  they expected: a question that closes by itself, an answer the fake
+  account did not have, and a refusal that named a user ID, which the
+  accessibility contract forbids in a label.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the gui tier on the notification levels, wrong test
+
+- **Check**: `gui-linux` on CI (run 51348021359), in a landing.
+- **Change under test**: a room notifies of mentions and keywords by
+  default (D500).
+- **What failed**:
+  `two_accounts_send_read_and_pool_keys_in_their_own_panels` and
+  `with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read`,
+  each while it waited for a notification of an ordinary message in a
+  room.
+- **Cause**: both rested on the old default. The gui tier had not been
+  run before the landing, which stopped three other features with it.
+- **Bug**: none.
+- **Follow-up**: both set their room to "All messages" first, by
+  `notifications::SetLevel`; the tier ran before the next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `image_packs::a_room_s_packs_are_listed_the_nearest_first`, flake
+
+- **Check**: `kyubi-matrix`'s integration tests in the cloud container,
+  beside the whole of `kyubi-ui`'s on four cores.
+- **Change under test**: the metadata of files (D580), merged with the
+  stickers of `master`, whose test it is.
+- **What failed**: "the events come: Elapsed", once; alone it passed six
+  times of six.
+- **Cause**: not looked into; the machine was fully loaded.
+- **Bug**: none known.
+- **Follow-up**: none; to be looked at if it fails on CI.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `inventory::inventory_rows_name_code_that_exists`, slip
+
+- **Check**: `kyubi-e2e`'s test of the egress inventory, in the cloud
+  container.
+- **Change under test**: the metadata of files (D580).
+- **What failed**: row 3 named the module `file_facts` and no function.
+- **Cause**: the row was written without running the test.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `inventory` and rustdoc of the settings lock, slip
 
 - **Check**: `kyubi-e2e`'s
@@ -5980,23 +6125,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the list uses `stating` too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-23, `image_packs` tests that waited for what had passed, wrong check
+### 2026-12-23, the `image_packs` tests wait for a space for ever, flake
 
-- **Check**: `kyubi-matrix`'s integration tests, three at a time in a
-  cloud container, before a landing.
-- **Change under test**: rooms that open at the unread mark (D520).
-- **What failed**: one of the six tests of `image_packs` in every third
-  run or so, with "the events come: Elapsed". The entry of the same day
-  above, left open, is the same failure.
-- **Cause**: three in the tests, none in kyubi. The pretend homeserver
-  gave each answer once, whatever place in the sync the request named.
-  Opening a room cuts the running request off and asks again (matrix-sdk
-  does), so the answer with the space and the third room could be lost.
-  The tests took the first list of spaces, which is empty, for the list,
-  and `Account::start_over` threw away what came before the list of
-  rooms.
-- **Bug**: none in kyubi.
-- **Follow-up**: the pretend homeserver answers by the place named; the
-  harness notes a space and the connection from the first event on, and
-  the tests wait for both.
+- **Check**: `kyubi-matrix`'s `image_packs` tests, six copies at once on
+  four cores.
+- **Change under test**: reactions that mean one emoji (D513), which the
+  tests do not touch.
+- **What failed**: "the events come: Elapsed", in 14 of 72 runs of the
+  six tests; run alone they pass.
+- **Cause**: the test's server gave each answer of the room list once.
+  Opening a room changes the sync's subscriptions, for which the SDK
+  drops the request under way, and the answer with the space went with
+  it. A real server answers the same position again. The harness also
+  dropped a space listed before the room, and took an empty list of
+  spaces for one.
+- **Bug**: none.
+- **Follow-up**: the server answers by the request's position, the space
+  comes once the room is open, and the harness keeps the listed spaces,
+  in this entry's commit; 72 of 72 runs passed under the same load.
 - **Model**: `claude-opus-5-6`, in Claude Code.

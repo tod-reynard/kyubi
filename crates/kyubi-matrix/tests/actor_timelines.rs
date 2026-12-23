@@ -8,7 +8,7 @@
 //! tests send the actor the UI's commands and read what reaches the
 //! homeserver. Every identifier is synthetic.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,34 +18,39 @@ use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{
-    self, AccountEvent, AccountHandle as _, AccountState, ActorHandle, Command, Events, Options,
-    PageAnswer, SendError, SessionWriter, page_reply, resets_list,
+    self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, PageAnswer,
+    SendError, SessionWriter, page_reply, resets_list,
 };
 use kyubi_matrix::account::attachments::{self, NotSent, Reviewed, ReviewedFile, RoomAttachments};
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
+use kyubi_matrix::account::crypto::{CryptoError, InviteKey, Invitee};
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
+use kyubi_matrix::account::levels::Levels;
 use kyubi_matrix::account::links::{LinkCommand, LinkError};
 use kyubi_matrix::account::mentions::{DraftText, ReadAs};
+use kyubi_matrix::account::notify::ThreadsActive;
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, TimelineRow};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
     url_parts,
 };
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use kyubi_media::Prepared;
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::ruma::{event_id, mxc_uri, owned_device_id, user_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
-use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::matchers::path_regex;
+use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -265,33 +270,10 @@ pub(crate) struct Account {
     pub(crate) packs: Vec<Vec<ImagePack>>,
     /// The same of other rooms.
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
-    /// Whether the actor listed a space.
-    pub(crate) spaces: bool,
-    /// Whether the account was connected.
-    pub(crate) syncing: bool,
+    /// The spaces the actor lists.
+    pub(crate) spaces: Vector<SpaceTab>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
-}
-
-/// Whether `event` puts a space in the list of spaces, which is empty at
-/// first.
-fn lists_a_space(event: &AccountEvent) -> bool {
-    let AccountEvent::Spaces(diffs) = event else {
-        return false;
-    };
-    let mut spaces = Vector::new();
-    for diff in diffs {
-        if let VectorDiff::Reset { values } | VectorDiff::Append { values } = diff {
-            spaces.append(values.clone());
-        }
-        if let VectorDiff::PushBack { value }
-        | VectorDiff::PushFront { value }
-        | VectorDiff::Insert { value, .. } = diff
-        {
-            spaces.push_back(value.clone());
-        }
-    }
-    !spaces.is_empty()
 }
 
 impl Account {
@@ -342,14 +324,9 @@ impl Account {
         let (handle, mut events) = actor::start_with(writer.acct, client.clone(), writer, options)
             .await
             .expect("the actor starts");
-        // Both may come before the room does.
-        let (mut spaces, mut syncing) = (false, false);
         let (room, listed) = tokio::time::timeout(STEP, async {
             loop {
-                let event = events.recv().await.expect("the actor runs");
-                spaces |= lists_a_space(&event);
-                syncing |= matches!(event, AccountEvent::State(AccountState::Syncing));
-                if let AccountEvent::Rooms(diffs) = event {
+                if let AccountEvent::Rooms(diffs) = events.recv().await.expect("the actor runs") {
                     let mut listed = Vector::new();
                     for diff in diffs {
                         diff.apply(&mut listed);
@@ -376,8 +353,7 @@ impl Account {
             listed,
             packs: Vec::new(),
             other_packs: Vec::new(),
-            spaces,
-            syncing,
+            spaces: Vector::new(),
             resets: Vec::new(),
         }
     }
@@ -394,8 +370,6 @@ impl Account {
         {
             self.held = *held;
         }
-        self.spaces |= lists_a_space(&event);
-        self.syncing |= matches!(event, AccountEvent::State(AccountState::Syncing));
         let (room, diffs) = match event {
             AccountEvent::Timeline { room, diffs, .. } => (room, diffs),
             AccountEvent::Threads(ThreadEvent::Timeline { diffs, .. }) => {
@@ -407,6 +381,12 @@ impl Account {
             AccountEvent::Rooms(diffs) => {
                 for diff in diffs {
                     diff.apply(&mut self.listed);
+                }
+                return;
+            }
+            AccountEvent::Spaces(diffs) => {
+                for diff in diffs {
+                    diff.apply(&mut self.spaces);
                 }
                 return;
             }
@@ -1095,6 +1075,87 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     account.stop().await;
 }
 
+/// An invitation's reason is kept while the invitation waits for the user's
+/// choice, and goes out with either choice (D463, Q70). Where the history
+/// is shared it follows the SDK's own request, and is tried once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_invitation_keeps_its_reason() {
+    let mut account = Account::start("invite-why", 1, 1).await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .encrypted()
+        .mount()
+        .await;
+    // Which of the requests the homeserver refuses, first to last.
+    let refused = Mutex::new(VecDeque::from([
+        true, false, false, true, false, false, true,
+    ]));
+    let answers = move |_: &Request| {
+        if refused.lock().expect("lock").pop_front() == Some(true) {
+            ResponseTemplate::new(403)
+                .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "no" }))
+        } else {
+            ResponseTemplate::new(200).set_body_json(json!({}))
+        }
+    };
+    Mock::given(path_regex(r"^/_matrix/client/v3/rooms/.*/invite$"))
+        .respond_with(answers)
+        .mount(account.server.server())
+        .await;
+    let room = account.room;
+    let invite = |done| Command::Invite {
+        room,
+        user: Invitee(user_id!("@bob:hs.test").to_owned()),
+        reason: Reason::given("for the plans"),
+        done,
+    };
+    let failed = |outcome: Result<(), CryptoError>| -> InviteKey {
+        match outcome {
+            Err(CryptoError::InviteFailed(key)) => key,
+            other => unreachable!("the invitation fails: {other:?}"),
+        }
+    };
+
+    let (done, answer) = oneshot::channel();
+    account.command(invite(done));
+    let key = failed(account.answer(answer).await);
+    let (done, answer) = oneshot::channel();
+    account.command(Command::RetryInvite { invite: key, done });
+    account.answer(answer).await.expect("it goes out");
+
+    let (done, answer) = oneshot::channel();
+    account.command(invite(done));
+    let key = failed(account.answer(answer).await);
+    let (done, answer) = oneshot::channel();
+    account.command(Command::InviteWithoutHistory { invite: key, done });
+    account.answer(answer).await.expect("it goes out");
+
+    // Invited, but the reason is refused: nothing waits for a choice.
+    let (done, answer) = oneshot::channel();
+    account.command(invite(done));
+    let outcome = account.answer(answer).await;
+    assert!(
+        matches!(outcome, Err(CryptoError::ReasonNotSent)),
+        "{outcome:?}"
+    );
+
+    let sent: Vec<bool> = account
+        .server
+        .server()
+        .received_requests()
+        .await
+        .expect("recorded")
+        .iter()
+        .filter(|r| r.url.path().ends_with("/invite"))
+        .filter_map(|r| serde_json::from_slice::<Value>(&r.body).ok())
+        .map(|body| body["reason"] == "for the plans")
+        .collect();
+    assert_eq!(sent, [false, false, true, false, true, false, true]);
+    account.stop().await;
+}
+
 /// An account that is stopped while a broadcast's message is on its way
 /// answers that it may still go, and keeps it in a queue that stays
 /// stopped, for the next start (D232, B186).
@@ -1404,6 +1465,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         account.command(Command::Links(LinkCommand::Open {
             href: "https://matrix.to/#/@stranger:hs.test".into(),
             confirmed: true,
+            reason: None,
             done,
         }));
         let link = account.answer(link).await;
@@ -1481,6 +1543,8 @@ async fn the_mutes_come_before_what_a_sync_brings() {
         keys: Keys::default(),
         ids: None,
         lookups: None,
+        levels: Levels::new(client.clone(), writer.acct, None),
+        threads: ThreadsActive::default(),
         events: kept,
         key: Arc::clone(&writer.key),
     })

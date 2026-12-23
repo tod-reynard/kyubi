@@ -30,6 +30,7 @@ use super::{draft, feed, message_row, thread_waiting, waiting, workspace};
 use crate::accounts::{self, composer};
 use crate::snapshot::{EmojiPickerSnap, ModelSnap};
 use crate::workspace::custom_emoji::ReactionKey;
+use crate::workspace::emoji_large::Large;
 use crate::workspace::emoji_picker_actions as emoji;
 
 const WAVE: &str = "mxc://example.org/wave";
@@ -371,6 +372,14 @@ fn a_custom_emoji_is_asked_for_when_it_is_drawn(cx: &mut TestAppContext) {
     )]);
     assert!(w.asked().pictures.is_empty(), "it is masked");
     w.cx.dispatch_action(accounts::SelectRow { row: 5 });
+    // Nor for the card of the message's emoji (D514).
+    w.cx.dispatch_action(accounts::ShowEmoji);
+    w.cx.run_until_parked();
+    assert_eq!(
+        w.status().as_deref(),
+        Some("The selected message has no emoji")
+    );
+    assert!(w.asked().pictures.is_empty(), "still masked");
     w.cx.dispatch_action(super::super::rich_text_actions::ToggleSpoilers::default());
     w.cx.run_until_parked();
     draw(w.cx);
@@ -384,6 +393,35 @@ fn a_custom_emoji_is_asked_for_when_it_is_drawn(cx: &mut TestAppContext) {
     for answer in [pixels(), PreviewAnswer::Failed] {
         w.picture_comes(1, answer);
     }
+}
+
+/// A custom emoji is shown large with its picture, its name and that it is
+/// one, and one whose picture is not there by its name alone; one in a
+/// masked spoiler is not listed (D514).
+#[gpui::test]
+fn a_custom_emoji_is_shown_large(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let around = ("\u{1f389} <span data-mx-spoiler=\"\">\u{1f98a}</span> ", "");
+    let row = emoji_row(5, around);
+    w.rows(vec![row.clone()]);
+    let panel = w.focused().raw();
+    let listed = |w: &mut Window<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| {
+            let emoji = workspace.read(cx).emoji_of(panel, (0, RoomKey(1)), &row);
+            let said = |one: &Large| (one.label(), one.key.is_picture());
+            emoji.iter().map(said).collect::<Vec<_>>()
+        })
+    };
+    let expected = |picture| {
+        vec![
+            ("party popper, :tada:".to_owned(), false),
+            (":wave:, Custom emoji".to_owned(), picture),
+        ]
+    };
+    assert_eq!(listed(&mut w), expected(true), "on its way");
+    w.picture_comes(1, PreviewAnswer::Failed);
+    assert_eq!(listed(&mut w), expected(false));
 }
 
 /// A reaction whose key is a picture is asked for with the packs that name

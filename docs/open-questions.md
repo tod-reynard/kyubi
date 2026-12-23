@@ -917,7 +917,9 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-06:* a new account-scope setting,
   `notifications.muted` (default off): no notifications and no badge
   count for that account, push rules untouched. Recorded as
-  [D66](architecture.md#decision-records).
+  [D66](architecture.md#decision-records). Since 2026-12-23 an account
+  is muted by its level instead
+  ([D504](architecture.md#decision-records)).
 
 - **Q149. Are the readings of a poll toggle right?** Where MSC3381
   leaves the choice, `next_ballot` (PL-13 to PL-16, 2026-12-05) refuses
@@ -1173,6 +1175,11 @@ document in brackets at the end of an entry is the one that raised it.
   subdirectories it is about to open? Nothing calls ST-1 and ST-2 yet,
   and a root kyubi set up itself is sound, since `set_owner_only`
   applies inheritance to what is already there.
+
+  *Answered by the user, 2026-12-23*
+  ([D825](architecture.md#decision-records)): yes, the check refuses an
+  owner who is neither the user kyubi runs as nor root. What was added
+  to this question on 2026-12-19 stays open.
 
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
@@ -1825,6 +1832,10 @@ document in brackets at the end of an entry is the one that raised it.
   ([TODO.md](../TODO.md), Matrix links in the shell). [D11, D46,
   privacy-and-security.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): asked about every time, by
+  a question that names both accounts.
+
 - **Q255. Should an MP3 stripped of its tags still sniff as MP3?** The
   `attachment` fuzz target found it on 2026-12-12 (in its first
   60-second run, on Windows): an MP3 whose ID3v2 tag is followed by two
@@ -1936,6 +1947,10 @@ document in brackets at the end of an entry is the one that raised it.
   be read. Confirm. (4) A user ID is compared byte for byte. Should an
   ID the user typed be brought to one spelling first, and which (the
   server name in lower case)? [verification.md, accounts-and-crypto.md]
+
+  *Part (1) answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): every account kyubi holds,
+  not only the profile's. Parts (2) to (4) stay open.
 
 - **Q259. What does kyubi do with a verification request that comes from
   another of the user's own accounts?** The room that carries it exists
@@ -2183,6 +2198,11 @@ document in brackets at the end of an entry is the one that raised it.
   name the room list shows? The window passes `""` today, so nothing
   rests on either reading; NT-22 should settle it before the actor
   reports a name.
+
+  *Built 2026-12-23* ([D503](architecture.md#decision-records)): both
+  settings are read, and (7) is read as the `m.room.name` alone, so a
+  direct room without a name is not named. The seven readings are still
+  the owner's to confirm.
 
 - **Q266. Should a room ID with a domain end at a space in logs too?**
   The answer to Q114 ends the span of an opaque room or event ID at the
@@ -2673,6 +2693,10 @@ document in brackets at the end of an entry is the one that raised it.
   shell half changes component 13 and needs a D-record, a specification
   and a proof. [verification.md §13, TODO.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D822](architecture.md#decision-records)): (a), refused, whichever
+  Tor the account uses.
+
 - **Q311. A harness file with an empty allowlist: close the gap in ST-3
   or in NP-1?** A development build under a data-root override whose
   `harness.json` lists no homeserver gets the fixture store (ST-3),
@@ -2706,6 +2730,10 @@ document in brackets at the end of an entry is the one that raised it.
   is [Q258](#for-the-user)'s question asked for verification. A line
   saying an invite is public, for every invitee, would need no decision.
   [TODO.md, "Encryption in the UI"; accounts-and-crypto.md]
+
+  *Answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): (c), kyubi asks before
+  sending.
 
 - **Q313. The wait before a verification request in a new direct room:
   what ends it, and what a cancel does.** D47 has kyubi make the direct
@@ -2913,6 +2941,10 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the navigator's selection when its list reorders]
 
+  *Answered by the user, 2026-12-23*
+  ([D824](architecture.md#decision-records)): yes, and it moves to the
+  nearest row when the room leaves the list.
+
 - **Q323. Which module actions a space browser installs.** Spec batch S3
   (plan task 21C, 2026-12-15) froze GT-16 (`gate::browser_installs`) as
   M6 task 12A built it, with two readings the owner has not confirmed:
@@ -3027,6 +3059,10 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the name typed at login; privacy-and-security.md, Logs and
   the verified redactor]
+
+  *Answered by the user, 2026-12-23*
+  ([D823](architecture.md#decision-records)): the field is dropped. The
+  port was not asked about and stays.
 
 - **Q330. A refused copy tried again.** `kyubi_ui::clipboard` tries a
   plain copy once and then says "not copied". On Windows another program
@@ -4626,6 +4662,10 @@ document in brackets at the end of an entry is the one that raised it.
   The first needs one more fact in each decision's input.
   [verification.md, privacy-and-security.md]
 
+  *(a) built 2026-12-23* ([D503](architecture.md#decision-records),
+  proposed): the notification's rule holds back every event that came
+  encrypted, whatever the room's state (NT-11). (b) is open.
+
 - **Q386. Does `network.direct.ipv4_only` reach what the operating
   system and the browser fetch?** (Raised 2026-12-19 by Fable's second
   look, [HS-13](audits/2026-12-19-fable-second-look/HS-13.md), HS13-2;
@@ -5213,6 +5253,9 @@ document in brackets at the end of an entry is the one that raised it.
   recommended, picked by an agent while both are being built. The user
   has not answered and may still take them out. [milestones.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D820](architecture.md#decision-records)): yes.
+
 - **Q480. Does the account's own image stay shown once it is sent?**
   (Raised 2026-12-21 by the second audit of the image previews' spec,
   numbered past those in use on other branches.) An upload still being
@@ -5423,6 +5466,30 @@ document in brackets at the end of an entry is the one that raised it.
   Other clients differ: a muted Discord channel still marks a mention.
   The other reading is a setting, `notifications.mentions_break_quiet`,
   off by default. Recommended: leave it as built until it is missed.
+  [accounts-and-crypto.md] *Answered by the owner, 2026-12-23:* no, and
+  no setting for it. The levels of
+  [D500](architecture.md#decision-records) cover the wish: a mute, timed
+  or not, is silent for mentions too, and who wants them chooses
+  "Mentions and keywords".
+
+- **Q790. Do direct messages notify of everything by default?** (Raised
+  2026-12-23 with [D500](architecture.md#decision-records).) The owner
+  asked for one level for every room, "Mentions and keywords" where
+  nothing is set. Taken word for word, a direct message would then not
+  notify unless it names the user. As built, direct rooms have a default
+  of their own, `notifications.direct_level`, set to "All messages"; set
+  to `same`, they follow the one level. The price: a space whose level
+  is "Mute" does not mute its direct messages. An account's does
+  ([D504](architecture.md#decision-records)). Recommended: keep it.
+  [configuration.md]
+
+- **Q791. Should a room's level reach the user's other clients?**
+  (Raised 2026-12-23 with [D500](architecture.md#decision-records).) As
+  built, a level holds in kyubi alone and the homeserver is told
+  nothing. Kyubi could also write a room's own level as a push rule, so
+  that a phone follows it. The homeserver then learns it, a space's or a
+  profile's level still would not reach the phone, and two places could
+  disagree. Recommended: leave it until it is missed.
   [accounts-and-crypto.md]
 
 - **Q580. Does an invitation raise a notification?** (Raised 2026-12-22
@@ -5470,6 +5537,19 @@ document in brackets at the end of an entry is the one that raised it.
   ([the plan](plans/on-device-data-security.md)), with a line in the
   documentation; a guess about the system would be wrong on the next
   one. Someone with Tails should first try what happens.
+
+- **Q870. Should kyubi download the account's own pictures to check them
+  for metadata?** (Raised 2026-12-23 with
+  [D581](architecture.md#decision-records).) The timeline mostly has a
+  thumbnail, which carries none. (a) Yes, once each, slowly and up to 8
+  MiB: the warning then reaches photos sent from other clients, and the
+  homeserver sees whole files fetched that were only drawn small, which
+  can help it to recognise kyubi. (b) No, look only at files that are
+  here anyway: nothing more is seen, and most such photos are never
+  checked. *Answered by the user, 2026-12-23:* (b), with the download as
+  a button in the privacy dashboard. `privacy.media.check_own` is
+  `downloaded` by default, and kyubi downloads nothing by itself only to
+  check it. The button is not built yet ([TODO.md](../TODO.md)).
 
 - **Q770. Which other moderation acts count as ones the account cannot
   take back?** (Raised 2026-12-22 with

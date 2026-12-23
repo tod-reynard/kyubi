@@ -630,6 +630,11 @@ impl Workspace {
                         super::members::actions::OpenSpaceMembers,
                     );
                     items.on_chosen("manage", "Manage space", super::manage::actions::OpenSpace);
+                    items.on_chosen(
+                        "levels",
+                        "Notifications…",
+                        quiet_actions::Levels { space: true },
+                    );
                     Self::settings_items(&mut items, true);
                     items.line();
                     items.on_chosen("leave", "Leave space", membership::LeaveSpace);
@@ -804,11 +809,13 @@ impl Workspace {
             items.line();
         }
         if let Some(file) = super::media::file_of(row) {
+            use super::file_facts::actions as facts;
             use super::media::actions as media;
             if file.kind == FileKind::Image {
                 items.on_chosen("open", "Open image", media::Open::default());
             }
             items.on_chosen("save", "Save file", media::Save::default());
+            items.on_chosen("metadata", "Metadata", facts::ShowDetails::default());
             items.line();
         }
         // A thread panel's rows take only these of the rest.
@@ -838,6 +845,12 @@ impl Workspace {
         }
         if !row.reactions.is_empty() {
             items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
+        }
+        if self
+            .messages_of(panel)
+            .is_some_and(|at| !self.emoji_of(panel, at, row).is_empty())
+        {
+            items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
         }
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {
@@ -911,6 +924,7 @@ impl Workspace {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
             items.on_chosen("manage", "Manage space", super::manage::actions::Open);
+            items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
             Self::settings_items(items, false);
             items.line();
             items.on_chosen("leave", "Leave space", membership::Leave);
@@ -943,6 +957,7 @@ impl Workspace {
 
     /// The entries for how loud the chosen room is.
     fn quiet_items(&self, items: &mut Items, account: usize, room: RoomKey) {
+        items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
         if self.room_is_muted(account, room) {
             let unmute = quiet_actions::Unmute::default();
             items.on_chosen("unmute", "Take the mute off", unmute);
@@ -1038,6 +1053,11 @@ impl Workspace {
                 "decline",
                 "Decline invitation",
                 membership::DeclineInvitation,
+            );
+            items.on_chosen(
+                "decline_why",
+                "Decline with a reason…",
+                membership::DeclineWithReason,
             );
         }
         if offered.withdraw {

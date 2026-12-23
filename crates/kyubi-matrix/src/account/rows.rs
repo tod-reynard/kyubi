@@ -19,7 +19,7 @@
 //! source shows it ([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
 //! It is never in a row's `Debug` output, a label, a snapshot or a log.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
@@ -51,6 +51,7 @@ use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
+use super::reactions::Reacted;
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
 use crate::markdown::EMOTICON;
@@ -304,10 +305,11 @@ impl std::fmt::Debug for ReplyPreview {
     }
 }
 
-/// One reaction key under a message, with who used it.
+/// One reaction under a message, with who sent it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Reaction {
-    /// The reaction key, such as an emoji.
+    /// What it is shown and sent as: the emoji where a key it was sent with
+    /// is one or names one (D513), and else that key.
     pub key: String,
     /// How many users sent it.
     pub count: usize,
@@ -1033,6 +1035,8 @@ struct KeysInner {
     /// name one file with other keys or sizes are two previews.
     previews: HashMap<String, PreviewKey>,
     preview_files: HashMap<PreviewKey, Arc<PreviewFiles>>,
+    /// The messages seen to hold each file.
+    file_events: HashMap<FileKey, HashSet<OwnedEventId>>,
     /// By everything the event says of the file, as `previews` is.
     files: HashMap<String, FileKey>,
     sent_files: HashMap<FileKey, Arc<SentFile>>,
@@ -1190,6 +1194,22 @@ impl Keys {
     /// The file a key names, if it was made here.
     pub(crate) fn sent_file(&self, key: FileKey) -> Option<Arc<SentFile>> {
         self.inner.lock().unwrap().sent_files.get(&key).cloned()
+    }
+
+    /// Notes that the message `event` holds the file `key`.
+    pub fn holds(&self, event: &EventId, key: FileKey) {
+        let mut inner = self.inner.lock().unwrap();
+        let events = inner.file_events.entry(key).or_default();
+        if !events.contains(event) {
+            events.insert(event.to_owned());
+        }
+    }
+
+    /// The messages seen to hold the file `key`.
+    pub(crate) fn holders(&self, key: FileKey) -> Vec<OwnedEventId> {
+        let inner = self.inner.lock().unwrap();
+        let events = inner.file_events.get(&key);
+        events.into_iter().flatten().cloned().collect()
     }
 
     /// Names the account's own user.
@@ -1597,6 +1617,10 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
                 name: content.body.clone(),
                 bytes,
                 pending: false,
+                own: event.is_own(),
+                // Mostly a pack's and sent many times: looked at when it is
+                // asked for, and not fetched for it (D581).
+                picture: false,
             }),
             kind: FileKind::Image,
             name: Arc::from(content.body.as_str()),
@@ -1605,12 +1629,16 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
         });
     }
     let message = event.content().as_message()?;
-    let (kind, source, name, bytes, captioned) = match message.msgtype() {
+    let (kind, source, name, bytes, mime, captioned) = match message.msgtype() {
         MessageType::Image(content) => (
             FileKind::Image,
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         MessageType::Video(content) => (
@@ -1618,6 +1646,10 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         MessageType::Audio(content) => (
@@ -1625,6 +1657,10 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         MessageType::File(content) => (
@@ -1632,18 +1668,28 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         _ => return None,
     };
     let bytes = bytes.map(u64::from);
+    let key = keys.file(SentFile {
+        source: source.clone(),
+        name: name.to_owned(),
+        bytes,
+        pending: event.is_local_echo() && unsent(source),
+        own: event.is_own(),
+        picture: super::downloads::declares_picture(kind, mime),
+    });
+    if let Some(event) = event.event_id() {
+        keys.holds(event, key);
+    }
     Some(RowFile {
-        file: keys.file(SentFile {
-            source: source.clone(),
-            name: name.to_owned(),
-            bytes,
-            pending: event.is_local_echo() && unsent(source),
-        }),
+        file: key,
         kind,
         name: Arc::from(name),
         bytes,
@@ -1861,17 +1907,16 @@ fn reply(keys: &Keys, content: &TimelineItemContent) -> Option<ReplyPreview> {
     })
 }
 
-/// The reactions to an event, as the SDK aggregated them and in its order.
-/// Who sent each is filled in by `account::readers`.
+/// The reactions to an event, in the SDK's order, those that mean one emoji
+/// together (D513). Who sent each is filled in by `account::readers`.
 fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
     let own = keys.inner.lock().unwrap().own.clone();
-    event
-        .reactions()
-        .iter()
-        .map(|(key, senders)| Reaction {
-            key: key.clone(),
-            count: senders.len(),
-            own: own.as_ref().is_some_and(|own| senders.contains_key(own)),
+    Reacted::to(event, own.as_deref())
+        .shown()
+        .map(|(key, one)| Reaction {
+            key: key.to_owned(),
+            count: one.people.len(),
+            own: one.own,
             image: picture(keys, key),
             others: Vec::new(),
         })

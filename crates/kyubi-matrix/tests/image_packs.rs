@@ -8,6 +8,7 @@
 //! the UI, and what goes out for each. Every identifier is synthetic.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kyubi_matrix::account::actor::{
@@ -35,35 +36,38 @@ const ELSEWHERE: &str = "!elsewhere:hs.test";
 const SPACE: &str = "!space:hs.test";
 const WAVE: &str = "mxc://hs.test/wave";
 
-/// The room list's answers, by the place the request names, as a homeserver
-/// gives them: one that is cut off, as a room is opened, is asked for again.
-/// And what the request for the older-named packs is answered with.
+/// The room list's two answers, and what the request for the older-named
+/// packs is answered with.
+///
+/// An answer goes to the position it follows, as often as it is asked for:
+/// opening a room drops the request that is under way, whose answer is then
+/// never read.
 #[derive(Clone)]
 struct Server {
-    list: [Value; 2],
+    first: Value,
+    second: Value,
+    /// Whether the second is given yet.
+    told: Arc<AtomicBool>,
     older: Value,
 }
 
 impl Respond for Server {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let body = serde_json::from_slice::<Value>(&request.body).unwrap_or_default();
-        let answer = match body["conn_id"].as_str() {
-            Some("room-list") => {
-                let mut query = request.url.query_pairs();
-                let pos = query.find(|(name, _)| name == "pos");
-                match pos.as_ref().map(|(_, pos)| &**pos) {
-                    None => Some(&self.list[0]),
-                    Some("1") => Some(&self.list[1]),
-                    Some(_) => None,
-                }
+        let pos = request.url.query_pairs().find(|(name, _)| name == "pos");
+        let pos = pos.map(|(_, pos)| pos.into_owned());
+        let answer = match (body["conn_id"].as_str(), pos.as_deref()) {
+            (Some("room-list"), None) => Some(self.first.clone()),
+            (Some("room-list"), Some("1")) if self.told.load(Ordering::Relaxed) => {
+                Some(self.second.clone())
             }
-            Some("image-packs") => Some(&self.older),
+            (Some("image-packs"), _) => Some(self.older.clone()),
             _ => None,
         };
         match answer {
             Some(body) => ResponseTemplate::new(200).set_body_json(body),
             None => ResponseTemplate::new(200)
-                .set_body_json(json!({ "pos": "2" }))
+                .set_body_json(json!({ "pos": pos.as_deref().unwrap_or("1") }))
                 .set_delay(Duration::from_millis(50)),
         }
     }
@@ -200,7 +204,9 @@ fn server() -> Server {
     on["images"]["wave"]["usage"] = json!(["emoticon"]);
     let off = pack("Not enabled", &[("off", "mxc://hs.test/off")]);
     Server {
-        list: [first, second],
+        first,
+        second,
+        told: Arc::default(),
         older: json!({
             "pos": "1",
             "rooms": {
@@ -214,7 +220,11 @@ fn server() -> Server {
 }
 
 async fn start(name: &str) -> Account {
-    let mut account = Account::start_over(name, server(), Options::default(), async |_| {}).await;
+    // The rest is told once the room is listed: the actor may take two answers
+    // before it says a word, and what it says until then is not kept.
+    let server = server();
+    let options = Options::default();
+    let mut account = Account::start_over(name, server.clone(), options, async |_| {}).await;
     account
         .server
         .mock_room_state_encryption()
@@ -237,10 +247,8 @@ async fn start(name: &str) -> Account {
         .mount()
         .await;
     account.open(TimelineClaims::none()).await;
-    // An account that is not connected yet asks for no packs.
-    account
-        .until(|account| account.spaces && account.syncing)
-        .await;
+    server.told.store(true, Ordering::Relaxed);
+    account.until(|account| !account.spaces.is_empty()).await;
     account.settle().await;
     account
 }

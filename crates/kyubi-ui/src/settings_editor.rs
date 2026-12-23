@@ -329,6 +329,11 @@ fn layer_label(name: &str) -> String {
     }
 }
 
+/// Which scope a layer is, as the editor says it to a reader.
+pub(crate) fn layer_words(layer: &LayerReport) -> String {
+    layer_label(&layer_name(layer))
+}
+
 /// One scope tab of the editor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetView {
