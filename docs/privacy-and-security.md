@@ -3762,21 +3762,24 @@ settings store give is a core decision,
 `kyubi_core::capture::capture_exclusion`
 ([SC-1 to SC-4](verification.md#23-screen-capture-exclusion), verified
 2026-12-01). Which notice the status line shows after the call is one
-too, `capture_notices` (SC-5 to SC-8, specified 2026-12-23, not yet
-proved or asked). The first window hidden in a process shows the notice
-in the status line: "This window is hidden from screenshots, screen
-sharing and Windows Recall. To show it, set
-privacy.screen_capture.exclude to false." It is a notice, not a refusal:
-it shows while no refusal does, until the next successful edit, and the
-automation endpoint does not report it as a refused action (the first
-version did, and `kyubi-ctl fixture login` failed on it in T1b). Whether
-it was shown is kept for the process only, because the window state file
-of D32 does not exist yet, so the notice returns on every start
-(TODO.md). Evidence, on Windows 11: `GetWindowDisplayAffinity` on the
-running window returned `0x11`, and `kyubi-ctl screenshot` of the same
-window still wrote the full 1200 by 780 frame, notice included, because
-automation screenshots render GPUI's scene offscreen (D25). macOS
-(`NSWindow.sharingType`) is not built.
+too, `capture_notices` (SC-5 to SC-8, verified 2026-12-23): a failed
+read or call says so and holds the first notice back, and a value that
+only stands in for one that could not be read is a failed read. The
+first window hidden in a process shows the notice in the status line:
+"This window is hidden from screenshots, screen sharing and Windows
+Recall. To show it, set privacy.screen_capture.exclude to false." It is
+a notice, not a refusal: it shows while no refusal does, until the next
+successful edit, and the automation endpoint does not report it as a
+refused action (the first version did, and `kyubi-ctl fixture login`
+failed on it in T1b). A notice that still stands when its profile leaves
+the window goes to the next hidden one (B471). Whether it was shown is
+kept for the process only, because the window state file of D32 does not
+exist yet, so the notice returns on every start (TODO.md). Evidence, on
+Windows 11: `GetWindowDisplayAffinity` on the running window returned
+`0x11`, and `kyubi-ctl screenshot` of the same window still wrote the
+full 1200 by 780 frame, notice included, because automation screenshots
+render GPUI's scene offscreen (D25). macOS (`NSWindow.sharingType`) is
+not built.
 
 ### Clipboard
 

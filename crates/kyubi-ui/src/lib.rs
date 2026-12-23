@@ -18,6 +18,8 @@ pub mod assets;
 #[cfg(test)]
 mod broadcast_rules_tests;
 pub mod capture;
+#[cfg(test)]
+mod capture_notices_tests;
 pub mod clipboard;
 #[cfg(test)]
 mod command_rules_tests;

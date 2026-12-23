@@ -108,7 +108,7 @@ pub enum WindowNotice {
     /// The window is hidden from capture, why, and which setting shows it:
     /// the notice D42 asks for the first time a window is hidden.
     FirstHidden,
-    /// The window could not be hidden from capture.
+    /// The window could not be hidden from capture, and may be open to it.
     HideFailed,
     /// The window could not be shown in captures, and may still be hidden
     /// from them.
@@ -196,9 +196,20 @@ pub fn capture_notices(read: CaptureRead, call: CaptureCall, first_hidden_shown:
             WindowNotice::FirstHidden,
         ),
 {
-    // Stub of the frozen spec: says nothing. The prover writes the body.
-    let _ = (read, call);
-    CaptureNotices { read_failed: false, window: None, first_hidden_shown }
+    let read_failed = matches!(read, CaptureRead::Failed);
+    let first = !read_failed && !first_hidden_shown;
+    let window = match call {
+        CaptureCall::Excluded if read_failed => Some(WindowNotice::StaysHidden),
+        CaptureCall::Excluded if first => Some(WindowNotice::FirstHidden),
+        CaptureCall::Failed { hide: true } => Some(WindowNotice::HideFailed),
+        CaptureCall::Failed { hide: false } => Some(WindowNotice::ShowFailed),
+        CaptureCall::Excluded | CaptureCall::Shown | CaptureCall::Unsupported => None,
+    };
+    CaptureNotices {
+        read_failed,
+        window,
+        first_hidden_shown: first_hidden_shown || matches!(window, Some(WindowNotice::FirstHidden)),
+    }
 }
 
 /// SC-1. A failed read hides the window. Of all the outcomes of a read, only

@@ -1559,21 +1559,6 @@ What M6 built is under Done. What is left of the rules in
       ([D84](docs/architecture.md#decision-records)). Done when it has
       run with each survivor fixed or explained.
 
-- [ ] An independent look at the tests of the four repaired
-      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
-      SR-25 and SR-26;
-      [verification.md](docs/verification.md#property-tests-in-the-shell),
-      rows "Sending-account checks", "Network decisions", "Verification
-      actions" and "Settings resolver"). The tests exist since
-      2026-12-22 (`kyubi-matrix`'s `tests/send.rs`, `receipts.rs`,
-      `own_accounts.rs` and `verify_direct_room.rs`, `kyubi-net`'s
-      `tests/gates.rs`, `kyubi-settings`'s `tests/stack.rs`), and four
-      mutants of the bodies and callers each failed one. Their author
-      had read the specification, which
-      [D77](docs/architecture.md#decision-records) does not want. Done
-      when someone in neither Verus role has checked their expected
-      values against the design documents alone.
-
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
       [D150](docs/architecture.md#decision-records)): the spec of
@@ -2148,31 +2133,6 @@ What M6 built is under Done. What is left of the rules in
       body took 847 ms on 100 kB of `%40`. Nothing guards it until the
       benchmark exists.
 
-- [ ] A link inside a masked spoiler is opened before the reveal (bug
-      B38; found by the verus-auditor's audit of component 16 on
-      2026-12-19, from the sources, not run). ui-and-keyboard.md (Rich
-      text, Spoilers): "a click on masked text reveals that message's; a
-      link inside a masked spoiler takes no click until it is revealed".
-      In `crates/kyubi-ui/src/workspace/rich_rows.rs`, `render_body`
-      passes `InteractiveText::on_click` a masked row's spoiler ranges
-      before its link ranges and relies on the first range taking the
-      click, but `gpui-pre` 0.3.14 calls the listener for every range
-      that holds both the mouse-down and the mouse-up
-      (`src/elements/text.rs` 1032-1039), so one click dispatches both
-      `ToggleSpoilers` and `OpenLink`: a Matrix link opens at once, a
-      web link raises the question that shows its full URL. `find_link`
-      (`o`, `kyubi-ctl do timeline::OpenLink`) takes `rich.links` by
-      index and never asks whether the link lies in a masked spoiler.
-      The sanitizer's output nests the link inside the spoiler node
-      (HS-9); `prepare_tokens` loses that when it flattens the links.
-      The design names the click only; refusing `o` too is the reading
-      that keeps hidden text hidden. Outcome: a masked row gives
-      `on_click` no link range inside a masked spoiler, and `find_link`
-      refuses such a link until the row is revealed. Done when a view
-      test clicks a link inside a masked spoiler and sees only the
-      reveal, a second click opens the link, and `o` on the masked row
-      refuses.
-
 - [ ] The settings resolver's second check after S-3, S-5 and S-11
       ([verification.md, Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
       row "Settings resolver"). Written from configuration.md, by an
@@ -2209,6 +2169,8 @@ What M6 built is under Done. What is left of the rules in
       `PROTOCOL_VERSION`, so it waits for Q368's answer rather than
       changing twice.
 
+      Done 2026-12-23, by an agent that read neither the specification nor its proofs (`tests/examples.rs`): the examples of a `default` profile with `extends`, one that no file declares, a profile that extends it, a set in another order in a narrower layer, and a sync merge of such a set, asked of the core since sync has no caller. Only Q368's parts are left.
+
 - [ ] A malformed media preview setting never reaches kyubi (bug B270).
       matrix-sdk 0.20.1 drops an account-data event it cannot
       deserialize, so `{"media_previews": false}` reads as absent and
@@ -2220,16 +2182,16 @@ What M6 built is under Done. What is left of the rules in
       `a_media_setting_is_read_from_the_room_then_the_account` covering
       `false`.
 
-- [ ] Second checks for the five repaired specifications of 2026-12-22
-      (SR-19, NT-4 and NT-25, AG-1, AG-8, ST-18). The tests beside them
-      are examples by the author of the specifications, and D77 asks for
-      a check by neither Verus role. Done when each of the bug ledger's
-      checks for B58, B61, B63, B64 and B65 runs: random JSON types and
-      failed reads for the four media events; random events with IDs
-      repeated across rooms; random spellings of one homeserver, judged
-      by "NP-1's admission and the gate agree"; random data roots and
-      start flags; and a session with planted text driven outside a
-      fixture session.
+- [ ] The second check of AG-8
+      ([D77](docs/architecture.md#decision-records)), the last of the
+      five repaired specifications of 2026-12-22. The media rules
+      (SR-19, `media_rules_apart`), the notifications (NT-4, NT-25,
+      `tests/notify_apart.rs`), the gate and the data roots (AG-1,
+      ST-18, `start_rules_tests`) have theirs since 2026-12-23, by an
+      agent of neither Verus role, and nothing departed from the design.
+      Done when the check of bug B58 runs: a session with planted text
+      driven outside a fixture session, judged by "no reply carries a
+      planted byte unless a reveal permit for its kind was given".
 
 - [ ] A set setting declared `replace` without a set order compares by
       order in `inspect` and the sync merge
@@ -2679,51 +2641,6 @@ What M6 built is under Done. What is left of the rules in
       [Q620](docs/open-questions.md#for-the-user). Read in the source,
       not reproduced. Done when Q620 is answered and a test holds the
       answer.
-
-- [ ] The automation endpoint: what Fable's second look found
-      ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
-      HS19-1 (bug B58) is done (2026-12-22, AG-8). HS19-4 (bug B59): the
-      screenshot path check, `path.starts_with`, admits `..`, so a PNG
-      can be written outside the data root, and the check is a decision
-      over plain data in an `async fn` (D15, D18). HS19-5: `do` without
-      `--panel` dispatches with no availability check, so it answers
-      `dispatched` for an action nothing handled; the `do` row of
-      testing-and-automation.md (proposed) asks for the check, and the
-      companion kyubi-ctl.md claims it for `--panel` only. Done when a
-      path with `..`, or outside the screenshot directory once resolved,
-      is refused; and `do` without a panel checks availability, or the
-      design row is corrected; each with a test.
-
-- [ ] The screen-capture notices
-      ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
-      HS23-1, bug B60). At the window's opening a failed read of
-      `privacy.screen_capture.exclude` is reported and then replaced by
-      the first-hidden notice, which tells the user to change the
-      setting that could not be read. On macOS and Linux the failure
-      notice says the window stays hidden while nothing hides it, and
-      "could not be hidden" is shown also when the failed call was the
-      one that shows the window. Which notice shows is a decision over
-      the read's outcome, the call's outcome and the shown-before flag,
-      so it is the core's (D15): `kyubi_core::capture::capture_notices`,
-      specified 2026-12-23 (SC-5 to SC-8,
-      [verification.md §23](docs/verification.md#23-screen-capture-exclusion)).
-      Left: its proof; `Workspace::apply_capture` asking it, as that
-      section's "What the shell supplies and must do" says, which
-      includes passing `Failed` where the value in force stands in for
-      one that could not be read (D147: today a damaged settings file
-      gives `Value(true)`, and the first-hidden notice then names that
-      setting) and taking the texts of the last call out of the line.
-      Done when each case shows what privacy-and-security.md's Screen
-      capture asks for, with a test of the notices; what a failed call
-      does waits on [Q390](docs/open-questions.md#for-the-user) (b).
-
-- [ ] The property test of the screen-capture decisions (SC-1 to SC-8,
-      component 23;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by an agent that has not read the
-      specification functions of `kyubi-core::capture` (D77). What it
-      covers is in that table's row. Done when it stands in `kyubi-ui`
-      and passes on the proved bodies.
 
 - [ ] Smaller findings of Fable's second look
   ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
@@ -3729,15 +3646,6 @@ What M6 built is under Done. What is left of the rules in
     (the dialog's warning takes no submit; a flagged name is not sent; a
     typed name is what `GET /devices` lists). Neither pins a white-space
     name or the 64-byte bound, which wait on Q261;
-
-  - a late rename answer lands on whatever dialog the panel holds then
-    (Fable's second look,
-    [HS-5](docs/audits/2026-12-19-fable-second-look/HS-5.md), HS5-7, bug
-    B62): `renamed` finds the dialog by panel alone, so account A's
-    `Flagged` answer makes B's dialog flagged and `ctrl-enter` sends the
-    name on B with `confirmed`, past B's own check, and a late `Ok`
-    closes B's dialog. Done when an answer reaches only the dialog, and
-    the account, it was asked for, with a test;
 
   - [Q12](docs/open-questions.md#settled-by-a-test-or-prototype) waits
     for an OAuth login.
@@ -5838,21 +5746,6 @@ What M6 built is under Done. What is left of the rules in
         two faults of the walk's own (the check-ledger entry "the
         workspace walk at 200 cases").
 
-- [ ] Keys left with an element not drawn after a zoom and a corner
-      press (B73 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-19).
-      The workspace walk at 200 cases from seed 1 (`on-ci` run
-      50537484100) ended with focus on an element no frame draws after,
-      with the `kyubi` preset on Linux: `workspace::FocusDock`, the keys
-      `space l f`, `space o a`, `tab_group::ToggleZoom`, a press at the
-      window's top-left corner, and `ctrl-c`. Its shrunk input, which
-      replays on the same tree: preset `kyubi`, dispatcher seed 0,
-      `Action(973)`, `Binding(24631)`, `Binding(6455)`, `Action(50406)`,
-      `Press(0, 0)`, `Binding(12244)`. Intended outcome: the element
-      found and the cause fixed, with a regression test in
-      `walk_tests.rs` in the form of the others there. Done when the
-      test fails without the fix and the walk passes at 200 cases from
-      seed 1.
-
 - [ ] A hover style stays drawn after the pointer leaves (B69 in
       [bug-ledger.md](docs/bug-ledger.md), 2026-12-19). `gpui-pre`
       0.3.14 paints an element's hover style by where the pointer is
@@ -5866,15 +5759,6 @@ What M6 built is under Done. What is left of the rules in
       project's AI policy), or fixed in a patch under a D-record; then
       the workspace walk's `pointer_rests` workaround removed. Done when
       the walk passes without the workaround.
-
-- [ ] A button under the pointer's first move is drawn without its hover
-      style (B314 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-22).
-      The first move of a window, onto the left edge of the space rail's
-      create-or-join button, draws nothing, where a full redraw draws
-      the button hovered. `SEED=1 WALK_CASES=200` of the workspace walk
-      finds it in one step, and so does `SEED=3`. Intended outcome: the
-      cause found, in kyubi or in GPUI's hover listener. Done when both
-      seeds pass.
 
 - [ ] Random faults and peer orders in end-to-end runs (families N and P
       of
@@ -10118,6 +10002,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Two walk findings that are gone, checked 2026-12-23: the keys left
+      with an element not drawn after a zoom and a corner press (B73),
+      whose steps are a test now, and a button of the space rail not
+      drawn hovered (B314), which B347's commit fixed. The walk passes
+      at 200 cases from seeds 1 and 3.
+
 - [x] Verifying another user stood still for up to 30 seconds at a step,
       or for good (found and fixed 2026-12-23,
       [D394](docs/architecture.md#decision-records), B450 and B451;
@@ -10369,6 +10259,46 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `1b513fe9`, `kyubi-core` with `--no-cheating`, 5,605 verified, 0
       errors, and the erasure build. The independent test is open under
       *Verified core*.
+
+- [x] An independent look at the tests of the four repaired
+      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
+      SR-25 and SR-26). Done 2026-12-23 by an agent of neither Verus
+      role, from the design documents without the specification
+      ([D77](docs/architecture.md#decision-records)): no expected value
+      departs from the design. `kyubi-net`'s `tests/gates.rs` took the
+      moment an opening becomes void from the core's own answer, and
+      never tried a helper that ended without an exit code; it reads it
+      from the event now and tries both. `own_accounts.rs` has IDs that
+      begin or end like one of the user's. The comments say which values
+      the design leaves open. A space layer deeper in its chain, which
+      `stack.rs` does not try, is in `random_stacks.rs`.
+
+- [x] The screen-capture notices
+      ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
+      HS23-1, bug B60). Done 2026-12-23: the core decides what the
+      status line says of the setting's read and the platform's call
+      (SC-5 to SC-8), with a test of all inputs by neither Verus role
+      (`capture_notices_tests`) and three of the shell in `stage_tests`.
+      The audit of the spec found B471, fixed with it. What a failed
+      call should lead to waits on
+      [Q390](docs/open-questions.md#for-the-user) (b), and no failing
+      call was seen on Windows itself.
+
+- [x] The automation endpoint: what Fable's second look found
+      ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)). Done
+      2026-12-23. HS19-1 (bug B58) was done on 2026-12-22 (AG-8). HS19-4
+      (bug B59): `screenshot` writes only a file right in the screenshot
+      directory, and through no link (`screenshot_tests`). HS19-5: `do`
+      without `--panel` answers `NotAvailable` for an action nothing
+      handles, as with a panel
+      (`do_answers_refused_only_for_its_own_action`).
+
+- [x] A link inside a masked spoiler is opened before the reveal (bug
+      B38). Done 2026-12-23: the first click only reveals, the second
+      opens the link's question, and `o` says that a spoiler hides the
+      link until it is revealed. Refusing `o` too is a reading: the
+      design names the click only. Tested in `view_tests::panel_links`,
+      which fails without either half of the fix.
 
 - [x] The test of a space's own room order (SO-1 to SO-8,
       [verification.md](docs/verification.md#property-tests-in-the-shell)).
