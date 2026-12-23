@@ -171,7 +171,7 @@ attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified and proved 2026-12-22); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-9 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded; text inside a spoiler stays inside one |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 to AT-41 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36; AT-27 in part by AT-39 to AT-41) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)), and never begins with a space or holds a percent sign (AT-40 and AT-41, specified and proved on 2026-12-22); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` asks them since 2026-12-22; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day) |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 to AT-45 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36; AT-27 in part by AT-39 to AT-41) | An outbound name comes from a fixed set, or writes eight bytes the shell gives in hexadecimal, and holds the original name only when the user chose that (AT-2, AT-4, AT-7 and AT-42 to AT-45, respecified on 2026-12-23 for [D583](architecture.md#decision-records), not yet proved); generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)), and never begins with a space or holds a percent sign (AT-40 and AT-41, specified and proved on 2026-12-22); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` asks them since 2026-12-22; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-16 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only a sync response, never the service's `Running`, brings an account back from `Offline` or `Error` (AS-16, [D107](architecture.md#decision-records), specified 2026-12-18), and no sync report moves a `tor` account waiting for its bridge; only the user's unlock, resume or login starts an account that does not sync or send; after its bridge's `Down` a `tor` account is in none of the four states that reach the network (`Starting`, `Syncing`, `Offline`, `Error`) until its bridge's `Ready` or the user's start, which the actor follows with the bridge's state, and its `Ready` starts it (2026-12-19, the audit's V-1); no other account waits for Tor; a paused account sends nothing, and a stop keeps a paused, unsupported or locked account as it is (2026-12-19, V-3); an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels, the OS accessibility tree or the status line's text in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified and proved 2026-12-15 (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-22 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry, and neither a harness file nor a passphrase ever moves one; a session never goes to a `keys.enc`; a `keys.enc` is used wherever there is one, a registry without it is never given up for a new passphrase, and Argon2id never runs with a file's numbers outside the bounds ([D392](architecture.md#decision-records); ST-4, ST-8, ST-9 and ST-18 as amended and ST-19 to ST-22 specified, frozen and proved on 2026-12-22); one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
@@ -517,7 +517,7 @@ existing one:
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The keymap's conflict findings and their severities | [15. Keyboard tools](#15-keyboard-tools), KT-12 to KT-18 | [ui-and-keyboard.md](ui-and-keyboard.md#conflict-detection) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
-| Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file; the size a re-encoded image is scaled to and the format it is written in; which parts of an image are benign and which are findings | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
+| Neutral attachment names, the four ways of naming an uploaded file, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file; the size a re-encoded image is scaled to and the format it is written in; which parts of an image are benign and which are findings | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
 | The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it; where a restored account starts, and what an unlock, a report of the Tor bridge, a pause, a resume, the server's answer to the check of D13 and a login make of it; whether a login resumes the account or replaces its store | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | Whether the removal of an account begins, which step it takes next and in which order, what a failed step does to it, and the `RemovalTicket` | [20. Storage decisions](#20-storage-decisions), ST-13 to ST-17 | [accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account), [D11](architecture.md#decision-records) |
@@ -13222,8 +13222,8 @@ location ([D16](architecture.md#decision-records),
 [Metadata in content](privacy-and-security.md#metadata-in-content)).
 [privacy-and-security.md](privacy-and-security.md#core-and-shell) places
 the decisions over attachments in `kyubi-core` and owns their rules.
-This component specifies four of them: the neutral outbound name, `body`
-and `filename`, fixed-language generated text, and the attachment send
+This component specifies four of them: the outbound name, `body` and
+`filename`, fixed-language generated text, and the attachment send
 permit. The rest of that table (strip, re-encode, ask or refuse; the
 keep allow-lists; the orientation transform) is listed under
 [Decisions without a section yet](#decisions-without-a-section-yet).
@@ -13253,6 +13253,13 @@ carries. Since 2026-12-23 one item may go to several rooms
 of its own, for its account and room and under that room's
 `unstrippable`, so AT-6 and AT-7 hold for every one.
 
+**Respecified on 2026-12-23** for
+[D583](architecture.md#decision-records), which gives an uploaded file's
+name four ways where there were two: AT-2, AT-4 and AT-7 are amended and
+AT-42 to AT-45 are new ("The ways of naming a file" below; ledger entry
+"Attachment decisions (the ways of naming a file)"). Frozen and
+**not yet proved**: `naming` and `outbound_name` are stubs.
+
 *Sketch, as the code has it:*
 
 ```rust
@@ -13264,12 +13271,19 @@ pub struct Sniffed { stem: Stem, mime: Option<MimeKey> }        // None: no entr
 pub fn neutral_name(s: Sniffed) -> (r: String)
     ensures r@ == spec_neutral(s), spec_name_language(r@);
 
-pub fn outbound_name(keep_name: bool, s: Sniffed, original: &str) -> (r: String)
-    ensures r@ == spec_outbound_name(keep_name, s, original@);
+pub enum NameMode { Neutral, Random, Hash, Original }       // since 2026-12-23 (D583)
+pub struct NameSources<'a> { drawn: [u8; 8], hash: [u8; 8], original: &'a str }
+pub enum Naming<'a> { Neutral, Random([u8; 8]), Hash([u8; 8]), Original(&'a str) }
 
-pub fn body_and_filename(caption: Option<&str>, keep_name: bool, s: Sniffed, original: &str)
+pub fn naming(mode: NameMode, sources: NameSources<'_>) -> (r: Naming<'_>)
+    ensures r@ == spec_naming(mode, sources.drawn@, sources.hash@, sources.original@);
+
+pub fn outbound_name(naming: Naming<'_>, s: Sniffed) -> (r: String)
+    ensures r@ == spec_outbound_name(naming@, s);
+
+pub fn body_and_filename(caption: Option<&str>, naming: Naming<'_>, s: Sniffed)
     -> (r: (String, Option<String>))                       // (body, filename)
-    ensures r@ == spec_body_filename(caption, spec_outbound_name(keep_name, s, original@));
+    ensures r@ == spec_body_filename(caption, spec_outbound_name(naming@, s));
 
 pub enum Generated<'a> { VoiceMessage, Location, LocationAttachment,
                          PollFallback { question: &'a str, answers: &'a [String] }, PollEnd }
@@ -13281,7 +13295,7 @@ pub struct Inventory { findings: Vec<Finding>, parse_ok: bool }   // from the in
 pub enum Unstrippable { Ask, Refuse }
 pub enum UploadDest { Room(u64), ProfileAvatar, RoomAvatar(u64), UserImagePack, RoomImagePack(u64) }
 pub struct Upload<'a> { acct: AcctId, dest: UploadDest, item: u64, sniffed: Sniffed,
-                        caption: Option<&'a str>, keep_name: bool, original: &'a str }
+                        caption: Option<&'a str>, naming: Naming<'a> }
 pub enum NotClean { ParseFailed, Refused, Unconfirmed { finding: u64 } }
 
 pub struct AttachmentPermit {                              // capability token: private fields, no Clone
@@ -13328,18 +13342,25 @@ sent under.
   letter by letter in `lemma_at1_the_extension_of_each_type`, with five
   whole names (2026-12-22).
 - AT-2. The original name never leaks. `neutral_name` takes no name at
-  all, and with `keep_name` false, `outbound_name` and
-  `body_and_filename` give the same answer for every `original`: no byte
-  of the original name reaches `body` or `filename`.
+  all, and of the four ways of naming a file only `original` holds the
+  original name: a `Naming` of another way has no place for it. So
+  unless the user chose `original`, no byte of the original name reaches
+  `body` or `filename`. (Amended on 2026-12-23 for D583; it spoke of
+  `keep_name`.) Second statement: `lemma_at2_original_name_never_leaks`,
+  the relation that for each of the other three modes the name, `body`
+  and `filename` are the same for every original name.
 - AT-3. Fallback. A sniffed type with no allow-list entry gives
   `file.bin`, whatever its stem.
 - AT-4. `body` and `filename`. The name an item is sent under is the
-  neutral name, or the original name when `keep_name` is true and the
-  original name is not empty: an empty name cannot be kept. With a
+  neutral name for `neutral`, the name of AT-42 for `random` and `hash`,
+  and the original name for `original`, unless that is empty: an empty
+  name cannot be kept, and the neutral name stands in for it. With a
   non-empty caption, `body` is the caption and `filename` is that name.
   Without one (an empty caption counts as none), `body` is that name and
   `filename` is absent. `body` is never empty, because the spec requires
-  it in media events.
+  it in media events. (Amended on 2026-12-23 for D583.) Second
+  statements: the clauses of `outbound_name` on `Neutral` and
+  `Original`, and `lemma_at4_body_and_filename`.
 - AT-5. Generated text in a fixed language. `generated_text` returns its
   kind's entry of the one table, `spec_generated`: a fixed English
   constant, or, for a kind that carries the user's own text, that text
@@ -13367,14 +13388,15 @@ sent under.
 - AT-7. Binding. A permit names its account, its destination, the
   processed item, the name the item is sent under, and the `body` and
   `filename` that `attachment_permit` computed itself by AT-1 to AT-4
-  from the sniffed type, the caption, the keep-name flag and the
-  original name, so the shell cannot pass in a name the rules did not
-  produce. The review panel shows these values, read from the same
-  functions. It satisfies a type invariant recording that AT-6 held for
-  the facts it was issued under, which it carries as ghost state, has
-  private fields, no public constructor and no `Clone`, and the upload
-  path in `kyubi-matrix` takes it by value. (Unforgeability is Rust
-  privacy, as for KS-26.)
+  and AT-42 from the sniffed type, the caption and the way the item is
+  to be named, so the shell cannot pass in a name the rules did not
+  produce. The facts it carries hold that way, so they hold the original
+  name only when the user chose it. The review panel shows these values,
+  read from the same functions. It satisfies a type invariant recording
+  that AT-6 held for the facts it was issued under, which it carries as
+  ghost state, has private fields, no public constructor and no `Clone`,
+  and the upload path in `kyubi-matrix` takes it by value.
+  (Unforgeability is Rust privacy, as for KS-26.)
 - AT-8. Determinism and totality. Every function never panics and
   depends only on its inputs.
 
@@ -14203,6 +14225,117 @@ Readings made for AT-41:
   name, since the dialog of Windows gave them back unchanged. The
   dialogs of macOS and Linux were not tried with any name.
 
+**The ways of naming a file (added 2026-12-23).**
+[D583](architecture.md#decision-records) gives the name of an uploaded
+file four ways, a setting (`privacy.attachments.filename_mode`) and a
+choice for each send: `neutral`, `random`, `hash` and `original`, from
+the safest. Specified by the verus-specifier and frozen the same day
+(ledger entry "Attachment decisions (the ways of naming a file)"); not
+yet proved. A `NameMode` is the choice, `NameSources` what there is to
+name the item from, and a `Naming` the one with what it needs of the
+other. `outbound_name`, `body_and_filename` and `Upload` take the
+`Naming`, so what computes the name holds the original name only for
+`original`.
+
+*Sketch (as specified; the clauses with the specification functions are
+in the sketch above):*
+
+```rust
+pub fn naming(mode: NameMode, sources: NameSources<'_>) -> (way: Naming<'_>)
+    ensures mode is Neutral <==> way is Neutral,      // and so for each of the four
+            way matches Naming::Random(bytes) ==> bytes@ == sources.drawn@,
+            way matches Naming::Hash(bytes) ==> bytes@ == sources.hash@,
+            way matches Naming::Original(original) ==> original@ == sources.original@;
+
+pub fn outbound_name(naming: Naming<'_>, sniffed: Sniffed) -> (name: String)
+    ensures name@.len() > 0,
+            naming is Neutral ==> name@ == spec_neutral(sniffed),
+            naming matches Naming::Random(bytes) ==> reads_back(name@, bytes@, sniffed.mime),
+            naming matches Naming::Hash(bytes) ==> reads_back(name@, bytes@, sniffed.mime),
+            naming matches Naming::Original(original) ==> {
+                &&& original@.len() > 0 ==> name@ == original@
+                &&& original@.len() == 0 ==> name@ == spec_neutral(sniffed)
+            };
+```
+
+- AT-42. Sixteen digits and an extension. For `random` and `hash` the
+  name is the eight bytes given, written as sixteen characters of
+  `[0-9a-f]`, the bytes in their order and each byte's high digit first;
+  then a full stop; then the extension AT-1 lists for the sniffed type,
+  or `bin` for a type that is not on the list. Nothing else is in it:
+  not the stem, and no mark of the way. So it has 20 or 21 characters,
+  all of AT-1's alphabet. Second statements: the clauses of
+  `outbound_name` with `reads_back`, which goes from the name back to
+  the bytes, where `spec_hex_name` goes from the bytes to the name;
+  `lemma_at42_names_in_values`, four whole names, among them the digits
+  0 to f in order, the first digits of the published SHA-256 of nothing
+  and of `abc`, and a name that begins with zeros; and
+  `lemma_at42_a_name_of_digits`, that the specification function reads
+  back, with the length and the alphabet.
+- AT-43. Different bytes give different names, whatever the types of the
+  two items. Second statement: the relation
+  `lemma_at43_different_bytes_different_names`.
+- AT-44. A name does not say which way was chosen: the same bytes give
+  the same name for `random` and for `hash`. Second statement: the
+  relation `lemma_at44_drawn_and_hashed_look_alike`.
+- AT-45. Each way takes its own. `naming` answers the way the mode
+  names, `random` with the bytes drawn, `hash` with those of the hash
+  and `original` with the original name, each as it is and nothing of
+  another. A random name that held anything of the hash would tell that
+  two uploads are one file, which is what `random` is chosen against.
+  Second statements: the literal clauses of `naming`; and the relation
+  `lemma_at45_each_way_reads_its_own`, over two sets of sources: random
+  names are the same exactly when the same bytes were drawn, hashed ones
+  exactly when the hashes are, original ones exactly when the original
+  names are, and neutral ones always.
+
+**What the shell must do** (AT-42 to AT-45; none of it is proved, since
+the core sees eight bytes and cannot tell where they are from):
+
+- `drawn` comes from the operating system's randomness, afresh for each
+  upload, and in a send to several rooms for each room (D583). It is
+  used for one upload alone. When the system gives none, nothing is
+  sent; no fixed or derived bytes stand in.
+- `hash` is the first eight bytes, in their order, of the SHA-256 of
+  exactly the bytes that are uploaded, before they are encrypted for the
+  room. It is computed again whenever the item is processed again, as
+  after the original-quality toggle.
+- `original` is what `kept_name` made of the original name for a
+  re-encoded picture (component 96), and the original name otherwise.
+- The mode is the user's choice in the dialog, or the room's setting
+  when they made none; the dialog and the permit are given the same
+  mode, the same drawn bytes and the same item, or the name shown is not
+  the one sent.
+- A `Naming` is made by `naming`. Its variants are public, so a test can
+  write one, and nothing in the type stops shell code from putting the
+  hash into `Random`.
+- Neither the bytes nor the name reach a log. The `Debug` of the three
+  types shows the way and the length of the original name.
+
+Readings made on 2026-12-23 where D583 is silent:
+
+- **The digits are small letters, high digit first, bytes in order**, as
+  SHA-256 is usually printed, so a hashed name is the beginning of what
+  `sha256sum` prints for the file.
+- **The stem is not in the name.** D583 says digits and an extension. A
+  voice message, a photo and a document differ by their extension alone,
+  and one of a type without an entry is `<digits>.bin`.
+- **An empty original name falls back to the neutral name**, as it did,
+  and not to a random one: the neutral name is the safer.
+- **The core takes any eight bytes**, all zeros included.
+- **The way is not tied to the destination.** The rules are the same for
+  an avatar or a sticker; which mode those uploads pass is their
+  caller's.
+- **The order of the modes decides nothing here.** `NameMode` lists them
+  from the safest, and has no order of its own; the settings crate ranks
+  them.
+- **An item sent as it is has the hash of the user's own file.** D583
+  hashes what is sent, so that the holder of the original cannot tell
+  that this is it. For an item the step leaves as it is (AT-9: a PDF, an
+  archive, a text, a video without ffmpeg, everything with stripping
+  off) the two are the same bytes. The core cannot see which it has, and
+  does nothing about it ([Q871](open-questions.md#for-the-user)).
+
 **The size and the format of a re-encoded image** (added 2026-12-12,
 ledger entry "Attachment decisions (the size and the format of a
 re-encoded image)"). A still image that AT-9 says to re-encode is
@@ -14651,7 +14784,8 @@ never a path (a wrapper API, the inventory test and review,
 the image pipeline, decoders and encoders (EX-3); that the English
 constants say what they should; that the allow-list's extensions are the
 right ones for their types; that the user understood what they
-confirmed; that a kept original name is one the user wants to publish.
+confirmed; that an original name the user chose is one they want to
+publish. For AT-42 to AT-45: what "What the shell must do" lists there.
 For AT-9 to AT-17, none of which has a caller yet: that `kyubi-media`
 asks `attachment_action` and does what it answers, re-encoding and
 stripping only then; that for an item left as it is the inventory it
@@ -28622,13 +28756,12 @@ straight alpha. It passes the answer to `image_encoding` (AT-32), and
 changes no sample between the call and the write. A picture without an
 alpha channel is not given to it, and has no transparent pixel. It calls
 `kept_name` with the original file name and the type `encoded_as`
-answered, and gives the result to the upload in the original name's
-place, so `outbound_name`, `body_and_filename` and the permit keep their
-contracts and AT-4 decides whether a name is kept at all. One function
-asks, `kyubi_media::Prepared::kept_name`, for every item that is
-uploaded: a re-encoded one gets `kept_name`'s answer, any other its
-original name. The review dialog shows the name that function gave, and
-works out none of its own.
+answered, and gives the result to `naming` as the original name of its
+`NameSources`, so AT-45 and AT-4 decide whether a name is kept at all.
+One function asks, `kyubi_media::Prepared::kept_name`, for every item
+that is uploaded: a re-encoded one gets `kept_name`'s answer, any other
+its original name. The review dialog shows the name that function gave,
+and works out none of its own.
 
 What is assumed of `image`, read at 0.25.10 on 2026-12-22: an
 `RgbaImage` (`DynamicImage::to_rgba8`) is one run of `u8`, red, green,
@@ -28662,8 +28795,10 @@ what happens to them because the function is total.
   statements: the clauses with `says_jpeg` and `says_webp`, which are
   written with the extensions themselves; and
   `lemma_wr4_the_name_sent_says_the_format`, that `outbound_name` gives
-  a name of the format sent whether or not the user keeps the original
-  one, and whatever that is.
+  a name of the format sent in each of the four modes of
+  [D583](architecture.md#decision-records), whatever bytes were drawn or
+  hashed and whatever the original name is (restated on 2026-12-23, when
+  there were two; to be proved again).
 - WR-5. No change without a reason. A name that is not empty is
   unchanged exactly when it already names the type sent, in any ASCII
   case: `.jpg`, `.jpeg`, `.jpe` or `.jfif` for JPEG, `.webp` for WebP.
@@ -33812,7 +33947,7 @@ island lands.
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs; for RL-21 and RL-22 (2026-12-13, `tests/space_parent.rs`, by neither Verus role, D77), `parent_offered` and `space_add_permit` over eleven reports of the child room (none, another account's, not joined, below, at and above the level, creators with and without unlimited power) and both choices of the add dialog, against the answer to Q146 written as code, failing on the frozen spec's stubs and passing on the proved bodies; a child room with no level for `m.space.parent`, and whether an add that asks for a parent it may not send is refused whole, are left out; in the actor (2026-12-22, `tests/space_edits.rs`), an add sends one event, or two where the user asked for the parent, a level that dropped since the permit sends none, and a removal sends one. Partial since 2026-12-21: the tab of direct messages (RL-10, RL-11, RL-14, RL-23) is with the `TODO.md` item of the room order's row |
 | Keyboard tools | `kyubi-ui` | For the reserved chords (`conflict_tests::kt20_`, 2026-12-13, by neither Verus role): the design's five examples, each reserved on its system (`ctrl-space` on each) and found at the first keystroke of a binding whatever follows. Not written ([TODO.md](../TODO.md), "The chords the OS reserves"): the other rows of KT-20's table, the examples on the other systems and each row with one modifier more, until [Q273](open-questions.md#for-the-user) is answered; each row as a keystroke GPUI parses and every default binding of kyubi's on every system, with the loader's call. For the conflict findings (`conflict_tests`, written 2026-12-07 and again 2026-12-19 for the amended KT-15 and KT-17, by neither Verus role, from ui-and-keyboard.md's Conflict detection and `gpui-pre` 0.3.14's matcher): an oracle over a probe's lists, run over every small keymap of the four layers with `false` and `unbind` entries and every list the shell's conversion can give, a place the keymap does not hold included, and with two probes at once for KT-17; a second oracle from small real `gpui::Keymap`s of `g`, `g g` and `g x` in two depths of context, with the layers' `KeyBindingMetaIndex` and `NoAction` and `Unbind` entries, which asks the keymap what typing does, every probe held to the shell's conversion invariants; the design's and the amendments' situations with literal findings; and the severities against the table's two columns. Six readings the design does not settle were taken from the proved body (the pairing of clashes, the override past a binding of the same action, text rows on every match, places the keymap does not hold, the binding an ambiguity names, its owner from every match and longer binding); each is stated in the spec's readings. The test's ambiguity where only GPUI's flag shows it (bindings of `extending` bound after the winner) is the design's, against the body proved from the spec of c7ae3ea61; the spec follows it since 2026-12-19 (KT-15, amended again) and is proved. Twelve faults planted in the proved body on 2026-12-23, the planned misreadings and slips among them, each fail two of its tests or more. Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter. For KT-19 (hint rows; `hint_tests::kt19_`, 2026-12-14, by neither Verus role): 500 random lists of targets with heights against rows grouped apart from the core's definition, by merging overlapping extents, and the two targets of Q145 by hand; they fail on the frozen spec's order by top and left edge and pass on the proved one (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q263](open-questions.md#for-the-user) is answered: a chain, touching edges, a target of no height and one left edge in a row ([TODO.md](../TODO.md)). `hint_tests` gives its targets a height less than the distance of its rows, so its sort by top and left is the row order too |
 | Rich-text sanitizer | `kyubi-matrix` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees. Built for the fuzzing (2026-12-06, the `formatted_body` target, [testing-and-automation.md](testing-and-automation.md)). Built for the corpus (2026-12-13, `kyubi_matrix::html::corpus`, compiled locally and first run in CI): 28 synthetic bodies in the shapes clients send (a reply fallback, Matrix links, the five link schemes, lists and a table, unbalanced markup) and the shapes HTML sanitizers are attacked with (`javascript:` targets in mixed case, split by an entity and behind a space; `data:`, `vbscript:`, `file:` and protocol-relative targets; an unknown `matrix:` link; event handlers; script, style, frames, objects and forms; markup in entities and comments; links in SVG and `MathML`; remote images; messages past the nesting, span and text limits, one in two-byte characters), and the fuzzer's 12 seeds, each through html5ever and `sanitize` under a plain and a high-contrast theme. Each result is checked against HS-1 to HS-8 restated over the output (kept schemes, `mxc://` images only, depth, spans, text, character boundaries, and the kept text equal to the text outside `mx-reply`, `script` and `style`, or a start of it when shortened) and, for the 28, against the links, images and text the design keeps and whether it is shortened; colours and spoilers have tests of their own, and since 2026-12-23 spoilers up to 200 levels deep and round every kind of block, and bodies with nothing to show, have theirs in `workspace/rich_rows.rs` (HS-8, HS-9). The spec's examples are the hand-built token lists of `rich_text_tests`, not run through the parser |
-| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; since 2026-12-23 every type the PNG and WebP registers name with any one byte changed, random others, and every GIF introducer and label, dropped unless the design names them ("never by deny-list"); the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode is clean and gets one with no question; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Built for AT-20, AT-21, AT-23 and AT-32 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-13, `tests/reencode.rs`), from steps 5 and 6 of privacy-and-security.md's Images and D85: every width and height up to 40 under every bound up to 40, read and not, with and without original quality, against the nearest whole number worked out in exact fractions; sides around 16,384 and around the largest; the design's cases; and both formats with the type each is sent as. Through the real decoder and encoder since 2026-12-22, `tests/pipeline.rs` and the row "What a re-encoded picture is written with". Built for AT-24 and AT-25 by neither Verus role (D77; 2026-12-13, `tests/found.rs`): the JFIF headers `image`'s and ffmpeg's encoders write, and the header's layout from the JFIF specification written out by hand, against `jpeg_benign`, beside a header holding a thumbnail and JFXX, EXIF, XMP, ICC, IPTC and comment segments; the corpus's camera and motion photos, files of known PNG, WebP and GIF parts and every list of up to five verdicts, their findings listed by hand, against `found_places`; and the parts `kept_places` names, which hold none. Not yet: a camera's own JFIF header, which the corpus lacks, and the cases that rest on Q297 ([TODO.md](../TODO.md)). Built for AT-26 to AT-29 by neither Verus role (D77; 2026-12-13, `tests/cleaned.rs`), from Microsoft's naming page and the owner's answer to Q162: each added extension in three spellings; paths, both separators, every C0 control character, DEL and the C1 controls; names behind an override or an isolate, answered exactly; each reserved device name in three spellings, bare and with one extension; names of 239 to 300 bytes with one-, two- and four-byte characters at the cut; each answer checked for what it may not hold, and created as a file in a folder of its own on Windows. Not yet: stream names (the colon) and device names before a second extension, which wait on Q296 ([TODO.md](../TODO.md)). For AT-33 to AT-39 (2026-12-22, `tests/saved.rs`), by the shell's author, who had read the specification ([D77](architecture.md#decision-records)), so only partly independent: the two lists of D300's section and the names left out on purpose, written out apart from the prose, with every listed and left-out extension in both cases, before and after another, alone behind a full stop and without one, under every sniffed type and none, against the rule written with the standard library; no extension on two lists; every listed extension behind a name of 400 bytes; and D300's cases. Not yet: AT-40, a name behind spaces, and AT-41, a name with a percent sign, for which neither file holds a case |
+| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless the original name was chosen; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; since 2026-12-23 every type the PNG and WebP registers name with any one byte changed, random others, and every GIF introducer and label, dropped unless the design names them ("never by deny-list"); the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode is clean and gets one with no question; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Built for AT-20, AT-21, AT-23 and AT-32 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-13, `tests/reencode.rs`), from steps 5 and 6 of privacy-and-security.md's Images and D85: every width and height up to 40 under every bound up to 40, read and not, with and without original quality, against the nearest whole number worked out in exact fractions; sides around 16,384 and around the largest; the design's cases; and both formats with the type each is sent as. Through the real decoder and encoder since 2026-12-22, `tests/pipeline.rs` and the row "What a re-encoded picture is written with". Built for AT-24 and AT-25 by neither Verus role (D77; 2026-12-13, `tests/found.rs`): the JFIF headers `image`'s and ffmpeg's encoders write, and the header's layout from the JFIF specification written out by hand, against `jpeg_benign`, beside a header holding a thumbnail and JFXX, EXIF, XMP, ICC, IPTC and comment segments; the corpus's camera and motion photos, files of known PNG, WebP and GIF parts and every list of up to five verdicts, their findings listed by hand, against `found_places`; and the parts `kept_places` names, which hold none. Not yet: a camera's own JFIF header, which the corpus lacks, and the cases that rest on Q297 ([TODO.md](../TODO.md)). Built for AT-26 to AT-29 by neither Verus role (D77; 2026-12-13, `tests/cleaned.rs`), from Microsoft's naming page and the owner's answer to Q162: each added extension in three spellings; paths, both separators, every C0 control character, DEL and the C1 controls; names behind an override or an isolate, answered exactly; each reserved device name in three spellings, bare and with one extension; names of 239 to 300 bytes with one-, two- and four-byte characters at the cut; each answer checked for what it may not hold, and created as a file in a folder of its own on Windows. Not yet: stream names (the colon) and device names before a second extension, which wait on Q296 ([TODO.md](../TODO.md)). For AT-33 to AT-39 (2026-12-22, `tests/saved.rs`), by the shell's author, who had read the specification ([D77](architecture.md#decision-records)), so only partly independent: the two lists of D300's section and the names left out on purpose, written out apart from the prose, with every listed and left-out extension in both cases, before and after another, alone behind a full stop and without one, under every sniffed type and none, against the rule written with the standard library; no extension on two lists; every listed extension behind a name of 400 bytes; and D300's cases. Not yet: AT-40, a name behind spaces, and AT-41, a name with a percent sign, for which neither file holds a case. Not yet: AT-42 to AT-45, and AT-2, AT-4 and AT-7 over the four ways of naming ([TODO.md](../TODO.md)) |
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
 | The marker position (MK-2, MK-3) | none | Retired with MK-1 to MK-3 by [D140](architecture.md#decision-records) (2026-12-21): `tests/core/markers.rs` (2026-12-07) and the test of `Marker::new` in `kyubi-ui`'s `accounts.rs` are removed with the functions they checked |
 | The n-th room (NV-6, NV-7) | `kyubi-ui` | Not built (2026-12-18, [TODO.md](../TODO.md), "The n-th room's test"), for neither Verus role ([D77](architecture.md#decision-records)), from D104 and Q344's interim reading: every list of up to eight rows, each a space or a room, under every `nth` from 0 to 10, against the rule written apart with the standard library (the `nth - 1`-th of the indices whose row is a room); and through `nav_rows`, a tree with folded and open subspaces and a room under two of them, and the filter's matches, where `alt-n` previews the room the user counts |

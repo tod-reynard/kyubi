@@ -1027,11 +1027,10 @@ pub fn outbound_name(naming: Naming<'_>, sniffed: Sniffed) -> (name: String)
 ///   `filename` is the name the item is sent under; without one, `body` is
 ///   that name and `filename` is absent. `body` is never empty.
 /// - AT-8: no precondition, no panic.
-pub fn body_and_filename(
-    caption: Option<&str>,
-    naming: Naming<'_>,
-    sniffed: Sniffed,
-) -> (answer: (String, Option<String>))
+pub fn body_and_filename(caption: Option<&str>, naming: Naming<'_>, sniffed: Sniffed) -> (answer: (
+    String,
+    Option<String>,
+))
     ensures
         (answer.0@, spec_text_of(answer.1)) == spec_body_filename(
             spec_text_of_str(caption),
