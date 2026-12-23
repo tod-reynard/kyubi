@@ -10350,8 +10350,14 @@ do there. The core decides (`folder_step`, ST-23).
   still write to after that: they could replace what kyubi reads. The
   user, SYSTEM or root, and Administrators count as the user's own side.
 - **A folder that others can still only read is used**, and the log says
-  so. A stick formatted as FAT knows no owners; its files are encrypted
-  all the same.
+  so.
+- **A drive that keeps no rights is used as it is**, such as a stick
+  formatted as FAT, and the log says that too. Whoever has the stick can
+  read and change what is on it, `<config>` with its network settings
+  included, so it is as safe as the pocket it is in. Kyubi knows such a
+  drive on Windows by what the volume says of itself, and elsewhere by a
+  change of the mode that reports success and changes nothing; a
+  question that fails counts as a drive that keeps rights.
 - **On Windows the entries must pass on to new files**, and an entry for
   anyone else that lets them write counts as writing.
 
@@ -10370,15 +10376,24 @@ do there. The core decides (`folder_step`, ST-23).
   account's `session.enc`; then `keys.enc` is written in one step, and
   from there on it counts (ST-19). Kyubi starts again and asks for the
   passphrase. Only once it has opened the keys does kyubi delete them
-  from the keyring, each one only where it is the same there (ST-25), so
-  a passphrase mistyped twice alike costs nothing but another start from
-  the keyring's copy, by hand.
+  from the keyring, each one only where it is the same there and
+  `keys.enc` holds it on the disk at that moment (ST-25).
 - **To the keyring.** The keys are written there and read back; then
-  `keys.enc` is deleted. It is refused where the keyring holds another
-  state key: that of a second installation (`--data-root`), whose
-  accounts it opens.
-- **The state key of a keyring is deleted only by an installation in the
-  system's own place.** One under `--data-root` shares it with that.
+  `keys.enc` is renamed to `keys.enc.old`, and from there on the keyring
+  counts. Some keyrings forget at the end of a session
+  ([Q690](open-questions.md#for-the-user)), which no reading back shows.
+  So the old file stays for a week. If a start finds it, and accounts,
+  but no state key in the keyring, it is put back and the passphrase
+  asked for. It is no more than the disk held all the time. The move is
+  refused where the keyring holds another state key.
+- **Each installation has a state key of its own in the keyring.** Until
+  now one under `--data-root` shared the entry `app/state-key` with the
+  one in the system's place, so that deleting it for one shut the other
+  out. An installation under `--data-root` now keeps its key under
+  `app/state-key-<id>`, the random id in `<data>/keyring-id`; at its
+  first start with this it takes the shared key over. One that is not
+  started before the other moves to a passphrase still loses its list of
+  accounts.
 - **Key files.** A passphrase can be joined by files that must be there
   too: up to the first MiB of each, hashed, the hashes sorted and given
   to Argon2id as its secret input. `keys.enc` does not say whether there
@@ -10404,6 +10419,8 @@ do there. The core decides (`folder_step`, ST-23).
   one that says that the file was closed. A file cut short is read up to
   the cut. Anything else that does not fit is refused (LE, component
   137).
+- **What a file is, the core says from its first bytes:** a log of this
+  version, one kyubi does not know, or plain text.
 - **Records from before the keys are open** wait in memory and are
   written once they are. Without the key nothing is written.
 - **Writing.** A thread of its own writes what came in, about every
