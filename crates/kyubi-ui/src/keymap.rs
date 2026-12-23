@@ -1212,6 +1212,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 "Composer",
             ),
             all("ctrl-enter", review::Send, CAPTION),
+            all("secondary-shift-enter", review::SendToRooms, CAPTION),
             all("escape", review::Cancel, CAPTION),
             all("alt-n", review::ToggleKeepName, CAPTION),
             all("alt-q", review::ToggleOriginalQuality, CAPTION),

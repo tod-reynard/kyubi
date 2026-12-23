@@ -255,8 +255,10 @@ enum Command {
     },
     /// Act as a scripted peer on the harness: `<role> send <room> <text>`;
     /// `<role> wait <room> <text>` to wait until the text arrives; `<role>
-    /// react <room> <text> --key <key>` to react to the message with that
-    /// text; `<role> pin <room> <text>` to pin the message with that text;
+    /// wait-file <room> <caption>` to wait for a file with that caption and
+    /// download it; `<role> react <room> <text> --key <key>` to react to the
+    /// message with that text; `<role> pin <room> <text>` to pin the message
+    /// with that text;
     /// `<role> invite <room> <other-role>` to invite another fixture
     /// user, sharing no history; or `<role> join <room>` to join a room the
     /// user was invited to, after which the peer's device logs out; or
@@ -274,13 +276,14 @@ enum Command {
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
-        /// `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`,
+        /// `send`, `wait`, `wait-file`, `react`, `pin`, `invite`, `join`, `leave`, `link`,
         /// `thread`, `name`, `verify` or `cross-sign`.
         verb: String,
         /// The room's name in the fixture, such as `general`; every verb
         /// but `cross-sign` takes one.
         room: Option<String>,
-        /// The text for `send`, `wait` and `thread`; the text of the message
+        /// The text for `send`, `wait` and `thread`; the caption, or the name
+        /// of a file without one, for `wait-file`; the text of the message
         /// to react to, for `react`, or to pin, for `pin`; the invited role for
         /// `invite`; the linked room's name for `link`; the display name the
         /// peer takes in the room, for `name`; for `verify`, the role the peer

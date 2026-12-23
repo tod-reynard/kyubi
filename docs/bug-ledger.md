@@ -3782,6 +3782,40 @@ found is answered under I or V, which would have come before it.
   and `a_failed_send_says_what_became_of_its_message`.
 - **Fixed by**: this entry's commit.
 
+### B183. 2026-12-23, a message whose account stops is reported as not sent and goes out later
+
+- **Found by**: the `shell-reviewer`, on D232's shell.
+- **Where**: `kyubi-ui::workspace::broadcast`, unverified shell.
+- **What goes wrong**: an account that stops while a message to several
+  rooms is on its way, as "Require Tor" stops it, keeps the message in
+  its queue and sends it at its next start. The status line said "Not
+  sent" and offered to send it again, so the room could get it twice.
+- **Since**: the commit that built D132.
+- **Would have caught it first**: random faults on the requests of one
+  ask ([N](#checks-the-entries-call-for)), with stops and starts of the
+  account among them, judged by "what is reported as not sent is never
+  sent".
+- **Regression test**: `a_message_that_may_still_go_is_not_sent_again`.
+- **Fixed by**: this entry's commit.
+
+### B184. 2026-12-23, an upload under way outlives "Require Tor"
+
+- **Found by**: the `shell-reviewer`, on D232's shell, by reading
+  matrix-sdk 0.20.1. Not reproduced yet.
+- **Where**: `kyubi-matrix::account::actor` (`serve`) and matrix-sdk's
+  send queue, unverified shell.
+- **What goes wrong**: when an account on a direct route is stopped
+  while it uploads a file, the queue takes no further request, but the
+  one it is sending goes on, over the old route, until it ends or its
+  tries run out. D322 promises that the connection ends at once.
+- **Since**: attachments and D322 were both on `master`.
+- **Would have caught it first**: a run in which settings that refuse a
+  route change at random while accounts send
+  ([N](#checks-the-entries-call-for)), judged at the relay by "no byte
+  leaves over a route the settings refuse".
+- **Regression test**: none yet.
+- **Fixed by**: open, in [TODO.md](../TODO.md).
+
 ### B230. 2026-12-22, a confirmation given before the findings are known counts
 
 - **Found by**: the audit of the core's specs of 2026-12-16

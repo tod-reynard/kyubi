@@ -2392,8 +2392,8 @@ account's own homeserver ([TODO.md](../TODO.md), Reporting).
 ## Sending to several rooms
 
 Module `broadcast` (crate `kyubi-feature-broadcast`), built 2026-12-22
-([D132, D230, D231](architecture.md#decision-records)). It sends one
-message to several rooms and open threads, through one account or
+([D132, D230, D231, D232](architecture.md#decision-records)). It sends
+one message to several rooms and open threads, through one account or
 several. It defines no event type: every message is an ordinary
 `m.room.message`, and nothing marks it as one of several
 ([D23](architecture.md#decision-records)).
@@ -2425,7 +2425,12 @@ several. It defines no event type: every message is an ordinary
 
 How it looks and which keys it has is in
 [ui-and-keyboard.md](ui-and-keyboard.md#sending-to-several-rooms).
-Attachments are not sent to several rooms yet ([TODO.md](../TODO.md)).
+
+A file goes to several rooms from its review dialog
+([D232](architecture.md#decision-records)): processed and reviewed once,
+then uploaded for each room by that room's account, with its caption as
+the message.
+
 Tests: the module's gate and command, the actor's sends against
 `MatrixMockServer` (`account::broadcast`), and the picker and the run
 with two fake accounts (`workspace::view_tests::broadcast`).

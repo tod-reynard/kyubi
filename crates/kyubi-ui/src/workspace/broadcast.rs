@@ -21,6 +21,11 @@
 //!    `BroadcastCommand::Send`, through that account's own actor and its
 //!    send-as check.
 //!
+//! A file goes the same way from its review dialog
+//! (`attachment_review.rs`), with its caption as the message: it was
+//! processed and shown there once, and each account uploads it for itself
+//! (D232).
+//!
 //! Everything decided over plain data is the core's
 //! (`kyubi_core::broadcast`, BR-1 to BR-14). Nothing of a run is written to
 //! disk or logged but counts: which rooms one message reached links the
@@ -28,6 +33,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -45,7 +51,8 @@ use kyubi_core::layout::{AcctRef, Drawn, NodeId, NodeView, PanelId, Region};
 use kyubi_core::navigator::Step;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::host::{Broadcast, HostError};
-use kyubi_matrix::account::actor::{AccountHandle, Command};
+use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
+use kyubi_matrix::account::attachments::ReviewedFile;
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, reply,
 };
@@ -66,6 +73,7 @@ use super::status::{Serial, StatusLine};
 use super::{PanelKind, Workspace, move_in, nav_style, slash};
 use crate::accounts::{Reader, Text};
 use crate::palette::fold;
+use crate::picture::Picture;
 use crate::settings::SettingsGlobal;
 
 /// The picker's, the question's and the run's actions.
@@ -219,6 +227,24 @@ enum Origin {
     },
 }
 
+/// A file on its way to several rooms, as its review dialog showed it
+/// (D232).
+#[derive(Clone)]
+pub(super) struct SeveralFile {
+    /// The file and what the user chose for it.
+    pub(super) file: ReviewedFile,
+    /// The item's number, by which its dialog knows it.
+    pub(super) handle: u64,
+    /// The name it is sent under.
+    pub(super) name: String,
+    /// Its type and size, in words.
+    pub(super) is: String,
+    /// What was found in it and is still there, in words.
+    pub(super) holds: Vec<&'static str>,
+    /// A small picture of what is uploaded, where there is one.
+    pub(super) picture: Option<Rc<Picture>>,
+}
+
 /// How far a broadcast is.
 enum Stage {
     /// The accounts are asked for their rooms.
@@ -241,6 +267,8 @@ pub(super) struct Flow {
     composer: AcctRef,
     panel: PanelId,
     text: String,
+    /// The file it sends, whose caption is the text.
+    file: Option<SeveralFile>,
     /// What the composer held, to clear when the run starts.
     draft: Option<String>,
     /// Whether the draft was a reply, which a broadcast is not.
@@ -360,9 +388,14 @@ impl Flow {
         mark
     }
 
-    /// The message.
+    /// The message, or the caption of the file.
     pub(super) fn message(&self) -> &str {
         &self.text
+    }
+
+    /// The file it sends, if it sends one.
+    pub(super) fn file(&self) -> Option<&SeveralFile> {
+        self.file.as_ref()
     }
 
     /// How many rooms a flag or a retry left out.
@@ -463,6 +496,7 @@ struct Running {
     profile: String,
     run: Run,
     text: String,
+    file: Option<SeveralFile>,
     composer: Option<AcctRef>,
     again: bool,
     accounts: HashMap<u32, (Arc<dyn AccountHandle>, AcctId)>,
@@ -485,6 +519,7 @@ pub(super) struct Unsent {
     profile: String,
     composer: Option<AcctRef>,
     text: String,
+    file: Option<SeveralFile>,
     pub(super) missed: Vec<Missed>,
     /// What the status bar said when the run ended. A failure stays there
     /// until it is dismissed, and goes with this.
@@ -513,8 +548,10 @@ enum Why {
     /// The thread was read with another account's keys, and a reply to it
     /// asks first in its own composer (D46).
     AsksThere,
-    /// It failed, and waits in the room's queue, which may still send it.
-    /// Sent again, the room would get it twice.
+    /// The room's settings refuse a file with what was found in this one.
+    RefusesFile,
+    /// It was not sent, and waits in the room's queue or may, which may still
+    /// send it. Sent again, the room would get it twice.
     MayStillGo,
 }
 
@@ -524,6 +561,7 @@ impl Why {
             BroadcastError::HeldUp => Self::HeldUp,
             BroadcastError::StillQueued => Self::MayStillGo,
             BroadcastError::Thread(ThreadError::NeedsConfirmation) => Self::AsksThere,
+            BroadcastError::Refused(SendError::NotSent(_)) => Self::RefusesFile,
             _ => Self::NotTaken,
         }
     }
@@ -535,13 +573,14 @@ impl Why {
             Self::Barred => Some("cannot receive it now"),
             Self::HeldUp => Some("an earlier message there has not gone out"),
             Self::AsksThere => Some("reply there yourself"),
+            Self::RefusesFile => Some("its settings refuse what was found in the file"),
             Self::MayStillGo => Some("it may still go out"),
         }
     }
 
     /// Whether sending it again is offered.
     fn again(self) -> bool {
-        !matches!(self, Self::MayStillGo | Self::AsksThere)
+        !matches!(self, Self::MayStillGo | Self::AsksThere | Self::RefusesFile)
     }
 }
 
@@ -631,6 +670,8 @@ pub struct BroadcastFlowSnap {
     pub stage: &'static str,
     /// Whether the picker is drawn.
     pub picker: bool,
+    /// Whether a file is sent.
+    pub file: bool,
     /// The rows drawn.
     pub rows: Vec<BroadcastRowSnap>,
     /// The selected row's place.
@@ -788,6 +829,11 @@ impl Workspace {
         if self.broadcasts.flow.is_some() {
             return Ok(());
         }
+        // Writing a file's caption, the message is the file.
+        if asked.text.is_none() && asked.to.is_none() && self.in_caption(panel.raw(), window, cx) {
+            self.review_to_rooms(panel, window, cx);
+            return Ok(());
+        }
         let held = self.broadcast_draft(panel, cx).unwrap_or_default();
         // The draft this message was read from; one given another way leaves
         // what the composer holds alone.
@@ -825,6 +871,29 @@ impl Workspace {
         self.status = None;
         self.begin_flow(flow, window, cx);
         Ok(())
+    }
+
+    /// Begins to send `file`, which the review dialog of the timeline panel
+    /// `panel` showed, with `caption`. The composer's draft stays.
+    pub(super) fn open_file_broadcast(
+        &mut self,
+        panel: PanelId,
+        file: SeveralFile,
+        caption: String,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let place = self.broadcast_place(panel);
+        let Some(composer) = place.and_then(|(account, ..)| acct_ref(account)) else {
+            return;
+        };
+        if self.broadcasts.flow.is_some() {
+            return;
+        }
+        let mut flow = self.new_flow(Origin::Picker, composer, panel, caption, window, cx);
+        flow.file = Some(file);
+        self.status = None;
+        self.begin_flow(flow, window, cx);
     }
 
     /// Says `text` in the status line.
@@ -867,6 +936,7 @@ impl Workspace {
             composer,
             panel,
             text,
+            file: None,
             draft: None,
             was_reply: false,
             stage: Stage::Reading,
@@ -1706,7 +1776,7 @@ impl Workspace {
     /// Starts to send: the draft has left the composer from here on.
     fn start_broadcast(
         &mut self,
-        flow: Flow,
+        mut flow: Flow,
         plan: Plan,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -1736,6 +1806,11 @@ impl Workspace {
             rooms = targets.len(),
             accounts = accounts.len(),
         );
+        if let Some(file) = &flow.file {
+            // The keys were in the dialog that closes here.
+            self.review_left(flow.panel.raw(), file.handle);
+            flow.back = None;
+        }
         self.clear_sent_draft(&flow, window, cx);
         let (run, first) = Run::start(plan);
         self.broadcasts.next += 1;
@@ -1764,6 +1839,7 @@ impl Workspace {
             profile: flow.profile.clone(),
             run,
             text: flow.text.clone(),
+            file: flow.file.clone(),
             composer: match &flow.origin {
                 Origin::Picker => None,
                 Origin::Flag(_) => Some(flow.composer),
@@ -1846,6 +1922,7 @@ impl Workspace {
             room: *room,
             thread: target.thread.map(ThreadKey),
             body: running.text.clone(),
+            file: running.file.as_ref().map(|f| f.file.clone()),
             again: running.again,
             done,
         };
@@ -1858,7 +1935,9 @@ impl Workspace {
             let why = match answer.await {
                 Ok(Ok(())) => None,
                 Ok(Err(error)) => Some(Why::of(&error)),
-                Err(_stopped) => Some(Why::NotTaken),
+                // The account stopped with the send in hand. If the message
+                // was queued, the queue keeps it for the next start.
+                Err(_stopped) => Some(Why::MayStillGo),
             };
             step_logged(why.is_none());
             let gone = this
@@ -1969,6 +2048,7 @@ impl Workspace {
                 profile: running.profile,
                 composer: running.composer,
                 text: running.text,
+                file: running.file,
                 missed,
                 said: self.status.as_ref().map(StatusLine::serial),
             });
@@ -2004,13 +2084,14 @@ impl Workspace {
             targets,
             composer: unsent.composer,
         };
-        let text = unsent.text.clone();
+        let (text, file) = (unsent.text.clone(), unsent.file.clone());
         let Some(composer) = unsent.composer.or(first) else {
             return;
         };
         let panel = self.layout.focused_panel();
         self.status = None;
-        let flow = self.new_flow(origin, composer, panel, text, window, cx);
+        let mut flow = self.new_flow(origin, composer, panel, text, window, cx);
+        flow.file = file;
         self.begin_flow(flow, window, cx);
     }
 
@@ -2123,6 +2204,7 @@ impl Workspace {
                 Stage::Confirming(_) => "confirming",
             },
             picker: flow.picks(),
+            file: flow.file.is_some(),
             rows,
             selected: flow.cursor,
             accounts: self

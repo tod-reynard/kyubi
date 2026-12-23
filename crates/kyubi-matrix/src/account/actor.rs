@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
+use kyubi_core::attachment::Unstrippable;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::notify::SharedEvent;
@@ -60,6 +61,7 @@ use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, Prepa
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
+    file_wait,
 };
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
@@ -109,7 +111,8 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::threads::{
-    self, Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, Threads, next_generic,
+    self, Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads,
+    next_generic,
 };
 use super::tor_service::AccountTor;
 use super::typing::Typists;
@@ -4156,16 +4159,20 @@ impl Actor {
                     room,
                     thread,
                     body,
+                    file,
                     again,
                     done,
                 } = send;
+                let wait = file
+                    .as_ref()
+                    .map_or(SEND_WAIT, |file| file_wait(file.item.item().len()));
                 match self
-                    .queue_broadcast(send_as, room, thread, &body, again)
+                    .queue_broadcast(send_as, room, thread, &body, file, again)
                     .await
                 {
                     Ok(queued) => self.tasks.push(tokio::spawn(
                         async move {
-                            let _answered = done.send(queued.outcome(SEND_WAIT).await);
+                            let _answered = done.send(queued.outcome(wait).await);
                             drop(busy);
                         }
                         .in_current_span(),
@@ -4188,6 +4195,7 @@ impl Actor {
         room: RoomKey,
         thread: Option<ThreadKey>,
         body: &str,
+        file: Option<attachments::ReviewedFile>,
         again: bool,
     ) -> Result<Queued, BroadcastError> {
         let relation = thread.map(|_| Target {
@@ -4200,6 +4208,10 @@ impl Actor {
             .check(&self.client, &self.keys, send_as, room, target, relation)
             .await?;
         let room = self.permitted_room(&permit)?;
+        if let Some(file) = file {
+            let queued = self.queue_broadcast_file(permit, room, thread, body, file, again);
+            return Box::pin(queued).await;
+        }
         let sdk_room = self
             .known_room(room)
             .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
@@ -4215,6 +4227,46 @@ impl Actor {
         let handle = self
             .threads
             .queue_reply(permit, thread, message, false, main)
+            .await?;
+        Ok(ready.queued(handle))
+    }
+
+    /// The same for a file the user reviewed, with `caption`, once `send` is
+    /// there: the target's own settings say whether it may go as it is.
+    async fn queue_broadcast_file(
+        &self,
+        send: SendPermit,
+        room: RoomKey,
+        thread: Option<ThreadKey>,
+        caption: &str,
+        file: attachments::ReviewedFile,
+        again: bool,
+    ) -> Result<Queued, BroadcastError> {
+        let sdk_room = self
+            .known_room(room)
+            .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
+        let target = LookupFor::of(thread.as_ref());
+        let unstrippable = self.unstrippable(room, target).await?;
+        let permit = file.item.permit(
+            self.send_checks.acct(),
+            room,
+            Some(caption).filter(|text| !text.is_empty()),
+            file.keep_name,
+            &file.confirmed,
+            unstrippable,
+        )?;
+        let Some(thread) = thread else {
+            return broadcasts::queue_file(send, &sdk_room, permit, file.item.item(), again).await;
+        };
+        let ready = Ready::of(&sdk_room, again).await?;
+        let main = self
+            .timelines
+            .get(&room)
+            .map(|open| (Arc::clone(&open.timeline), open.generation));
+        let message = ThreadMessage::File(permit, file.item);
+        let handle = self
+            .threads
+            .queue_reply(send, thread, message, false, main)
             .await?;
         Ok(ready.queued(handle))
     }
@@ -4238,6 +4290,7 @@ impl Actor {
             self.send_checks.lookups(),
             self.send_checks.acct(),
             room,
+            LookupFor::Room,
         )
         .await;
         let ready = match (resolved, self.gate.policy()) {
@@ -4282,20 +4335,34 @@ impl Actor {
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let policy = attachments::room_attachments(
+        let policy = self.unstrippable(room, LookupFor::Room).await?;
+        let (attachment_permit, item) =
+            self.items
+                .permit(self.send_checks.acct(), room, send, policy)?;
+        let sdk_room = open.timeline.room();
+        attachments::upload(sdk_room, None, permit, attachment_permit, item.item())
+            .await
+            .map(|_handle| ())
+    }
+
+    /// `privacy.attachments.unstrippable` as it holds now for `room`, or for
+    /// a thread of it.
+    async fn unstrippable(
+        &self,
+        room: RoomKey,
+        target: LookupFor,
+    ) -> Result<Unstrippable, SendError> {
+        attachments::room_attachments(
             &self.client,
             &self.keys,
             self.send_checks.lookups(),
             self.send_checks.acct(),
             room,
+            target,
         )
         .await
-        .ok_or(SendError::UnstrippableUnread)?
-        .unstrippable;
-        let (attachment_permit, item) =
-            self.items
-                .permit(self.send_checks.acct(), room, send, policy)?;
-        attachments::upload(&open.timeline, permit, attachment_permit, item).await
+        .map(|settings| settings.unstrippable)
+        .ok_or(SendError::UnstrippableUnread)
     }
 
     /// Whether `action` on `item` asks the user first: the core's

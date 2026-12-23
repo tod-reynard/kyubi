@@ -22,11 +22,13 @@
 
 use std::time::Duration;
 
+use kyubi_core::attachment::AttachmentPermit;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
     CoreGate, RoomPredicate, SendLevel, ServerFacts, ServerRequirement, TransportNeeds, resolve,
 };
 use kyubi_core::send::SendPermit;
+use kyubi_media::Prepared;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::{OwnedTransactionId, TransactionId};
 use matrix_sdk::send_queue::{
@@ -36,6 +38,7 @@ use matrix_sdk::{Client, Room};
 use tokio::sync::{broadcast, oneshot};
 
 use super::actor::SendError;
+use super::attachments::{self, ReviewedFile};
 use super::facts::{SendType, room_facts_under};
 use super::room_settings::LookupFor;
 use super::rows::{Keys, RoomKey};
@@ -47,6 +50,17 @@ use super::threads::{ThreadError, ThreadKey};
 /// far sooner (its short retry); this ends a run whose report never comes,
 /// such as one the SDK's store failed to note.
 pub const SEND_WAIT: Duration = Duration::from_secs(300);
+
+/// How long the send of a file of `len` bytes may go without an outcome. The
+/// SDK gives one try of an upload five minutes, or a second for each 125 kB
+/// where that is longer, and tries three times (matrix-sdk 0.20.1,
+/// `Media::reasonable_upload_timeout`, `RequestConfig::short_retry`).
+#[must_use]
+pub fn file_wait(len: usize) -> Duration {
+    let len = u64::try_from(len).unwrap_or(u64::MAX);
+    let once = Duration::from_secs((len / 125_000).clamp(300, 86_400));
+    once * 3 + SEND_WAIT
+}
 
 /// A command of a broadcast to one account.
 #[derive(Debug)]
@@ -81,8 +95,10 @@ pub struct BroadcastSend {
     pub room: RoomKey,
     /// The thread the message replies in; its timeline must be open.
     pub thread: Option<ThreadKey>,
-    /// The text.
+    /// The text; with a file, its caption, or empty for none.
     pub body: String,
+    /// The file the user reviewed, if one is sent (D232).
+    pub file: Option<ReviewedFile>,
     /// Whether the user asked for this send again after it failed, which
     /// also starts a queue that an earlier failure stopped.
     pub again: bool,
@@ -296,6 +312,24 @@ pub async fn queue(
     Ok(ready.queued(handle))
 }
 
+/// Queues the upload of `item` and its message in the room of `send`, under
+/// `permit`, as [`queue`] does a text.
+///
+/// # Errors
+///
+/// [`BroadcastError`], with nothing queued.
+pub async fn queue_file(
+    send: SendPermit,
+    room: &Room,
+    permit: AttachmentPermit,
+    item: &Prepared,
+    again: bool,
+) -> Result<Queued, BroadcastError> {
+    let ready = Ready::of(room, again).await?;
+    let handle = attachments::upload(room, None, send, permit, item).await?;
+    Ok(ready.queued(handle))
+}
+
 /// A message of a broadcast in its room's queue.
 #[derive(Debug)]
 pub struct Queued {
@@ -460,7 +494,19 @@ pub fn reply<T>() -> (oneshot::Sender<T>, oneshot::Receiver<T>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{BroadcastError, admitted, ended};
+    use std::time::Duration;
+
+    use super::{BroadcastError, SEND_WAIT, admitted, ended, file_wait};
+
+    /// A file's wait is longer than all the tries the SDK gives its upload,
+    /// whatever its size.
+    #[test]
+    fn a_large_file_has_longer_to_arrive() {
+        let minutes = |n: u64| Duration::from_secs(n * 60);
+        assert_eq!(file_wait(0), minutes(15) + SEND_WAIT);
+        assert_eq!(file_wait(75_000_000), minutes(30) + SEND_WAIT);
+        assert!(file_wait(usize::MAX) >= file_wait(75_000_000));
+    }
 
     /// A held-up queue is refused even when the user asks again, and a
     /// stopped one is started only then.

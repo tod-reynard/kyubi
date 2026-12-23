@@ -10515,23 +10515,17 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a test lists the palette's labels and none uses a word the answer
       retired.
 
-- [ ] A file in a message to several rooms
-      ([plan](docs/plans/multi-room-send.md),
-      [D132](docs/architecture.md#decision-records),
-      [Q410](docs/open-questions.md#for-the-user)).
-      *Built (2026-12-22):* `/broadcast`, the picker, the question and
-      the run for text
-      ([D230, D231](docs/architecture.md#decision-records),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#sending-to-several-rooms)).
-      *Problem:* the answer to Q410 lets a broadcast carry a file, and
-      it carries none. *Intended outcome:* the file goes through
-      `kyubi-media` and the review once, before the picker opens; each
-      room then gets its own upload through its account's client, under
-      its own `AttachmentPermit`, with a fresh key where the room is
-      encrypted, and the draft as its caption. *Done when:* a
-      `kyubi-ctl` script with two fixture accounts sends a file to rooms
-      of both and finds it in each peer's room, the question shown
-      first.
+- [ ] End an upload under way when its account is stopped
+      ([D322](docs/architecture.md#decision-records), B184 in
+      [bug-ledger.md](docs/bug-ledger.md)). *Problem:* the account actor
+      switches matrix-sdk's send queue off when it stops, which ends no
+      request that is being sent, so a large file goes on over a direct
+      route after "Require Tor" was turned on. Found by reading
+      matrix-sdk 0.20.1 on 2026-12-23, not reproduced.
+      *Intended outcome:* the connection ends in the same turn, and the
+      queue keeps the file for the next start. *Done when:* a test
+      against a server that takes its time with an upload stops the
+      account and sees the connection close.
 
 ## Done
 
@@ -10676,6 +10670,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `an_arriving_request_takes_an_unfocused_start_panels_place`. How a
       tab out of sight draws attention beyond the notice and the
       navigator's banner stays open in Q251 (5).
+
+- [x] A file in a message to several rooms
+      ([D132, D232](docs/architecture.md#decision-records),
+      [Q410](docs/open-questions.md#for-the-user)). Done 2026-12-23:
+      *Send to several rooms…* in the attachment dialog opens the picker
+      with the reviewed file and its caption; each room gets its own
+      upload through its account's client, under its own
+      `AttachmentPermit` and that room's settings
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#sending-to-several-rooms)).
+      Tested in `kyubi-matrix`'s `actor_timelines` (a room and a thread,
+      and a room that refuses) and `broadcast` (a failed upload leaves
+      nothing), in `workspace::view_tests::broadcast` with two accounts,
+      and against a homeserver in `kyubi-e2e`'s `gui` test, which sends
+      a picture to rooms of two fixture accounts after the question and
+      finds it in both as a peer.
 
 - [x] The form for a new account asks how it connects, and logs in
       through the browser

@@ -2892,12 +2892,15 @@ field (`AttachmentCaption > Input`) `ctrl-enter` sends
 keeps or drops the original name (`ToggleKeepName`), `alt-q` asks for
 original quality and runs the step again (`ToggleOriginalQuality`), and
 `alt-c` confirms every kind of thing found (`ConfirmFindings`), once it
-is shown. A picture or a file pasted into the composer, and a file
-dropped anywhere on the timeline, open the same dialog, one file at a
-time. The dialog takes the keys only in the focused panel; where the
-user went on to another panel meanwhile, it takes them when they come
-back; a clipboard that holds text beside a picture pastes the text. An
-item whose parse failed has nothing to confirm and is not sent
+is shown. `secondary-shift-enter` (`SendToRooms`), or the button
+*Send to several rooms…* (`.several`), sends the item and its caption to
+[several rooms](#sending-to-several-rooms), where the broadcast module
+is on. A picture or a file pasted into the composer, and a file dropped
+anywhere on the timeline, open the same dialog, one file at a time. The
+dialog takes the keys only in the focused panel; where the user went on
+to another panel meanwhile, it takes them when they come back; a
+clipboard that holds text beside a picture pastes the text. An item
+whose parse failed has nothing to confirm and is not sent
 ([Q141](open-questions.md#for-the-user)). The timeline's snapshot gives
 the dialog's stage, what the step did, the kinds found, the flags, the
 caption's length, the name while it is the neutral one (protocol 13),
@@ -5107,9 +5110,10 @@ handling, and stable accessibility IDs.
 
 ### Sending to several rooms
 
-**Decided** ([D132, D230, D231](architecture.md#decision-records)),
-built on 2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`,
-`broadcast_tree.rs` and `broadcast_view.rs`).
+**Decided**
+([D132, D230, D231, D232](architecture.md#decision-records)), built on
+2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`, `broadcast_tree.rs` and
+`broadcast_view.rs`).
 
 One message can go to several rooms at once. `secondary-shift-enter` in
 a composer, *Send to several rooms…* in the composer's right-click menu
@@ -5117,6 +5121,13 @@ or the palette, and `/broadcast <text>` open a picker over the window.
 The composer keeps its draft until the sending starts. A reply or an
 edit is dropped, since it names a message of one room, and the picker
 says so.
+
+**A file** goes the same way from its [review dialog](#the-composer), by
+the button *Send to several rooms…* or the same key, with its caption as
+the message. What the dialog shows is what every room gets. A file with
+something to confirm asks for that first, and a room whose settings
+refuse what was found does not get it. The dialog closes when the
+sending starts, and the composer's draft stays where it is.
 
 **The picker** has a filter field, a tree and a summary. The tree starts
 with *This window*: this tab group, what is shown, and everything open.
@@ -5148,11 +5159,12 @@ sends many.
 
 **The question** comes when more than one account would send, when a
 flag picks a room of another account than the composer's, or when a
-room's `composer.confirm_send` asks. It shows the text, names every
-account with its number of rooms and their names, and says what gives
-the accounts away as one person's. `ctrl-enter` sends
-(`broadcast::Confirm`) and `escape` goes back (`broadcast::Decline`), to
-the picker with its ticks or to the composer.
+room's `composer.confirm_send` asks. It shows the text, or the file with
+its name, type, size and small picture, names every account with its
+number of rooms and their names, and says what gives the accounts away
+as one person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape`
+goes back (`broadcast::Decline`), to the picker with its ticks or to the
+composer.
 
 **While it sends**, the [status bar](#the-status-bar) counts
 ("Broadcast: 5 of 9 sent") beside a *Stop* button (`space b s`), also
@@ -5164,8 +5176,9 @@ only the pictures that are here already; it asks no homeserver for one.
 
 **For automation**, the window's snapshot has `broadcast`: the picker's
 rows by place, kind, depth, checkbox and reason, the number of rooms of
-each account by position, and the run's counts. It holds no name and no
-text. The rows' `accessibility_id`s are `kyubi.broadcast.row.<n>`.
+each account by position, whether a file is sent (protocol 50), and the
+run's counts. It holds no name and no text. The rows'
+`accessibility_id`s are `kyubi.broadcast.row.<n>`.
 
 ## The status bar
 

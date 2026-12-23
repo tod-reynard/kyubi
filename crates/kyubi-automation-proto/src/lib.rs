@@ -384,6 +384,9 @@ pub struct BroadcastFlowSnapshot {
     pub stage: String,
     /// Whether the picker is drawn.
     pub picker: bool,
+    /// Whether a file is sent, with the message as its caption (D232).
+    #[serde(default)]
+    pub file: bool,
     /// The picker's rows, top to bottom; `kyubi.broadcast.row.<place>` names
     /// each.
     pub rows: Vec<BroadcastRowSnapshot>,

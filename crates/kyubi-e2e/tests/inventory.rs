@@ -459,12 +459,11 @@ fn inventory_rows_name_code_that_exists() {
 }
 
 /// The one attachment upload takes the core's `AttachmentPermit` by value,
-/// with the send-as permit and the processed item (verification.md section
+/// with the send-as permit, and the processed item (verification.md section
 /// 17, AT-7): clippy refuses every SDK upload and attachment method
 /// elsewhere, and the test above holds the exceptions to the sanctioned
-/// sites. Its source is always bytes, never a path, which no lint can
-/// see: `AttachmentSource::File` appears nowhere, and
-/// `AttachmentSource::Data` only in the upload's file.
+/// sites. It is given bytes, never a path: the SDK's `AttachmentSource`,
+/// which can name one, appears nowhere.
 #[test]
 fn no_upload_path_lacks_the_attachment_permit() {
     let files = sources();
@@ -486,11 +485,11 @@ fn no_upload_path_lacks_the_attachment_permit() {
     for parameter in [
         "send: SendPermit,",
         "permit: AttachmentPermit,",
-        "item: Prepared,",
+        "item: &Prepared,",
     ] {
         assert!(
             signature.contains(parameter),
-            "the upload takes {parameter} by value: {signature}"
+            "the upload takes {parameter} {signature}"
         );
     }
     let uploads: Vec<_> = SANCTIONED
@@ -503,17 +502,12 @@ fn no_upload_path_lacks_the_attachment_permit() {
         if path == "crates/kyubi-e2e/tests/inventory.rs" {
             continue;
         }
-        if text.contains("AttachmentSource::File") {
-            stray.push(format!("AttachmentSource::File in {path}"));
-        }
-        if text.contains("AttachmentSource::Data")
-            && path != "crates/kyubi-matrix/src/account/attachments.rs"
-        {
-            stray.push(format!("AttachmentSource::Data in {path}"));
+        if text.contains("AttachmentSource") {
+            stray.push(path);
         }
     }
     assert!(
         stray.is_empty(),
-        "attachment sources outside the upload: {stray:#?}"
+        "attachment sources that may name a path: {stray:#?}"
     );
 }

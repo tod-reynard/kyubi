@@ -4827,6 +4827,11 @@ expression: schema
             "description": "Whether the picker is drawn.",
             "type": "boolean"
           },
+          "file": {
+            "description": "Whether a file is sent, with the message as its caption (D232).",
+            "type": "boolean",
+            "default": false
+          },
           "rows": {
             "description": "The picker's rows, top to bottom; `kyubi.broadcast.row.<place>` names\neach.",
             "type": "array",

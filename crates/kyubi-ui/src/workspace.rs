@@ -4905,6 +4905,11 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
+                cx.listener(|this, _: &attachment_review::actions::SendToRooms, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::SendToRooms, w, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &attachment_review::actions::Cancel, w, cx| {
                     this.review_step(attachment_review::ReviewStep::Cancel, w, cx);
                 }),
