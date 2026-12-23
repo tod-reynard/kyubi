@@ -24,6 +24,7 @@ pub mod broadcast;
 pub mod crypto;
 mod databases;
 pub mod device;
+pub mod device_blocks;
 pub mod downloads;
 pub mod drafts;
 pub mod edits;

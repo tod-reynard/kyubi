@@ -326,6 +326,8 @@ resvg = { opt-level = 3 }
 # Stretching a passphrase takes many seconds without it.
 argon2 = { opt-level = 3 }
 blake2 = { opt-level = 3 }
+# The keys of an encrypted test's devices take ten seconds without it (D444).
+curve25519-dalek = { opt-level = 3 }
 # SQLite, which encrypts every page (D630).
 libsqlite3-sys = { opt-level = 3 }
 # The view tests spend most of their time in these three (D222).

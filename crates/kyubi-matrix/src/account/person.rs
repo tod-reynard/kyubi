@@ -29,8 +29,12 @@
 //! called. What one asks its homeserver is `kyubi_core::person::look_asks`'s
 //! answer, when its turn has come. The names are read past its crypto store,
 //! so that nothing of its trust goes with them.
+//!
+//! [`PersonCommand::Block`] blocks one device of a person for this account
+//! (D444, `device_blocks.rs`), whether or not a panel is open. [`DeviceOf`] and
+//! [`Seen`] say which devices the account blocks.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,10 +43,9 @@ use futures_util::future::BoxFuture;
 use futures_util::stream::{BoxStream, FuturesUnordered, SelectAll};
 use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::person::{
-    self, Cause, DeviceReads, Field, LookAsk, LookFacts, OwnIdentity, OwnerIdentity, PersonAsk,
-    PersonDevice, PersonFacts, RoomSeen, Trust,
+    self, BlockAct, Cause, DeviceReads, Field, LookAsk, LookFacts, OwnIdentity, OwnerIdentity,
+    PersonAsk, PersonDevice, PersonFacts, RoomSeen,
 };
-use matrix_sdk::encryption::LocalTrust;
 use matrix_sdk::encryption::identities::{Device, UserIdentity};
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::RoomMemberRole;
@@ -63,6 +66,7 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
+use super::device_blocks::{BlockOf, BlockSaid, Blocks, DeviceRef, trust};
 use super::downloads::{FileKey, SentFile};
 use super::members::{self, Membership, Power, Role};
 use super::previews::{PreviewFiles, PreviewKey};
@@ -91,7 +95,7 @@ pub struct PersonIn {
 /// opaque handle with equality. The user ID in it is private, and its
 /// `Debug` prints none.
 #[derive(Clone, PartialEq, Eq)]
-pub struct PersonRef(OwnedUserId);
+pub struct PersonRef(pub(super) OwnedUserId);
 
 impl Hash for PersonRef {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -173,6 +177,35 @@ pub enum PersonCommand {
         /// The person.
         who: PersonRef,
     },
+    /// Block a device of the person for this account, or lift its block, and
+    /// say in [`PersonEvent::Block`] what came of it. It takes the place of an
+    /// earlier act on the device, and asks the homeserver nothing.
+    Block {
+        /// The device.
+        of: BlockOf,
+        /// Which way.
+        act: BlockAct,
+        /// The act's number, which its events carry.
+        id: u64,
+        /// The account is syncing.
+        online: bool,
+    },
+    /// The turn has come that act `id` needs ([`BlockSaid::NeedsTurn`]): the
+    /// account may ask its homeserver for the person's devices.
+    BlockTurn {
+        /// The device.
+        of: BlockOf,
+        /// The act's number.
+        id: u64,
+        /// The account is syncing.
+        online: bool,
+    },
+    /// Do nothing more for the device: what waits or is asked for ends
+    /// without a word.
+    EndBlock {
+        /// The device.
+        of: BlockOf,
+    },
 }
 
 /// How a panel looks through an account when its turn to ask has come: the
@@ -196,6 +229,9 @@ impl std::fmt::Debug for PersonCommand {
             Self::Look { .. } => return f.write_str("Look"),
             Self::LookAsk { .. } => return f.write_str("LookAsk"),
             Self::EndLook { .. } => return f.write_str("EndLook"),
+            Self::Block { .. } => return f.write_str("Block"),
+            Self::BlockTurn { .. } => return f.write_str("BlockTurn"),
+            Self::EndBlock { .. } => return f.write_str("EndBlock"),
         };
         f.debug_struct(name)
             .field("person", person)
@@ -319,6 +355,16 @@ pub struct DeviceOf {
     pub reads: DeviceReads,
     /// Whether it is the device kyubi runs as.
     pub this: bool,
+    /// What the store has of it, the trust set by hand among it.
+    pub facts: PersonDevice,
+}
+
+impl DeviceOf {
+    /// The device, as another account is asked about it.
+    #[must_use]
+    pub fn handle(&self) -> DeviceRef {
+        DeviceRef::of(&self.id)
+    }
 }
 
 /// A room or a space an account is joined to, and what it knows of the
@@ -432,6 +478,8 @@ pub struct Seen {
     pub names: Arc<BTreeMap<String, CutText>>,
     /// How far its request for the names got.
     pub names_asked: Asked,
+    /// The devices of the person it blocks (D444), by device ID.
+    pub blocks: Arc<BTreeSet<String>>,
 }
 
 impl std::fmt::Debug for Seen {
@@ -444,6 +492,7 @@ impl std::fmt::Debug for Seen {
             .field("follows", &self.follows)
             .field("names", &self.names.len())
             .field("names_asked", &self.names_asked)
+            .field("blocks", &self.blocks.len())
             .finish()
     }
 }
@@ -465,6 +514,15 @@ pub enum PersonEvent {
         who: PersonRef,
         /// What it knows.
         seen: Box<Seen>,
+    },
+    /// What came of an act on a device.
+    Block {
+        /// The device.
+        of: BlockOf,
+        /// The act's number.
+        id: u64,
+        /// How it ended, or that it needs a turn.
+        said: BlockSaid,
     },
 }
 
@@ -491,7 +549,10 @@ pub struct People {
     open: HashMap<PersonIn, Followed<Wanted>>,
     /// Those other accounts' panels look at through this one.
     looks: HashMap<PersonRef, Followed<LookWanted>>,
-    /// The tasks of the people followed, and of others until they ended.
+    /// The acts on people's devices, followed or not.
+    blocks: Blocks,
+    /// The tasks of the people followed and of the acts, and of others until
+    /// they ended.
     tasks: JoinSet<()>,
 }
 
@@ -505,6 +566,7 @@ impl People {
         send_to: SendTo,
     ) -> Self {
         Self {
+            blocks: Blocks::new(client.clone(), events.clone(), busy.clone()),
             client,
             keys,
             events,
@@ -537,6 +599,16 @@ impl People {
                     self.end(followed);
                 }
             }
+            PersonCommand::Block {
+                of,
+                act,
+                id,
+                online,
+            } => self.blocks.start(of, act, id, online, &mut self.tasks),
+            PersonCommand::BlockTurn { of, id, online } => {
+                self.blocks.turn(of, id, online, &mut self.tasks);
+            }
+            PersonCommand::EndBlock { of } => self.blocks.end(&of),
         }
     }
 
@@ -976,6 +1048,7 @@ impl Follower {
             .devices()
             .map(|device| {
                 let this = self.own() && self.client.device_id() == Some(device.device_id());
+                let facts = device_facts(&device, this, self.own());
                 DeviceOf {
                     name: device.display_name().and_then(device_name),
                     id: device.device_id().to_string(),
@@ -983,9 +1056,10 @@ impl Follower {
                         rule(self.send_to),
                         own,
                         owner_identity(owner.as_ref()),
-                        device_facts(&device, this, self.own()),
+                        facts,
                     ),
                     this,
+                    facts,
                 }
             })
             .collect();
@@ -1143,10 +1217,14 @@ impl Looker {
     /// answered.
     async fn read(&self) -> Seen {
         let mut names = self.learnt.names.clone();
+        let mut blocks = BTreeSet::new();
         if let Ok(devices) = self.client.encryption().get_user_devices(&self.who.0).await {
             for device in devices.devices() {
                 if let Some(name) = device.display_name().and_then(device_name) {
                     names.entry(device.device_id().to_string()).or_insert(name);
+                }
+                if device.is_blacklisted() {
+                    blocks.insert(device.device_id().to_string());
                 }
             }
         }
@@ -1159,6 +1237,7 @@ impl Looker {
             follows: follows(&self.client, &self.who.0).await.unwrap_or(false),
             names: Arc::new(names),
             names_asked: self.learnt.names_asked,
+            blocks: Arc::new(blocks),
         }
     }
 }
@@ -1316,12 +1395,7 @@ fn device_facts(device: &Device, this: bool, own_user: bool) -> PersonDevice {
         this,
         signed: device.is_cross_signed_by_owner(),
         verified: device.is_verified_with_cross_signing(),
-        trust: match device.local_trust_state() {
-            LocalTrust::Unset => Trust::Unset,
-            LocalTrust::Verified => Trust::Verified,
-            LocalTrust::Ignored => Trust::Ignored,
-            LocalTrust::BlackListed => Trust::Blocked,
-        },
+        trust: trust(device),
         dehydrated: device.is_dehydrated(),
     }
 }
@@ -1449,12 +1523,18 @@ fn device_name(name: &str) -> Option<CutText> {
 /// Fetches the person's devices and identity into the store
 /// (`POST /keys/query`).
 async fn devices(client: Client, user: OwnedUserId) -> Answer {
-    let encryption = client.encryption();
-    let answer = answered("devices", encryption.request_user_identity(&user), |_| {
-        false
+    Answer::Devices(if request_devices(&client, &user).await {
+        Asked::Answered
+    } else {
+        Asked::Failed
     })
-    .await;
-    Answer::Devices(answer.map_or_else(|asked| asked, |_| Asked::Answered))
+}
+
+/// The request itself: whether it was answered.
+pub(super) async fn request_devices(client: &Client, user: &UserId) -> bool {
+    let encryption = client.encryption();
+    let answer = answered("devices", encryption.request_user_identity(user), |_| false);
+    answer.await.is_ok()
 }
 
 /// The stable and the unstable name of the fields kyubi shows.

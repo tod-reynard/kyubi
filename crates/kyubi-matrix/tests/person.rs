@@ -12,13 +12,17 @@
 //! event is followed; and a closed person sends nothing more. An account
 //! another one's panel looks through asks nothing until its turn comes, then
 //! only what the core lets out, and the names it is given never reach its
-//! crypto store. Every identifier is synthetic.
+//! crypto store. A device is blocked, and its block lifted, for the account
+//! alone (D444): at once where its store has the device, and else after one
+//! request at a turn; a later act takes the place of an earlier one. Every
+//! identifier is synthetic.
 
 use std::time::Duration;
 
-use kyubi_core::person::{Cause, DeviceReads, Unsent};
+use kyubi_core::person::{BlockAct, BlockFailure, Cause, DeviceReads, Trust, Unsent};
 use kyubi_matrix::account::SendTo;
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
+use kyubi_matrix::account::device_blocks::{BlockOf, BlockSaid, DeviceRef};
 use kyubi_matrix::account::members::{Membership, Power, Role};
 use kyubi_matrix::account::person::{
     Asked, People, PersonCommand, PersonDetails, PersonEvent, PersonIn, PersonRef, RoleThere, Seen,
@@ -104,6 +108,45 @@ impl Rig {
         })
         .await
         .expect("a reading in time")
+    }
+
+    /// Starts act `id` on a device, for an account that is syncing.
+    fn block(&mut self, of: &BlockOf, act: BlockAct, id: u64) {
+        self.people.command(PersonCommand::Block {
+            of: of.clone(),
+            act,
+            id,
+            online: true,
+        });
+    }
+
+    fn turn(&mut self, of: &BlockOf, id: u64, online: bool) {
+        self.people.command(PersonCommand::BlockTurn {
+            of: of.clone(),
+            id,
+            online,
+        });
+    }
+
+    /// The next that is said of an act: its number, and what.
+    async fn said(&mut self) -> (u64, BlockSaid) {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let event = self.received.recv().await.expect("the account runs");
+                if let AccountEvent::Person(PersonEvent::Block { id, said, .. }) = event {
+                    return (id, said);
+                }
+            }
+        })
+        .await
+        .expect("an answer in time")
+    }
+
+    /// Whether nothing is said of any act for a while.
+    async fn says_nothing(&mut self) -> bool {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut said = std::iter::from_fn(|| self.received.try_recv().ok());
+        !said.any(|event| matches!(event, AccountEvent::Person(PersonEvent::Block { .. })))
     }
 
     fn ask(&mut self, cause: Cause) {
@@ -470,8 +513,7 @@ async fn an_unsigned_device_reads_only_where_all_devices_do() {
 }
 
 /// A device its owner signed gets the keys under both. Once Alice blocked
-/// it, it gets none where they go to all devices; the SDK's cross-signing
-/// rule does not look at that (verification.md, PV-9).
+/// it, it gets none under any (verification.md, PV-9).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_signed_device_reads_until_it_is_blocked() {
     let server = MatrixMockServer::new().await;
@@ -489,13 +531,13 @@ async fn a_signed_device_reads_until_it_is_blocked() {
     let device = device.expect("the store is open").expect("Alice knows it");
     let blocked = device.set_local_trust(LocalTrust::BlackListed).await;
     blocked.expect("the store is open");
-    for (send_to, reads) in [
-        (SendTo::AllDevices, DeviceReads::Blocked),
-        (SendTo::VerifiedDevices, DeviceReads::Blocked),
-        (SendTo::CrossSignedDevices, DeviceReads::Reads),
+    for send_to in [
+        SendTo::AllDevices,
+        SendTo::VerifiedDevices,
+        SendTo::CrossSignedDevices,
     ] {
         let (says, _) = bobs_device(&alice, &bob, send_to).await;
-        assert_eq!(says, reads, "{send_to:?}");
+        assert_eq!(says, DeviceReads::Blocked, "{send_to:?}");
     }
 }
 
@@ -691,4 +733,171 @@ async fn a_look_that_ended_asks_and_says_nothing() {
     let asked = asked(&server).await;
     assert!(!asked.iter().any(|path| path.contains("mutual_rooms")));
     let _nothing = rig.received.try_recv().unwrap_err();
+}
+
+/// Alice, whose store knows nothing of Bob, and Bob, who published his
+/// device.
+async fn strangers(server: &MatrixMockServer) -> (Client, Client, BlockOf) {
+    server.mock_crypto_endpoints_preset().await;
+    let [alice, bob] = [
+        (user_id!("@alice:hs.test"), "LAPTOP"),
+        (user_id!("@bob:hs.test"), "TABLET"),
+    ]
+    .map(|(user, device)| server.client_builder_for_crypto_end_to_end(user, device.into()));
+    let (alice, bob) = (alice.build().await, bob.build().await);
+    server.mock_sync().ok_and_run(&bob, |_| {}).await;
+    let of = BlockOf {
+        who: person_ref(bob.user_id().expect("signed in")),
+        device: DeviceRef::of("TABLET"),
+    };
+    (alice, bob, of)
+}
+
+/// How often the devices of anybody were asked for.
+async fn key_queries(server: &MatrixMockServer) -> usize {
+    let asked = asked(server).await;
+    let queries = asked.iter().filter(|path| path.ends_with("/keys/query"));
+    queries.count()
+}
+
+/// A device the store has is blocked at once and without a request, for the
+/// panel and for one of another account; so is its block lifted, and doing
+/// either again changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_device_is_blocked_at_once() {
+    let server = MatrixMockServer::new().await;
+    let (alice, bob) = alice_and_bob(&server, true).await;
+    let user = bob.user_id().expect("signed in");
+    let device = bob.device_id().expect("signed in").as_str();
+    let mut rig = Rig::sending(&alice, &Keys::default(), user, SendTo::CrossSignedDevices);
+    let of = BlockOf {
+        who: person_ref(user),
+        device: DeviceRef::of(device),
+    };
+    let before = key_queries(&server).await;
+    for (id, act) in [
+        (1, BlockAct::Set),
+        (2, BlockAct::Set),
+        (3, BlockAct::Lift),
+        (4, BlockAct::Lift),
+        (5, BlockAct::Set),
+    ] {
+        rig.block(&of, act, id);
+        assert_eq!(rig.said().await, (id, BlockSaid::Done));
+        rig.open(Cause::Restored);
+        let read = rig.next(|_| true).await;
+        assert!(read.devices[0].handle() == of.device);
+        let blocked = read.devices[0].facts.trust == Trust::Blocked;
+        assert_eq!(blocked, matches!(act, BlockAct::Set), "act {id}");
+        assert_eq!(read.devices[0].reads == DeviceReads::Blocked, blocked);
+        rig.look(user);
+        let seen = rig.seen(|_| true).await;
+        assert_eq!(seen.blocks.contains(device), blocked, "act {id}");
+        assert!(!format!("{seen:?} {of:?}").contains(device));
+    }
+    // The panels hear of it by themselves too.
+    rig.block(&of, BlockAct::Lift, 6);
+    rig.next(|read| read.devices[0].reads == DeviceReads::Reads)
+        .await;
+    assert_eq!(key_queries(&server).await, before);
+}
+
+/// An account that does not know the device asks for nothing before its turn,
+/// and then once. A lift needs none: there is nothing to lift.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unknown_device_is_asked_for_at_a_turn() {
+    let server = MatrixMockServer::new().await;
+    let (alice, _bob, of) = strangers(&server).await;
+    let mut rig = Rig::new(&alice, &Keys::default(), ken());
+    let before = key_queries(&server).await;
+    rig.block(&of, BlockAct::Lift, 1);
+    assert_eq!(rig.said().await, (1, BlockSaid::Done));
+    rig.block(&of, BlockAct::Set, 2);
+    assert_eq!(rig.said().await, (2, BlockSaid::NeedsTurn));
+    assert_eq!(key_queries(&server).await, before, "its turn has not come");
+    rig.turn(&of, 2, true);
+    assert_eq!(rig.said().await, (2, BlockSaid::Done));
+    assert_eq!(key_queries(&server).await, before + 1);
+    let bob = user_id!("@bob:hs.test");
+    let device = alice.encryption().get_device(bob, "TABLET".into()).await;
+    let device = device.expect("the store is open").expect("she knows it");
+    assert!(device.is_blacklisted());
+
+    // One nobody has: said so, after one request.
+    let of = BlockOf {
+        device: DeviceRef::of("NOWHERE"),
+        ..of
+    };
+    rig.block(&of, BlockAct::Set, 3);
+    assert_eq!(rig.said().await, (3, BlockSaid::NeedsTurn));
+    rig.turn(&of, 3, true);
+    let missing = BlockSaid::Failed(BlockFailure::NotListed);
+    assert_eq!(rig.said().await, (3, missing));
+    assert_eq!(key_queries(&server).await, before + 2);
+
+    // One that went offline before its turn asks nothing.
+    rig.block(&of, BlockAct::Set, 4);
+    assert_eq!(rig.said().await, (4, BlockSaid::NeedsTurn));
+    rig.turn(&of, 4, false);
+    let offline = BlockSaid::Failed(BlockFailure::Offline);
+    assert_eq!(rig.said().await, (4, offline));
+    assert_eq!(key_queries(&server).await, before + 2);
+    assert!(rig.says_nothing().await);
+    assert_eq!(rig.busy.get(), 0);
+}
+
+/// A request that fails is said so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_request_blocks_nothing_and_says_so() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    Mock::given(method("POST"))
+        .and(path_regex("/keys/query$"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(server.server())
+        .await;
+    let mut rig = Rig::new(&client, &Keys::default(), ken());
+    let of = BlockOf {
+        who: person_ref(ken()),
+        device: DeviceRef::of("TABLET"),
+    };
+    rig.block(&of, BlockAct::Set, 1);
+    assert_eq!(rig.said().await, (1, BlockSaid::NeedsTurn));
+    rig.turn(&of, 1, true);
+    let failed = BlockSaid::Failed(BlockFailure::RequestFailed);
+    assert_eq!(rig.said().await, (1, failed));
+}
+
+/// An act that ended, or that a later one took the place of, does nothing
+/// more: not at a turn that comes late, and not when its request is answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_act_ends_an_earlier_one() {
+    let server = MatrixMockServer::new().await;
+    let (alice, _bob, of) = strangers(&server).await;
+    let mut rig = Rig::new(&alice, &Keys::default(), ken());
+    let before = key_queries(&server).await;
+    rig.block(&of, BlockAct::Set, 1);
+    assert_eq!(rig.said().await, (1, BlockSaid::NeedsTurn));
+    rig.block(&of, BlockAct::Lift, 2);
+    assert_eq!(rig.said().await, (2, BlockSaid::Done));
+    rig.turn(&of, 1, true);
+    rig.block(&of, BlockAct::Set, 3);
+    assert_eq!(rig.said().await, (3, BlockSaid::NeedsTurn));
+    rig.people
+        .command(PersonCommand::EndBlock { of: of.clone() });
+    rig.turn(&of, 3, true);
+    assert!(rig.says_nothing().await);
+    assert_eq!(key_queries(&server).await, before, "neither asked");
+
+    // Its request is on its way when the act ends.
+    rig.block(&of, BlockAct::Set, 4);
+    assert_eq!(rig.said().await, (4, BlockSaid::NeedsTurn));
+    rig.turn(&of, 4, true);
+    rig.people
+        .command(PersonCommand::EndBlock { of: of.clone() });
+    assert!(rig.says_nothing().await);
+    let bob = user_id!("@bob:hs.test");
+    let device = alice.encryption().get_device(bob, "TABLET".into()).await;
+    let device = device.expect("the store is open");
+    assert!(device.is_none_or(|device| !device.is_blacklisted()));
 }
