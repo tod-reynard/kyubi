@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 65,
+  "protocol_version": 70,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -965,6 +965,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "vim": {
+                "description": "The mode of the composer, with Vim's keys (protocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/VimSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "command": {
                 "description": "The slash command the composer holds, while it holds one\n(protocol 60).",
                 "anyOf": [
@@ -1490,6 +1502,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/CompletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "vim": {
+                "description": "The mode of the composer, with Vim's keys (protocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/VimSnapshot"
                   },
                   {
                     "type": "null"
@@ -3037,7 +3061,7 @@ expression: schema
             ]
           },
           "latest": {
-            "description": "The line under the name while the rows are `preview`, or a length\nmarker: the room's latest message, and `You: ` before the account's\nown (protocol 36).",
+            "description": "The line under the name while the rows are `preview`, or a length\nmarker: the room's latest message (protocol 36), and before it its\nsender, where the line names them (D452).",
             "type": [
               "string",
               "null"
@@ -3304,6 +3328,14 @@ expression: schema
             },
             "default": []
           },
+          "quote": {
+            "description": "What the quote over a reply shows of the message it answers (D691):\n`loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,\n`refused`, or `failed` until `timeline::LoadReplied` asks again; none\nfor a row that is no reply.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
           "image": {
             "description": "What stands for an image message's image (D190): `loading`,\n`shown`, `held` until `timeline::ShowImage` asks for it, `too_large`\nor `failed`; none for any other row. It is\n`kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).",
             "type": [
@@ -3314,6 +3346,14 @@ expression: schema
           },
           "file": {
             "description": "Where the save of the message's file is (D300, protocol 40): `here`\nwhile there is none, `fetching`, `asking` while the save dialog is\nopen, or `writing`; none for a row without a file.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "text": {
+            "description": "What the card of a file that claims to be text shows of it (D570,\nprotocol 61): `loading`, `shown`, `not_loaded`, `held`, `too_large`,\n`not_text` or `failed`; none for any other row.",
             "type": [
               "string",
               "null"
@@ -3460,6 +3500,24 @@ expression: schema
           "kind",
           "entries",
           "selected"
+        ]
+      },
+      "VimSnapshot": {
+        "description": "The mode of a composer with Vim's keys (protocol 64).",
+        "type": "object",
+        "properties": {
+          "mode": {
+            "description": "`insert`, `normal`, `visual`, `visual_line` or `replace`.",
+            "type": "string"
+          },
+          "pending": {
+            "description": "The keys pressed of a command that is not complete.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "pending"
         ]
       },
       "CommandSnapshot": {
@@ -3906,10 +3964,29 @@ expression: schema
             "type": "boolean"
           },
           "reason_chars": {
-            "description": "How many characters their reason has.",
+            "description": "How many characters of their reason are shown.",
             "type": "integer",
             "format": "uint",
             "minimum": 0
+          },
+          "verified": {
+            "description": "Whether the account has verified them: `yes`, `no`, `changed` or\n`unknown`; none until the invitation was read.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "encrypted": {
+            "description": "Whether the invitation says that the room is encrypted.",
+            "type": "boolean"
+          },
+          "rooms": {
+            "description": "The rooms the account shares with them.",
+            "$ref": "#/$defs/InCommonSnapshot"
+          },
+          "spaces": {
+            "description": "The spaces the account shares with them.",
+            "$ref": "#/$defs/InCommonSnapshot"
           },
           "sending": {
             "description": "`accept`, `decline` or `withdraw` while that request is out.",
@@ -3923,7 +4000,33 @@ expression: schema
           "as",
           "space",
           "inviter",
-          "reason_chars"
+          "reason_chars",
+          "encrypted",
+          "rooms",
+          "spaces"
+        ]
+      },
+      "InCommonSnapshot": {
+        "description": "The rooms, or the spaces, the account shares with the sender of an\ninvitation, as far as the device knows.",
+        "type": "object",
+        "properties": {
+          "all": {
+            "description": "How many there are.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "listed": {
+            "description": "`room:<k>`: those the page lists, in its order.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "all",
+          "listed"
         ]
       },
       "SettingsTargetSnapshot": {
@@ -5501,21 +5604,39 @@ expression: schema
         "type": "object",
         "properties": {
           "panel": {
-            "description": "The panel whose image it shows.",
+            "description": "The panel whose image or text file it shows.",
             "type": "integer",
             "format": "uint64",
             "minimum": 0
           },
           "row": {
-            "description": "The row the image is in, as `msg:<k>`; none for the picture of a\nperson view (protocol 51).",
+            "description": "The row the file is in, as `msg:<k>`; none for the picture of a\nperson view (protocol 51).",
             "type": [
               "string",
               "null"
             ]
           },
           "image": {
-            "description": "`loading`, `shown`, `too_large`, `held` or `failed`.",
+            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`.",
             "type": "string"
+          },
+          "text": {
+            "description": "What a text file is shown as (D570, protocol 61): `text`, or for a\nMarkdown file `document` or `source`\n(`media_viewer::ToggleSource`); none for an image, and until it is\nthere.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "line": {
+            "description": "The number of the line at the top of a text file (protocol 61); none\nwhile a document is shown.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null
           },
           "scale": {
             "description": "The scale in thousandths of a device pixel for each image pixel; none\nwhile the image is fitted to the window.",
@@ -5527,7 +5648,7 @@ expression: schema
             "minimum": 0
           },
           "nth": {
-            "description": "The image's place among the panel's, from 1; none once its row has\nleft the loaded ones.",
+            "description": "Its place among the panel's images and text files, from 1; none once its row has\nleft the loaded ones.",
             "type": [
               "integer",
               "null"
@@ -5536,7 +5657,7 @@ expression: schema
             "minimum": 0
           },
           "count": {
-            "description": "How many images the panel has loaded.",
+            "description": "How many images and text files the panel has loaded.",
             "type": "integer",
             "format": "uint",
             "minimum": 0

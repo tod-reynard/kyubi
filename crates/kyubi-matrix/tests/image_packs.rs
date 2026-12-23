@@ -610,6 +610,7 @@ async fn a_custom_emoji_goes_out_in_a_message_and_as_a_reaction() {
     account.command(Command::React {
         send_as,
         room,
+        thread: None,
         row: row(&account, "a cat waves").key,
         target: Target { acct, room },
         key: WAVE.to_owned(),

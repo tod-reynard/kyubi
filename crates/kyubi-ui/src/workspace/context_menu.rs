@@ -31,7 +31,7 @@ use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
 use kyubi_matrix::account::actor::Tab;
-use kyubi_matrix::account::rows::{FileKind, Membership, RoomKey, RowContent, RowKey};
+use kyubi_matrix::account::rows::{FileKind, Membership, QuoteShown, RoomKey, RowContent, RowKey};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_settings::groups::RoomSort;
 
@@ -808,18 +808,40 @@ impl Workspace {
             items.on_chosen("give_up", failed, unsent::GiveUp);
             items.line();
         }
+        if row
+            .reply
+            .as_deref()
+            .is_some_and(|reply| reply.shown == QuoteShown::Failed)
+        {
+            items.on_chosen(
+                "load_replied",
+                "Load the message it answers",
+                super::quotes::actions::LoadReplied::default(),
+            );
+            items.line();
+        }
         if let Some(file) = super::media::file_of(row) {
             use super::file_facts::actions as facts;
             use super::media::actions as media;
             if file.kind == FileKind::Image {
                 items.on_chosen("open", "Open image", media::Open::default());
+            } else if super::texts::claims_text(file) {
+                items.on_chosen("open", "Open file", media::Open::default());
             }
             items.on_chosen("save", "Save file", media::Save::default());
             items.on_chosen("metadata", "Metadata", facts::ShowDetails::default());
             items.line();
         }
+        let has_emoji = !self.emoji_of(panel, (at.account, at.room), row).is_empty();
         // A thread panel's rows take only these of the rest.
         if at.thread.is_some() {
+            items.on_chosen("react", "React", accounts::PickReaction);
+            if !row.reactions.is_empty() {
+                items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
+            }
+            if has_emoji {
+                items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
+            }
             if super::completion::may_mention(row) {
                 items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
             }
@@ -846,10 +868,7 @@ impl Workspace {
         if !row.reactions.is_empty() {
             items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
         }
-        if self
-            .messages_of(panel)
-            .is_some_and(|at| !self.emoji_of(panel, at, row).is_empty())
-        {
+        if has_emoji {
             items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
         }
         let readable = !matches!(row.content, RowContent::Undecryptable);
@@ -1217,7 +1236,7 @@ impl Workspace {
             // What a narrow header leaves out is here (`header_fit`), the
             // members further down.
             if !self.not_joined_yet(account, room) {
-                if self.pins_active(account) {
+                if self.pins_shown(account, room) {
                     items.on_chosen("pins", "Pinned messages", super::pins_actions::ShowPinned);
                 }
                 if self.features.account_active(account, THREADS) == Some(true)

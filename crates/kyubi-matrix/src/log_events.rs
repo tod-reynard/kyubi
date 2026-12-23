@@ -222,6 +222,13 @@ pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
+/// The account's homeserver was asked for a message that a reply or a draft
+/// answers and this device does not hold; `by` is `turn` (it is on screen)
+/// or `press` (the user asked again).
+pub const ACCOUNT_QUOTE_ASKED: &str = "account.quote_asked";
+/// The homeserver answered that; `answer` is `readable`, `undecryptable`,
+/// `deleted`, `refused` or `failed`.
+pub const ACCOUNT_QUOTE_ANSWERED: &str = "account.quote_answered";
 /// An event-focused timeline could not open; `stage` is `target` (the
 /// event could not be resolved) or `build` (the SDK could not build it).
 pub const ACCOUNT_FOCUS_FAILED: &str = "account.focus_failed";
@@ -316,6 +323,10 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// The beginning of a text file the UI asked for was loaded or not;
+/// `outcome` is `loaded`, `not_loaded` (only when it is opened), `held`,
+/// `too_large`, `not_text` or `failed`.
+pub const ACCOUNT_TEXT_PREVIEW: &str = "account.text_preview";
 /// A room's image packs were read from the account's store; `packs` counts
 /// them.
 pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
@@ -329,8 +340,8 @@ pub const ACCOUNT_FILE: &str = "account.file";
 /// `saved`, `unmarked` (saved, without the system's mark of a file from the
 /// internet), `exists`, `no_folder`, `not_allowed`, `full` or `failed`.
 pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
-/// An image was fetched for the media viewer, or not; `outcome` is as
-/// `account.preview`'s.
+/// An image or a text was fetched for the media viewer, or not; `outcome` is
+/// as `account.preview`'s or `account.text_preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
 /// A message's file was looked at for what it gives away, or not; `outcome`
 /// is `not_looked`, `waits` (an own picture that will be downloaded),
@@ -878,6 +889,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("context", "number")],
     },
     EventDecl {
+        name: ACCOUNT_QUOTE_ASKED,
+        level: "info",
+        fields: &[("by", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_QUOTE_ANSWERED,
+        level: "info",
+        fields: &[("answer", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_FOCUS_FAILED,
         level: "warn",
         fields: &[("stage", "string")],
@@ -1016,6 +1037,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_PREVIEW,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_TEXT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
     },

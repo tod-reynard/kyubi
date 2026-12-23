@@ -590,6 +590,7 @@ async fn reactions_that_mean_one_emoji_are_one() {
     for key in [":heart:", ":+1:"] {
         let (done, pressed) = oneshot::channel();
         account.command(Command::React {
+            thread: None,
             send_as: SendAs::new(acct),
             room,
             row,
@@ -672,6 +673,7 @@ async fn a_form_that_is_not_taken_back_is_shown_again() {
     let row = account.rows.iter().find(message).expect("the message").key;
     let (done, mut pressed) = oneshot::channel();
     account.command(Command::React {
+        thread: None,
         send_as: SendAs::new(acct),
         room,
         row,

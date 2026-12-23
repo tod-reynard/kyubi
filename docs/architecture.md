@@ -1087,7 +1087,7 @@ GPL-3.0 binary. Refusing them would close off code without protecting
 anything the owner wants, and the forms that cannot be combined still
 fail the check.
 
-### D28. The vim-like keymap preset is the default (superseded by D101 on 2026-12-17)
+### D28. The vim-like keymap preset is the default (superseded by D101 on 2026-12-17; the preset removed by D560 on 2026-12-23)
 
 The owner chose it on 2026-11-29 (Q17). `keymap.preset` defaults to
 `vim-like`: bare keys such as `j`, `k`, `r`, `e`, `space` and `f` act on
@@ -2949,7 +2949,7 @@ Reason: the owner's mockup. Which of two edges is nearest, and what a
 drop on one's own group means, are the rules a shell gets wrong
 silently.
 
-### D101. The `kyubi` keymap preset is the default (accepted; digit chords, `secondary-p` and `secondary-t` amended by D104 on 2026-12-18; its chords superseded by D119 on 2026-12-20)
+### D101. The `kyubi` keymap preset is the default (accepted; digit chords, `secondary-p` and `secondary-t` amended by D104 on 2026-12-18; its chords superseded by D119 on 2026-12-20; its keeping of `vim-like` superseded by D560 on 2026-12-23)
 
 The owner asked for it on 2026-12-17, adopting the default table of
 [keybindings-and-actions.md](plans/keybindings-and-actions.md) and
@@ -3679,7 +3679,7 @@ navigator, be saved and restored the same way as its panels (D110).
 Reason: the owner's choice; a window should come back as it was left,
 and one profile's layout must not overwrite another's.
 
-### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted)
+### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted; what it says of `vim-like` superseded by D560 on 2026-12-23)
 
 The owner asked on 2026-12-20 that the `kyubi` preset be vim-like only
 where it acts on what has focus, and that everything acting on the whole
@@ -6934,6 +6934,61 @@ asked about, or never end (B220).
 Reason: a request that ends a membership may name only the room the user
 saw in the question. Reported upstream: not yet; `TODO.md` has the item.
 
+### D282. An invitation says what this device knows of its sender (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for an invitation to show what helps to
+judge who sent it. Its page named the sender and their reason, and
+nothing said whether the two had ever met.
+
+- **What the page shows**, beside what D280 lists: whether the user has
+  verified the sender, or did before the sender's identity changed; the
+  rooms and the spaces the account shares with them; and whether the
+  room is encrypted. Kyubi states these and gives no verdict of its own.
+- **All of it is on this device already**: in the invitation's own state
+  events and in the account's store. Showing an invitation sends no
+  request for it, since one could tell the sender's server that somebody
+  looks at the invitation. The pictures alone may be fetched, and keep
+  to the media rules, as D280 says. The members of a room the account
+  has yet to join are never asked for either, though the SDK would where
+  the invitation says that the room's history can be read (B224). What
+  is shown is read again when the account's rooms change or somebody's
+  identity does.
+- **The sender's profile is one press away** ("Show profile", `u`). It
+  opens the person panel (D440, D441), and that is the user's own press,
+  so the panel may ask the homeserver.
+- **What is not known is said as such.** The store knows only the
+  members the account has met, so where it knows of no shared room the
+  page says that this device knows of none, never that there is none,
+  and that opening the profile asks the server. That is common: a server
+  sends only the members who spoke lately, until a room's member list is
+  read. An invitation that does not mention encryption says so, and does
+  not say that the room is not encrypted: servers should send that event
+  along, and need not.
+- **A room anybody can join proves little**, since a stranger can join
+  it for this very purpose. So a public room is marked "Anyone can
+  join", and the rooms that take only people somebody let in (`invite`,
+  `private`, `knock`) come first, so a list that is cut keeps them. A
+  room that takes the members of another one comes with the public ones,
+  since the other may take anybody, and so does a room whose rule the
+  account does not know; neither is marked. Five rooms and five spaces
+  are listed, with how many there are in all (**proposed**).
+- **What the sender wrote is not trusted.** Names, topic and reason are
+  drawn as plain text and cut: a name at 100 characters and one line, a
+  topic and a reason at 500 characters and 8 lines, and a reason in a
+  list at 120 characters and one line (**proposed**). The sender's user
+  ID and the room's address are never cut, and the ID stands on the page
+  whatever they call themselves.
+- **One account** looks: the invited one. Rooms shared with the
+  profile's other accounts come with D442's list.
+
+The core cuts the texts and picks the rooms
+([verification.md §95](verification.md#95-joining-and-leaving-a-room),
+JL-8 to JL-10).
+
+Reason: an invitation is the one thing a stranger can put before the
+user unasked, and everything on it is theirs to write. What the account
+itself knows of the sender is not.
+
 ### D290. What a re-encoded picture is written with (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the unbuilt parts of the design to be
@@ -7145,7 +7200,7 @@ run.
 Reason: D300 decides over the name it offers, so what a dialog changes
 in it afterwards goes round every rule there.
 
-### D303. The media viewer answers the message of its image, with the timeline's keys (accepted; the choices listed as proposed are proposed)
+### D303. The media viewer answers the message of its image, with the timeline's keys (accepted; the choices listed as proposed are proposed; the `vim-like` preset's `r` and `shift-r` superseded by D563 on 2026-12-23)
 
 The owner asked for quick ways to reply and react from the viewer
 (2026-12-23). This changes D301's keys and nothing else of it.
@@ -7172,7 +7227,8 @@ The owner asked for quick ways to reply and react from the viewer
   fetches a failed image again.
 - **Not there:** a profile picture has no message, an event panel has no
   composer, and a thread panel's messages take no reactions anywhere
-  yet, so each lacks what it cannot do.
+  yet, so each lacks what it cannot do. (Since D614 a thread panel's
+  messages take reactions.)
 
 ### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
 
@@ -9579,6 +9635,53 @@ encrypted, do not line up from row to row.
   room's name that width. The bell of a room muted for a while
   ([D340](#decision-records)) stands in the same way before the lock.
 
+### D452. The line under a room's name says who wrote it (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the preview rows of the navigator
+(`navigator.rows` = `preview`, [D175](#decision-records)) to show who
+sent the latest message, and for the account's own messages to show the
+account's own display name, as others see it. This record amends D175,
+whose line began the account's own messages with "You:" and named no
+other sender.
+
+- **A message has its sender before it**, "name: message". Where it has
+  no text the line says what it is: "name: Image", "name: Sticker",
+  "name: Poll" and the poll's question.
+- **Every room alike.** The other person of a direct room is named too,
+  although the row has their name already (the owner, 2026-12-23): a
+  line that names nobody there would leave open who wrote it.
+- **An emote begins with the name**, "name waves", in every room, so the
+  name is there exactly once. So does what is told of a person: "name
+  joined" for the account, "name asks to join". An invitation still says
+  only that (**proposed**).
+- **The account's own name** is its display name in that room, which may
+  differ from room to room. The line never says "You".
+- **Names come from the account's own store.** Each time the SDK's room
+  list reports a room, the sender's profile in that room is read from
+  the store, and no server is asked. The SDK reports a room after every
+  sync that brings something for it and after its member list is read
+  whole, both once the store has the new profiles (matrix-sdk-base
+  0.20.1, `save_and_apply`), so a name that becomes known or changes
+  shows by itself.
+- **Without a display name** the line shows the local part of the user
+  ID, in the monospace face and escaped as other identifiers are
+  ([D124, D130](#decision-records)). Labels, the screen reader's text
+  and snapshots say "A sender without a display name" instead (D92).
+- **Little room** (**proposed**). The name takes at most two fifths of
+  the line and is cut with an ellipsis there, so the message has the
+  larger part however long the name. In a list so narrow that little of
+  the message would be left, the name goes first.
+- **Two people with one name** in a room are not told apart on this
+  line, which has no room for it (**proposed**). The room itself shows
+  the user ID beside the name (D123).
+- **The inbox** shows a room's latest message by the same rule.
+- **The core decides** who is named and where the name stands
+  (`kyubi_core::room_order::latest_names`, RO-9,
+  [verification.md §70](verification.md#70-room-order)).
+
+Reason: the owner's request. In a room of many, a message without its
+sender says little.
+
 ### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the slash commands people expect, made
@@ -10625,6 +10728,195 @@ runs of letters and not scattered ones. Hidden words were added so that
 "preferences" finds "Open settings", and must not outrank a title that
 says what was typed.
 
+### D560. Vim keys are a layer over the preset, and replace `vim-like` (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for real Vim keys, along the lines of
+[keybindings-and-actions.md](plans/keybindings-and-actions.md): a
+composer with modes in place of the `vim-like` preset, which nobody
+uses, so that no alias and no migration are needed. This supersedes the
+part of D101 that keeps `vim-like`, and D28 for good.
+
+- **Two settings** beside `keymap.preset`: `keymap.modal` (`none`, the
+  default, or `vim`) and `keymap.modal_scope` (`everywhere`, the
+  default, or `composer_only`). `keymap.preset` has `kyubi` and
+  `standard` left; a file that says `vim-like` has a value that is not
+  known, and is told so. The plan's name `keymap.base` for it is not
+  taken (**proposed**): the preset is what it was.
+- **The layer goes on top** of the preset. A row of the preset that
+  would delay a Vim key by being the start of it, or that sends a
+  reaction on a key that moves in Vim, is left out while the layer is
+  on.
+- **The engine is Kyubi's own**, in the verified core (D15): the text,
+  the caret, the pending keys and the command are plain data, and what a
+  key does to a draft is a decision. A library was not chosen:
+  `modalkit`, which iamb uses, brings its own text store and buffers,
+  while the draft lives in gpui-base's field with its mentions, its
+  input method and its accessibility.
+- **Vim's keys are not GPUI bindings.** The composer's element hears the
+  keys that no binding took and gives them to the engine. A binding, the
+  user's too, therefore always wins, and no pending GPUI sequence can
+  end up typed into the draft.
+- **Helix** is not built; `keymap.modal` has room for it.
+
+The behaviour is in
+[ui-and-keyboard.md, Vim keys](ui-and-keyboard.md#vim-keys), and the
+engine's properties are in
+[verification.md §123](verification.md#123-vim-keys).
+
+### D561. The modes of the composer (accepted as a feature; the choices listed as proposed are proposed)
+
+- **Focus is still the mode outside text**, as the keyboard model has
+  it: there is no mode of the window. Each composer has its own.
+- **A composer starts in Insert** (**proposed**), and `enter` there
+  sends, as without Vim's keys (**proposed**; the plan proposed a new
+  line). iamb, siggy and vimgram send with it. `composer.send_key`,
+  which is not built yet (Q318), is for those who want the new line, and
+  `enter` in Normal always sends.
+- **`escape` goes to Normal even while a completion menu is open**
+  (**proposed**): Vim leaves Insert so, and a menu that opens by itself
+  must not swallow the key. In Normal it cancels an edit or a reply and
+  then goes to the messages, as the plan has it.
+- **`k` leaves the first line for the messages, `j` does not come back**
+  (**proposed**).
+
+### D562. Vim's registers belong to an account, and deletes stay out of the clipboard (accepted; the choices listed as proposed are proposed)
+
+- **An account's.** A register holds message content, and D134 and D351
+  keep accounts apart, so the composers of one account share registers
+  and no other account sees them. The clipboard is the one way across,
+  with the question it asks.
+- **A yank goes to the clipboard, a delete does not** (**proposed**).
+  Vim users expect the first of most editors that imitate Vim; the
+  second would leave every deleted word in a clipboard history, outside
+  what Kyubi can delete.
+- **In memory alone**, and never in a log, a snapshot or a key context.
+
+### D563. Vim keys outside text (accepted as a feature; the choices listed as proposed are proposed)
+
+- **No key sends something at once that moves in Vim** (**proposed**):
+  the quick reactions on `h`, `l` and `d` and those on digits are off. A
+  reaction is seen by others and cannot be unseen.
+- **`r` reacts and `R` replies** (**proposed**), and `d d` deletes after
+  a question.
+- **Counts** repeat a key that moves, at most 500 times, and `3 g t`
+  names a tab. A digit that a view binds for itself, as the log view its
+  levels, is that view's (**proposed**).
+- **In Insert the editing keys of Vim come before the preset's**
+  (**proposed**): `ctrl-u` deletes to the line's start, though
+  `secondary-u` attaches a file on Windows and Linux.
+- **`:` is the command palette**, which finds commands by Vim's names
+  too. A second command line beside it and the composer's slash commands
+  would be a third place to type the same things.
+
+### D570. Text files show their beginning in the timeline and open in the media viewer (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for previews of text files in the
+timeline, which open in kyubi as images do, over the whole window, with
+syntax highlighting and a safe rendering of Markdown
+([D571](#d571-a-markdown-file-is-drawn-through-the-messages-sanitizer-accepted-the-choices-listed-as-proposed-are-proposed)).
+
+- **What counts as a text file.** The sender chooses a file's name and
+  its declared type, so the two only say whether kyubi looks: a `m.file`
+  message whose name has an extension of a fixed list, or whose declared
+  type is `text/*` or one of a few others, *claims* to be text
+  (`kyubi_core::text_file::text_claim`,
+  [verification.md §124](verification.md#124-text-files)). Whether it is
+  text is read from its bytes: UTF-8, or UTF-16 with a byte order mark,
+  without a NUL. A file that claims to be text and is not keeps the card
+  it had, and the viewer says so.
+- **When one is fetched.** By the rules of image previews: `media_loads`
+  is asked for the server that has the file, for the room it is shown
+  in, and an unasked request waits its random delay (D11, D190). A
+  preview loads by itself up to 256 KiB (**proposed**), and never where
+  the event names no size, since a download cannot be stopped at a
+  limit. Opening a file is the user's own wish and fetches up to 4 MiB
+  (**proposed**). For a larger one the viewer opens too, says so and
+  offers to save it.
+- **In the timeline.** The file's card shows its first ten lines, in the
+  monospace face, highlighted, each cut at the card's edge, and how many
+  lines follow (**proposed**). Such a card is 560 design pixels wide,
+  and any other 360. A card whose preview is held back, too large or not
+  text looks as it did before this record. A click on it, `o`, and
+  *Open file* in its menu open the viewer.
+- **In the viewer.** The same overlay as an image's (D301), with its
+  head, its buttons and its keys, and the arrows step through images and
+  text files in the order the panel has them. Lines are numbered and
+  wrap at the window's width, after a space where there is one
+  (**proposed**: always). `j`, `k`, the paging keys, `g g` and `shift-g`
+  scroll, text is selected with the mouse, and `y` copies all of it.
+  Hint mode labels what the viewer shows and nothing under it, so a
+  document's links have a way without the mouse.
+- **What cannot be seen is named.** A control character, a character
+  that turns the direction of the text round and one that has no width
+  are drawn as their code point, `[U+202E]`, in another colour, so that
+  a file cannot read otherwise than it is. The joiners and the variation
+  selectors, which Persian and emoji need, are left to the font where
+  they stand one at a time after a character they can belong to, and are
+  named anywhere else: between Latin letters, and in a run, which is how
+  code has been hidden in them (**proposed**, Q861). A copy has the
+  characters themselves.
+- **Highlighting.** By the file's name, as a code block's language is
+  found (D136), on the background executor, up to 1 MiB and for two
+  seconds at most (**proposed**). A line over 2,000 bytes is left plain,
+  and so is everything after the time is up: syntect is driven by
+  regular expressions, and the text is the sender's.
+- **What the window gets.** The account's actor fetches, decrypts and
+  decodes. The window gets a string that has passed the core's check,
+  and never a server's bytes. It draws the string as text: nothing in a
+  file is run, opened or fetched, and an HTML or SVG file shows its
+  source.
+- **Read in the main process, like message text.** A text file goes
+  through the readers a message's text goes through (`comrak`,
+  `html5ever`, `syntect`), so it stays where message text stays, within
+  the bounds above (**proposed**). A picture is drawn from none of it.
+  Its bytes are kept in the account's media store alone, which is
+  encrypted, until the user saves the file.
+- **Egress (D16).** No new host and no new kind of request: inventory
+  row 3 in [privacy-and-security.md](privacy-and-security.md) now names
+  text files.
+
+Reason: the owner's request. One viewer keeps one set of keys, and a
+name that only decides whether to look cannot make a program look like a
+note.
+
+### D571. A Markdown file is drawn through the messages' sanitizer (accepted; the choices listed as proposed are proposed)
+
+- **One way in.** `comrak` turns the file into HTML, with the HTML
+  written in it left as it is, and that goes the way a received message
+  goes: the same parser and the verified sanitizer
+  (`kyubi_core::rich_text::sanitize`), with its allowlist and its link
+  schemes, under limits for a document in place of a message's
+  (**proposed**: 65,536 spans and 1 MiB of text, at the same depth). So
+  a file can show nothing that a message could not.
+- **Nothing is fetched.** An image is its description, `[image: ..]`,
+  put in its place before the sanitizer reads the file, which keeps a
+  homeserver's images alone. A style, a script, a form or a frame is not
+  drawn. Spoilers are shown and `details` are open: the file was opened
+  to be read. What cannot be seen is named as in the source (D570).
+- **Links behave as a message's do.** The core's `link_action_for`
+  decides with the account's network policy; the question it asks before
+  a browser opens is drawn in the viewer, with the whole address. A
+  relative link is text, since there is nothing it could open.
+- **Rendered first, source at a key.** A Markdown file opens rendered,
+  and `m` or a button goes between that and its highlighted source
+  (**proposed**). The card in the timeline shows the source.
+- **Bounds.** A file over 256 KiB, one nested deeper than 64 levels, and
+  one with more than 2,000 pieces of raw HTML are shown as source alone,
+  with a word that says why (**proposed**): html5ever's time grows with
+  the square of the depth, and the sender chooses the file. A paragraph
+  over 8 KiB and a block of code over 32 KiB are drawn in parts, since
+  the text system lays one out whole: one of 255 kB held a development
+  build up for 3.5 s, and for 0.3 s in parts (measured 2026-12-23 in a
+  cloud container). A table is drawn in parts of about 2,000 cells for
+  the same reason. The counts are of the markup as people write it, and
+  markup made to mislead them can, so html5ever is given the HTML in
+  pieces of 256 bytes and stopped at 524,288 nodes or after 5 s
+  (**proposed**), which shows the source too.
+
+Reason: the owner asked for a safe rendering. The sanitizer is the part
+of kyubi that already decides what foreign markup may show, and it is
+proved; a second renderer would be a second thing to get wrong.
+
 ### D580. Kyubi says that a file gives something away, and what only where that does no harm (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for a way to see the metadata in received
@@ -10949,6 +11241,37 @@ room's threads one by one is what the list is for.
   user gave it, and every split can be dragged as before.
 - The rule is the core's (`kyubi_core::room_sidebar::thread_width`,
   RB-7); the widths are the shell's.
+
+### D614. A thread's messages take reactions as the room's do (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a thread view that is polished and can
+be used with the mouse. Its messages showed no reactions and took none.
+This supersedes the part of D303's last point that says so.
+
+- **What is the same.** The reactions stand under a message, a press on
+  one joins it or takes it back, pointing at one says who sent it, and
+  `g +` shows the same in a card, as `g e` shows the message's emoji
+  (D514). `+` opens the emoji picker, `1` to `9` toggle a reaction by
+  its place, and the `kyubi` preset's `l`, `h` and `d` are the quick
+  ones. The media viewer reacts to a thread's image as to a room's.
+- **The buttons beside a message** come when it is pointed at or
+  selected, as in the room. A thread's are the thumb and, on an image,
+  *Save* (proposed): what is written in the panel answers the thread,
+  and the menu has the rest.
+- **`r` stays "write in the thread"** there, where the room's timeline
+  has the emoji picker on it in the `kyubi` preset (proposed): the
+  thread's key came first, and `+` picks in both.
+- **The reaction goes through the thread's own timeline**, so it is
+  looked up among the thread's messages and never among the room's, and
+  where the account is only read there, it is refused as a thread's
+  message is.
+- **The panel's one question** covers it: before a reaction to a message
+  that another account's keys decrypted (D46), and where
+  `composer.confirm_send` asks. A reaction that comes while another send
+  waits is refused, and that send stays (D70).
+
+Reason: someone who reads a thread expects its messages to behave as
+those of the room it hangs in.
 
 ### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
 
@@ -11489,6 +11812,43 @@ order, in place of the order in which the sets were built.
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
 
+### D650. A feature's switch turns all of it off, or the feature has none (accepted)
+
+The owner found on 2026-12-23 that `features.spaces` set to off changed
+nothing in the navigator, and asked for one of two things: that a core
+feature is no "feature" at all, or that its switch really disables it.
+Both hold now, each where it fits.
+
+- **A module has a switch only if Kyubi is whole without it.** Spaces
+  has none: the navigator's tabs, a space's settings (D145, D450) and a
+  room's home space rest on spaces, and a switch for the browser alone
+  promised more than it did. A value left under `features.spaces` in a
+  settings file is an unknown key: it draws a warning and changes
+  nothing, and the file counts as read (D147).
+- **Where a switch is off, nothing of the feature is offered, sent or
+  asked for**, at once, or its description says when.
+- **What others sent never vanishes for it.** It keeps one plain row
+  that says what it is and that the feature is off here, whatever
+  `timeline.unsupported_events` says: `hide` is for events Kyubi does
+  not know.
+- **A switch can be set no more narrowly than its off can be kept.** The
+  switches of threads and of reporting go no narrower than an account
+  now: whether replies are hidden is one answer for an account, and
+  reports are offered from places that are no room. A value set for one
+  room or space no longer counts. Q151's answer stands: reporting keeps
+  an ordinary switch.
+- **A switch's description says what off means.**
+
+The full rule for a new module, and what off means for each of today's,
+is in [features-and-mscs.md](features-and-mscs.md#flag-tier). Its
+decisions are the core's `kyubi_core::switch`
+([verification.md §133](verification.md#133-what-a-feature-switch-turns-off)).
+
+Reason: a switch that leaves half a feature in place is worse than none,
+since whoever sets it believes something is off that is not. A message
+that disappears without a word is worse still, because the reader cannot
+know to ask about it.
+
 ### D660. The settings are the window's, with a tab for each account of its profile (accepted; the choices listed as proposed are proposed)
 
 The owner noted on 2026-12-23 that an editor headed with one account's
@@ -11575,6 +11935,118 @@ the selected setting's section only.
 
 Where a heading lies against the line is pixel geometry and stays in the
 shell (EX-1).
+
+### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message
+that is not loaded" over a reply. Until this record the quote over a
+reply was filled from the messages its own panel had loaded and from
+nowhere else: matrix-sdk-ui leaves the rest to
+`Timeline::fetch_details_for_event`, which nothing called. The same
+words also stood over a deleted message, one that could not be
+decrypted, and a poll, all of which were loaded.
+
+- **Where it is looked for.** Among the panel's loaded messages; then in
+  the messages the account keeps on this device, which asks nobody; then
+  at the account's own homeserver
+  (`GET /rooms/{roomId}/event/{eventId}`).
+- **The homeserver is asked only for what is on screen** (**proposed**):
+  for a reply that a list has drawn in its view, or the message that the
+  draft of a composer on screen answers. Opening a room therefore asks
+  for the few replies one sees, and scrolling past asks for no more. The
+  request takes its account's turn in the queue of D332, and an account
+  has one such request on its way at a time.
+- **A profile that the window does not show asks for nothing**, nor does
+  what waited for its turn there, so that no two profiles ask at the
+  same moment for a message of a room that both are in (D134).
+- **Once.** What came of it holds for every panel of the account, and is
+  kept in memory until the account stops. A request that failed is made
+  again when the user presses *Try again*, and once after each return of
+  the account online, when the reply is on screen (**proposed**). One
+  that the homeserver refused, since the message does not exist or the
+  account may not see it, is not made again, unless the account's list
+  of ignored people changes, since a homeserver may refuse the message
+  of an ignored person.
+- **What is found is treated as any other message.** It is decrypted
+  with the account's own keys, and again when a missing key arrives: a
+  third sanctioned use of `Room::decrypt_event`, in `key_pool.rs` and
+  with no permit, since only the account's own client is asked (compare
+  D114). One that the account cannot decrypt is offered to the key pool
+  (D46) as a row of a timeline is, and the pool's text is marked as the
+  pool's. The text of a spoiler is not shown (B441). The newest valid
+  edit stands (MS-9). Requests go through the account's own client, on
+  its route, and end with it under "require Tor" (D322).
+- **What happens to it later.** When the homeserver reports that it was
+  deleted, the text goes at once, and an answer that was already on its
+  way does not bring it back. A valid edit replaces the text.
+- **Not matrix-sdk-ui's own way.** `fetch_details_for_event` (0.20.1)
+  works for one timeline at a time, leaves a sticker that is a reply
+  "pending" for ever, shows the message of an ignored person, does not
+  say why a request failed in a form it keeps, and learns of no later
+  deletion or key.
+- **The core decides** (`kyubi_core::replied`,
+  [verification.md §139](verification.md#139-the-message-a-reply-answers)):
+  when a homeserver is asked, for which rows, what an answer changes,
+  and what the quote shows.
+
+What it tells the homeserver: that a reply to this message was on screen
+at about that time, which loading pages of messages does not say. No
+other host is asked and no other member learns of it. Whether that wants
+a setting is [Q980](open-questions.md#for-the-user).
+
+Reason: a reply without what it answers often cannot be understood, and
+the message is nearly always one request away.
+
+### D691. A quote says why it shows no text (accepted as a feature; the words are proposed)
+
+| What came of it | The quote over the reply |
+|---|---|
+| Still looking, or not asked for yet | "Loading the message…" |
+| Found | The sender and the text on one line; for a poll its question; for a message without text what it is, such as "A shared location" |
+| Deleted | "This message was deleted" |
+| Found, and no account may show its text | The sender, and "This message can't be decrypted" |
+| From somebody the account ignores | "A message from someone you ignore", without the name |
+| Refused by the homeserver | "This message does not exist, or this account may not see it" |
+| Failed | "The message could not be loaded", and a *Try again* button |
+
+*Try again* is `timeline::LoadReplied`, with a key, a palette entry and
+a menu entry. It is there only after a failure. The quotes in timeline,
+thread and event panels are the same. Search results and the pinned list
+show no quotes.
+
+Being deleted wins over everything else, and being ignored over all but
+that, so that neither a kept text nor another account's keys show what
+should not be shown.
+
+Reason: "not loaded" sounds like a fault that waiting will mend, and was
+said of messages that no waiting brings back.
+
+### D692. A stored draft answers its message as soon as that is found (accepted as a feature; the choices listed as proposed are proposed)
+
+[D412](#decision-records) kept a stored draft's reply target until the
+room's timeline had loaded the message, and refused to send until then,
+which for an old message meant until somebody scrolled there. The rest
+of D412 stands.
+
+- **The message is looked for as in D690**, and the composer shows its
+  sender as soon as it is found. The draft can then be sent as the reply
+  it is, though the timeline has not loaded the message.
+- **The reply is made from what is held of the message.** matrix-sdk's
+  own `Timeline::send_reply` (0.20.1) asks the homeserver again for one
+  that its event cache lacks, and again for each failure.
+- **While it is looked for, nothing is sent**, since the message would
+  go out as no reply. The composer says that the message is being
+  loaded.
+- **Where it is not found, or was deleted, or its sender is ignored**,
+  the draft is not sent either, and the composer says why
+  (**proposed**). `escape` drops the reply target and keeps the text;
+  after a failure *Try again* is there too.
+- **One that cannot be decrypted can be answered**, as a row of the
+  timeline that cannot be decrypted can. One that another account's keys
+  decrypted asks first (D46).
+
+Reason: the draft was written as an answer, and its author should not
+have to go and find the message again to send it.
 
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 
@@ -11757,8 +12229,7 @@ source, not tested). The owner decided on 2026-12-23, answering Q310:
 account policy (NP-1) and the hop rules (EG-16, EG-25) refuse an onion
 host written with trailing dots, whichever Tor an account uses. Taking
 the dots off was the other choice; a refusal needs no second spelling of
-a host. Not built yet: [TODO.md](../TODO.md), "Network decisions not yet
-made".
+a host. Built 2026-12-23 (NP-10, EG-28).
 
 ### D823. The name typed at login is dropped from the log (accepted)
 

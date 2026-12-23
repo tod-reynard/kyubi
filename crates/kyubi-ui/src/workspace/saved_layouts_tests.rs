@@ -26,7 +26,7 @@ use super::context_menu::actions::Subject;
 use super::layout_list::{Asking, Kept};
 use super::session_file::{self, LayoutFile, SavedLayouts, Windows};
 use super::session_plan::Saving;
-use super::view_tests::workspace_of;
+use super::view_tests::vim_workspace_of;
 use super::{PanelKind, Workspace};
 use crate::actions;
 use crate::views::ViewKind;
@@ -136,7 +136,7 @@ pub(super) fn started(
     handles: Vec<Arc<Rooms>>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     let handles = handles.into_iter().map(|h| h as Arc<dyn AccountHandle>);
-    let (workspace, cx) = workspace_of(cx, handles.collect());
+    let (workspace, cx) = vim_workspace_of(cx, handles.collect());
     workspace.update(cx, |ws, _| ws.session.saving = Saving::On);
     (workspace, cx)
 }

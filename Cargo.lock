@@ -5079,7 +5079,6 @@ dependencies = [
  "kyubi-core",
  "kyubi-feature-api",
  "kyubi-matrix",
- "kyubi-settings",
  "serde_json",
 ]
 

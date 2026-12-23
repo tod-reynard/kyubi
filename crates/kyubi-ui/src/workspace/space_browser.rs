@@ -801,7 +801,7 @@ impl Workspace {
             .find(|(id, _)| id.as_str() == MODULE)
         {
             Some((_, r)) if r.active => Ok(()),
-            Some(_) => Err("Refused: spaces are off for this account"),
+            Some(_) => Err("Refused: this account's server cannot list a space's rooms"),
             None => Err("Refused: the account's server has not been read yet"),
         }
     }

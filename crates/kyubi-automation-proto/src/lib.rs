@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 65;
+pub const PROTOCOL_VERSION: u32 = 70;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -480,20 +480,31 @@ pub struct SwitcherSnapshot {
 /// The open media viewer (D301).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ViewerSnapshot {
-    /// The panel whose image it shows.
+    /// The panel whose image or text file it shows.
     pub panel: u64,
-    /// The row the image is in, as `msg:<k>`; none for the picture of a
+    /// The row the file is in, as `msg:<k>`; none for the picture of a
     /// person view (protocol 51).
     pub row: Option<String>,
-    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
+    /// `failed`.
     pub image: String,
+    /// What a text file is shown as (D570, protocol 61): `text`, or for a
+    /// Markdown file `document` or `source`
+    /// (`media_viewer::ToggleSource`); none for an image, and until it is
+    /// there.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// The number of the line at the top of a text file (protocol 61); none
+    /// while a document is shown.
+    #[serde(default)]
+    pub line: Option<u32>,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,
-    /// The image's place among the panel's, from 1; none once its row has
+    /// Its place among the panel's images and text files, from 1; none once its row has
     /// left the loaded ones.
     pub nth: Option<usize>,
-    /// How many images the panel has loaded.
+    /// How many images and text files the panel has loaded.
     pub count: usize,
 }
 
@@ -710,6 +721,9 @@ pub enum PanelModel {
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
+        /// The mode of the composer, with Vim's keys (protocol 64).
+        #[serde(default)]
+        vim: Option<VimSnapshot>,
         /// The slash command the composer holds, while it holds one
         /// (protocol 60).
         #[serde(default)]
@@ -893,6 +907,9 @@ pub enum PanelModel {
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
+        /// The mode of the composer, with Vim's keys (protocol 64).
+        #[serde(default)]
+        vim: Option<VimSnapshot>,
         /// The slash command the composer holds, while it holds one
         /// (protocol 60).
         #[serde(default)]
@@ -1544,6 +1561,16 @@ pub struct AddAccountSnapshot {
     pub left: Option<String>,
 }
 
+/// The rooms, or the spaces, the account shares with the sender of an
+/// invitation, as far as the device knows.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct InCommonSnapshot {
+    /// How many there are.
+    pub all: usize,
+    /// `room:<k>`: those the page lists, in its order.
+    pub listed: Vec<String>,
+}
+
 /// The page of a room the account is not in, without who invited it or
 /// what they wrote.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -1556,8 +1583,17 @@ pub struct InvitationSnapshot {
     pub space: bool,
     /// Whether the page names who sent it.
     pub inviter: bool,
-    /// How many characters their reason has.
+    /// How many characters of their reason are shown.
     pub reason_chars: usize,
+    /// Whether the account has verified them: `yes`, `no`, `changed` or
+    /// `unknown`; none until the invitation was read.
+    pub verified: Option<String>,
+    /// Whether the invitation says that the room is encrypted.
+    pub encrypted: bool,
+    /// The rooms the account shares with them.
+    pub rooms: InCommonSnapshot,
+    /// The spaces the account shares with them.
+    pub spaces: InCommonSnapshot,
     /// `accept`, `decline` or `withdraw` while that request is out.
     pub sending: Option<String>,
 }
@@ -1994,8 +2030,8 @@ pub struct EntrySnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub membership: Option<String>,
     /// The line under the name while the rows are `preview`, or a length
-    /// marker: the room's latest message, and `You: ` before the account's
-    /// own (protocol 36).
+    /// marker: the room's latest message (protocol 36), and before it its
+    /// sender, where the line names them (D452).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest: Option<String>,
 }
@@ -2064,6 +2100,12 @@ pub struct RichSnapshot {
     /// is `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.
     #[serde(default)]
     pub details: Vec<String>,
+    /// What the quote over a reply shows of the message it answers (D691):
+    /// `loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,
+    /// `refused`, or `failed` until `timeline::LoadReplied` asks again; none
+    /// for a row that is no reply.
+    #[serde(default)]
+    pub quote: Option<String>,
     /// What stands for an image message's image (D190): `loading`,
     /// `shown`, `held` until `timeline::ShowImage` asks for it, `too_large`
     /// or `failed`; none for any other row. It is
@@ -2075,6 +2117,11 @@ pub struct RichSnapshot {
     /// open, or `writing`; none for a row without a file.
     #[serde(default)]
     pub file: Option<String>,
+    /// What the card of a file that claims to be text shows of it (D570,
+    /// protocol 61): `loading`, `shown`, `not_loaded`, `held`, `too_large`,
+    /// `not_text` or `failed`; none for any other row.
+    #[serde(default)]
+    pub text: Option<String>,
     /// What the message's file gives away (D580, protocol 64); none for a
     /// row without a file that was sent.
     #[serde(default)]
@@ -2325,6 +2372,15 @@ pub struct EmojiPickerSnapshot {
     pub category: Option<String>,
     /// The selected emoji, or `:name:` of the selected picture.
     pub selected: Option<String>,
+}
+
+/// The mode of a composer with Vim's keys (protocol 64).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct VimSnapshot {
+    /// `insert`, `normal`, `visual`, `visual_line` or `replace`.
+    pub mode: String,
+    /// The keys pressed of a command that is not complete.
+    pub pending: String,
 }
 
 /// The slash command a composer holds (protocol 60).

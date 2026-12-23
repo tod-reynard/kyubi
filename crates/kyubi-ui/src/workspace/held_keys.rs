@@ -13,6 +13,8 @@
 //!   does nothing more until it is released, whatever has the focus by then
 //!   and whether or not its modifiers were let go first (D370).
 //! - `escape` ends a drag, before any binding of `escape`.
+//! - A key that ends a sequence of bindings without completing one is
+//!   noted: GPUI then runs it alone, and Vim's modes drop it instead.
 //!
 //! Keystrokes made by `kyubi-ctl` and by tests have no release, and count as
 //! presses until the window has heard one.
@@ -20,7 +22,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{Action, App, InputPreference, Keystroke, Subscription, Window};
+use gpui::{Action, App, InputPreference, Keystroke, KeystrokeEvent, Subscription, Window};
 
 use super::{
     account_connection_actions as connection, account_deed_actions as deed,
@@ -58,6 +60,10 @@ pub(super) struct HeldKeys {
     /// Whether the window has heard a key released, so that a key with no
     /// release since is known to be held.
     hears_releases: bool,
+    /// Whether the last key is a repeat.
+    repeats: bool,
+    /// The last key, if it ended a sequence that it does not complete.
+    astray: Option<Keystroke>,
 }
 
 impl HeldKeys {
@@ -65,7 +71,21 @@ impl HeldKeys {
     fn pressed(&mut self, key: &Keystroke) -> bool {
         let repeat = self.hears_releases && self.down.as_ref() == Some(key);
         self.down = Some(key.clone());
+        self.repeats = repeat;
         repeat
+    }
+
+    /// Whether the last key pressed is one held down.
+    pub(super) fn repeats(&self) -> bool {
+        self.repeats
+    }
+
+    /// Whether the last key, `key` where it is known, came behind the
+    /// beginning of a sequence that has no such key (`ctrl-w enter`).
+    pub(super) fn went_astray(&self, key: Option<&Keystroke>) -> bool {
+        self.astray
+            .as_ref()
+            .is_some_and(|last| key.is_none_or(|key| key == last))
     }
 
     /// Whether `key` is a repeat of the key that is spent. Another key says
@@ -111,14 +131,36 @@ impl HeldKeys {
     pub(super) fn forget(&mut self) {
         self.down = None;
         self.spent = None;
+        self.astray = None;
     }
+}
+
+/// Whether `key` ends the sequence that `window` waits to complete, with no
+/// binding for it.
+fn ends_a_sequence(event: &KeystrokeEvent, window: &Window, cx: &App) -> bool {
+    let Some(begun) = window.pending_input_keystrokes().filter(|b| !b.is_empty()) else {
+        return false;
+    };
+    let mut keys = begun.to_vec();
+    keys.push(event.keystroke.clone());
+    let keymap = cx.key_bindings();
+    let (bindings, more) = keymap
+        .borrow()
+        .bindings_for_input(&keys, &event.context_stack);
+    bindings.is_empty() && !more
 }
 
 /// Whether `action` runs once for each press: it sends, answers a question,
 /// or leads to where the same key does.
 fn once_a_press(action: &dyn Action) -> bool {
     let name = action.name();
+    // Vim's Normal mode sends with `enter`, and its other keys may repeat.
+    let sends = action
+        .as_any()
+        .downcast_ref::<super::vim_actions::Press>()
+        .is_some_and(|press| press.keys.split_whitespace().any(|key| key == "enter"));
     SPACES.contains(&name)
+        || sends
         || name == BROADCAST
         || [
             accounts::React::name_for_type(),
@@ -159,6 +201,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             facts::TellSender::name_for_type(),
             facts::ShowExposed::name_for_type(),
             viewer::Save::name_for_type(),
+            viewer::ToggleSource::name_for_type(),
+            viewer::CopyText::name_for_type(),
             review::Send::name_for_type(),
             review::SendToRooms::name_for_type(),
             broadcast::Send::name_for_type(),
@@ -201,6 +245,7 @@ pub(super) fn listen(held: &Rc<RefCell<HeldKeys>>, window: &Window, cx: &mut App
         }
         let key = &event.keystroke;
         let repeat = held.borrow_mut().pressed(key);
+        held.borrow_mut().astray = ends_a_sequence(event, window, cx).then(|| key.clone());
         if key.key == "escape" && !key.modifiers.modified() && cx.stop_active_drag(window) {
             cx.stop_propagation();
             return;

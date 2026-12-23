@@ -99,7 +99,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     muted: true,
                     level: Some("quiet".to_owned()),
                     membership: None,
-                    latest: Some(text("You: hello")),
+                    latest: Some(text("Hana: hello")),
                 },
                 EntrySnapshot {
                     reference: "room:2".to_owned(),
@@ -149,11 +149,13 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     time: Some(1_797_152_730_250),
                     rich: Some(RichSnapshot {
                         file: None,
+                        text: None,
                         metadata: None,
                         shortened: true,
                         spoilers: Some("masked".to_owned()),
                         details: vec!["closed".to_owned()],
                         image: Some("held".to_owned()),
+                        quote: Some("failed".to_owned()),
                     }),
                 },
                 RowSnapshot {
@@ -190,6 +192,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             deletion: None,
             unsent: None,
             completion: None,
+            vim: None,
             command: None,
             rooms: None,
             emoji_picker: None,
@@ -558,7 +561,7 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     );
     assert!(
         aria.contains(
-            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] [readers=1] [shortened] [spoilers=masked] [image=held] text=\"hello there\""
+            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] [readers=1] [shortened] [spoilers=masked] [image=held] [quote=failed] text=\"hello there\""
         ),
         "{aria}"
     );

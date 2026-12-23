@@ -961,23 +961,64 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "keymap.modal": {
+      "description": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and escape leads to Normal. It takes effect when\nKyubi starts.",
+      "type": "string",
+      "enum": [
+        "none",
+        "vim"
+      ],
+      "enumDescriptions": [
+        "The preset's keys alone.",
+        "Vim's: the composer has Insert, Normal and Visual modes."
+      ],
+      "markdownEnumDescriptions": [
+        "The preset's keys alone.",
+        "Vim's: the composer has Insert, Normal and Visual modes."
+      ],
+      "title": "Modal keys",
+      "markdownDescription": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and `escape` leads to Normal. It takes effect when\nKyubi starts.",
+      "default": "none",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "keymap.modal_scope": {
+      "description": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+      "type": "string",
+      "enum": [
+        "everywhere",
+        "composer_only"
+      ],
+      "enumDescriptions": [
+        "The composer, lists, messages and windows.",
+        "The composer's modes alone."
+      ],
+      "markdownEnumDescriptions": [
+        "The composer, lists, messages and windows.",
+        "The composer's modes alone."
+      ],
+      "title": "Where the modal keys work",
+      "markdownDescription": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+      "default": "everywhere",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "keymap.preset": {
       "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
       "type": "string",
       "enum": [
         "kyubi",
-        "standard",
-        "vim-like"
+        "standard"
       ],
       "enumDescriptions": [
         "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-        "Arrow keys and the usual shortcuts of desktop applications.",
-        "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys."
+        "Arrow keys and the usual shortcuts of desktop applications."
       ],
       "markdownEnumDescriptions": [
         "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-        "Arrow keys and the usual shortcuts of desktop applications.",
-        "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys."
+        "Arrow keys and the usual shortcuts of desktop applications."
       ],
       "title": "Keymap preset",
       "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
@@ -998,7 +1039,7 @@ expression: s
       "x-kyubi-session": true
     },
     "navigator.rows": {
-      "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "type": "string",
       "enum": [
         "compact",
@@ -1006,14 +1047,14 @@ expression: s
       ],
       "enumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "markdownEnumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "title": "Room rows",
-      "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "default": "compact",
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
@@ -3501,23 +3542,64 @@ expression: s
     "keymap": {
       "type": "object",
       "properties": {
+        "modal": {
+          "description": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and escape leads to Normal. It takes effect when\nKyubi starts.",
+          "type": "string",
+          "enum": [
+            "none",
+            "vim"
+          ],
+          "enumDescriptions": [
+            "The preset's keys alone.",
+            "Vim's: the composer has Insert, Normal and Visual modes."
+          ],
+          "markdownEnumDescriptions": [
+            "The preset's keys alone.",
+            "Vim's: the composer has Insert, Normal and Visual modes."
+          ],
+          "title": "Modal keys",
+          "markdownDescription": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and `escape` leads to Normal. It takes effect when\nKyubi starts.",
+          "default": "none",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "modal_scope": {
+          "description": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+          "type": "string",
+          "enum": [
+            "everywhere",
+            "composer_only"
+          ],
+          "enumDescriptions": [
+            "The composer, lists, messages and windows.",
+            "The composer's modes alone."
+          ],
+          "markdownEnumDescriptions": [
+            "The composer, lists, messages and windows.",
+            "The composer's modes alone."
+          ],
+          "title": "Where the modal keys work",
+          "markdownDescription": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+          "default": "everywhere",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "preset": {
           "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
           "type": "string",
           "enum": [
             "kyubi",
-            "standard",
-            "vim-like"
+            "standard"
           ],
           "enumDescriptions": [
             "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-            "Arrow keys and the usual shortcuts of desktop applications.",
-            "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys."
+            "Arrow keys and the usual shortcuts of desktop applications."
           ],
           "markdownEnumDescriptions": [
             "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-            "Arrow keys and the usual shortcuts of desktop applications.",
-            "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys."
+            "Arrow keys and the usual shortcuts of desktop applications."
           ],
           "title": "Keymap preset",
           "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
@@ -3550,7 +3632,7 @@ expression: s
       "type": "object",
       "properties": {
         "rows": {
-          "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
           "enum": [
             "compact",
@@ -3558,14 +3640,14 @@ expression: s
           ],
           "enumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "markdownEnumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "title": "Room rows",
-          "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "default": "compact",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
