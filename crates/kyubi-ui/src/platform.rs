@@ -5,7 +5,7 @@
 //! ([D640](../../../docs/architecture.md#decision-records)).
 //!
 //! GPUI takes its text system from the platform and from nowhere else, so
-//! [`EmojiPlatform`] is the platform given to it, unchanged but for that:
+//! `EmojiPlatform` is the platform given to it, unchanged but for that:
 //! every other method passes straight on.
 
 use std::ffi::OsString;

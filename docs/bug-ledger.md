@@ -79,8 +79,8 @@ found is answered under I or V, which would have come before it.
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 7: B56, B71, B111, B116, B120, B216, B217 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths; marks that hold one place in the rows of a list have their middles on one line | 7: B82, B83, B85, B86, B121, B390, B492 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 4: B88, B244, B245, B269 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
-| M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
-| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 7: B89, B94, B165, B166, B168, B170, B357 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
+| M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it; and an emoji looks as the same glyph drawn much larger and averaged | 2: B92, B640 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); since 2026-12-23 `crates/kyubi/tests/faces.rs` compares every 29th glyph of the bundled emoji fonts on Windows; nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 8: B89, B94, B165, B166, B168, B170, B357, B641 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
@@ -7634,3 +7634,40 @@ found is answered under I or V, which would have come before it.
   there. That showed two smaller faults, fixed too: the thread list's
   chosen filter was a button nothing could press, and a space browser
   still named its selected row while a question held the keys.
+
+### B640. 2026-12-23, small emoji have coloured edges
+
+- **Found by**: the owner using the app.
+- **Where**: how gpui's Windows text system draws a COLRv0 glyph, as
+  kyubi used it since D133; unverified shell.
+- **What goes wrong**: each flat shape of an emoji is smoothed by itself
+  and laid over the one below, so the lower one's colour shows along
+  every edge they share. At 28 pixels between 18 and 31 pixels of an
+  emoji are visibly off, in all four bundled sets.
+- **Since**: 6778612 (D133).
+- **Would have caught it first**: a pixel comparison of every glyph of
+  the bundled emoji fonts, at the sizes kyubi draws, with the same glyph
+  drawn much larger and averaged: image sampling
+  ([M](#checks-the-entries-call-for)) widened from images to glyphs.
+- **Regression test**: `an_emoji_has_no_coloured_edges` in
+  `crates/kyubi/tests/faces.rs`, on Windows.
+- **Fixed by**: this entry's commit (D641).
+
+### B641. 2026-12-23, input fields ignore the emoji setting
+
+- **Found by**: the owner using the app. `TODO.md` had listed it since
+  D133.
+- **Where**: `kyubi-ui`, unverified shell: the composer and every other
+  field.
+- **What goes wrong**: an emoji being typed is drawn in the text face's
+  symbol or the system's emoji face, whatever `appearance.emoji` says,
+  so on Windows a flag is two letters until it is sent.
+- **Since**: 6778612 (D133), which left the fields out.
+- **Would have caught it first**: the Unicode corpus
+  ([V](#checks-the-entries-call-for)), with input fields among the sites
+  it goes through. It does not exist.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::typed_emoji::typed_emoji_are_laid_out_in_the_emoji_faces`,
+  and `a_typed_emoji_is_drawn_from_the_setting_s_face` in
+  `crates/kyubi/tests/faces.rs`, on Windows.
+- **Fixed by**: this entry's commit (D640).

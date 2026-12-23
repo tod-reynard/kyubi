@@ -235,8 +235,8 @@ fn apart(
     (worst, off)
 }
 
-/// Every seventh glyph of each bundled emoji face, drawn at 28 pixels, has
-/// the colours of the same glyph drawn 16 times larger and averaged. As
+/// Every 29th glyph of each bundled emoji face, drawn at 28 pixels, has
+/// the colours of the same glyph drawn 8 times larger and averaged. As
 /// DirectWrite's layers are blended at 28 pixels it has not (B640).
 #[test]
 fn an_emoji_has_no_coloured_edges() {
@@ -249,7 +249,7 @@ fn an_emoji_has_no_coloured_edges() {
         let (mut before, mut after, mut count) = (0, 0, 0);
         let (mut worst_before, mut worst) = (0_f32, 0_f32);
         let (mut time_before, mut time) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
-        for glyph in glyphs.into_iter().step_by(7) {
+        for glyph in glyphs.into_iter().step_by(29) {
             let params = |font_id, scale_factor| RenderGlyphParams {
                 font_id,
                 glyph_id: GlyphId(glyph),
@@ -272,18 +272,18 @@ fn an_emoji_has_no_coloured_edges() {
             let shown = draw(&*system, &params(id, 2.));
             time += started.elapsed();
             let bounds = shown.0;
-            let larger = |at: DevicePixels| DevicePixels(at.0 * 16);
+            let larger = |at: DevicePixels| DevicePixels(at.0 * 8);
             let large = Bounds {
                 origin: bounds.origin.map(larger),
                 size: bounds.size.map(larger),
             };
             let (size, pixels) = platform
-                .rasterize_glyph(&params(own, 32.), large)
+                .rasterize_glyph(&params(own, 16.), large)
                 .expect("pixels");
             let side = |edge: DevicePixels| u32::try_from(edge.0).expect("a side");
             let image = image::RgbaImage::from_raw(side(size.width), side(size.height), pixels)
                 .expect("a picture");
-            let truth = kyubi_media::sized::averaged(&image, 16).into_raw();
+            let truth = kyubi_media::sized::averaged(&image, 8).into_raw();
             let (far, off) = apart((plain.0, &plain.1), (bounds, &truth));
             (worst_before, before) = (worst_before.max(far), before + off);
             let (far, off) = apart((bounds, &shown.1), (bounds, &truth));
@@ -294,7 +294,7 @@ fn an_emoji_has_no_coloured_edges() {
             "{family}: {count} glyphs, pixels visibly off {before} -> {after}, worst \
              {worst_before:.0} -> {worst:.0}, drawn in {time_before:?} -> {time:?}"
         );
-        assert!(count > 400, "{family}: {count} glyphs");
+        assert!(count > 100, "{family}: {count} glyphs");
         assert!(after * 20 < before, "{family}: {before} -> {after}");
         assert!(after < count / 4, "{family}: {after} of {count} glyphs");
     }

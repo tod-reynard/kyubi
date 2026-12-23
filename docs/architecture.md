@@ -9582,3 +9582,92 @@ is still open ([TODO.md](../TODO.md)).
 Reason: how heavy an icon should look depends on the screen, its scale
 and the eyes in front of it, and the stroke was already set in one
 place.
+
+### D640. The emoji setting is applied where GPUI lays out text, so it holds in input fields too (accepted)
+
+The owner reported on 2026-12-23 that the composer draws the system's
+emoji, without flags on Windows, whatever `appearance.emoji` says. D133
+left the input fields out, because kyubi does not lay them out. This
+replaces the last sentence of its "Where it applies"; the rest of D133
+stands.
+
+- **Why not in the field.** The inputs of gpui-base 1.0.0, and of 1.1.0,
+  shape their text in one font. A decoration can change a range's colour
+  and weight, not its family. A font's fallbacks don't help on Windows:
+  GPUI hands them to DirectWrite, which looks for them among the
+  system's fonts and not among the bundled ones.
+- **Below GPUI's layout.** `kyubi_ui::platform` wraps the platform given
+  to GPUI and changes one thing, its text system. A view marks its font
+  with `emoji_faces()`, and everything inside inherits the mark. When a
+  line in a marked font is laid out, the wrapper cuts it into the core's
+  emoji runs (component 50) and has each drawn in its face. The width
+  that GPUI gets back is the true one, so the caret, the selection, a
+  press of the mouse and the wrap all fit what is drawn.
+- **The mark is a font fallback's name** that names the setting. GPUI
+  keeps a laid-out line by its font, so another setting is another font,
+  and every line is laid out anew. The mark never reaches the platform.
+- **Where.** The windows' root, what is dragged, the staged files and
+  the switcher. The field of the passphrase that unlocks kyubi shows no
+  letters and is left out.
+- **Text of kyubi's own elements** still gets its faces from
+  `emoji::text`, which also knows a reaction key from a text.
+
+Reason: one place serves every field, present and future, and the rule
+stays the core's. The other ways were a patched copy of gpui-base, which
+would have to follow each of its releases, and an editor of kyubi's own.
+
+### D641. Bundled emoji are drawn four times larger and averaged (accepted)
+
+The owner reported on 2026-12-23 that small emoji have coloured edges
+and asked whether the flattened fonts of [D212](#decision-records) cause
+them. They do not (B640). A COLRv0 glyph is a stack of flat shapes. The
+platform smooths the edge of each by itself and lays it over the one
+below, so where two shapes end at the same edge, the lower one shows
+through in every pixel of it. That is so in all four fonts.
+
+- **The way.** The text system of [D640](#decision-records) asks the
+  platform for the glyph at four times the size and averages each block
+  of 16 pixels, colours weighed by their opacity. GPUI keeps the result
+  in its atlas, so each glyph is drawn once for each size.
+
+- **Measured** on 2026-12-23 over every colour glyph of the four fonts
+  at 28 pixels, drawn with FreeType and compared with a drawing 16 times
+  larger. Pixels of an emoji that are off by more than 16 of 255, on
+  average:
+
+  | Set | At its size | At 4 times |
+  |---|---|---|
+  | Twemoji | 17.7 | 0.03 |
+  | OpenMoji | 30.9 | 0.09 |
+  | Noto | 31.2 | 0.21 |
+  | Blobmoji | 21.9 | 0.20 |
+
+  DirectWrite itself, on a CI runner the same day, over every seventh
+  glyph: 58 to 66 pixels of an emoji were off by more than 24 before,
+  and 0.01 to 0.24 are now.
+
+  At 3 times, 0.6 to 2.2 pixels stay off. Google's own drawings of 13
+  Noto emoji, with their gradients, come out as far off as the flattened
+  font when a renderer blends them shape by shape.
+
+- **Only where kyubi draws the bundled faces** (D133), so on Windows.
+  The system's own emoji are left as the platform draws them.
+
+Reason: it needs no change to the fonts, and holds for any that follow.
+Cutting the hidden part out of each lower shape would leave a gap of the
+background's colour along the same edges.
+
+### D642. Settings that choose among named sets list them by name (accepted)
+
+The owner asked on 2026-12-23 for `appearance.emoji` in alphabetical
+order, in place of the order in which the sets were built.
+
+- **`appearance.emoji`** lists `system` first, since it is no set, then
+  the sets by the name shown.
+- **`keymap.preset`** lists `kyubi`, its default, first and then the
+  others by name.
+- **Choices with an order of their own** keep it: from little to much,
+  from safe to less safe, or by time.
+
+Reason: a name is what a reader looks for in such a list.
+`named_sets_are_listed_by_name` in `kyubi-settings` checks both.
