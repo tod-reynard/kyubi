@@ -5936,3 +5936,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
+
+- **Check**: the 50-seed view tests on Windows (`test-ui`), in a shared
+  landing, run 51399882474.
+- **Change under test**: six features, none of which touches a quit.
+- **What failed**: "the profiles apart": both profiles stopped at 0 ms,
+  in one of the 50 rounds.
+- **Cause**: the test asked two random delays to differ. Each is a whole
+  number of milliseconds up to 10,000 (PF-10), so they are equal once in
+  10,001 quits, about once in 200 runs of the job that holds the test.
+- **Bug**: none; the design accepts that two profiles draw one moment.
+- **Follow-up**: the test gives the quit its draws and asks for the
+  exact moments, and asks that the draws of the OS differ as whole
+  64-bit numbers, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
