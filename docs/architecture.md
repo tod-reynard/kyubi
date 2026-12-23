@@ -10058,6 +10058,55 @@ Reason: how heavy an icon should look depends on the screen, its scale
 and the eyes in front of it, and the stroke was already set in one
 place.
 
+### D551. One rule says how well a name fits what is typed: exact, start, word, inside, then scattered letters by how close they stand (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that exact matches stand before fuzzy ones
+in the `@` menu, the palette and the room switcher, that close fuzzy
+matches stand before far ones, and that people to mention are listed by
+who was active last. Until now one point for each letter found, two for
+one directly after the letter before it and three for a match at the
+start made the score (KT-11): a gap cost nothing however long it was,
+the start of a later word counted for nothing, and an exact name scored
+as one that only starts so. This replaces that score, and what D370 says
+of names standing before other words whatever the match is worth.
+
+- **How a text fits** (**proposed**), the best way first: it is what is
+  typed; it starts with it; one of its later words starts with it; it
+  has it in one piece inside a word; it has its letters in their order
+  with others between them. Of two texts with scattered letters the one
+  whose letters stand closer together comes first: the fewer characters
+  from the first letter to the last.
+- **Loose matches** (**proposed**). Scattered letters that take more
+  than twice the length of what is typed are loose. They are listed only
+  when nothing fits better, so that a slip of the finger still finds
+  something.
+- **A name and what else finds it** (**proposed**). A person has a user
+  ID beside the name, a room its alias and its account's label. The
+  order is: the name is it; the name starts with it; the other text is
+  it; a later word of the name starts with it; the other text starts
+  with it; it is inside the name; a later word of the other text starts
+  with it; it is inside the other text; then scattered letters, close
+  before loose and the name before the other text in each. So a user ID
+  typed in full stands before a name that has the letters somewhere, and
+  an account's label, which finds all its rooms, stands behind the names
+  that hold what is typed.
+- **Equal matches** keep the order they are given in, which is by recent
+  use: people by when they last wrote, rooms as with nothing typed
+  (QS-4).
+- **When somebody last wrote** is read from the messages this device
+  holds of the room, those not loaded in the panel included, and from no
+  server (**proposed**). It is the time the message states, and one that
+  lies in the future counts as now.
+- **Where it holds.** Every list that asks `kyubi_core::keys`: the
+  switcher, the new-tab panel, the navigator's filter, the pickers of
+  rooms, layouts and profiles, the composer's menus, the emoji, and the
+  palette where no command fits by words (D550).
+- **Not done.** Letters typed in the wrong order find nothing.
+
+Reason: the owner's request. Classes instead of points, because points
+let a long scattered match outweigh a short exact one, and because each
+class can be said in a sentence and checked by eye.
+
 ### D601. Icons are as thick as Lucide draws them by default (accepted)
 
 The owner chose it on 2026-12-23, once the thickness could be set and
