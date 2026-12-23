@@ -10421,8 +10421,8 @@ D682 replace the plan where they differ from it.
 - **Nothing is said of progress to a screen reader.** The end of a
   listed task is said once, politely, except that something the user
   only waited for, such as an image, says nothing when all is well
-  (**proposed**, [Q970](open-questions.md#for-the-user)). The
-  number done is in the line for whoever goes there.
+  (**proposed**, [Q970](open-questions.md#for-the-user)). The number
+  done is in the line for whoever goes there.
 - **What the server or the SDK does not tell is not made up.** An image
   or a download has no percentage, since matrix-sdk 0.20.1 gives the
   bytes of a download only when all are there. Such a line shows how
@@ -10448,15 +10448,16 @@ in the panel they were typed in, which had to stay open.
   known.
 - **What a person agreed to is judged again after a pause**, like after
   a pause of the server's (D470): the room may have changed meanwhile.
-  The list never grows.
+  The list never grows. A file that is fetched to be saved can be
+  cancelled but not paused, and images that load can be neither.
 - **When the homeserver asks for a pause**, the task waits as long as it
   asks, and the view counts down. Where the server names no time it is
-  five seconds. A step that was put off five times in a row, or for
-  longer than an hour, counts as not done, and the next one still waits,
-  an hour at most (**proposed**; until now a pause of more than a minute
-  gave the step up and the next was sent at once). The pause holds for
-  all bulk work of that account, and resuming a paused task does not cut
-  it short.
+  five seconds. A step that was put off again after five such pauses, or
+  for longer than an hour, counts as not done, and the next one still
+  waits, an hour at most (**proposed**; until now a pause of more than a
+  minute gave the step up and the next was sent at once). The pause
+  holds for all bulk work of that account, and resuming a paused task
+  does not cut it short.
 - **One bulk request at a time for an account.** Two bulk commands of
   one account take turns, request by request, and two accounts do not
   wait for each other. A paused task holds up nothing, except that a
@@ -10489,10 +10490,11 @@ has already been asked for would be believed.
   known, and the task says that it was cut off. Nothing of it is sent
   when the account starts again. A message to several rooms goes on for
   its other accounts.
-- **After a restart** (**proposed**) the view lists the commands on
-  people and rooms that had not ended, paused ones too, as cut off. "Go
-  on" asks about those left in the command's own question, which reads
-  their rooms afresh. Only the answer to that question sends anything.
+- **After a restart** (**proposed**) the view lists the commands on more
+  than one person or room that had not ended, paused ones too, as cut
+  off. "Go on" asks about those left in the command's own question,
+  which reads their rooms afresh. Only the answer to that question sends
+  anything.
 - **Where it is kept.** In the profile's entry of the sealed session
   file (D110), with the rooms, the people and the reason, until it is
   gone on with or cleared. A removed account's are deleted with it. What
