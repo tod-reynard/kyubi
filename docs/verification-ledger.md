@@ -56149,3 +56149,259 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   over runs in values rest on two private ones, the end of a send that
   met one thing and of one that met two, stated through `spec_gives`,
   the end a single step gives.
+
+### 2026-12-23, Asking for the own user's keys after coming online, not verified
+
+- **Component and properties**: an amendment of
+  [106. Identity reset](verification.md#106-identity-reset), its
+  submodule `own_keys` alone: IR-20 to IR-24 changed, and IR-25 (what a
+  return of the connection is owed) and IR-26 (whether the account may
+  sign after a request) new, for
+  [D396](architecture.md#decision-records) and bug
+  [B457](bug-ledger.md#entries). Specified and frozen. `own_keys_step`,
+  proved on 2026-12-22 for D393 alone (the entry
+  ["The passphrase fallback, and asking for the own keys again, verified"](#2026-12-22-the-passphrase-fallback-and-asking-for-the-own-keys-again-verified)),
+  has a stub body again; `OwnKeys::start` has the fixed value it
+  promises. IR-1 to IR-19 are not touched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `own_keys.rs` has 680 lines without blank and comment lines
+  (487 before): two exec functions, 14 specification functions, ten
+  property lemmas, of which nine have empty bodies, two private lemmas
+  kept from the earlier proof of IR-24, and six types. The other private
+  lemmas of the earlier proof are gone, since their statements no longer
+  hold; the prover finds them in `f8d2c23d`.
+
+- **Effort**: one session. Neither Verus nor verusfmt is installed where
+  the spec was written; `cargo check`, clippy and rustdoc of
+  `kyubi-core`, rustfmt and `scripts/verus-api-check.py` passed there.
+  Run on CI of `54022ef8`, the commit that freezes the spec:
+  `check-verus` 51297572719, well formed, 7,629 verified and 5 errors.
+  One is the stub of `own_keys_step`, which fails its mirror clause and
+  one on the count. Four are the lemmas over runs, whose empty bodies
+  leave the induction to the prover:
+  `lemma_ir21_each_request_follows_its_wait`,
+  `lemma_ir22_two_requests_until_verified_or_online`,
+  `lemma_ir25_owed_from_a_return_to_the_next_request` and
+  `lemma_ir25_one_question_for_each_return`. Both lemmas in values, the
+  relations of IR-22, IR-23 and IR-25, and the kept proof of IR-24
+  verified as they are. `check` 51297572746: the lint stage failed on
+  verusfmt 0.7.4's layout of `own_keys.rs`, which the next commit
+  applies, changing nothing else in the code, and clippy stopped at
+  `kyubi-matrix`'s `actor/own_keys.rs`, line 109, whose pattern `Ask`
+  lacks the new field.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: IR-20 and IR-26: the two literal clauses on
+  `Ask`, `lemma_ir20_the_run_of_a_stale_device_in_values` and
+  `lemma_ir25_the_question_of_a_return_in_values`. IR-21: the two
+  literal clauses on the waits, the values, and
+  `lemma_ir21_each_request_follows_its_wait`. IR-22: the three clauses
+  on the count, the values,
+  `lemma_ir22_coming_online_heals_a_spent_count` and
+  `lemma_ir22_two_requests_until_verified_or_online`. IR-23: the clauses
+  on `DropRequest` and on a running reset, and
+  `lemma_ir23_a_step_beside_a_reset_leaves_nothing_under_way`. IR-24:
+  the two clauses on what is under way, and
+  `lemma_ir24_one_request_at_a_time`. IR-25: the clause on `owed`, the
+  values, `lemma_ir25_a_return_is_asked_for`,
+  `lemma_ir25_owed_from_a_return_to_the_next_request` and
+  `lemma_ir25_one_question_for_each_return`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none run
+  in Verus. They stand beside those of the entry of 2026-12-22 for IR-20
+  to IR-24, of which (30), (32), (33) and (34) still apply, and (31) is
+  no misreading any more. Misreadings, applied to the specification
+  function and the body together: (1) IR-25, a return owes nothing where
+  the device reads as verified: the clause on `owed`, the values and
+  three lemmas; (2) IR-25, nor where the key is not held: the same; (3)
+  IR-25, a return while a request is out is served by that request: the
+  clause on `owed`, the values, `lemma_ir25_a_return_is_asked_for`; (4)
+  IR-23 and IR-25, a return beside a reset is forgotten: the clause on
+  `owed`, the values and IR-23's lemma; (5) IR-26, the account may sign
+  wherever the device reads as unverified: the clauses on `Ask` and the
+  values; (6) IR-26, wherever it holds the key, a verified device
+  included: the same; (7) IR-20, a return is asked for only with a
+  verified device, D393 seeing to the rest: the clause on `Ask`, the
+  values and `lemma_ir25_a_return_is_asked_for`; (8) IR-23, a request
+  that a reset dropped is owed again: the clause on `owed`, the last
+  case in values and the lemma over runs; (9) IR-21, the wait after a
+  return is 30 s where one request was made: the clauses on the waits,
+  the values and IR-22's relation; (10) IR-22, every request counts, so
+  that one for a return spends one of D393's two: the second clause on
+  the count, and the values; (11) IR-26, every request says that the
+  account may sign: the clauses on `Ask` and the values; (12) IR-20, a
+  state that is not known counts as unverified: the clauses on `Ask` and
+  the values; (13) IR-20, a key that could not be read counts as held:
+  the same; (14) IR-22, the count is 0 again at a state that is not
+  known: the third clause on the count, the last case in values and the
+  lemma over runs; (15) IR-22, three requests: the clauses on `Ask` and
+  the waits, the values and the lemma over runs; (16) IR-24, a return
+  gives up the request that is out and begins its wait: the clause on
+  what is under way, the values and IR-24's lemma; (17) IR-25, a return
+  asks at once: the clauses on `Ask`, the values and IR-21's lemma; (18)
+  IR-21, a return leaves a wait that is going alone, as before D396: the
+  clause on 5 s, the values and IR-22's relation; (19) IR-23, a stopped
+  reset lets a request through: the clauses on a reset, the values and
+  IR-23's lemma; (20) IR-25, a return within a wait owes nothing of its
+  own, so that a request that is then not wanted is not made: the clause
+  on `owed`, the values and `lemma_ir25_a_return_is_asked_for`. Slips,
+  the body alone: (21) IR-23, a request is dropped without telling the
+  actor; (22) IR-25, `owed` left set by an `Ask`; (23) IR-22, `asked`
+  counted up from the old count where a request was owed; (24) IR-21,
+  the two waits swapped; (25) IR-26, `may_sign` read as its opposite.
+
+- **Second check**: none yet. The row of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  and the `TODO.md` item of the test of 2026-12-22 now speak of IR-25,
+  IR-26 and D396 as well. The end-to-end test of B457 is in that bug's
+  `TODO.md` item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D396, D393, D390,
+  B457 and the actor's code that feeds the inputs (`actor/own_keys.rs`,
+  `resume_sync`, `reset_turn`), which was read for the readings on a
+  reset: sync comes back between the calls of a reset, so most returns
+  after one are met while it still runs, and what they are owed has to
+  outlast it. No contradiction found between D393 and D396; D396
+  replaces one reading of IR-22, that a return leaves a wait alone. A
+  throwaway Python model, not committed, found no counterexample: the
+  step for every state, input and set of facts with six counts (3,888),
+  where the literal clauses leave exactly one answer without the mirror
+  clause; the relations over the same; every case in values; and the
+  lemmas over runs for every run of up to three inputs and 60,000 random
+  ones of up to 30. In it the statements beside the mirror clause refuse
+  each of the misreadings (1) to (20). It is the specifier's own and no
+  second check. The stub fails the contract: it begins no wait. Not
+  audited yet (D89). The component is on the high-stakes list; the owner
+  has not read the top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the body and the lemmas over runs, the
+  verus-prover's; the asking, the signing and the inputs, which are the
+  actor's, and what section 106 lists under *Not proved*.
+
+- **Notes**: `Ask` carries a field now, so `kyubi-matrix` does not build
+  until `actor/own_keys.rs` takes it. Until the proof lands no account
+  asks.
+
+### 2026-12-23, Asking for the own user's keys after coming online, verified
+
+- **Component and properties**: the submodule `own_keys` of
+  [106. Identity reset](verification.md#106-identity-reset), IR-20 to
+  IR-26 ([D396](architecture.md#decision-records), bug
+  [B457](bug-ledger.md#entries)), against the spec frozen in `5b4cec52`.
+  Proved: all seven, that is the whole contract of `own_keys_step`,
+  whose body was a stub, and the four lemmas over runs whose empty
+  bodies failed, those of IR-21 and IR-22 and two of IR-25. The other
+  lemmas verified before and are unchanged. Not proved: none. IR-1 to
+  IR-19 are not touched. The entry of the specification is
+  ["Asking for the own user's keys after coming online, not verified"](#2026-12-23-asking-for-the-own-users-keys-after-coming-online-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: counted without blank and comment lines, `own_keys.rs` has
+  844 lines (680 before). Of the difference, the body of `own_keys_step`
+  takes 42 in place of the stub's 3; the rest is proof: the bodies of
+  the four lemmas, one private specification function and six private
+  lemmas.
+
+- **Effort**: one session, all runs on CI.
+  - `c73e6e3e`, the body and the first proofs: the gate `check-verus`
+    51304638908, 7,639 verified and 1 error. The body verified at this
+    first run. The private `lemma_owed_is_unasked`, on which the lemmas
+    of IR-21 and of what IR-25 owes rest, failed for a missing hint:
+    where an `Ask` ends what was owed, nothing named that action, so the
+    quantifier that rules it out was not instantiated. `on-ci`
+    51304685862, the module alone, stopped at the same error, before the
+    trim it was to try. The lint stage of `check` 51304638990 failed on
+    verusfmt's layout, since verusfmt was not installed where the proof
+    was written.
+  - `9a18dfc3`, the hint and the layout: the gate `check-verus`
+    51306613624, 7,640 verified, 0 errors; the lint stage of `check`
+    51306613810 passed. The trim that ran beside it (`on-ci`
+    51306612666) printed no result, since its filter kept only warnings.
+  - The trim, `on-ci` 51309373565: each of ten hints left out in turn.
+    Seven are needed (30 verified and 1 error of 31 without each). One,
+    the step that carries the return behind a wait on by one input, is
+    not and is gone. The other two hide `spec_own_run` and are kept for
+    their cost, measured in `on-ci` 51312438828: with both the module
+    takes 1.5 million rlimit units and 0.4 s of solver time, without the
+    one in `lemma_owed_is_unasked` 1.8 million, and without the one in
+    IR-21's lemma 14.2 million, the matching loop of the earlier proof.
+  - The trimmed text, as committed with this entry, `on-ci` 51313813153:
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    7,640 verified, 0 errors, and `just erasure` built. The gate on the
+    commit itself, `2011e20f`: `check-verus` 51315173079, the same.
+
+  The clippy stage of `check` failed at each push, on `kyubi-matrix`'s
+  `actor/own_keys.rs` alone, whose pattern `Ask` lacks the new field
+  until the shell session's change. `scripts/verus-api-check.py`: 0
+  findings in 676 files.
+
+- **Exec bugs a failed proof exposed**: none. No run of the body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` items
+  stay open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit of `5b4cec52` (D89) came before the proof
+  and found nothing to change; the auditor's model was not told to the
+  prover. The prover changed no specification function, `requires`,
+  `ensures` or public signature: against `5b4cec52` the file loses only
+  the stub's four lines and an import, which now also names
+  `is_running`. It found no statement false or unprovable. The component
+  is on the high-stakes list; the owner has not read the top-level
+  clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the asking, the signing and the inputs, which are
+  the actor's, and what section 106 lists under *Not proved*.
+
+- **Notes**: IR-21 rests on `lemma_a_wait_began`, an induction that
+  finds the input that began the wait of a waiting state, and says what
+  it was for: a return that is owed a request, or a device that read as
+  stale all the time. IR-25's rule over runs rests on
+  `lemma_owed_is_unasked`, the same rule before each input of a run;
+  IR-22 on `lemma_asks_are_counted`, whose count is 0 while a request is
+  owed, and on `lemma_a_stale_device_may_always_sign`; and the one
+  question for each return on `lemma_a_question_uses_up_the_return`.
+  `lemma_a_wait_began` and `lemma_asks_are_counted` are those of
+  `f8d2c23d` with what is owed added.

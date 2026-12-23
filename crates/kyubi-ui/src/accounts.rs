@@ -196,8 +196,37 @@ pub struct SelectRow {
 }
 
 fn thumbs_up() -> String {
-    "\u{1f44d}".to_owned()
+    QUICK_REACTIONS[0].reaction.to_owned()
 }
+
+/// A reaction with a key, and in the media viewer a button, of its own.
+pub(crate) struct QuickReaction {
+    /// Its key in the `kyubi` preset.
+    pub(crate) keys: &'static str,
+    /// What it sends.
+    pub(crate) reaction: &'static str,
+    /// Its name.
+    pub(crate) name: &'static str,
+}
+
+/// The quick reactions.
+pub(crate) const QUICK_REACTIONS: [QuickReaction; 3] = [
+    QuickReaction {
+        keys: "l",
+        reaction: "\u{1f44d}",
+        name: "Thumbs up",
+    },
+    QuickReaction {
+        keys: "h",
+        reaction: "\u{2764}\u{fe0f}",
+        name: "Heart",
+    },
+    QuickReaction {
+        keys: "d",
+        reaction: "\u{1f44e}",
+        name: "Thumbs down",
+    },
+];
 
 /// The confirmation before acting on a row the key pool decrypted (D46;
 /// accounts-and-crypto.md, Acting on a pooled message).

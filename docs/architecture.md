@@ -7021,6 +7021,35 @@ run.
 Reason: D300 decides over the name it offers, so what a dialog changes
 in it afterwards goes round every rule there.
 
+### D303. The media viewer answers the message of its image, with the timeline's keys (accepted; the choices listed as proposed are proposed)
+
+The owner asked for quick ways to reply and react from the viewer
+(2026-12-23). This changes D301's keys and nothing else of it.
+
+- **On the message shown.** Reply, react and the emoji picker act on the
+  message of the image in view, which need not be the one selected under
+  the viewer. They are the timeline's actions (`timeline::Reply`,
+  `timeline::React`, `timeline::PickReaction`), so a pooled message, a
+  room that is only read and `composer.confirm_send` are handled as
+  there.
+- **Reply** closes the viewer, selects the message and goes to the
+  composer. In a thread panel it goes to the thread's.
+- **A reaction** leaves the viewer open. Where it has to be confirmed,
+  the viewer closes, since the question stands in the panel under it.
+- **Under the image** stand *Reply*, the message's reactions, a button
+  for each quick reaction it does not have (thumbs up, a heart, thumbs
+  down), and *React*, which opens the emoji picker over the viewer.
+- **The timeline's keys.** In the `kyubi` preset `enter` replies, `r`
+  opens the picker, and `l`, `h` and `d` are the quick reactions (D101).
+  There the arrows alone step through the images, and `z` goes between
+  the fitted and the actual size, as `enter` did (**proposed**). The
+  vim-like preset keeps `h`, `l` and `enter` as they were; `r` replies
+  and `shift-r` picks, as `+` is for the zoom (**proposed**). `f5` alone
+  fetches a failed image again.
+- **Not there:** a profile picture has no message, an event panel has no
+  composer, and a thread panel's messages take no reactions anywhere
+  yet, so each lacks what it cannot do.
+
 ### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
 
 The form for a new account added `direct` accounts by password alone.
@@ -8073,6 +8102,47 @@ Reason: a request nobody sees is worse than a slow one, since the asking
 side waits for ten minutes and neither side is told why. The rule is in
 the core because a reading one message too long cancels what it should
 help.
+
+### D396. An account asks for its own user's devices once more after it comes online (accepted)
+
+When a sync connection begins, matrix-sdk asks for the keys of every
+user it tracks beside the first request, and that request's answer names
+no changes. A device that is added between the two answers is in
+neither, and the account does not know of it until its user's devices
+change again (bug B457): it never shows a verification request from that
+device and sends it no room keys.
+
+- **What is asked.** Five seconds after an account has come online, in
+  the sense of [D393](#decision-records), it asks for its own user's
+  keys once, whatever its device reads as and whether or not it holds
+  the self-signing key. A new return within the wait begins the wait
+  anew, and one while a request is out has another follow, since the
+  request may have been answered before the gap ended.
+- **One rule with D393.** `kyubi_core::identity_reset::own_keys_step`
+  decides both, so that no two requests are out at a time and none runs
+  beside an identity reset. For a device that reads as unverified and
+  could sign itself, the question is the first of D393's two. Only for
+  such a device does the account sign after the answer; the core says so
+  with the request.
+- **What it costs.** One request for each return of the connection,
+  which any client may make at any time. The first request of the short
+  syncs' connection ([D394](#decision-records)) would have closed the
+  gap for every tracked user, but a second connection at each start sets
+  kyubi apart from a plain SDK client (D23).
+- **What stays.** Another user's device that is added in the same gap is
+  known once that user's devices change again. And the wait is a guess:
+  the SDK does not say when the encryption's sync had its first answer,
+  only when the room list's had, which is asked for at the same time and
+  is the larger one. Last, the SDK takes whichever answer it handles
+  last for the newest: if a device is added while the question is out,
+  and the SDK's own query for it is answered and handled first, the
+  older answer takes the device away again, until the next return or
+  change. The two must overlap to do so.
+
+Reason: the gap was 0.2 to 0.7 seconds against a server on the same
+machine and is longer over Tor, and a user who sets up a second device
+has both running. The request that is lost there is the one they are
+waiting for.
 
 ### D400. High contrast is a setting of its own beside light and dark (accepted)
 

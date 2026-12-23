@@ -127,6 +127,11 @@ impl super::Actor {
                 return;
             }
             tracing::info!(name: log_events::ACCOUNT_SYNC_RESTARTED, state = super::state_name(state));
+            // An answer from before the failure may have shown the account
+            // syncing again already, and the next one then changes nothing.
+            if self.sync.is_down() {
+                self.asking.sync_resumes();
+            }
             self.sync.start().await;
         }
     }
