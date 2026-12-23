@@ -1297,7 +1297,6 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                     title: shown(&d.title, clear),
                     text: d.text.clone(),
                     choices: d.choices.iter().map(|&id| id.to_owned()).collect(),
-                    current: d.current.map(str::to_owned),
                     selected: d.selected,
                 }),
         },
@@ -1433,8 +1432,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         t.name.clone()
                     },
                     selected: t.selected,
-                    unread: t.unread,
-                    mentions: t.mentions,
                 })
                 .collect(),
             filter: (!filter.is_empty()).then(|| shown(filter, clear)),
@@ -1452,7 +1449,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     count: e.count,
                     mentions: e.mentions,
                     muted: e.muted,
-                    level: e.level.map(str::to_owned),
                     membership: (e.membership != "joined").then(|| e.membership.to_owned()),
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
@@ -1495,6 +1491,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             invitation,
             leaving,
             members,
+            threads,
         } => PanelModel::Timeline {
             invitation: invitation.as_ref().map(|i| {
                 Box::new(InvitationSnapshot {
@@ -1636,6 +1633,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             members: members.as_ref().map(|m| Box::new(convert_model(m, clear))),
+            threads: threads.as_ref().map(|t| Box::new(convert_model(t, clear))),
         },
         ModelSnap::Settings {
             account,
@@ -2174,6 +2172,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     participated: e.participated,
                     mentioned: e.mentioned,
                     selected: e.selected,
+                    open: e.open,
                 })
                 .collect(),
             selected: selected.map(|k| format!("thread:{k}")),
@@ -3373,7 +3372,6 @@ mod reveal {
                 count: 0,
                 mentions: 0,
                 muted: false,
-                level: Some("mentions"),
                 membership: "joined",
                 latest: Some("hello".to_owned()),
             }],

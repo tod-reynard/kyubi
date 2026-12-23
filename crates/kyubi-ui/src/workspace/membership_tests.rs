@@ -245,12 +245,7 @@ fn offered(
         ws.menu_entries(&subject, window, cx)
     });
     ids.into_iter()
-        .filter(|id| {
-            [
-                "levels", "mute", "settings", "accept", "decline", "withdraw", "leave",
-            ]
-            .contains(id)
-        })
+        .filter(|id| ["mute", "settings", "accept", "decline", "withdraw", "leave"].contains(id))
         .collect()
 }
 
@@ -367,10 +362,7 @@ fn a_declined_invitation_closes_its_panel(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_navigator_offers_what_the_core_does(cx: &mut TestAppContext) {
     let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
-    assert_eq!(
-        offered(&workspace, cx, HOME),
-        ["levels", "mute", "settings", "leave"]
-    );
+    assert_eq!(offered(&workspace, cx, HOME), ["mute", "settings", "leave"]);
     assert_eq!(offered(&workspace, cx, INVITED), ["accept", "decline"]);
     assert_eq!(offered(&workspace, cx, KNOCKED), ["withdraw"]);
 
@@ -395,11 +387,7 @@ fn the_navigator_offers_what_the_core_does(cx: &mut TestAppContext) {
     });
     assert!(entries.contains(&(INVITED.0, "invited")));
     assert!(entries.contains(&(KNOCKED.0, "asked")));
-    let mark = workspace.update(cx, |ws, _| {
-        let marked = ws.marked_rooms(0);
-        ws.pinned_mark(0, &marked, Tab::Outside)
-    });
-    assert!(mark.unread && mark.count == 0);
+    assert!(workspace.update(cx, |ws, _| ws.pinned_mark(0, Tab::Outside).0));
 }
 
 /// Leaving asks first, in the panel it came from. `enter` does not answer

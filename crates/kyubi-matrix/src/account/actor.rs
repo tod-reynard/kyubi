@@ -30,7 +30,6 @@ use kyubi_core::attachment::Unstrippable;
 use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
-use kyubi_core::levels::RoomLevel;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
@@ -85,7 +84,6 @@ use super::held::{self, Held, HeldSends};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
 use super::late;
-use super::levels::Levels;
 use super::links::{self, LinkCommand};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
@@ -1081,12 +1079,6 @@ pub enum AccountEvent {
         /// hold.
         in_thread: RoomSettingValues,
     },
-    /// The notification level of every joined room (D500), when the account
-    /// starts and when one changed. A room that is missing has none that
-    /// could be read. After a change of a room's or a space's settings it
-    /// comes before the change's answer. An account started without a lookup
-    /// route reports none.
-    Levels(Vec<(RoomKey, RoomLevel)>),
     /// What the setting of [`Command::WatchSpaceSetting`] is in each space
     /// the account has joined; a space not named here is no longer one. After
     /// a change of a space's settings it comes before the change's answer.
@@ -1930,8 +1922,6 @@ pub async fn start_prepared(
         }),
     ];
 
-    let threads_active = ThreadsActive::default();
-    let levels = Levels::new(client.clone(), acct, options.room_settings.clone());
     // The mutes are read before any event is reported (D340).
     let quiet = Quiet::start(quiet::Parts {
         client: client.clone(),
@@ -1939,8 +1929,6 @@ pub async fn start_prepared(
         keys: keys.clone(),
         ids: options.notify.clone(),
         lookups: options.room_settings.clone(),
-        levels: levels.clone(),
-        threads: threads_active.clone(),
         events: events.clone(),
         key: Arc::clone(&thread_key),
     })
@@ -1949,6 +1937,7 @@ pub async fn start_prepared(
     // Desktop notifications: the handler is registered before sync starts,
     // so every flagged event reaches the core's session, which reports none
     // that arrives before the session's first completed sync (NT-10).
+    let threads_active = ThreadsActive::default();
     if let Some(ids) = options.notify.clone() {
         // The room list's states tell the core's session when a sync of
         // the session has completed (NT-10).
@@ -1964,13 +1953,13 @@ pub async fn start_prepared(
                 ids,
                 own_users: options.own_users.clone(),
                 lookups: options.room_settings.clone(),
-                levels: levels.clone(),
                 threads: threads_active.clone(),
                 threading: options.threading,
                 events: events.clone(),
             },
             list_states,
-        );
+        )
+        .await;
         tasks.push(tokio::spawn(reported.instrument(span.clone())));
     }
 
@@ -2088,16 +2077,6 @@ pub async fn start_prepared(
         options.room_settings.clone(),
     );
     tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
-    let mut gate = GateInputs::new(
-        recovered_rx,
-        acct,
-        options.room_settings.clone(),
-        options.facts_timer,
-    );
-    if options.room_settings.is_some() {
-        let _entered = span.enter();
-        gate.watch_levels(levels, keys.clone(), events.clone());
-    }
     spawn_owner(
         serve(Actor {
             client,
@@ -2131,7 +2110,12 @@ pub async fn start_prepared(
             next_key: 0,
             seat,
             rooms,
-            gate,
+            gate: GateInputs::new(
+                recovered_rx,
+                acct,
+                options.room_settings.clone(),
+                options.facts_timer,
+            ),
             hierarchies: Hierarchies::default(),
             spaces,
             pins,
@@ -2173,6 +2157,8 @@ struct OpenTimeline {
     resend: mpsc::UnboundedSender<()>,
     /// The claim set its filter was built with.
     claims: TimelineClaims,
+    /// Whether it was built to hide the replies in threads.
+    hides: bool,
     /// How many times the room's timeline was built before this one: its
     /// rows' keys are made with it.
     generation: u64,
@@ -3065,6 +3051,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                                 send,
                             )
                             .await;
+                        actor.follow_threads().await;
                     }
                     Err(refusal) => command.refuse(refusal),
                 }
@@ -3485,7 +3472,6 @@ impl Actor {
             .edit(room.room_id().to_owned(), room.is_space(), kind)
             .await?;
         self.gate.refresh_room_settings();
-        self.gate.report_levels().await;
         if room.is_space() {
             self.gate.report_spaces().await;
         }
@@ -4073,22 +4059,42 @@ impl Actor {
         }
     }
 
+    /// Builds the room timelines again that were opened before the account
+    /// learned whether the threads module is active for it: a window opens
+    /// its rooms at start, before the server's versions are known, and those
+    /// rooms would go on showing the replies of threads among the messages
+    /// (B612).
+    async fn follow_threads(&mut self) {
+        let hides = self.threads.hide_threaded();
+        let behind: Vec<(RoomKey, TimelineClaims)> = self
+            .timelines
+            .iter()
+            .filter(|(_, open)| open.hides != hides)
+            .map(|(room, open)| (*room, open.claims.clone()))
+            .collect();
+        for (room, claims) in behind {
+            self.open_timeline(room, claims).await;
+            self.look_at_sends(room);
+        }
+    }
+
     /// Opens a room's live timeline once and streams its rows from one
     /// forwarding task; a second open with the same claim set asks that
     /// task to send its rows again as a reset, so every diff for the room
-    /// comes from one writer. An open with another claim set stops the
-    /// task, drops the timeline and builds it again with the new filter;
+    /// comes from one writer. An open with another claim set, or after the
+    /// threads module came or went, stops the task, drops the timeline and builds it again with the new filter;
     /// the new task's first diff is a reset of what the room's event cache
     /// holds: its last chunk once the cache has shrunk, which the SDK does
     /// on a background task and only with no subscriber left, else every
     /// event it held. The fill reads the event-cache store and asks the
     /// homeserver nothing (Q47, measured in `tests/actor_timelines.rs`).
     async fn open_timeline(&mut self, room: RoomKey, claims: TimelineClaims) {
+        let hides = self.threads.hide_threaded();
         // A timeline closed before continues its generations.
         let mut generation = self.closed.get(&room).copied().unwrap_or(0);
         let mut rebuilt = false;
         if let Some(open) = self.timelines.get(&room) {
-            if open.claims.same(&claims) {
+            if open.claims.same(&claims) && open.hides == hides {
                 let _asked = open.resend.send(());
                 return;
             }
@@ -4123,7 +4129,7 @@ impl Actor {
         // when `receipts` asks it to.
         let Ok(timeline) = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Live {
-                hide_threaded_events: self.threads.hide_threaded(),
+                hide_threaded_events: hides,
             })
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .event_filter(filter::compose(claims.clone()))
@@ -4137,6 +4143,7 @@ impl Actor {
         tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
         let (resend, resends) = mpsc::unbounded_channel();
         let typists = Arc::new(Typists::new(room, self.events.clone()));
+        let roots = self.threads.roots();
         let forward = Forward {
             room,
             room_id,
@@ -4145,8 +4152,8 @@ impl Actor {
             events: self.events.clone(),
             seat: self.seat.clone(),
             polls: self.polls.watch(),
-            roots: self.threads.roots(),
-            read_by: ReadBy::new(self.keys.clone()),
+            read_by: ReadBy::new(self.keys.clone(), Some(roots.clone())),
+            roots,
             typists: Arc::clone(&typists),
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
             sdk_room: sdk_room.clone(),
@@ -4182,6 +4189,7 @@ impl Actor {
                 timeline,
                 resend,
                 claims,
+                hides,
                 generation,
                 forward,
                 typists,

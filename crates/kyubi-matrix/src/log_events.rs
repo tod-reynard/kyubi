@@ -165,9 +165,6 @@ pub const ACCOUNT_DRAFTS_WRITTEN: &str = "account.drafts_written";
 /// Whom a room's composer may mention was read; `ok` says whether it could
 /// be and `full` whether the homeserver may have been asked.
 pub const ACCOUNT_MENTIONABLE_READ: &str = "account.mentionable_read";
-/// The UI was told the notification level of every joined room (D500):
-/// `rooms` counts them.
-pub const ACCOUNT_LEVELS_REPORTED: &str = "account.levels_reported";
 /// A timed mute was set or taken off (D340); `written` says whether the
 /// store took it.
 pub const ACCOUNT_MUTES_KEPT: &str = "account.mutes_kept";
@@ -256,8 +253,7 @@ pub const ACCOUNT_POLL_RETURN_WAITING: &str = "account.poll_return_waiting";
 /// only a vote, or the next return of sync, asks for the back-fill again.
 pub const ACCOUNT_POLL_BACKFILL_UNSEEDED: &str = "account.poll_backfill_unseeded";
 /// An event the push rules flagged was not reported for a desktop
-/// notification; `reason` is `settings_gone`, `setting_unread` or
-/// `level_unread`.
+/// notification; `reason` is `settings_gone` or `setting_unread`.
 pub const ACCOUNT_NOTIFICATION_SKIPPED: &str = "account.notification_skipped";
 /// A room whose sync answer was cut short was asked for what it missed
 /// (D432): `flagged` is how many of the missed events the push rules flag,
@@ -722,11 +718,6 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_MENTIONABLE_READ,
         level: "info",
         fields: &[("ok", "boolean"), ("full", "boolean")],
-    },
-    EventDecl {
-        name: ACCOUNT_LEVELS_REPORTED,
-        level: "info",
-        fields: &[("rooms", "number")],
     },
     EventDecl {
         name: ACCOUNT_MUTES_KEPT,

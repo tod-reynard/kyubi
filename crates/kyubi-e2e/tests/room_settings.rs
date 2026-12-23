@@ -16,7 +16,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
 use kyubi_matrix::account::room_settings::{
-    RoomChange, RoomEditKind, RoomRequest, RoomSettingsLookups, RoomsOwn, SpaceSetting,
+    RoomChange, RoomEditKind, RoomRequest, RoomSettingsLookups, SpaceSetting,
 };
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::rooms::RoomsRead;
@@ -141,24 +141,6 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
                 .in_spaces(&lookup.account, &spaces, &lookup.graph, &lookup.key)
                 .into_iter()
                 .map(|(own, applies)| SpaceSetting { own, applies });
-            let _gone = lookup.reply.send(values.collect());
-        }
-        RoomRequest::Rooms(lookup) => {
-            let rooms: Vec<_> = lookup
-                .rooms
-                .iter()
-                .map(|(room, facts)| (room.as_str(), *facts))
-                .collect();
-            let values = settings
-                .in_rooms(&lookup.account, &rooms, &lookup.graph, &lookup.key)
-                .into_iter()
-                .map(|found| {
-                    found.map(|found| RoomsOwn {
-                        value: found.value,
-                        own: found.own,
-                        locked: found.locked,
-                    })
-                });
             let _gone = lookup.reply.send(values.collect());
         }
     }

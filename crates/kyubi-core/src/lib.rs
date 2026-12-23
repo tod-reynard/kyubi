@@ -89,9 +89,6 @@
 //! switcher and the new-tab panel: which places a query lists, and in which
 //! order ([`switcher`]). For a profile's saved layouts: whether one may be
 //! saved or renamed as typed, and which one a name means ([`saved_layouts`]).
-//! For a room's notifications: which level applies in it, which messages that
-//! lets through, and which unread marks the room and its space show under it
-//! ([`levels`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -106,14 +103,14 @@
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
 //! command's name says by its table of flags, what the word at the caret is,
-//! and whom a word or a pattern names ([`command`]). For image packs: which are
-//! listed and in which order, what an image of one is for, what a custom emoji
-//! is called, and when a room's packs are asked for again ([`image_packs`]).
-//! For the command palette: which commands it lists for what is typed, and in
-//! which order ([`command_search`]). For the feature modules' switches: whether
-//! a module without one or with one runs, whether what it shows in a room is
-//! offered there, and that an event of a module that is not active leaves a
-//! trace ([`switch`]).
+//! and whom a word or a pattern names ([`command`]). For the sidebar of a
+//! timeline panel: whether its room's members or threads are drawn, beside the
+//! messages or over them, and what the lists' buttons and keys leave of it
+//! ([`room_sidebar`]). For image packs: which are listed and in which order,
+//! what an image of one is for, what a custom emoji is called, and when a
+//! room's packs are asked for again ([`image_packs`]). For the command palette:
+//! which commands it lists for what is typed, and in which order
+//! ([`command_search`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -205,8 +202,6 @@ pub mod key_verification;
 
 pub mod keys;
 
-pub mod levels;
-
 pub mod log_filter;
 
 pub mod log_order;
@@ -263,6 +258,8 @@ pub mod room_list;
 
 pub mod room_order;
 
+pub mod room_sidebar;
+
 pub mod room_tree;
 
 pub mod saved_layouts;
@@ -282,8 +279,6 @@ pub mod space_order;
 pub mod status_bar;
 
 pub mod storage;
-
-pub mod switch;
 
 pub mod switcher;
 

@@ -102,16 +102,6 @@ pub struct ModuleInfo {
     pub docs: &'static str,
 }
 
-/// What the events a module's renderers draw are called, for the row that
-/// stands in their place where the module is not active (D650).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ItemName {
-    /// One of them, with its article: "a poll".
-    pub one: &'static str,
-    /// Several, as a sentence starts: "Polls".
-    pub many: &'static str,
-}
-
 /// A feature module (glossary). Every method but [`Self::id`],
 /// [`Self::info`] and [`Self::gate`] has an empty default.
 ///
@@ -143,13 +133,6 @@ pub trait FeatureModule: Send + Sync + 'static {
 
     /// Registers renderers for the rows it claims.
     fn renderers(&self, _reg: &mut RendererRegistry) {}
-
-    /// What the events its renderers draw are called. A module with
-    /// renderers names them, so that a row of theirs still says what it is
-    /// where the module is off.
-    fn item_name(&self) -> Option<ItemName> {
-        None
-    }
 
     /// Registers its actions, with palette entries and handlers.
     fn actions(&self, _reg: &mut ActionRegistry) {}
@@ -211,7 +194,7 @@ inventory::collect!(ModuleRegistration);
 #[doc(hidden)]
 pub mod __private {
     pub use inventory;
-    pub use kyubi_settings::{GroupRef, Scope, SettingGroup, Tag};
+    pub use kyubi_settings::{GroupRef, SettingGroup, Tag};
 }
 
 /// Registers a module with `inventory`, so `kyubi` finds it at startup:

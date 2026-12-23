@@ -145,7 +145,7 @@ fn the_icons_take_their_thickness_from_the_profile(cx: &mut TestAppContext) {
     let config = Config::new(&[("work", "{ \"appearance.icon_stroke\": 80 }")]);
     let (stage, cx) = staged(cx, &config, None);
     show(&stage, cx, "default");
-    assert_eq!(pin(), "kyubi/lucide/pin.svg#100");
+    assert_eq!(pin(), "kyubi/lucide/pin.svg#120");
     show(&stage, cx, "work");
     assert_eq!(pin(), "kyubi/lucide/pin.svg#80");
     cx.dispatch_action(actions::OpenSettings);
@@ -156,7 +156,7 @@ fn the_icons_take_their_thickness_from_the_profile(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(pin(), "kyubi/lucide/pin.svg#160");
     show(&stage, cx, "default");
-    assert_eq!(pin(), "kyubi/lucide/pin.svg#100");
+    assert_eq!(pin(), "kyubi/lucide/pin.svg#120");
 }
 
 #[gpui::test]

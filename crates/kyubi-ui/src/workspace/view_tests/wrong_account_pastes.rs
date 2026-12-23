@@ -26,6 +26,7 @@ use gpui::{
 use gpui_base::input;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::moderation::Act;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::edits::RedactRights;
@@ -458,7 +459,7 @@ impl Field {
                 workspace.update_in(cx, Workspace::open_invite);
             }
             Self::MemberFilter => workspace.update_in(cx, |ws, window, cx| {
-                ws.focus_members(window, cx);
+                ws.focus_sidebar(SidebarList::Members, window, cx);
                 ws.focus_member_filter(window, cx);
             }),
             Self::EmojiFilter => {

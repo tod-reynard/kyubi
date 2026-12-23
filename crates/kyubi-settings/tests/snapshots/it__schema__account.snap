@@ -409,37 +409,6 @@ expression: s
         ]
       }
     },
-    "notifications.direct_level": {
-      "description": "The same for direct messages, where the chat has no level of its\nown. With same they follow the level of other rooms.",
-      "type": "string",
-      "enum": [
-        "all",
-        "mentions",
-        "quiet",
-        "mute",
-        "same"
-      ],
-      "enumDescriptions": [
-        "Every message.",
-        "Messages that mention you or hold one of your keywords.",
-        "The same, and a chat with other unread messages shows no dot.",
-        "Nothing, and the chat shows no mark.",
-        "As in other rooms."
-      ],
-      "markdownEnumDescriptions": [
-        "Every message.",
-        "Messages that mention you or hold one of your keywords.",
-        "The same, and a chat with other unread messages shows no dot.",
-        "Nothing, and the chat shows no mark.",
-        "As in other rooms."
-      ],
-      "title": "Which direct messages notify",
-      "markdownDescription": "The same for direct messages, where the chat has no level of its\nown. With `same` they follow the level of other rooms.",
-      "default": "all",
-      "x-kyubi-max-scope": "account",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "notifications.enabled": {
       "type": "boolean",
       "title": "Desktop notifications",
@@ -476,34 +445,6 @@ expression: s
       "x-kyubi-safe-order": {
         "safe": false
       }
-    },
-    "notifications.level": {
-      "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-      "type": "string",
-      "enum": [
-        "all",
-        "mentions",
-        "quiet",
-        "mute"
-      ],
-      "enumDescriptions": [
-        "Every message.",
-        "Messages that mention you or hold one of your keywords.",
-        "The same, and a room with other unread messages shows no dot.",
-        "Nothing, and the room shows no mark."
-      ],
-      "markdownEnumDescriptions": [
-        "Every message.",
-        "Messages that mention you or hold one of your keywords.",
-        "The same, and a room with other unread messages shows no dot.",
-        "Nothing, and the room shows no mark."
-      ],
-      "title": "Which messages notify",
-      "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-      "default": "mentions",
-      "x-kyubi-max-scope": "room",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
     },
     "notifications.muted": {
       "type": "boolean",
@@ -1542,37 +1483,6 @@ expression: s
             ]
           }
         },
-        "direct_level": {
-          "description": "The same for direct messages, where the chat has no level of its\nown. With same they follow the level of other rooms.",
-          "type": "string",
-          "enum": [
-            "all",
-            "mentions",
-            "quiet",
-            "mute",
-            "same"
-          ],
-          "enumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a chat with other unread messages shows no dot.",
-            "Nothing, and the chat shows no mark.",
-            "As in other rooms."
-          ],
-          "markdownEnumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a chat with other unread messages shows no dot.",
-            "Nothing, and the chat shows no mark.",
-            "As in other rooms."
-          ],
-          "title": "Which direct messages notify",
-          "markdownDescription": "The same for direct messages, where the chat has no level of its\nown. With `same` they follow the level of other rooms.",
-          "default": "all",
-          "x-kyubi-max-scope": "account",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "enabled": {
           "type": "boolean",
           "title": "Desktop notifications",
@@ -1609,34 +1519,6 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
-        },
-        "level": {
-          "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-          "type": "string",
-          "enum": [
-            "all",
-            "mentions",
-            "quiet",
-            "mute"
-          ],
-          "enumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a room with other unread messages shows no dot.",
-            "Nothing, and the room shows no mark."
-          ],
-          "markdownEnumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a room with other unread messages shows no dot.",
-            "Nothing, and the room shows no mark."
-          ],
-          "title": "Which messages notify",
-          "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-          "default": "mentions",
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
         },
         "muted": {
           "type": "boolean",
@@ -2759,34 +2641,6 @@ expression: s
             "safe": false
           }
         },
-        "notifications.level": {
-          "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-          "type": "string",
-          "enum": [
-            "all",
-            "mentions",
-            "quiet",
-            "mute"
-          ],
-          "enumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a room with other unread messages shows no dot.",
-            "Nothing, and the room shows no mark."
-          ],
-          "markdownEnumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a room with other unread messages shows no dot.",
-            "Nothing, and the room shows no mark."
-          ],
-          "title": "Which messages notify",
-          "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-          "default": "mentions",
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "notifications.quiet_days": {
           "type": "array",
           "uniqueItems": true,
@@ -3545,34 +3399,6 @@ expression: s
               "x-kyubi-safe-order": {
                 "safe": false
               }
-            },
-            "level": {
-              "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-              "type": "string",
-              "enum": [
-                "all",
-                "mentions",
-                "quiet",
-                "mute"
-              ],
-              "enumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "markdownEnumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "title": "Which messages notify",
-              "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-              "default": "mentions",
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
             },
             "quiet_days": {
               "type": "array",
@@ -4561,34 +4387,6 @@ expression: s
             "safe": false
           }
         },
-        "notifications.level": {
-          "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-          "type": "string",
-          "enum": [
-            "all",
-            "mentions",
-            "quiet",
-            "mute"
-          ],
-          "enumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a room with other unread messages shows no dot.",
-            "Nothing, and the room shows no mark."
-          ],
-          "markdownEnumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a room with other unread messages shows no dot.",
-            "Nothing, and the room shows no mark."
-          ],
-          "title": "Which messages notify",
-          "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-          "default": "mentions",
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "notifications.quiet_days": {
           "type": "array",
           "uniqueItems": true,
@@ -5346,34 +5144,6 @@ expression: s
               "x-kyubi-safe-order": {
                 "safe": false
               }
-            },
-            "level": {
-              "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-              "type": "string",
-              "enum": [
-                "all",
-                "mentions",
-                "quiet",
-                "mute"
-              ],
-              "enumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "markdownEnumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "title": "Which messages notify",
-              "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-              "default": "mentions",
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
             },
             "quiet_days": {
               "type": "array",
@@ -6363,34 +6133,6 @@ expression: s
                 "safe": false
               }
             },
-            "notifications.level": {
-              "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-              "type": "string",
-              "enum": [
-                "all",
-                "mentions",
-                "quiet",
-                "mute"
-              ],
-              "enumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "markdownEnumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "title": "Which messages notify",
-              "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-              "default": "mentions",
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "notifications.quiet_days": {
               "type": "array",
               "uniqueItems": true,
@@ -7148,34 +6890,6 @@ expression: s
                   "x-kyubi-safe-order": {
                     "safe": false
                   }
-                },
-                "level": {
-                  "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-                  "type": "string",
-                  "enum": [
-                    "all",
-                    "mentions",
-                    "quiet",
-                    "mute"
-                  ],
-                  "enumDescriptions": [
-                    "Every message.",
-                    "Messages that mention you or hold one of your keywords.",
-                    "The same, and a room with other unread messages shows no dot.",
-                    "Nothing, and the room shows no mark."
-                  ],
-                  "markdownEnumDescriptions": [
-                    "Every message.",
-                    "Messages that mention you or hold one of your keywords.",
-                    "The same, and a room with other unread messages shows no dot.",
-                    "Nothing, and the room shows no mark."
-                  ],
-                  "title": "Which messages notify",
-                  "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-                  "default": "mentions",
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never"
                 },
                 "quiet_days": {
                   "type": "array",
@@ -8189,34 +7903,6 @@ expression: s
             "safe": false
           }
         },
-        "notifications.level": {
-          "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-          "type": "string",
-          "enum": [
-            "all",
-            "mentions",
-            "quiet",
-            "mute"
-          ],
-          "enumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a room with other unread messages shows no dot.",
-            "Nothing, and the room shows no mark."
-          ],
-          "markdownEnumDescriptions": [
-            "Every message.",
-            "Messages that mention you or hold one of your keywords.",
-            "The same, and a room with other unread messages shows no dot.",
-            "Nothing, and the room shows no mark."
-          ],
-          "title": "Which messages notify",
-          "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-          "default": "mentions",
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "notifications.quiet_days": {
           "type": "array",
           "uniqueItems": true,
@@ -9005,34 +8691,6 @@ expression: s
               "x-kyubi-safe-order": {
                 "safe": false
               }
-            },
-            "level": {
-              "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-              "type": "string",
-              "enum": [
-                "all",
-                "mentions",
-                "quiet",
-                "mute"
-              ],
-              "enumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "markdownEnumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "title": "Which messages notify",
-              "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-              "default": "mentions",
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
             },
             "quiet_days": {
               "type": "array",
@@ -10022,34 +9680,6 @@ expression: s
                 "safe": false
               }
             },
-            "notifications.level": {
-              "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-              "type": "string",
-              "enum": [
-                "all",
-                "mentions",
-                "quiet",
-                "mute"
-              ],
-              "enumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "markdownEnumDescriptions": [
-                "Every message.",
-                "Messages that mention you or hold one of your keywords.",
-                "The same, and a room with other unread messages shows no dot.",
-                "Nothing, and the room shows no mark."
-              ],
-              "title": "Which messages notify",
-              "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-              "default": "mentions",
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "notifications.quiet_days": {
               "type": "array",
               "uniqueItems": true,
@@ -10807,34 +10437,6 @@ expression: s
                   "x-kyubi-safe-order": {
                     "safe": false
                   }
-                },
-                "level": {
-                  "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages.",
-                  "type": "string",
-                  "enum": [
-                    "all",
-                    "mentions",
-                    "quiet",
-                    "mute"
-                  ],
-                  "enumDescriptions": [
-                    "Every message.",
-                    "Messages that mention you or hold one of your keywords.",
-                    "The same, and a room with other unread messages shows no dot.",
-                    "Nothing, and the room shows no mark."
-                  ],
-                  "markdownEnumDescriptions": [
-                    "Every message.",
-                    "Messages that mention you or hold one of your keywords.",
-                    "The same, and a room with other unread messages shows no dot.",
-                    "Nothing, and the room shows no mark."
-                  ],
-                  "title": "Which messages notify",
-                  "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages.",
-                  "default": "mentions",
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never"
                 },
                 "quiet_days": {
                   "type": "array",

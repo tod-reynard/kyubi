@@ -51,14 +51,6 @@ fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookup
     tokio::spawn(async move {
         while let Some(request) = requests.recv().await {
             match request {
-                // The levels are asked for in a lookup of their own.
-                RoomRequest::Lookup(lookup) if lookup.room_id.is_none() => {
-                    let _gone = lookup.reply.send(vec![None; lookup.keys.len()]);
-                }
-                RoomRequest::Rooms(lookup) => {
-                    assert!(lookup.rooms.iter().all(|(id, _)| id == ROOM));
-                    let _gone = lookup.reply.send(vec![None; lookup.rooms.len()]);
-                }
                 RoomRequest::Lookup(lookup) => {
                     log.lock().expect("the log").push(None);
                     let _gone = lookup.reply.send(vec![None; lookup.keys.len()]);

@@ -107,8 +107,6 @@ pub struct QuietDialogSnap {
     pub text: String,
     /// Its buttons, by ID, in order.
     pub choices: Vec<&'static str>,
-    /// The button of the level that is set, in the dialog of the levels.
-    pub current: Option<&'static str>,
     /// Which button is selected.
     pub selected: usize,
 }
@@ -308,6 +306,8 @@ pub enum ModelSnap {
         /// the panel's room, without the report dialog, which is the
         /// panel's.
         members: Option<Box<Self>>,
+        /// The room's threads, while they are drawn at the timeline's side.
+        threads: Option<Box<Self>>,
     },
     /// A settings editor: its context, its edited scope and its rows.
     Settings {
@@ -881,6 +881,8 @@ pub struct ThreadEntrySnap {
     pub mentioned: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether the thread is open in a thread panel.
+    pub open: bool,
 }
 
 /// One child of a space browser.
@@ -1061,10 +1063,6 @@ pub struct TabSnap {
     pub name: String,
     /// Whether it is the chosen tab.
     pub selected: bool,
-    /// Whether anything unread in its rooms shows a mark (NL-5, D501).
-    pub unread: bool,
-    /// The number it shows: the mentions and keywords in its rooms.
-    pub mentions: u64,
 }
 
 /// One room entry of the navigator's tree.
@@ -1084,19 +1082,14 @@ pub struct EntrySnap {
     pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
-    /// Whether it shows a mark: something in the room is unread that its
-    /// level does not hide, or in the rooms a folded subspace hides (NL-4,
-    /// NL-5, D501).
+    /// Whether the room shows as unread (the core's room badge, TH-7).
     pub unread: bool,
-    /// The number it shows, which is that of its mentions.
+    /// The badge's count (TH-6).
     pub count: u64,
-    /// The unread mentions and keywords.
+    /// The badge's unread mentions (TH-6).
     pub mentions: u64,
     /// Whether the room is muted for a while (D340).
     pub muted: bool,
-    /// How much the room notifies, as `notifications.level` names it
-    /// (D500); none for a space, and before the account has said.
-    pub level: Option<&'static str>,
     /// The account's membership of it: `joined`, `invited` or `asked`, for
     /// a request to join.
     pub membership: &'static str,

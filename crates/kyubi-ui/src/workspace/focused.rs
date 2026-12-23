@@ -72,7 +72,7 @@ use kyubi_core::layout::{
 };
 use kyubi_core::timeline::refills_first_screen;
 use kyubi_core::timeline_list::{
-    ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call,
+    ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call, selection_after,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
@@ -234,6 +234,25 @@ impl FocusedPanel {
         self.selected.or(self.at)
     }
 
+    /// Has the core say where the selection stands after the rows changed
+    /// from those with the keys `before` (`selection_after`, TL-8 to
+    /// TL-10), as a timeline panel does after a batch. `chosen` is the row
+    /// that was selected; one that was not among them is kept, since the
+    /// focused event may be named before its row comes.
+    fn settle(&mut self, before: &[u64], chosen: Option<RowKey>) {
+        let Some(chosen) = chosen.filter(|key| before.contains(&key.0)) else {
+            return;
+        };
+        let rows = self.list_rows();
+        let to = selection_after(before, &rows, Some(chosen.0))
+            .and_then(|to| rows.get(to.place))
+            .map(|row| RowKey(row.key));
+        // The focused event stays selected without being stored as such.
+        if to != self.chosen() {
+            self.selected = to;
+        }
+    }
+
     /// The rows as the core's moves read them, oldest first.
     fn list_rows(&self) -> Vec<ListRow> {
         self.rows
@@ -338,6 +357,8 @@ impl FocusedUi {
                     && panel.account == index
                     && !panel.unfit
                 {
+                    let before: Vec<u64> = panel.rows.iter().map(|r| r.key.0).collect();
+                    let chosen = panel.chosen();
                     let mut len = panel.rows.len();
                     let mut kinds = Vec::with_capacity(diffs.len());
                     for diff in diffs {
@@ -362,6 +383,7 @@ impl FocusedUi {
                     if !panel.unfit {
                         panel.at = target;
                     }
+                    panel.settle(&before, chosen);
                 }
             }
             FocusEvent::Failed { focus } => {
@@ -874,7 +896,6 @@ impl Workspace {
     pub(super) fn focused_model(&self, panel: u64, focus: u64, cx: &App) -> Option<ModelSnap> {
         let focused = self.focused.contexts.get(&focus)?;
         let model = self.accounts.get(focused.account)?;
-        let pins = self.pins_shown(focused.account, focused.room);
         let rows = focused
             .rows
             .iter()
@@ -900,7 +921,7 @@ impl Workspace {
                     _ => None,
                 },
                 undecryptable: r.content == RowContent::Undecryptable,
-                pinned: r.pinned && pins,
+                pinned: r.pinned,
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
                 rich: Some(self.rich_snap(panel, (focused.account, focused.room), r, cx)),

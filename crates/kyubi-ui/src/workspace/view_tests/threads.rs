@@ -21,11 +21,11 @@ use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_core::send::{ReceiptKind, TypingEnd, receipt_check, typing_end};
 use kyubi_core::thread_rules::{Subscription, UnreadCounts};
 use kyubi_feature_api::host::HostRequest;
-use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, SendError};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{
-    Person, RoomEntry, RoomKey, RootSummary, RowPool, RowThread, UserKey,
+    Person, RoomEntry, RoomKey, RootSummary, RowKey, RowPool, RowThread, TimelineRow, UserKey,
 };
 use kyubi_matrix::account::threads::{
     ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo, ThreadKey,
@@ -1232,8 +1232,8 @@ fn a_click_opens_a_listed_thread_and_its_label_names_no_user_id(cx: &mut TestApp
     let mut nameless = entry(3, 0);
     nameless.root.name = "@carol:example.org".to_owned();
     nameless.root.id = None;
-    assert!(entry_label(&entry(1, 0)).starts_with("Carol: root 1, 1 reply"));
-    let label = entry_label(&nameless);
+    assert!(entry_label(&entry(1, 0), false).starts_with("Carol: root 1, 1 reply"));
+    let label = entry_label(&nameless, false);
     assert!(!label.contains('@') && !label.contains("example.org"));
     let list = |threads: Vec<ThreadEntry>| ThreadEvent::List {
         room: RoomKey(1),
@@ -1270,4 +1270,41 @@ fn a_click_opens_a_listed_thread_and_its_label_names_no_user_id(cx: &mut TestApp
         focused_kind(&workspace, cx),
         PanelKind::Thread(0, RoomKey(1), ThreadKey(3))
     );
+}
+
+/// The row selected in a thread panel stays selected as rows come and go,
+/// and the nearest row left is selected once it is gone, as on a timeline
+/// panel (TL-8 to TL-10; B479). A row chosen before the thread's rows came
+/// waits for them.
+#[gpui::test]
+fn the_selection_goes_to_the_nearest_row_left(cx: &mut TestAppContext) {
+    let (handle, _heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 7).raw();
+    let after = |cx: &mut VisualTestContext, diff: VectorDiff<TimelineRow>| {
+        workspace.update(cx, |ws, cx| {
+            let event = ThreadEvent::Timeline {
+                room: RoomKey(1),
+                thread: ThreadKey(7),
+                diffs: vec![diff],
+            };
+            ws.account_event(0, AccountEvent::Threads(event), cx);
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).threads.selected_row(panel))
+            .map(|row| row.0)
+    };
+    workspace.update(cx, |ws, _| ws.threads.select(panel, RowKey(5)));
+    let rows = VectorDiff::Reset {
+        values: (1..=8).map(|k| message_row(k, false)).collect(),
+    };
+    assert_eq!(after(cx, rows), Some(5), "its rows came");
+    assert_eq!(
+        after(cx, VectorDiff::PopFront),
+        Some(5),
+        "an older row went"
+    );
+    assert_eq!(after(cx, VectorDiff::Remove { index: 3 }), Some(6));
+    assert_eq!(after(cx, VectorDiff::Truncate { length: 3 }), Some(4));
+    assert_eq!(after(cx, VectorDiff::Clear), None, "none is left");
 }

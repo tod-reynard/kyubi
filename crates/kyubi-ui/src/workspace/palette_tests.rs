@@ -461,7 +461,7 @@ enum From {
 }
 
 /// An account actor that counts what it is asked, and answers only what
-/// notifies and what a room sets.
+/// notifies.
 struct Counting {
     acct: AcctId,
     asked: Arc<AtomicUsize>,
@@ -481,18 +481,13 @@ impl AccountHandle for Counting {
                     event: None,
                     own: false,
                     rule: PushRule::Notifies,
-                    level: None,
                 }));
             }
             Command::Quiet(QuietCommand::Room { done, .. }) => {
                 let _answered = done.send(Some(RoomNotifies {
                     push: RoomPush::Every,
-                    level: None,
                     settings: None,
                 }));
-            }
-            Command::ReportRoomSettings { done, .. } | Command::ChangeRoomSettings { done, .. } => {
-                let _answered = done.send(Ok(()));
             }
             _ => {}
         }
@@ -634,10 +629,6 @@ const REFUSED: &[(&str, &str)] = &[
     (
         "timeline::CopyPermalink",
         "the fixture's actor answers nothing",
-    ),
-    (
-        "notifications::Levels.0",
-        "the fixture has no report of a room's settings; `quiet_tests` has",
     ),
 ];
 

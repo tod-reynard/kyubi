@@ -39,6 +39,7 @@ use kyubi_core::layout::{
 };
 use kyubi_core::navigator::{Step, move_selection};
 use kyubi_core::person::{Cause, DeviceReads, Unsent};
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::members::{ChatError, MembersCommand, Membership, chat_reply};
 use kyubi_matrix::account::person::{
@@ -407,7 +408,7 @@ impl Workspace {
             return Ok((account, PersonIn { room, user }));
         }
         let listed = matches!(self.panel_kind(id), PanelKind::Members(..))
-            || self.active_sidebar(id.raw()).is_some();
+            || self.active_list(id.raw()) == Some(SidebarList::Members);
         if let PanelKind::Person(account, person) = self.panel_kind(id) {
             Ok((account, person))
         } else if listed {

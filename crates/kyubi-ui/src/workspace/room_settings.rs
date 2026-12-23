@@ -113,7 +113,7 @@ fn lost(cx: &gpui::App) -> BTreeSet<String> {
 type Answer = oneshot::Receiver<Result<(), RoomSettingsError>>;
 
 /// An answer as the editor says it.
-pub(super) fn in_words(
+fn in_words(
     answer: Result<Result<(), RoomSettingsError>, oneshot::error::RecvError>,
 ) -> Result<(), String> {
     match answer {
@@ -229,7 +229,7 @@ impl Workspace {
 
     /// Sends the account the command that `with` makes, whose answer comes
     /// back.
-    pub(super) fn ask_room(
+    fn ask_room(
         &self,
         account: usize,
         with: impl FnOnce(oneshot::Sender<Result<(), RoomSettingsError>>) -> Command,

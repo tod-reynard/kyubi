@@ -22,7 +22,6 @@ use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use gpui::{Action, actions};
-use kyubi_core::levels::RoomLevel;
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
@@ -606,9 +605,6 @@ pub struct AccountModel {
     /// reports it and as it is being changed (D450). One is kept for a space
     /// that is gone, since a change to it may still be answered.
     pub space_orders: HashMap<RoomKey, kyubi_core::space_order::SpaceOrder>,
-    /// How much each joined room notifies (D500), as the account reported it
-    /// last.
-    pub levels: HashMap<RoomKey, RoomLevel>,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,
@@ -717,7 +713,6 @@ impl AccountModel {
                     })
                     .collect();
             }
-            AccountEvent::Levels(levels) => self.levels = levels.into_iter().collect(),
             AccountEvent::Profile(profile) => self.own_profile = Some(profile),
             AccountEvent::TabRooms { tab, diffs } => {
                 // Every batch applies, so the mirror stays in step with the

@@ -59,9 +59,7 @@ use kyubi_feature_api::hooks::AccountHooks;
 use kyubi_feature_api::host::{self, HeldSend, HostRequest, PanelPlace};
 use kyubi_feature_api::keys::KeyBindingSpec;
 use kyubi_feature_api::render::{ContentKind, RendererKey, RendererRegistry};
-use kyubi_feature_api::{
-    FeatureModule, ItemName, ModuleId, ModuleInfo, feature_flag, register_module,
-};
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
 use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
 use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{
@@ -88,7 +86,7 @@ pub struct Polls;
 feature_flag! {
     pub static POLLS_FLAG: polls {
         title: "Polls",
-        description: "Create, answer and end polls (MSC3381). When off, a poll somebody sends shows as text, without its results or a way to vote.",
+        description: "Create, answer and end polls (MSC3381).",
         default: true,
         merge: Replace,
         restricted: false,
@@ -613,13 +611,6 @@ impl FeatureModule for Polls {
 
     fn event_types(&self) -> &'static [EventTypeSpec] {
         &EVENT_TYPES
-    }
-
-    fn item_name(&self) -> Option<ItemName> {
-        Some(ItemName {
-            one: "a poll",
-            many: "Polls",
-        })
     }
 
     fn renderers(&self, reg: &mut RendererRegistry) {

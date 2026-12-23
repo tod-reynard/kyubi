@@ -11,10 +11,8 @@ use std::sync::Arc;
 
 use kyubi_core::quiet::{Mute, PushRule, RoomPush};
 use kyubi_matrix::account::actor::AccountEvent;
-use kyubi_matrix::account::levels::Levels;
-use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
+use kyubi_matrix::account::notify::ProfileIds;
 use kyubi_matrix::account::quiet::{Mutes, Parts, Quiet, wall_clock};
-use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
 use kyubi_matrix::account::rows::{Keys, RoomKey, row};
 use kyubi_matrix::storage::{AcctId, FileStore, StoreKey};
 use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
@@ -50,56 +48,18 @@ fn store_key() -> Arc<StoreKey> {
 type Told = mpsc::UnboundedReceiver<AccountEvent>;
 
 async fn start(client: &Client, keys: &Keys, key: &Arc<StoreKey>) -> (Quiet, Told) {
-    start_with(client, keys, key, None).await
-}
-
-/// [`start`], with a settings route for the levels.
-async fn start_with(
-    client: &Client,
-    keys: &Keys,
-    key: &Arc<StoreKey>,
-    route: Option<RoomSettingsLookups>,
-) -> (Quiet, Told) {
     let (events, told) = mpsc::unbounded_channel();
-    let acct = AcctId::new_random();
     let quiet = Quiet::start(Parts {
         client: client.clone(),
-        acct,
+        acct: AcctId::new_random(),
         keys: keys.clone(),
         ids: Some(ProfileIds::default()),
         lookups: None,
-        levels: Levels::new(client.clone(), acct, route),
-        threads: ThreadsActive::default(),
         events,
         key: Arc::clone(key),
     })
     .await;
     (quiet, told)
-}
-
-/// A settings route that says `level` for every room, set outside of it.
-fn at_level(level: &'static str) -> RoomSettingsLookups {
-    let (route, mut asked) = RoomSettingsLookups::channel();
-    tokio::spawn(async move {
-        while let Some(request) = asked.recv().await {
-            match request {
-                RoomRequest::Rooms(lookup) => {
-                    let level = RoomsOwn {
-                        value: json!(level),
-                        own: false,
-                        locked: false,
-                    };
-                    let _gone = lookup.reply.send(vec![Some(level); lookup.rooms.len()]);
-                }
-                RoomRequest::Lookup(lookup) => {
-                    assert_eq!(lookup.keys, ["notifications.direct_level"]);
-                    let _gone = lookup.reply.send(vec![Some(json!("all"))]);
-                }
-                _ => {}
-            }
-        }
-    });
-    route
 }
 
 /// The mutes told last, if any were since the last call.
@@ -298,15 +258,15 @@ async fn account(server: &MatrixMockServer, rules: Value) -> (Client, Room) {
     (client, room)
 }
 
-/// QT-12 and NL-7 against ruma's own evaluation: for each level set outside
-/// the room and each rule set, what the plain message, the notice and the
-/// mention match, and what the room lets through. A rule another client made
-/// for the room comes before that level, and one that turned the default for
-/// ordinary messages off does not. Asking makes no request, and the account's
-/// own message is known as its own.
+/// QT-12 against ruma's and matrix-sdk's own evaluation: for each rule set,
+/// what the plain message, the notice and the mention match, and what the
+/// room lets through. Asking makes no request, and the account's own message
+/// is known as its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn rule_sets_are_read_as_what_they_mean() {
-    use PushRule::{AllOff, NoRule, Notice, Notifies, RoomMentionsOnly, RoomMuted, SenderMuted};
+    use PushRule::{
+        AllOff, NoRule, Notice, Notifies, Other, RoomMentionsOnly, RoomMuted, SenderMuted,
+    };
     let id = room().as_str();
     let cases = [
         (
@@ -360,47 +320,15 @@ async fn rule_sets_are_read_as_what_they_mean() {
         (
             "mentions only by default",
             rules(false, false, &[]),
-            [Notifies, Notice, Notifies],
-            RoomPush::Every,
-        ),
-    ];
-    let at_mentions = [
-        (
-            "nothing set",
-            rules(false, true, &[]),
-            [RoomMentionsOnly, Notice, Notifies],
-            RoomPush::Mentions,
-        ),
-        (
-            "every message of the room, set elsewhere",
-            rules(false, true, &[("room", simple(id, true, true))]),
-            [Notifies, Notice, Notifies],
-            RoomPush::Every,
-        ),
-        (
-            "a sender whose messages always notify",
-            rules(false, true, &[("sender", simple(SENDER, true, true))]),
-            [Notifies, Notice, Notifies],
+            [Other, Notice, Notifies],
             RoomPush::Mentions,
         ),
     ];
-    let at_mute = [(
-        "a mute",
-        rules(false, true, &[]),
-        [RoomMuted; 3],
-        RoomPush::Nothing,
-    )];
-    let cases = cases
-        .map(|case| ("all", case))
-        .into_iter()
-        .chain(at_mentions.map(|case| ("mentions", case)))
-        .chain(at_mute.map(|case| ("mute", case)));
-    for (level, (name, rules, messages, push)) in cases {
+    for (name, rules, messages, push) in cases {
         let server = MatrixMockServer::new().await;
         let (client, room) = account(&server, rules).await;
         let keys = Keys::default();
-        let (quiet, _events) =
-            start_with(&client, &keys, &store_key(), Some(at_level(level))).await;
+        let (quiet, _events) = start(&client, &keys, &store_key()).await;
         let key = keys.room(room.room_id());
         let timeline = room.timeline().await.expect("a timeline");
         let items = timeline.items().await;
@@ -432,12 +360,7 @@ async fn rule_sets_are_read_as_what_they_mean() {
             .await
             .expect("the message is found");
         assert!(own.own);
-        // Ruma asks no rule about it, and a muted room's level answers first.
-        let expected = match push {
-            RoomPush::Nothing => RoomMuted,
-            _ => NoRule,
-        };
-        assert_eq!(own.rule, expected, "{name}");
+        assert_eq!(own.rule, NoRule, "{name}: ruma asks no rule about it");
         let facts = quiet.room(key).await.expect("the room is known");
         assert_eq!(facts.push, push, "{name}");
         assert!(facts.settings.is_some(), "without a route: the defaults");

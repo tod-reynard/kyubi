@@ -60,7 +60,7 @@ async fn the_room_timeline_reports_its_rows_again_when_asked() {
         seat: Some(seat.clone()),
         polls: polls.watch(),
         roots: threads.roots(),
-        read_by: ReadBy::new(keys.clone()),
+        read_by: ReadBy::new(keys.clone(), None),
         keys,
         pinned: Mutex::new(Vec::new()),
         sdk_room: fixture.room.clone(),

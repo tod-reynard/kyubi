@@ -1349,6 +1349,24 @@ What M6 built is under Done. What is left of the rules in
       specifier's planned mutants. Done when it has run with each
       survivor fixed or explained.
 
+- [ ] The room's sidebar, component 128 (RB-1 to RB-7;
+      [verification.md §128](docs/verification.md#128-the-rooms-sidebar),
+      [D610, D611, D613](docs/architecture.md#decision-records)):
+      whether a timeline panel's list of members or threads is drawn,
+      what its buttons and keys leave of it, and how wide a thread's new
+      split is. Specified by the verus-specifier and frozen on
+      2026-12-23, audited by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) and proved by the
+      verus-prover the same day (ledger entry "The room's sidebar,
+      verified"); RB-7 came and was audited the same day (ledger entry
+      "The width of a thread's split, verified"). *Left:* the
+      independent property test
+      ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      D77) and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the test
+      passes on the proved bodies, fails on the frozen spec's stubs and
+      that row says so, and each surviving mutant is fixed or explained.
+
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
       [D123, D124, D130](docs/architecture.md#decision-records)): the
@@ -2687,13 +2705,15 @@ What M6 built is under Done. What is left of the rules in
     from.
   - R-4: nothing warns of a non-compliant user ID; `compliant()` has no
     caller (R-9, in Q334, first).
-  - C-4: an event panel does not move its selection when the selected
-    row goes. C-5: GPUI's scroll event gives the range before the
-    scroll, so paging can come one event late.
+  - C-4, fixed 2026-12-23 (B479): an event panel did not move its
+    selection when the selected row went, nor did a thread panel. C-5,
+    gone by 2026-12-23: no list reads the scroll event's range any more,
+    and the layout that follows a scroll steps the watch.
   - KT-4: the palette does not rank recently run actions first. KT-10:
     which-key ignores `keyboard.which_key_delay`.
-  - P-5: on Windows, two equal announcements in a row are spoken once.
-    P-8: a polite announcement can replace a failure before it is read.
+  - P-5, fixed 2026-12-22 (B340): on Windows, two equal announcements in
+    a row were spoken once. P-8, fixed 2026-12-23 (B680): a polite
+    announcement could replace a failure before it was read.
   - G-3: `on_ready` can run before the first sync response. G-4 and
     G-10: the declaration check accepts a default, a merge kind or a
     switch that the design rules out.
@@ -5600,25 +5620,6 @@ What M6 built is under Done. What is left of the rules in
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
 
-- [ ] **The property test of the notification levels** (NL-1 to NL-7,
-      [verification.md §117](docs/verification.md#117-notification-levels)),
-      by neither Verus role (D77), from D500 to D502 without reading
-      `levels`'s specification functions. Done when every combination of
-      the inputs of `room_level`, `lets_through` and `level_marks` is
-      checked against tables written from the records, and `total_marks`
-      against a sum over random rooms, the row in the property-test
-      table says so, and the tests fail on the frozen stubs.
-
-- [ ] **Edit keywords in kyubi.** A level of "Mentions and keywords"
-      (D500) counts and notifies for the keywords in the account's push
-      rules, and only another client can add or remove one. Intended
-      outcome: an account's settings list its keywords, with a field to
-      add one and a button to remove one, by mouse and by keys. They
-      stay push rules on the homeserver, where they are today, so every
-      client of the account shares them; the page says so. Done when a
-      word added there notifies in a room at "Mentions and keywords" and
-      is gone from the rules after it is removed.
-
 - [ ] Mutate the spec of the palette's order, component 122
       ([verification.md §122](docs/verification.md#122-the-palettes-order),
       ledger entry "The palette's order, verified"). Done when the
@@ -5668,15 +5669,6 @@ What M6 built is under Done. What is left of the rules in
       every input (AP-7, AP-8), each list built through a `match` with
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
-
-- [ ] The property test of the feature switches (SW-1 to SW-6, component
-      133;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by an agent that has not read the
-      specification functions of `kyubi-core::switch` (D77). What it
-      covers is in that table's row, "What a feature switch turns off".
-      Done when it stands in `kyubi-ui` and `kyubi-feature-api` and
-      passes on the proved bodies.
 
 ## Testing and automation
 
@@ -6493,17 +6485,6 @@ registries, flag macro, widget-kit trait), the freeze in
 `kyubi-ui/src/features.rs`
 ([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
 What is left:
-
-- [ ] An open thread panel when threads are switched off. Turning
-      `features.threads` off closes nothing: a thread panel that is open
-      stays, can still send a reply into its thread, and its module's
-      keys do nothing. The switch's rule wants all of it gone at once
-      ([D650](docs/architecture.md#decision-records)), and
-      features-and-mscs.md says so as an exception. Such a panel could
-      become the placeholder a restored layout shows ("Threads are
-      off"), with its draft kept. Done when a thread panel open at the
-      change shows that, sends nothing, and comes back with its draft
-      when threads are on again, by a view test.
 
 - [ ] A capability at its spec default reads as not advertised.
       `kyubi_matrix::account::facts::server_facts` reads the keys a
@@ -10138,19 +10119,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       timeline, a key press, the page after an answer, a selection after
       an answer, and no randomness. The key pool, the timeline list and
       the inbox share one definition of the gaps' bounds.
-
-- [x] Feature switches that mean what they say
-      ([D650](docs/architecture.md#decision-records)). Done 2026-12-23:
-      spaces have no switch, pins, polls, threads, reporting and
-      broadcast keep theirs, and what off left behind is gone (B650 to
-      B654). Evidence: `kyubi`'s
-      `features::tests::a_switch_says_what_off_means_and_basic_parts_have_none`
-      over the linked modules, `kyubi-ui`'s
-      `workspace::view_tests::switches`, and
-      `a_setting_that_is_gone_leaves_its_file_readable` in
-      `kyubi-settings` for a value of `features.spaces` left in a file.
-      The one exception, an open thread panel, is an item under Feature
-      modules.
 
 - [x] Two walk findings that are gone, checked 2026-12-23: the keys left
       with an element not drawn after a zoom and a corner press (B73),

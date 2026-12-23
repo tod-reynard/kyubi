@@ -1070,34 +1070,6 @@ threads with a message in the inbox or a reply newer than the rest of
 the room. A time ahead of this machine's clock counts as now, or one
 message dated years ahead would make all later ones count as read.
 
-#### Levels
-
-**Status: decided** ([D500, D501 and D502][dr]). How much a room
-notifies is `notifications.level`, resolved for the room as every
-setting is: its own value, its space's, the account's, the profile's,
-that of all profiles, then the default, "Mentions and keywords". A push
-rule that another client set for the room counts where the room has no
-value in kyubi, and a direct room without either has
-`notifications.direct_level`.
-
-- **What notifies.** For each message the actor asks the push rules as
-  they would stand without rules for that room and with the default ones
-  for ordinary messages on, and gives the core what they say. The core
-  says whether the level lets it through, before the notification
-  decision above. So the homeserver's own defaults hide nothing from a
-  room at "All messages", and a room at "Mentions and keywords" stays
-  quiet though the homeserver would notify.
-- **What came before its key.** A message that cannot be decrypted yet
-  waits (`account/late_keys.rs`) where the level would let it through
-  only if it mentions the user. matrix-sdk decrypts it when the key
-  arrives and says so, and the push rules are asked again.
-- **What is marked.** A number counts mentions and keywords, a dot says
-  that something else is unread; "no unread dot" leaves the dot out and
-  "Mute" both. A space sums up the rooms in it, each once.
-- **What is sent.** Nothing. The level is a setting of this computer,
-  sealed for a room or a space (D146), and the push rules are read from
-  the local store.
-
 #### Timed mutes, quiet hours and reasons
 
 **Status: proposed** ([D340, D341 and D342][dr]), built 2026-12-22. The
@@ -1118,9 +1090,8 @@ actions and keys are in
   badge total, and so are those of an account whose timed mute holds.
   Quiet hours take nothing out.
 - **"Does this notify?"** answers for a message with what was decided
-  when it came, and with the room's level or the push rule that leaves
-  it out where nothing was decided; for a room, with what would happen
-  to a new message now.
+  when it came, and with the push rule that matches it where nothing was
+  decided; for a room, with what would happen to a new message now.
 
 ### No side effects across accounts
 

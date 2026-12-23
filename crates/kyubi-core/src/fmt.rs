@@ -7961,46 +7961,6 @@ impl fmt::Debug for crate::saved_layouts::Named {
     }
 }
 
-debug_variants!(crate::levels::Level {
-    All,
-    Mentions,
-    Quiet,
-    Mute
-});
-debug_variants!(crate::levels::LevelFrom {
-    Room,
-    Homeserver,
-    Direct,
-    Outer
-});
-debug_variants!(crate::levels::Matched {
-    Nothing,
-    Ordinary,
-    Loud
-});
-
-impl fmt::Debug for crate::levels::LevelFacts {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LevelFacts")
-            .field("own", &self.own)
-            .field("rule", &self.rule)
-            .field("direct", &self.direct)
-            .field("direct_level", &self.direct_level)
-            .field("outer", &self.outer)
-            .field("pinned", &self.pinned)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::levels::RoomLevel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RoomLevel")
-            .field("level", &self.level)
-            .field("from", &self.from)
-            .finish()
-    }
-}
-
 // Image packs (IP-1 to IP-7): the shell's own numbers, flags and places, never
 // a room, a state key or a name.
 impl fmt::Debug for crate::image_packs::PackSeen {
@@ -8128,6 +8088,24 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
         f.debug_struct("Settled")
             .field("end", &self.end)
             .field("restart", &self.restart)
+            .finish()
+    }
+}
+
+// The room's sidebar (RB-1 to RB-7): which list and a flag, which name
+// nothing.
+debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
+debug_variants!(crate::room_sidebar::SidebarPlace {
+    Beside,
+    Over,
+    Hidden
+});
+
+impl fmt::Debug for crate::room_sidebar::RoomSidebar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomSidebar")
+            .field("list", &self.list)
+            .field("keys", &self.keys)
             .finish()
     }
 }

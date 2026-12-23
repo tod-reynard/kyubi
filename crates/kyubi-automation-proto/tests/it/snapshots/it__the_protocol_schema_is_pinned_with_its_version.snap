@@ -1129,7 +1129,19 @@ expression: schema
                 "default": null
               },
               "members": {
-                "description": "The member sidebar, while it is shown: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
+                "description": "The member sidebar, while it is drawn: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PanelModel"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "threads": {
+                "description": "The room's threads at the timeline's side, while they are drawn: a\n`ThreadList` model of the panel's room (protocol 62).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/PanelModel"
@@ -2791,18 +2803,6 @@ expression: schema
           "selected": {
             "description": "Whether it is the chosen tab.",
             "type": "boolean"
-          },
-          "unread": {
-            "description": "Whether anything unread in its rooms shows a mark (protocol 62,\nD501).",
-            "type": "boolean",
-            "default": false
-          },
-          "mentions": {
-            "description": "The number it shows: the mentions and keywords in its rooms\n(protocol 62, D501).",
-            "type": "integer",
-            "format": "uint64",
-            "minimum": 0,
-            "default": 0
           }
         },
         "required": [
@@ -2917,19 +2917,19 @@ expression: schema
             "type": "boolean"
           },
           "unread": {
-            "description": "Whether it shows a mark: something unread that the room's level does\nnot hide, or that a folded subspace hides (D501).",
+            "description": "Whether the room shows as unread (the core's room badge, TH-7).",
             "type": "boolean",
             "default": false
           },
           "count": {
-            "description": "The number it shows, which since protocol 62 is that of its\nmentions (D501).",
+            "description": "The badge's count (TH-6).",
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
             "default": 0
           },
           "mentions": {
-            "description": "The unread mentions and keywords.",
+            "description": "The badge's unread mentions (TH-6).",
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
@@ -2939,13 +2939,6 @@ expression: schema
             "description": "Whether the room is muted for a while (protocol 42, D340).",
             "type": "boolean",
             "default": false
-          },
-          "level": {
-            "description": "How much the room notifies, as `notifications.level` names it; none\nfor a space, and before the account has said (protocol 62, D500).",
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "membership": {
             "description": "The account's membership where it is not joined: `invited`, or\n`asked` for its request to join (protocol 39).",
@@ -4351,7 +4344,7 @@ expression: schema
         "type": "object",
         "properties": {
           "ref": {
-            "description": "`thread:<k>`; its accessibility ID is\n`kyubi.panel.thread_list.<p>.entry.<k>`.",
+            "description": "`thread:<k>`; its accessibility ID is\n`kyubi.panel.thread_list.<p>.entry.<k>`, or at a timeline's side\n`kyubi.panel.timeline.<p>.thread_list.entry.<k>`.",
             "type": "string"
           },
           "root_sender": {
@@ -4399,6 +4392,11 @@ expression: schema
           "selected": {
             "description": "Whether it is selected.",
             "type": "boolean"
+          },
+          "open": {
+            "description": "Whether a thread panel shows the thread (protocol 62).",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -5065,13 +5063,6 @@ expression: schema
             "items": {
               "type": "string"
             }
-          },
-          "current": {
-            "description": "The button of the level that is set, in the dialog of the levels\n(protocol 62, D500).",
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "selected": {
             "description": "Which button is selected, from 0.",

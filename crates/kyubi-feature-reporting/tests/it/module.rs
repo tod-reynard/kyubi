@@ -95,7 +95,7 @@ fn the_module_is_registered() {
     let modules = Modules::collect();
     let found: Vec<_> = modules.modules().iter().filter(|m| m.id == ID).collect();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].flag_key.as_deref(), Some("features.reporting"));
+    assert_eq!(found[0].flag_key, "features.reporting");
     assert_eq!(Reporting.info().mscs, &[4151, 4260, 4277]);
 }
 
@@ -148,7 +148,7 @@ fn the_module_claims_its_actions_alone() {
     assert_eq!(modules.send_types().len(), 0);
 }
 
-/// The flag: `features.reporting`, on by default, account scope.
+/// The flag: `features.reporting`, on by default.
 #[test]
 fn the_flag_is_on_by_default() {
     let meta = REPORTING_FLAG.metas.first().expect("one setting");
@@ -158,9 +158,6 @@ fn the_flag_is_on_by_default() {
         serde_json::Value::Bool(true)
     );
     assert_eq!(REPORTING_FLAG.feature, Some("reporting"));
-    // The members, a person and the navigator offer reports by the account's
-    // answer, so off can be kept no narrower (D650).
-    assert_eq!(meta.max_scope, kyubi_settings::Scope::Account);
 }
 
 /// Egress: the account's homeserver alone, over TCP, HTTP only; never the

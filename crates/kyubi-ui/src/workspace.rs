@@ -31,6 +31,7 @@ use kyubi_core::layout::{
 use kyubi_core::log_select;
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::timeline_list::{Move, PageMove};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
@@ -204,6 +205,7 @@ mod room_picker;
 mod room_settings;
 #[cfg(test)]
 mod room_settings_tests;
+mod room_sidebar;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
@@ -542,6 +544,8 @@ pub struct Workspace {
     page_turns: page_turns::PageTurns,
     /// The thread panels and thread lists (`threads`).
     threads: threads::ThreadsUi,
+    /// The members or threads at the side of the timeline panels.
+    sidebars: room_sidebar::Sidebars,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
     /// The accounts the status line said were disconnected or not started
@@ -802,6 +806,7 @@ impl Workspace {
             lists: timeline_list::TimelineLists::default(),
             page_turns: page_turns::PageTurns::new(cx.background_executor().now()),
             threads: threads::ThreadsUi::default(),
+            sidebars: room_sidebar::Sidebars::default(),
             pending_logins: 0,
             tor_told: HashSet::new(),
             pending_recoveries: 0,
@@ -1388,7 +1393,6 @@ impl Workspace {
             muted: false,
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: HashMap::new(),
-            levels: HashMap::new(),
             homeserver: start.homeserver,
             state: start.state,
             rooms: eyeball_im::Vector::new(),
@@ -1468,8 +1472,6 @@ impl Workspace {
         for index in 0..self.accounts.len() {
             self.rows_shown_changed(index, cx);
         }
-        self.close_pins_off();
-        self.close_reports_off();
     }
 
     /// Reads each account's marker tag through the settings store, after an
@@ -2196,6 +2198,7 @@ impl Workspace {
         all.extend(self.lists.panel_keys());
         all.extend(self.threads.panel_keys());
         all.extend(self.members.panel_keys());
+        all.extend(self.sidebars.panel_keys());
         all.extend(self.search.panel_keys());
         all.extend(self.person.panel_keys());
         all.extend(self.receipts.panel_keys());
@@ -2643,7 +2646,6 @@ impl Workspace {
             PanelKind::View(ViewKind::Navigator) => {
                 let browsed = self.accounts.get(self.nav.account);
                 let spaces = browsed.map_or_else(Vec::new, |m| m.strip.iter().cloned().collect());
-                let marked = self.marked_rooms(self.nav.account);
                 Some(ModelSnap::Navigator {
                     account: browsed.map(|_| self.nav.account + 1),
                     rail: self
@@ -2661,11 +2663,8 @@ impl Workspace {
                     tabs: self
                         .nav_tabs()
                         .into_iter()
-                        .map(|tab| (tab, self.tab_mark(self.nav.account, &marked, tab)))
-                        .map(|(tab, mark)| TabSnap {
+                        .map(|tab| TabSnap {
                             key: navigator::tab_key(tab),
-                            unread: mark.unread,
-                            mentions: mark.mentions,
                             space: matches!(tab, Tab::Space(_)),
                             name: navigator::pinned_title(tab).map_or_else(
                                 || {
@@ -2707,7 +2706,6 @@ impl Workspace {
                     cx,
                 );
                 let resolutions = self.features.resolutions(account, Some(room));
-                let pins = self.pins_shown(account, room);
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
                     let (places, _) = self.drawn_positions(account, room, &modules, setting);
                     rows.iter()
@@ -2745,7 +2743,7 @@ impl Workspace {
                                 _ => None,
                             },
                             undecryptable: r.content == RowContent::Undecryptable,
-                            pinned: r.pinned && pins,
+                            pinned: r.pinned,
                             pool: r.pool.map(|pool| self.pool_snap(pool)),
                             thread: r.thread.as_ref().map(thread_rows::snap),
                             rich: Some(self.rich_snap(panel.raw(), (account, room), r, cx)),
@@ -2803,7 +2801,16 @@ impl Workspace {
                     failed_invites: self.failed_invites_snap(account, room),
                     invitation: self.invitation_snap(account, room).map(Box::new),
                     leaving: self.leaving_snap(panel.raw()).map(Box::new),
-                    members: self.sidebar_model(panel, cx).map(Box::new),
+                    members: self
+                        .sidebar_on(panel.raw(), SidebarList::Members)
+                        .then(|| self.sidebar_model(panel, cx))
+                        .flatten()
+                        .map(Box::new),
+                    threads: self
+                        .sidebar_on(panel.raw(), SidebarList::Threads)
+                        .then(|| self.thread_list_model(panel, account, room))
+                        .flatten()
+                        .map(Box::new),
                 })
             }
             PanelKind::Settings(of) => self.settings_model(panel.raw(), of, cx),
@@ -3679,6 +3686,8 @@ impl Render for Workspace {
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
+        let live: Vec<u64> = self.layout.panels().iter().map(PanelId::raw).collect();
+        self.sidebars.keep(&live);
         self.reconcile_threads(window, cx);
         self.mirror_drafts(window, cx);
         self.place_carried(window, cx);
@@ -4613,12 +4622,6 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &quiet::actions::Why, w, cx| {
                 this.why(a, w, cx);
             }))
-            .on_action(cx.listener(|this, a: &quiet::actions::Levels, w, cx| {
-                this.ask_level(a.space, w, cx);
-            }))
-            .on_action(cx.listener(|this, a: &quiet::actions::SetLevel, _, cx| {
-                this.set_level(a, cx);
-            }))
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))
@@ -4899,12 +4902,12 @@ impl Render for Workspace {
             )
             .on_action(
                 cx.listener(|this, _: &members::actions::ToggleMembers, w, cx| {
-                    this.toggle_members(w, cx);
+                    this.toggle_sidebar(SidebarList::Members, w, cx);
                 }),
             )
             .on_action(
                 cx.listener(|this, _: &members::actions::FocusMembers, w, cx| {
-                    this.focus_members(w, cx);
+                    this.focus_sidebar(SidebarList::Members, w, cx);
                 }),
             )
             .on_action(
@@ -5324,7 +5327,7 @@ impl Render for Workspace {
                     .children(right.beside),
             )
             // Heard, and drawn as nothing, also while the bar is hidden.
-            .child(self.render_announcer())
+            .children(self.render_announcer())
             .children(self.render_status_bar(cx))
             .children(self.render_hints(cx))
             .child(self.which_key.clone())
@@ -5406,7 +5409,7 @@ impl Workspace {
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Threads(event) => {
-                this.threads.apply(index, event);
+                this.thread_event(index, event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Avatar { avatar, image } => {
@@ -5519,7 +5522,6 @@ impl Workspace {
             );
             let heard = announcer::added_rows(&event, &account.timelines);
             let rooms = matches!(event, kyubi_matrix::account::actor::AccountEvent::Rooms(_));
-            let levels = matches!(event, kyubi_matrix::account::actor::AccountEvent::Levels(_));
             // What a gate reads changed, so what the rows show
             // may have too.
             let gates = matches!(
@@ -5550,9 +5552,6 @@ impl Workspace {
             this.settle_reveal(cx);
             this.settle_arrival(cx);
             this.settle_joined(index, cx);
-            if levels {
-                this.inbox_is_stale();
-            }
             if rooms {
                 this.inbox.rooms_changed();
                 this.read_invitations_again(index, cx);
@@ -5577,8 +5576,6 @@ impl Workspace {
             if gates {
                 this.rows_shown_changed(index, cx);
                 this.modules_resolved(index, cx);
-                this.close_pins_off();
-                this.close_reports_off();
                 this.settle_forward(index);
             }
             if let Some((room, rows)) = heard {

@@ -94,39 +94,6 @@ mod tests {
         }
     }
 
-    /// D650. Only what Kyubi is whole without has a switch: a new module
-    /// without one is a decision, made by adding it here. Each switch's
-    /// description says what off means, and a module that draws events names
-    /// them, for the row that stands in their place while it is off.
-    #[test]
-    fn a_switch_says_what_off_means_and_basic_parts_have_none() {
-        let modules = super::Modules::collect();
-        let mut without = Vec::new();
-        for entry in modules.modules() {
-            let id = entry.id.as_str();
-            let Some(key) = &entry.flag_key else {
-                without.push(id);
-                continue;
-            };
-            let mut metas = entry.module.settings().iter().flat_map(|g| g.metas);
-            let flag = metas.find(|meta| meta.key == key).expect("its flag");
-            let says = flag.description;
-            assert!(
-                says.contains("When off"),
-                "{key} says what off means: {says}"
-            );
-        }
-        assert_eq!(without, ["spaces"]);
-        for renderer in modules.renderers() {
-            let drawn_by = modules.get(renderer.module.as_str()).expect("its module");
-            let id = drawn_by.id.as_str();
-            assert!(
-                drawn_by.module.item_name().is_some(),
-                "{id} names its events"
-            );
-        }
-    }
-
     /// Each module action that kyubi's own views press by name is
     /// registered.
     #[gpui::test]

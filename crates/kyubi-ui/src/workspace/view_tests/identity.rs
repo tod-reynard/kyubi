@@ -683,9 +683,9 @@ fn unread(workspace: &gpui::Entity<Workspace>, cx: &mut VisualTestContext, menti
 }
 
 /// A space whose room is unread has its dot in the space's colour, and
-/// in the theme's muted grey with `space_rail_unread` off. Where a room
-/// mentions the account there is a number in the highlight colour instead,
-/// whatever the switch says (D501).
+/// in the theme's muted grey with `space_rail_unread` off. A mention's dot
+/// keeps the highlight colour and is larger than a space's own, so the two
+/// differ by size whatever the space's hue (D128).
 #[gpui::test]
 fn a_space_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
     let (workspace, cx) = opened(cx);
@@ -701,6 +701,7 @@ fn a_space_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
         on.iter().any(|c| same(*c, space)),
         "the dot is in its space's colour: {on:?}"
     );
+    let plain = cx.debug_bounds(dot).map(|b| b.size.width);
 
     workspace.update(cx, |ws, cx| {
         ws.identity_colours = identity::only(Element::SpaceRailUnread, false);
@@ -718,12 +719,15 @@ fn a_space_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
         cx.notify();
     });
     unread(&workspace, cx, 1);
-    assert_eq!(cx.debug_bounds(dot), None, "the number stands alone");
-    let count: &'static str = format!("navtab-{nav}-10-count").leak();
-    let mention = painted_over(cx, count);
+    let mention = painted_over(cx, dot);
     assert!(
         mention.iter().any(|c| same(*c, highlight)) && !mention.iter().any(|c| same(*c, space)),
-        "a number keeps the highlight colour: {mention:?}"
+        "a mention's dot keeps the highlight colour: {mention:?}"
+    );
+    let larger = cx.debug_bounds(dot).map(|b| b.size.width);
+    assert!(
+        matches!((plain, larger), (Some(a), Some(b)) if b > a),
+        "a mention's dot is larger: {plain:?} and {larger:?}"
     );
 }
 
@@ -1171,7 +1175,7 @@ fn the_marks_at_the_end_of_the_rows_line_up(cx: &mut TestAppContext) {
         ws.account_event(0, AccountEvent::Mutes(mutes), cx);
         if let Some(model) = ws.accounts.get_mut(0) {
             let set = |mut e: RoomEntry| {
-                let (encrypted, messages, highlights) = match e.name.as_str() {
+                let (encrypted, messages, notifications) = match e.name.as_str() {
                     "general" => (false, 0, 0),
                     "reviews" => (true, 1, 0),
                     "sketches" => (false, 1, 0),
@@ -1180,7 +1184,7 @@ fn the_marks_at_the_end_of_the_rows_line_up(cx: &mut TestAppContext) {
                 };
                 e.encrypted = encrypted;
                 e.messages = messages;
-                e.highlights = highlights;
+                e.notifications = notifications;
                 e
             };
             model.rooms = model.rooms.iter().cloned().map(set).collect();
@@ -1227,8 +1231,8 @@ fn the_marks_at_the_end_of_the_rows_line_up(cx: &mut TestAppContext) {
 
 /// The dot of an unread room is in the room's colour, and a folded
 /// subspace's in the subspace's; with `room_list_unread` off both are the
-/// theme's muted grey. Mentions have a number in the highlight colour
-/// instead, on the folded subspace too (D451, D501).
+/// theme's muted grey. A subspace's for a mention keeps the highlight colour
+/// and is larger (D451, after D128).
 #[gpui::test]
 fn a_room_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
     let (workspace, cx) = opened(cx);
@@ -1278,10 +1282,12 @@ fn a_room_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
         draw(cx);
     };
     unread(cx, 0);
+    let mut plain = None;
     for (selector, colour) in [(room, own), (sub, subspace)] {
         switch(cx, true);
         let on = painted_over(cx, selector);
         assert!(on.iter().any(|c| same(*c, colour)), "{selector}: {on:?}");
+        plain = cx.debug_bounds(selector).map(|b| b.size.width);
         switch(cx, false);
         let off = painted_over(cx, selector);
         assert!(
@@ -1291,13 +1297,17 @@ fn a_room_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
     }
     switch(cx, true);
     unread(cx, 1);
-    // A room that mentions the account has a number, and so has the folded
-    // subspace it is in.
-    assert_eq!((cx.debug_bounds(room), cx.debug_bounds(sub)), (None, None));
-    let sub: &'static str = sub.replace("-unread-", "-count-").leak();
+    // A room that mentions the account has a count; a folded subspace says
+    // so with its dot.
+    assert_eq!(cx.debug_bounds(room), None);
     let mention = painted_over(cx, sub);
     assert!(
         mention.iter().any(|c| same(*c, highlight)) && !mention.iter().any(|c| same(*c, subspace)),
         "{mention:?}"
+    );
+    let larger = cx.debug_bounds(sub).map(|b| b.size.width);
+    assert!(
+        matches!((plain, larger), (Some(a), Some(b)) if b > a),
+        "{plain:?} and {larger:?}"
     );
 }

@@ -13,8 +13,8 @@
 //! client. Whether to ask, whether to ask again and which events were missed
 //! is the core's (NT-27 to NT-29).
 //!
-//! Meanwhile the report loop goes on. [`Gaps`] holds back the events of the
-//! rooms that wait, so that what was missed is reported first, and
+//! Meanwhile the report loop goes on. [`Gaps`] holds back the flagged events
+//! of the rooms that wait, so that what was missed is reported first, and
 //! lets them go after [`HOLD`].
 //!
 //! [`Known`] keeps which events the session heard of, as hashes under a key
@@ -25,20 +25,19 @@ use std::hash::{BuildHasher as _, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use kyubi_core::levels::{Level, Matched};
 use kyubi_core::notify::{FetchedEvent, GAP_EVENTS, GapFacts, NotifySession, missed_events};
-use matrix_sdk::deserialized_responses::TimelineEvent;
-use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::deserialized_responses::{RawAnySyncOrStrippedTimelineEvent, TimelineEvent};
+use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
 use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
-use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::push::Action;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId};
-use matrix_sdk::sync::RoomUpdates;
+use matrix_sdk::sync::{Notification, RoomUpdates};
 use matrix_sdk::{Client, Room};
+use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::levels;
 use super::mark_read::thread_root;
 use crate::log_events;
 
@@ -94,7 +93,7 @@ fn sent(event: &TimelineEvent) -> Option<u64> {
 
 /// The events the session heard of.
 #[derive(Default)]
-pub(super) struct Known {
+struct Known {
     rooms: HashMap<OwnedRoomId, KnownRoom>,
     key: RandomState,
 }
@@ -122,10 +121,10 @@ impl Known {
         self.rooms.get(room).is_some_and(|room| room.first == hash)
     }
 
-    /// Notes an event that a sync brought, and says whether it is new.
-    pub(super) fn add(&mut self, room: &RoomId, event: &EventId) -> bool {
+    /// Notes an event that a sync brought.
+    fn add(&mut self, room: &RoomId, event: &EventId) {
         if self.holds(room, event) {
-            return false;
+            return;
         }
         let hash = self.key.hash_one(event);
         let room = self
@@ -139,7 +138,6 @@ impl Known {
             room.events.pop_front();
         }
         room.events.push_back(hash);
-        true
     }
 
     /// Notes an event that a sync left out.
@@ -163,8 +161,8 @@ impl Known {
     }
 }
 
-/// An event of a sync with its room, as the client's handler was given it.
-pub(super) type Flagged = Box<(Raw<AnySyncTimelineEvent>, Room)>;
+/// A flagged event with its room, as the client's handler was given it.
+pub(super) type Flagged = Box<(Notification, Room)>;
 
 /// A room to ask about, with what the core needs to say so when its turn
 /// comes.
@@ -180,8 +178,8 @@ pub(super) struct Gap {
 /// What the task that asks found for one [`Gap`].
 pub(super) struct Found {
     pub(super) room: Room,
-    /// The missed events the push rules do not leave out, oldest first.
-    pub(super) flagged: Vec<Raw<AnySyncTimelineEvent>>,
+    /// The missed events the push rules flag, oldest first.
+    pub(super) flagged: Vec<Notification>,
     /// The events whose deletion was missed.
     pub(super) deleted: Vec<OwnedEventId>,
 }
@@ -197,13 +195,11 @@ pub(super) struct Gaps {
 
 impl Gaps {
     /// Hears a room's part of a sync answer, and gives the gap to ask about
-    /// where the core says so (NT-27). `level` is the room's notification
-    /// level, where it is known. Its events are known from now on.
+    /// where the core says so (NT-27). Its events are known from now on.
     pub(super) fn hear(
         &mut self,
         part: &Part,
         room: Option<Room>,
-        level: Option<Level>,
         session: NotifySession,
     ) -> Option<Gap> {
         let mut known = lock(&self.known);
@@ -215,7 +211,10 @@ impl Gaps {
                 .last()
                 .is_some_and(|event| known.holds(&part.room, event)),
             room_known: known.rooms.contains_key(&part.room),
-            muted: level.map(|level| level == Level::Mute),
+            muted: room
+                .as_ref()
+                .and_then(|room| room.cached_user_defined_notification_mode())
+                .map(|mode| mode == RoomNotificationMode::Mute),
             failed_since: false,
         };
         for event in &part.events {
@@ -237,7 +236,7 @@ impl Gaps {
         })
     }
 
-    /// Holds an event back where its room waits for an answer, or
+    /// Holds a flagged event back where its room waits for an answer, or
     /// gives it back.
     pub(super) fn hold(&mut self, flagged: Flagged) -> Option<Flagged> {
         match self.waiting.get_mut(flagged.1.room_id()) {
@@ -254,11 +253,6 @@ impl Gaps {
         self.waiting
             .remove(room)
             .map_or_else(Vec::new, |(_, held)| held)
-    }
-
-    /// Whether a sync brought `event` with `since` or after it.
-    pub(super) fn is_since(&self, room: &RoomId, event: &EventId, since: &EventId) -> bool {
-        lock(&self.known).is_since(room, event, since)
     }
 
     /// Waits until a room has waited long enough, and names it. Never ends
@@ -385,13 +379,27 @@ fn deletes(room: &Room, event: &TimelineEvent) -> Option<OwnedEventId> {
     event.redacts(&rules).map(ToOwned::to_owned)
 }
 
-/// A fetched event, if the push rules do not leave it out. matrix-sdk 0.20.1
-/// does not run them on a fetched event that it could not decrypt, as it does
-/// in a sync; [`levels::matches`] does.
-async fn flagged(room: &Room, event: &TimelineEvent) -> Option<Raw<AnySyncTimelineEvent>> {
+/// A fetched event as the SDK hands one of a sync to the notification
+/// handlers, if the push rules flag it. They look at the type alone in part,
+/// so a deleted message is left out here. matrix-sdk 0.20.1 does not run
+/// them on a fetched event that it could not decrypt, as it does in a sync.
+async fn flagged(room: &Room, event: &TimelineEvent) -> Option<Notification> {
     let raw = event.raw();
-    let matches = levels::matches(room, raw).await?;
-    (matches.matched() != Matched::Nothing).then(|| raw.clone())
+    let unsigned = raw.get_field::<Value>("unsigned").ok().flatten();
+    if unsigned.is_some_and(|unsigned| unsigned.get("redacted_because").is_some()) {
+        return None;
+    }
+    let actions = match event.push_actions() {
+        Some(actions) => actions.to_vec(),
+        None => room.event_push_actions(raw).await.ok().flatten()?,
+    };
+    actions
+        .iter()
+        .any(Action::should_notify)
+        .then(|| Notification {
+            actions,
+            event: RawAnySyncOrStrippedTimelineEvent::Sync(raw.clone()),
+        })
 }
 
 /// What of a room's history, read from its newest event back, was not missed:

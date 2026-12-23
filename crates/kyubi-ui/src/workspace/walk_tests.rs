@@ -519,11 +519,6 @@ pub(super) fn settings(case: u64) -> Settings {
 /// two running at once are given one settings directory.
 static CASE: AtomicU64 = AtomicU64::new(0);
 
-/// An empty settings store that no other test of the process shares.
-pub(super) fn settings_of_its_own() -> Settings {
-    settings(CASE.fetch_add(1, Ordering::Relaxed))
-}
-
 /// A record of the walk, at `level`, in no account's span.
 pub(super) fn record(n: u64) -> Record {
     let level = ["info", "warn", "error", "debug"][usize::try_from(n % 4).unwrap_or(0)];

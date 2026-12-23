@@ -408,20 +408,6 @@ impl Workspace {
         self.render_report(p, &name)
     }
 
-    /// Closes the report dialogs of accounts whose reporting was switched
-    /// off while they were open: nothing is sent for a feature that is off
-    /// (D650).
-    pub(super) fn close_reports_off(&mut self) {
-        let before = self.reports.dialogs.len();
-        let features = &self.features;
-        self.reports
-            .dialogs
-            .retain(|_, dialog| features.account_active(dialog.account, MODULE) != Some(false));
-        if self.reports.dialogs.len() != before {
-            self.data_revision += 1;
-        }
-    }
-
     /// Sends the focused panel's report and closes its dialog.
     pub(super) fn send_report(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();

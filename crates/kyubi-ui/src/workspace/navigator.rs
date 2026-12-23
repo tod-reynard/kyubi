@@ -27,12 +27,10 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{Drawn, NodeView, OpenKind, OpenTarget, PanelId};
-use kyubi_core::levels::total_marks;
 use kyubi_core::navigator::Step;
 use kyubi_core::room_list::{self, RoomFacts, SpaceList};
 use kyubi_core::room_order::{NamedRoom, RoomOrder, ordered_rows};
-use kyubi_core::room_tree::{self, TreeRoom};
-use kyubi_core::thread_rules::RoomBadge;
+use kyubi_core::room_tree;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
@@ -56,15 +54,6 @@ pub(super) struct NavRow {
     /// The subspace it stands under, if any: a room in several subspaces
     /// has a row under each (D38).
     pub(super) parent: Option<RoomKey>,
-}
-
-/// The rooms of an account that show a mark, for the totals of its spaces.
-#[derive(Default)]
-pub(super) struct MarkedRooms {
-    /// Each of them by its key, with its marks.
-    badges: HashMap<u64, RoomBadge>,
-    /// They and the account's spaces, in the order of its list.
-    rooms: Vec<TreeRoom>,
 }
 
 /// An entry of the tree, wherever it stands: its room, and the subspace it
@@ -786,40 +775,11 @@ impl Workspace {
             .collect()
     }
 
-    /// The rooms of account `account` that show a mark, and its spaces.
-    pub(super) fn marked_rooms(&self, account: usize) -> MarkedRooms {
-        let mut marked = MarkedRooms::default();
+    /// Whether a room a pinned tab lists is unread, and whether one of them
+    /// mentions the account, by each room's badge (D176).
+    pub(super) fn pinned_mark(&self, account: usize, tab: Tab) -> (bool, bool) {
         let Some(model) = self.accounts.get(account) else {
-            return marked;
-        };
-        for entry in &model.rooms {
-            let badge = labels::entry_marks(model, entry);
-            if badge.unread {
-                marked.badges.insert(entry.room.0, badge);
-            }
-            if badge.unread || entry.space {
-                marked.rooms.push(TreeRoom {
-                    room: entry.room.0,
-                    space: entry.space,
-                });
-            }
-        }
-        marked
-    }
-
-    /// The marks of a tab of the rail.
-    pub(super) fn tab_mark(&self, account: usize, marked: &MarkedRooms, tab: Tab) -> RoomBadge {
-        match tab {
-            Tab::Outside | Tab::Direct => self.pinned_mark(account, marked, tab),
-            Tab::Space(space) => self.space_mark(account, marked, space),
-        }
-    }
-
-    /// The marks of a pinned tab: those of the rooms it lists together
-    /// (D176, D501).
-    pub(super) fn pinned_mark(&self, account: usize, marked: &MarkedRooms, tab: Tab) -> RoomBadge {
-        let Some(model) = self.accounts.get(account) else {
-            return total_marks(&[]);
+            return (false, false);
         };
         let lists: Vec<SpaceList> = model
             .space_children
@@ -831,46 +791,33 @@ impl Workspace {
             })
             .collect();
         let tab = tab.into();
-        let listed: Vec<(u64, RoomBadge)> = model
+        model
             .rooms
             .iter()
-            .filter_map(|e| Some((e, *marked.badges.get(&e.room.0)?)))
+            .map(|e| (e, labels::entry_marks(e)))
+            .filter(|(_, marks)| marks.0 || marks.1)
             .filter(|(e, _)| room_list::tab_lists(tab, listed_facts(e), &lists))
-            .map(|(e, badge)| (e.room.0, badge))
-            .collect();
-        total_marks(&listed)
+            .fold((false, false), |(unread, mentions), (_, marks)| {
+                (unread || marks.0, mentions || marks.1)
+            })
     }
 
-    /// The marks of `space`: those of the rooms in it together, through all
-    /// its subspaces, each room once (D501).
-    pub(super) fn space_mark(
-        &self,
-        account: usize,
-        marked: &MarkedRooms,
-        space: RoomKey,
-    ) -> RoomBadge {
-        let children = self
-            .accounts
-            .get(account)
-            .map_or(&[][..], |model| model.space_children.as_slice());
-        let Some(own) = children.iter().find(|s| s.space == space.0) else {
-            return total_marks(&[]);
+    /// Whether a room directly in `space` is unread, and whether one of
+    /// them mentions the account, by each room's badge.
+    pub(super) fn space_mark(&self, account: usize, space: RoomKey) -> (bool, bool) {
+        let Some(model) = self.accounts.get(account) else {
+            return (false, false);
         };
-        if marked.badges.is_empty() {
-            return total_marks(&[]);
-        }
-        let top: Vec<TreeRoom> = marked
+        let Some(children) = model.space_children.iter().find(|s| s.space == space.0) else {
+            return (false, false);
+        };
+        model
             .rooms
             .iter()
-            .filter(|room| own.children.contains(&room.room))
-            .copied()
-            .collect();
-        // Nothing is folded here: what a fold hides counts too.
-        let rows = room_tree::tree_rows(Some(space.0), &top, &marked.rooms, children, &[]);
-        let listed: Vec<(u64, RoomBadge)> = rows
-            .iter()
-            .filter_map(|row| Some((row.room, *marked.badges.get(&row.room)?)))
-            .collect();
-        total_marks(&listed)
+            .filter(|e| children.children.contains(&e.room.0))
+            .map(labels::entry_marks)
+            .fold((false, false), |(unread, mentions), marks| {
+                (unread || marks.0, mentions || marks.1)
+            })
     }
 }

@@ -58,7 +58,6 @@ use kyubi_core::gate::{
     ready_step, room_ready, rooms_dropped, status_counts,
 };
 use kyubi_core::renderer::{UnsupportedEvents, UnsupportedRead};
-use kyubi_core::switch::{offered_in_room, switch_value};
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::keys::BindingError;
 use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
@@ -319,8 +318,8 @@ fn flag_read(value: Option<&serde_json::Value>) -> FlagRead {
 /// The resolved flag of each module for one account, at account scope: the
 /// account-level resolution, which starts services. A room's flags come
 /// from its actor ([`room_flags`]). Whether a read counts as on is the
-/// core's `switch_value` (SW-1): a flag that cannot be read is off, never a
-/// default, and a module without one is on.
+/// core's `flag_value` (GT-8): a flag that cannot be read is off, never a
+/// default.
 fn flags_for(acct: &str, modules: &Modules, cx: &App) -> HashMap<ModuleId, bool> {
     let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
         settings
@@ -335,12 +334,9 @@ fn flags_for(acct: &str, modules: &Modules, cx: &App) -> HashMap<ModuleId, bool>
         .modules()
         .iter()
         .map(|m| {
-            let resolved = stack
-                .as_ref()
-                .zip(m.flag_key.as_deref())
-                .and_then(|(s, key)| s.get(key).ok());
+            let resolved = stack.as_ref().and_then(|s| s.get(&m.flag_key).ok());
             let read = flag_read(resolved.as_ref().map(|r| &r.value));
-            (m.id, switch_value(m.flag_key.is_some(), read))
+            (m.id, flag_value(read))
         })
         .collect()
 }
@@ -588,23 +584,6 @@ impl FeatureState {
             gate.account
                 .iter()
                 .any(|(m, r)| m.as_str() == id && r.active),
-        )
-    }
-
-    /// Whether what module `id` shows in `room`, beyond acting there, is
-    /// offered to account `index`: the core's answer from the account's
-    /// resolution and the room's (SW-2). Whether the room lets the account
-    /// act does not matter to it; a switch set off for the room does.
-    pub fn offered(&self, index: usize, room: RoomKey, id: &str) -> bool {
-        let of = |answers: &[(ModuleId, Resolution)]| {
-            answers
-                .iter()
-                .find(|(m, _)| m.as_str() == id)
-                .map(|(_, r)| *r)
-        };
-        offered_in_room(
-            of(self.resolutions(index, None)),
-            of(self.resolutions(index, Some(room))),
         )
     }
 
@@ -994,33 +973,30 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
     modules
         .modules()
         .iter()
-        .filter_map(|m| m.flag_key.clone())
+        .map(|m| m.flag_key.clone())
         .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
         .collect()
 }
 
 /// Each module's flag in a room, from the room's resolved values. Whether
-/// a read counts as on is the core's `switch_value` (SW-1): a flag the
+/// a read counts as on is the core's `flag_value` (GT-8): a flag the
 /// lookup could not resolve is off, never a default or another scope's
-/// value, and a module without one is on.
+/// value.
 fn room_flags(values: &RoomSettingValues, modules: &Modules) -> HashMap<ModuleId, bool> {
     modules
         .modules()
         .iter()
-        .map(|m| {
-            let read = flag_read(m.flag_key.as_deref().and_then(|key| values.get(key)));
-            (m.id, switch_value(m.flag_key.is_some(), read))
-        })
+        .map(|m| (m.id, flag_value(flag_read(values.get(&m.flag_key)))))
         .collect()
 }
 
 /// A module's flag from a list of flags. A module the list lacks was not
-/// read, which the core counts as off when it has a switch (SW-1).
+/// read, which the core counts as off (GT-8).
 fn flag_of(flags: &HashMap<ModuleId, bool>, module: &ModuleEntry) -> bool {
     flags
         .get(&module.id)
         .copied()
-        .unwrap_or_else(|| switch_value(module.flag_key.is_some(), FlagRead::Unresolved))
+        .unwrap_or_else(|| flag_value(FlagRead::Unresolved))
 }
 
 /// What reading `timeline.unsupported_events` gave, by the text's name, as

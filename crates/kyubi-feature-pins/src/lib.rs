@@ -60,7 +60,7 @@ pub struct Pins;
 feature_flag! {
     pub static PINS_FLAG: pins {
         title: "Pinned messages",
-        description: "Pin and unpin messages where you may, and list a room's pinned messages. When off, nothing says which messages are pinned.",
+        description: "Pin and unpin messages where you may, and list a room's pinned messages.",
         default: true,
         merge: Replace,
         restricted: false,

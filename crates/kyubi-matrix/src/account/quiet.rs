@@ -18,9 +18,8 @@
 //! (account, room) (`super::notify`); `hours` converts their values.
 //!
 //! **"Does this notify?"** The actor converts the push rule that matches a
-//! message into the core's plain facts, and the core's `why_rule` and
-//! `room_push` say what that rule and the room's level mean
-//! (`super::levels`, NL-7). All of it
+//! message, or a room's push mode, into the core's plain facts, and the
+//! core's `classify_rule` and `classify_room` say what they mean. All of it
 //! is read from what the account has stored. No request is made, so an
 //! answer costs the homeserver nothing and tells it nothing.
 //!
@@ -31,11 +30,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kyubi_core::levels::{Level, RoomLevel, room_push, why_rule};
-use kyubi_core::notify::{NotifySettings, SharedEvent, thread_rules_apply};
+use kyubi_core::notify::{NotifySettings, SharedEvent};
 use kyubi_core::quiet::{
-    KnownRule, Mute, PushRule, QuietHours, RoomPush, RuleFacts, RuleKind, mute_holds,
+    KnownRule, Mute, PushRule, QuietHours, RoomMode, RoomPush, RuleFacts, RuleKind, classify_room,
+    classify_rule, mute_holds,
 };
+use matrix_sdk::notification_settings::{IsEncrypted, IsOneToOne, RoomNotificationMode};
 use matrix_sdk::ruma::UInt;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::push::{
@@ -51,8 +51,7 @@ use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, oneshot};
 
 use super::actor::AccountEvent;
-use super::levels::{self, Levels};
-use super::notify::{self, ProfileIds, ThreadsActive};
+use super::notify::{self, ProfileIds};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey, RowKey};
 use super::threads::ThreadKey;
@@ -116,22 +115,15 @@ pub struct MessageNotifies {
     pub event: Option<SharedEvent>,
     /// Whether the account sent it.
     pub own: bool,
-    /// What the push rule that matches it now means, with its room's level
-    /// (NL-7).
+    /// What the push rule that matches it now means.
     pub rule: PushRule,
-    /// The room's level; `None` where it could not be read, and `rule` is
-    /// [`PushRule::Unknown`] then.
-    pub level: Option<RoomLevel>,
 }
 
 /// What the actor knows of a room for "Does this notify?".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoomNotifies {
-    /// What the room's level and the account's rules let through there.
+    /// What the push rules let through there.
     pub push: RoomPush,
-    /// The room's level; `None` where it could not be read, and `push` is
-    /// [`RoomPush::Unknown`] then.
-    pub level: Option<RoomLevel>,
     /// The settings and the quiet hours there; `None` where one could not
     /// be read.
     pub settings: Option<(NotifySettings, QuietHours)>,
@@ -228,8 +220,6 @@ pub struct Quiet {
     keys: Keys,
     ids: Option<ProfileIds>,
     lookups: Option<RoomSettingsLookups>,
-    levels: Levels,
-    threads: ThreadsActive,
     events: mpsc::UnboundedSender<AccountEvent>,
     /// The account's store key, which seals the mutes.
     key: Arc<StoreKey>,
@@ -248,10 +238,6 @@ pub struct Parts {
     pub ids: Option<ProfileIds>,
     /// Where settings lookups go.
     pub lookups: Option<RoomSettingsLookups>,
-    /// The levels of the account's rooms.
-    pub levels: Levels,
-    /// Whether the threads module is active.
-    pub threads: ThreadsActive,
     /// Where events for the UI go.
     pub events: mpsc::UnboundedSender<AccountEvent>,
     /// The account's store key.
@@ -269,8 +255,6 @@ impl Quiet {
             keys,
             ids,
             lookups,
-            levels,
-            threads,
             events,
             key,
         } = parts;
@@ -291,8 +275,6 @@ impl Quiet {
             keys,
             ids,
             lookups,
-            levels,
-            threads,
             events,
             key,
             stored: Arc::new(Mutex::new(Stored::default())),
@@ -371,11 +353,8 @@ impl Quiet {
         // decrypted would only match the rule for encrypted events, which
         // says nothing about the message.
         let encrypted = item.content().is_unable_to_decrypt();
-        let level = self.levels.of(timeline.room()).await;
-        let rule = match (item.original_json(), level) {
-            (Some(json), Some(level)) if !encrypted => {
-                self.rule(timeline.room(), level.level, json).await
-            }
+        let rule = match item.original_json() {
+            Some(json) if !encrypted => self.rule(timeline.room(), json).await,
             _ => PushRule::Unknown,
         };
         Some(MessageNotifies {
@@ -385,22 +364,25 @@ impl Quiet {
                 .map(|ids| ids.event(timeline.room().room_id(), event)),
             own,
             rule,
-            level,
         })
     }
 
-    /// What the push rule that matches `event` means in a room of this
-    /// level, from the rules and the room as the account has them stored.
-    async fn rule(&self, room: &Room, level: Level, event: &Raw<AnySyncTimelineEvent>) -> PushRule {
-        let Some(matches) = levels::matches(room, event).await else {
+    /// What the push rule that matches `event` means, from the rules and
+    /// the room as the account has them stored.
+    async fn rule(&self, room: &Room, event: &Raw<AnySyncTimelineEvent>) -> PushRule {
+        let Some(context) = push_context(room).await else {
             return PushRule::Unknown;
         };
-        let in_thread = thread_rules_apply(
-            notify::thread_root(event).is_some(),
-            self.threads.room(self.keys.room(room.room_id())),
-            self.threads.get(),
-        );
-        why_rule(level, matches.rule, matches.predefined, in_thread)
+        let Ok(rules) = self.client.account().push_rules().await else {
+            return PushRule::Unknown;
+        };
+        match rules.get_match(event, &context).await {
+            None => classify_rule(None),
+            Some(rule) => match rule_facts(rule, room.room_id()) {
+                None => PushRule::Unknown,
+                facts => classify_rule(facts),
+            },
+        }
     }
 
     /// What notifies in a room now.
@@ -410,26 +392,49 @@ impl Quiet {
             .await
             .ok()
             .map(|read| (read.as_read.settings, read.hours));
-        let level = self.levels.of(&room).await;
-        let push = match level {
-            Some(level) => room_push(level.level, self.all_off().await),
-            None => RoomPush::Unknown,
-        };
         Some(RoomNotifies {
-            push,
-            level,
+            push: self.push(&room).await,
             settings,
         })
     }
 
-    /// Whether the account's master rule turns every notification off;
-    /// `None` where the rules cannot be read.
-    async fn all_off(&self) -> Option<bool> {
-        let rules = self.client.account().push_rules().await.ok()?;
+    /// What the push rules let through in `room`.
+    async fn push(&self, room: &Room) -> RoomPush {
+        let settings = self.client.notification_settings().await;
+        let id = room.room_id();
         let master = PredefinedOverrideRuleId::Master;
-        rules
+        // The SDK goes on with an empty rule set where the store cannot be
+        // read. The master rule is missing then, and nothing is known.
+        let all_off = settings
+            .ruleset()
+            .await
             .get(SdkRuleKind::Override, master.as_str())
-            .map(|rule| rule.enabled() && !rule.triggers_notification())
+            .map(|rule| rule.enabled() && !rule.triggers_notification());
+        let own = match settings.get_user_defined_room_notification_mode(id).await {
+            Some(RoomNotificationMode::Mute) => Some(RoomMode::Nothing),
+            Some(mode) => {
+                // The SDK counts a room's rule that is turned off.
+                let on = settings
+                    .is_push_rule_enabled(SdkRuleKind::Room, id)
+                    .await
+                    .unwrap_or(false);
+                on.then(|| room_mode(mode))
+            }
+            None => None,
+        };
+        let encryption = room.encryption_state();
+        let default = if encryption.is_unknown() {
+            None
+        } else {
+            let mode = settings
+                .get_default_room_notification_mode(
+                    IsEncrypted::from(encryption.is_encrypted()),
+                    IsOneToOne::from(room.active_members_count() == 2),
+                )
+                .await;
+            Some(room_mode(mode))
+        };
+        classify_room(all_off, own, default)
     }
 }
 
@@ -444,7 +449,7 @@ fn unreadable(reason: &'static str) -> Stored {
 /// `Room::push_context` asks the homeserver for its features first, and can
 /// ask it for a thread's subscription. `None` where the room does not hold
 /// the account's own member, as the SDK has it.
-pub(super) async fn push_context(room: &Room) -> Option<PushConditionRoomCtx> {
+async fn push_context(room: &Room) -> Option<PushConditionRoomCtx> {
     let own = room.own_user_id();
     let name = room
         .get_member_no_sync(own)
@@ -465,7 +470,7 @@ pub(super) async fn push_context(room: &Room) -> Option<PushConditionRoomCtx> {
 
 /// A push rule in the core's plain facts; `None` for one of a kind that
 /// kyubi does not know.
-pub(super) fn rule_facts(rule: AnyPushRuleRef<'_>, room: &RoomId) -> Option<RuleFacts> {
+fn rule_facts(rule: AnyPushRuleRef<'_>, room: &RoomId) -> Option<RuleFacts> {
     let kind = match rule {
         AnyPushRuleRef::Override(_) => RuleKind::Override,
         AnyPushRuleRef::Content(_) => RuleKind::Content,
@@ -502,6 +507,15 @@ pub(super) fn rule_facts(rule: AnyPushRuleRef<'_>, room: &RoomId) -> Option<Rule
         names_the_room,
         notifies: rule.triggers_notification(),
     })
+}
+
+/// A room's mode in the core's words.
+fn room_mode(mode: RoomNotificationMode) -> RoomMode {
+    match mode {
+        RoomNotificationMode::AllMessages => RoomMode::Every,
+        RoomNotificationMode::MentionsAndKeywordsOnly => RoomMode::Mentions,
+        RoomNotificationMode::Mute => RoomMode::Nothing,
+    }
 }
 
 /// The quiet hours' settings, in the order [`hours`] takes their values.

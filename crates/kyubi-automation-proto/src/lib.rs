@@ -542,10 +542,6 @@ pub struct QuietDialogSnapshot {
     pub text: String,
     /// Its buttons, by the last part of their IDs, `kyubi.quiet.choice.<id>`.
     pub choices: Vec<String>,
-    /// The button of the level that is set, in the dialog of the levels
-    /// (protocol 62, D500).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub current: Option<String>,
     /// Which button is selected, from 0.
     pub selected: usize,
 }
@@ -766,11 +762,15 @@ pub enum PanelModel {
         /// protocol 39).
         #[serde(default)]
         leaving: Option<Box<LeavingSnapshot>>,
-        /// The member sidebar, while it is shown: a `Members` model of the
+        /// The member sidebar, while it is drawn: a `Members` model of the
         /// panel's room, whose report dialog is the panel's `report`
         /// (protocol 24).
         #[serde(default)]
         members: Option<Box<PanelModel>>,
+        /// The room's threads at the timeline's side, while they are drawn: a
+        /// `ThreadList` model of the panel's room (protocol 62).
+        #[serde(default)]
+        threads: Option<Box<PanelModel>>,
     },
     /// A settings editor, for one account or for the window.
     Settings {
@@ -1590,7 +1590,8 @@ pub struct RenameSnapshot {
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ThreadEntrySnapshot {
     /// `thread:<k>`; its accessibility ID is
-    /// `kyubi.panel.thread_list.<p>.entry.<k>`.
+    /// `kyubi.panel.thread_list.<p>.entry.<k>`, or at a timeline's side
+    /// `kyubi.panel.timeline.<p>.thread_list.entry.<k>`.
     #[serde(rename = "ref")]
     pub reference: String,
     /// The root's sender, or a length marker.
@@ -1613,6 +1614,9 @@ pub struct ThreadEntrySnapshot {
     pub mentioned: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether a thread panel shows the thread (protocol 62).
+    #[serde(default)]
+    pub open: bool,
 }
 
 /// One child of a space browser.
@@ -1822,14 +1826,6 @@ pub struct TabSnapshot {
     pub name: String,
     /// Whether it is the chosen tab.
     pub selected: bool,
-    /// Whether anything unread in its rooms shows a mark (protocol 62,
-    /// D501).
-    #[serde(default)]
-    pub unread: bool,
-    /// The number it shows: the mentions and keywords in its rooms
-    /// (protocol 62, D501).
-    #[serde(default)]
-    pub mentions: u64,
 }
 
 /// One room entry of the navigator's tree.
@@ -1853,24 +1849,18 @@ pub struct EntrySnapshot {
     pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
-    /// Whether it shows a mark: something unread that the room's level does
-    /// not hide, or that a folded subspace hides (D501).
+    /// Whether the room shows as unread (the core's room badge, TH-7).
     #[serde(default)]
     pub unread: bool,
-    /// The number it shows, which since protocol 62 is that of its
-    /// mentions (D501).
+    /// The badge's count (TH-6).
     #[serde(default)]
     pub count: u64,
-    /// The unread mentions and keywords.
+    /// The badge's unread mentions (TH-6).
     #[serde(default)]
     pub mentions: u64,
     /// Whether the room is muted for a while (protocol 42, D340).
     #[serde(default)]
     pub muted: bool,
-    /// How much the room notifies, as `notifications.level` names it; none
-    /// for a space, and before the account has said (protocol 62, D500).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub level: Option<String>,
     /// The account's membership where it is not joined: `invited`, or
     /// `asked` for its request to join (protocol 39).
     #[serde(default, skip_serializing_if = "Option::is_none")]

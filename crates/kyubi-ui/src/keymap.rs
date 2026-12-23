@@ -227,10 +227,10 @@ fn load(d: DefaultBinding, cx: &App) -> Result<KeyBinding, BindingError> {
 }
 
 /// Where a key acts on the selected message at once. `!Input` and the others
-/// look at the whole context stack, so the keys are free again in the member
-/// list beside the messages, while a question waits for its answer and while
+/// look at the whole context stack, so the keys are free again in the members
+/// or the threads beside the messages, while a question waits for its answer and while
 /// a dialog is open over them.
-const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
+const ROW: &str = "Timeline && !Input && !MembersSidebar && !ThreadsSidebar && !confirming \
                    && !send_confirming && !link_asking && !dialog_open && !deleting \
                    && !paste_asking";
 
@@ -816,6 +816,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-m", members::FocusMembers, TL),
             bare("m", members::ToggleMembers, SIDEBAR),
             all("escape", members::LeaveSidebar, SIDEBAR),
+            all("escape", members::LeaveSidebar, "ThreadsSidebar && !Input"),
             bare("j", members::SelectNext, MEMBERS),
             all("down", members::SelectNext, MEMBERS),
             bare("k", members::SelectPrev, MEMBERS),
@@ -1494,7 +1495,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space q u", quiet::Unmute::default(), WS),
             vim("space q w", quiet::Why::default(), WS),
             vim("space q r", quiet::Why { room: true }, WS),
-            vim("space q n", quiet::Levels::default(), WS),
             all("down", quiet::SelectNext, DIALOG),
             all("up", quiet::SelectPrev, DIALOG),
             all("tab", quiet::SelectNext, DIALOG),

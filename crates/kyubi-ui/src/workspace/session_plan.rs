@@ -143,9 +143,9 @@ pub(super) enum Held {
     /// A thread panel or thread list whose account has the room, while the
     /// threads feature is not on for it.
     ThreadsOff,
-    /// A space browser whose account has the space, while its server is not
-    /// known to list a space's rooms. Spaces have no switch (D650).
-    NoHierarchy,
+    /// A space browser whose account has the space, while the spaces
+    /// feature is not on for it.
+    SpacesOff,
     /// This build cannot make the panel again from the file: an entry that
     /// lacks its room.
     NotRebuilt,
@@ -170,9 +170,9 @@ impl Held {
                 "Threads are off",
                 "Threads are not on for this panel's account. The panel is kept as it was saved and comes back when they are.",
             ],
-            Self::NoHierarchy => &[
-                "The space cannot be browsed",
-                "This account's server has not said that it can list a space's rooms. The panel is kept as it was saved and comes back when it does.",
+            Self::SpacesOff => &[
+                "Spaces are off",
+                "Spaces are not on for this panel's account. The panel is kept as it was saved and comes back when they are.",
             ],
             Self::NotRebuilt => &[
                 "Unavailable view",
@@ -322,7 +322,7 @@ pub(super) fn revive_plan(view: RoomView, found: bool, on: Option<bool>) -> Revi
     }
     if view.needs().is_some() && on != Some(true) {
         return Revive::WaitForModule(if view == RoomView::SpaceBrowser {
-            Held::NoHierarchy
+            Held::SpacesOff
         } else {
             Held::ThreadsOff
         });
@@ -601,7 +601,7 @@ mod tests {
             for (view, why) in [
                 (RoomView::Thread, Held::ThreadsOff),
                 (RoomView::ThreadList, Held::ThreadsOff),
-                (RoomView::SpaceBrowser, Held::NoHierarchy),
+                (RoomView::SpaceBrowser, Held::SpacesOff),
             ] {
                 assert_eq!(revive_plan(view, true, on), Revive::WaitForModule(why));
             }

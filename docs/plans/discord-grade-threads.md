@@ -29,7 +29,9 @@ additions yet. Tracked in
 - `ThreadPanel` (`TimelineFocus::Thread { thread_id }`), opening in the
   timeline's thread place split or as a tab
   ([D60](../architecture.md#decision-records)), and per-room
-  `ThreadList` backed by `ThreadListService`.
+  `ThreadList` backed by `ThreadListService`. Since 2026-12-23 the
+  room's threads are listed inside the room, in the member list's place
+  ([D610](../architecture.md#decision-records)).
 - Threaded read receipts gated by `ReceiptPermit` naming the thread root
   ([D61](../architecture.md#decision-records)).
 - Sealed local *thread memory* per account inside the SDK SQLite store

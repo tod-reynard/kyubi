@@ -7,7 +7,7 @@
 //! hierarchy (MSC2946, `GET /v1/rooms/{roomId}/hierarchy`), both in spec
 //! v1.2.
 //!
-//! The module declares its gate, its event types, its actions and
+//! The module declares its gate, its flag, its event types, its actions and
 //! their default bindings. Its view, the space browser, is hosted in
 //! `kyubi-ui`, because it needs `kyubi-ui`'s list components and the
 //! workspace's panels; each action's handler, installed only where
@@ -40,17 +40,29 @@ use kyubi_feature_api::gate::{
 };
 use kyubi_feature_api::host::{self, HostRequest};
 use kyubi_feature_api::keys::KeyBindingSpec;
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
+use kyubi_settings::SettingGroup;
 
-/// The module's ID: it names the `spaces::` action namespace. There is no
-/// `features.spaces`: the navigator, the settings of a space and a room's
-/// home space rest on spaces, so Kyubi is not whole without them and nothing
-/// turns them off (D650).
+/// The module's ID: it names `features.spaces` and the `spaces::` action
+/// namespace.
 pub const ID: ModuleId = ModuleId::new("spaces");
 
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Spaces;
+
+// `features.spaces`: on by default, as spaces are in a released spec
+// version (Maturity `Spec`, features-and-mscs.md, Flag tier).
+feature_flag! {
+    pub static SPACES_FLAG: spaces {
+        title: "Spaces",
+        description: "Browse a space's rooms and join them (MSC1772, MSC2946).",
+        default: true,
+        merge: Replace,
+        restricted: false,
+        tags: [],
+    }
+}
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Spaces",
@@ -107,6 +119,8 @@ static EVENT_TYPES: [EventTypeSpec; 2] = [
         role: EventRole::Hidden,
     },
 ];
+
+static SETTINGS: [&SettingGroup; 1] = [&SPACES_FLAG];
 
 actions!(
     spaces,
@@ -506,6 +520,10 @@ impl FeatureModule for Spaces {
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {
         &BINDINGS
+    }
+
+    fn settings(&self) -> &'static [&'static SettingGroup] {
+        &SETTINGS
     }
 }
 

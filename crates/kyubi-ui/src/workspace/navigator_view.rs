@@ -18,10 +18,8 @@ use gpui_base::input::Input;
 use gpui_component::tooltip::Tooltip;
 use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::{Axis, NodeView, OpenKind, PanelId, Region, Side};
-use kyubi_core::membership::offers;
 use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
-use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::RoomRows;
@@ -413,10 +411,7 @@ impl Workspace {
             // The browsed account is joined to what is under it.
             .when(selected, |d| d.child(underline))
             .children(self.presence_dot(presence, open, (p, i + 1)))
-            .when(mentions > 0, |d| {
-                let name = format!("rail-{p}-{}-count", i + 1);
-                d.child(self.corner_badge(mentions, name))
-            })
+            .when(mentions > 0, |d| d.child(self.corner_badge(mentions)))
             .when(!marks.is_empty(), |d| d.child(shield))
             .into_any_element()
     }
@@ -453,9 +448,8 @@ impl Workspace {
         )
     }
 
-    /// A count of mentions on the top right corner of an avatar, named `name`
-    /// for the tests.
-    fn corner_badge(&self, count: u64, name: String) -> Div {
+    /// A count of mentions on the top right corner of an avatar.
+    fn corner_badge(&self, count: u64) -> Div {
         let t = &self.tokens;
         Self::mark_edge(t.background)
             .top(scaled(-3.5))
@@ -474,7 +468,6 @@ impl Workspace {
                     .font_family(MONO)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(scaled(9.))
-                    .debug_selector(|| name)
                     .child(count_text(count)),
             )
     }
@@ -522,12 +515,17 @@ impl Workspace {
             .child(word)
     }
 
-    pub(super) fn unread_dot(&self) -> Div {
+    pub(super) fn unread_dot(&self, mentions: bool) -> Div {
+        let t = &self.tokens;
         div()
             .flex_none()
             .size(scaled(7.))
             .rounded_full()
-            .bg(self.tokens.text_muted)
+            .bg(if mentions {
+                t.highlight_badge
+            } else {
+                t.text_muted
+            })
     }
 
     /// The browsed account's spaces down the side: first the rooms outside
@@ -536,7 +534,6 @@ impl Workspace {
     fn render_space_rail(&self, p: u64, label: &str) -> AnyElement {
         let t = &self.tokens;
         let account = self.nav.account;
-        let marked = self.marked_rooms(account);
         // The rail's tabs in the order they are drawn: the pinned two first.
         let of = 2 + self.accounts.get(account).map_or(0, |m| m.strip.len());
         let mut at = 0;
@@ -552,7 +549,7 @@ impl Workspace {
                     t.text_muted
                 }));
             let title = super::navigator::pinned_title(tab).unwrap_or_default();
-            let mark = self.pinned_mark(account, &marked, tab);
+            let mark = self.pinned_mark(account, tab);
             at += 1;
             self.render_space_tab(p, (tab, None), (at, of), title, face, mark)
         });
@@ -571,7 +568,7 @@ impl Workspace {
                             Element::SpaceRailAvatar,
                         )
                         .debug_selector(|| format!("navigator-{p}-space-{at}"));
-                    let mark = self.space_mark(account, &marked, s.space);
+                    let mark = self.space_mark(account, s.space);
                     let tab = (Tab::Space(s.space), Some(s.face.seed));
                     self.render_space_tab(p, tab, (at + 3, of), &s.name, face, mark)
                 })
@@ -635,7 +632,7 @@ impl Workspace {
         (at, of): (usize, usize),
         name: &str,
         face: Div,
-        mark: RoomBadge,
+        mark: (bool, bool),
     ) -> AnyElement {
         let t = &self.tokens;
         let selected = tab == self.nav.tab;
@@ -677,11 +674,7 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("navtab-{p}-{key}")))
             .role(Role::Tab)
-            .aria_label(if mark.unread {
-                format!("{name}, {}", labels::marks_text(mark))
-            } else {
-                name.to_owned()
-            })
+            .aria_label(name.to_owned())
             .aria_selected(selected)
             .aria_position_in_set(at)
             .aria_size_of_set(of)
@@ -720,20 +713,16 @@ impl Workspace {
                     .child(face),
             )
             .when(selected, |d| d.child(bar))
-            .when(mark.count > 0, |d| {
-                d.child(
-                    self.corner_badge(mark.count, format!("navtab-{p}-{key}-count"))
-                        .top(scaled(0.))
-                        .right(scaled(2.)),
-                )
-            })
-            .when(mark.unread && mark.count == 0, |d| {
+            .when(mark.0 || mark.1, |d| {
+                // A mention's dot is 2 px larger, so it stands 1 px further
+                // up and out, about the same centre.
+                let out = if mark.1 { 1. } else { 0. };
                 d.child(
                     Self::mark_edge(t.background)
-                        .top(scaled(2.))
-                        .right(scaled(5.))
+                        .top(scaled(2. - out))
+                        .right(scaled(5. - out))
                         .child(
-                            self.own_dot(Element::SpaceRailUnread, seed)
+                            self.own_dot(Element::SpaceRailUnread, seed, mark.1)
                                 .debug_selector(|| format!("navtab-{p}-{key}-unread")),
                         ),
                 )
@@ -743,15 +732,22 @@ impl Workspace {
 
     /// The dot on an unread space or room (D128, D451): in the colour of its
     /// `seed` where the switch of `element` is on, and the muted grey where
-    /// that is off or the tab is no space's. Mentions have a number instead
-    /// (D501).
-    fn own_dot(&self, element: Element, seed: Option<u64>) -> Div {
-        let own = seed.and_then(|seed| self.identity(element, seed));
+    /// that is off or the tab is no space's. A dot for a mention keeps the
+    /// highlight colour and is 9 px across against 7, so it is told from an
+    /// own colour's by its size whatever the hue.
+    fn own_dot(&self, element: Element, seed: Option<u64>, mentions: bool) -> Div {
+        let t = &self.tokens;
+        let (size, colour) = if mentions {
+            (9., t.highlight_badge)
+        } else {
+            let own = seed.and_then(|seed| self.identity(element, seed));
+            (7., own.unwrap_or(t.text_muted))
+        };
         div()
             .flex_none()
-            .size(scaled(7.))
+            .size(scaled(size))
             .rounded_full()
-            .bg(own.unwrap_or(self.tokens.text_muted))
+            .bg(colour)
     }
 
     /// The tree's head: the chosen space, with its avatar, and the account
@@ -918,7 +914,7 @@ impl Workspace {
         let rows = self.nav_rows();
         let at = self.nav.selection;
         let name = rows.get(at).map(|row| {
-            let badge = labels::marks_text(self.row_badge(row));
+            let badge = super::threads::room_badge_text(self.nav_badge(row.room));
             format!("{}, {badge}", row.name)
         });
         live_region::selection(
@@ -1063,7 +1059,7 @@ impl Workspace {
             .map(|parent| self.timeline_context(account, parent).raw());
         let t = &self.tokens;
         let label = self.accounts.get(account).map_or("", |a| a.label.as_str());
-        let badge = self.row_badge(row);
+        let badge = self.nav_badge(row.room);
         let selected = i == self.nav.selection;
         let open_here = here == Some((account, row.room));
         let focused =
@@ -1073,8 +1069,7 @@ impl Workspace {
         let room = self.nav_entry(row.room);
         // An invitation asks for an answer, as an unread message does.
         let invited = room.and_then(labels::membership_mark);
-        let calls = room.is_some_and(|e| offers(Some(e.membership)).accept);
-        let bright = badge.unread || open_here || calls;
+        let bright = badge.unread || open_here || room.is_some_and(labels::entry_calls);
         let face = room.map_or_default(|e| e.face);
         let place = under.map_or_else(|| k.to_string(), |s| format!("{k}.under.{s}"));
         // A subspace's name and avatar have switches of their own (D116).
@@ -1120,25 +1115,34 @@ impl Workspace {
                     .debug_selector(|| format!("navigator-{p}-unencrypted-{place}"))
                     .child(icon(Icon::Unlock, 11.).text_color(t.text_muted))
             });
-        // Muted on this computer, for a while (D340) or by its level (D500).
-        let muted = !space && self.room_is_silent(account, row.room);
+        // Muted on this computer for a while (D340).
+        let muted = !space && self.room_is_muted(account, row.room);
         let bell = muted.then(|| {
             div()
                 .debug_selector(|| format!("navigator-{p}-muted-{place}"))
                 .child(icon(Icon::BellOff, 11.).text_color(t.text_muted))
         });
-        // A number for mentions and keywords, a dot for anything else unread
-        // (D501).
-        let unread = if badge.count > 0 {
+        // What a folded space hides says so on the space.
+        let hidden = if space && !row.open {
+            self.space_mark(account, row.room)
+        } else {
+            (false, false)
+        };
+        let dot = |mentions: bool| {
+            self.own_dot(Element::RoomListUnread, room.map(|_| face.seed), mentions)
+                .debug_selector(|| format!("navigator-{p}-unread-{place}"))
+        };
+        let unread = if hidden.0 || hidden.1 {
+            Some(dot(hidden.1))
+        } else if !badge.unread || space {
+            None
+        } else if badge.count == 0 {
+            Some(dot(badge.mentions > 0))
+        } else {
             Some(
-                self.count_pill(badge.count, true)
+                self.count_pill(badge.count, badge.mentions > 0)
                     .debug_selector(|| format!("navigator-{p}-count-{place}")),
             )
-        } else {
-            badge.unread.then(|| {
-                self.own_dot(Element::RoomListUnread, room.map(|_| face.seed))
-                    .debug_selector(|| format!("navigator-{p}-unread-{place}"))
-            })
         };
         // The marks of all rows stand in one column at the end, each in its
         // middle, so a dot, a count of one digit and the open lock line up
