@@ -1276,6 +1276,20 @@ What M6 built is under Done. What is left of the rules in
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
 
+- [ ] The wrong-account guards' independent test (WA-1 to WA-7,
+      component 102;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::wrong_account`'s specification functions (D77),
+      written from
+      [D350 and D351](docs/architecture.md#decision-records) and
+      exhaustive: every act under every read of `composer.read_only` in
+      `kyubi-matrix`, and every paste between three accounts of two
+      profiles under every read of `composer.paste_check` in `kyubi-ui`.
+      Done when it passes on the proved bodies, fails on the frozen
+      spec's stubs, and the row "Wrong-account guards" of that table
+      says so.
+
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read
