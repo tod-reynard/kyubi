@@ -8,10 +8,11 @@
 //! The SDK sends a room's requests one after another, those of its threads
 //! too, so nothing written after such a request goes out until it is sent
 //! again or given up. What failed on the way the account sends again by
-//! itself (D320), and the bar says so; what was refused waits for the user. It may be of a message no panel shows: the row of a
-//! deleted one is not drawn, and an edited one looks edited. So every
-//! timeline and thread panel of the room says it over the composer, with a
-//! button for each way out. The account finds which request it is
+//! itself (D320), and the bar says so; what was refused waits for the user;
+//! and what takes long without having failed is said with no way out (D794).
+//! It may be of a message no panel shows: the row of a deleted one is not
+//! drawn, and an edited one looks edited. So every timeline and thread panel
+//! of the room says it over the composer, with a button for each way out. The account finds which request it is
 //! (`kyubi_matrix::account::held`).
 
 use gpui::{
@@ -48,8 +49,19 @@ pub mod actions {
 /// actor reads none.
 pub(super) const NO_ROW: RowKey = RowKey(0);
 
-/// What was not done, and why.
+/// What was not done, and why, or that it takes long.
 fn not_done(held: Held) -> String {
+    let Some(why) = held.why else {
+        return match held.what {
+            What::Message => "A message is still on its way",
+            What::Edit => "An edit is still on its way",
+            What::Deletion => "A message is still being deleted",
+            What::Reaction => "A reaction is still on its way",
+            What::Vote => "A vote is still on its way",
+            What::Unknown => "Something is still on its way",
+        }
+        .to_owned();
+    };
     let what = match held.what {
         What::Message => "A message was not sent",
         What::Edit => "An edit was not sent",
@@ -58,7 +70,7 @@ fn not_done(held: Held) -> String {
         What::Vote => "A vote was not sent",
         What::Unknown => "Something was not sent",
     };
-    format!("{what}: {}", held.why.text())
+    format!("{what}: {}", why.text())
 }
 
 /// What the bar says of `held`: what was not done and why, whether the
@@ -122,14 +134,22 @@ impl Workspace {
         Some((at, *held))
     }
 
-    /// Whether something holds back the sends of the focused panel's room.
+    /// [`Self::held_in`] the focused panel, where it failed, so that it can be
+    /// sent again or given up.
+    fn failed_here(&self) -> Option<(MessagesAt, Held)> {
+        self.held_in(self.layout.focused_panel())
+            .filter(|(_, held)| held.why.is_some())
+    }
+
+    /// Whether something that failed holds back the sends of the focused
+    /// panel's room.
     pub(super) fn is_held(&self) -> bool {
-        self.held_in(self.layout.focused_panel()).is_some()
+        self.failed_here().is_some()
     }
 
     /// `timeline::SendAgain`.
     pub(super) fn send_again(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((at, held)) = self.held_in(self.layout.focused_panel()) else {
+        let Some((at, held)) = self.failed_here() else {
             return self.refuse("Refused: nothing here failed to be sent", cx);
         };
         if self.refuse_read_only(at.panel, cx) {
@@ -143,7 +163,7 @@ impl Workspace {
     /// deletion asks; anything else is dropped at once, for the messages
     /// stay as everybody else sees them.
     pub(super) fn give_up(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((at, held)) = self.held_in(self.layout.focused_panel()) else {
+        let Some((at, held)) = self.failed_here() else {
             return self.refuse("Refused: nothing here failed to be sent", cx);
         };
         if held.what == What::Unknown {
@@ -215,22 +235,28 @@ impl Workspace {
                         .text_size(scaled(12.))
                         .child(text),
                 )
-                .child(self.text_button(
-                    p,
-                    format!("{base}.send_again"),
-                    "Send again",
-                    true,
-                    Box::new(actions::SendAgain),
-                ))
-                .children(give_up_label(held.what).map(|label| {
+                .children(held.why.map(|_| {
                     self.text_button(
                         p,
-                        format!("{base}.give_up"),
-                        label,
-                        false,
-                        Box::new(actions::GiveUp),
+                        format!("{base}.send_again"),
+                        "Send again",
+                        true,
+                        Box::new(actions::SendAgain),
                     )
                 }))
+                .children(
+                    held.why
+                        .and_then(|_| give_up_label(held.what))
+                        .map(|label| {
+                            self.text_button(
+                                p,
+                                format!("{base}.give_up"),
+                                label,
+                                false,
+                                Box::new(actions::GiveUp),
+                            )
+                        }),
+                )
                 .into_any_element(),
         )
     }
@@ -240,7 +266,7 @@ impl Workspace {
         let (_, held) = self.held_in(self.panel_numbered(p)?)?;
         Some(UnsentSnap {
             what: held.what.name(),
-            failure: held.why.name(),
+            failure: held.why.map_or("none", SendFailure::name),
             retried: held.retried,
         })
     }

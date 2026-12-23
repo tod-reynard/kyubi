@@ -18,7 +18,7 @@
 //! session task and the shutdown each hand what happened to the account's
 //! [`StateCell`], which asks the core for the next state and publishes it.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1244,6 +1244,10 @@ pub enum SendError {
     /// What was to be sent again or given up holds nothing back any more.
     #[error("it no longer waits to be sent")]
     NothingFailed,
+    /// The SDK still deletes something in the room and lets nothing else in
+    /// (D794); nothing was done.
+    #[error("the homeserver has not finished a deletion in this room yet; try again in a while")]
+    Busy,
     /// The user was asked about a message that had not been sent, and it
     /// has been since; nothing was redacted.
     #[error("it has been sent meanwhile, so deleting it asks again")]
@@ -1970,15 +1974,12 @@ pub async fn start_prepared(
     );
     // What holds back a room's sends (D251), whatever is open.
     let (held, looks) = HeldSends::new();
-    let watch = held::Watch {
-        client: client.clone(),
-        keys: keys.clone(),
-        events: events.clone(),
-        held: held.clone(),
-        looks,
-        failures: HashMap::new(),
-        made: HashSet::new(),
-    };
+    let watch = held::Watch::new(
+        client.clone(),
+        keys.clone(),
+        events.clone(),
+        (held.clone(), looks),
+    );
     let held_watch = tokio::spawn(watch.run().instrument(span.clone()));
     // Encryption: the recovery, backup and own-device states, and incoming
     // verification requests, which the SDK hands to event handlers: to-device
@@ -2285,6 +2286,7 @@ pub async fn start_prepared(
             finds: super::saved::Finds::default(),
             drafts,
             list_loaded,
+            put_off: PutOff::new(),
             bridge: bridge::Bridge::new(options.tor),
         })
         .instrument(span),
@@ -2444,6 +2446,7 @@ struct Actor {
     drafts: DraftStore,
     /// Told once, when the room list is complete for this run.
     list_loaded: mpsc::UnboundedReceiver<()>,
+    put_off: PutOff,
     /// The account's connect gate, for a `tor` account.
     bridge: bridge::Bridge,
 }
@@ -2582,6 +2585,26 @@ pub(super) fn membership(state: RoomState) -> kyubi_core::room_list::Membership 
     }
 }
 
+/// The commands that open a room or a thread whose send queue the SDK keeps
+/// locked (D794): a timeline is built from that queue, and the account would
+/// wait with it. Each comes back once the queue answers.
+struct PutOff {
+    again: mpsc::UnboundedSender<Command>,
+    commands: mpsc::UnboundedReceiver<Command>,
+    waiting: HashMap<(RoomKey, Option<ThreadKey>), tokio::task::AbortHandle>,
+}
+
+impl PutOff {
+    fn new() -> Self {
+        let (again, commands) = mpsc::unbounded_channel();
+        Self {
+            again,
+            commands,
+            waiting: HashMap::new(),
+        }
+    }
+}
+
 /// The command loop. What the SDK's event handlers hand over is taken
 /// first, so a flow's SAS is held before the UI, which hears of it only
 /// afterwards, can send a command for it.
@@ -2649,9 +2672,13 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 actor.switch_queue_if_due().await;
                 continue;
             }
+            Some(put_off) = actor.put_off.commands.recv() => Some(put_off),
             command = actor.commands.recv() => command,
         };
         let command = command?;
+        let Some(command) = actor.put_off_opening(command).await else {
+            continue;
+        };
         // A read-only room or account refuses here what others would see
         // (D350). Counted as busy until the command is carried out, so the
         // idle signal does not fall in between.
@@ -3560,6 +3587,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotEditable => "not_editable",
             SendError::NotDeletable => "not_deletable",
             SendError::NothingFailed => "nothing_failed",
+            SendError::Busy => "busy",
             SendError::SentMeanwhile => "sent_meanwhile",
             SendError::MarkdownChanged => "markdown_changed",
             SendError::ConfirmSend => "confirm_send",
@@ -4380,6 +4408,48 @@ impl Actor {
             self.open_timeline(room, claims).await;
             self.look_at_sends(room);
         }
+    }
+
+    /// Puts off `command` where it opens a room or a thread whose send queue
+    /// does not answer; `None` then. Closing it meanwhile drops the opening.
+    async fn put_off_opening(&mut self, command: Command) -> Option<Command> {
+        let (at, opens) = match &command {
+            Command::OpenTimeline { room, .. } => ((*room, None), true),
+            Command::CloseTimeline { room } => ((*room, None), false),
+            Command::Threads(ThreadCommand::Open { room, thread }) => {
+                ((*room, Some(*thread)), true)
+            }
+            Command::Threads(ThreadCommand::Close { room, thread }) => {
+                ((*room, Some(*thread)), false)
+            }
+            _ => return Some(command),
+        };
+        if let Some(before) = self.put_off.waiting.remove(&at) {
+            before.abort();
+        }
+        let id = self.keys.room_id(at.0).filter(|_| opens);
+        let Some(room) = id
+            .and_then(|id| self.client.get_room(&id))
+            .filter(|room| room.state() == RoomState::Joined)
+        else {
+            return Some(command);
+        };
+        if held::is_free(&room).await {
+            return Some(command);
+        }
+        // The bar over the composer says that something is on its way.
+        self.held.look(&room);
+        let again = self.put_off.again.clone();
+        let task = tokio::spawn(
+            async move {
+                held::freed(&room).await;
+                let _stopped = again.send(command);
+            }
+            .in_current_span(),
+        );
+        self.put_off.waiting.insert(at, task.abort_handle());
+        self.tasks.push(task);
+        None
     }
 
     /// Opens a room's live timeline once and streams its rows from one

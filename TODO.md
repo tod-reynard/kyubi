@@ -1083,22 +1083,6 @@ What M6 built is under Done. What is left of the rules in
       D77). Done when it passes on the proved bodies, fails on the
       frozen spec's stubs, and that row says so.
 
-- [ ] Say that a deletion is being repeated (B208, D251). matrix-sdk
-      0.20.1 repeats a redaction for up to 15 minutes while the
-      homeserver answers 5xx or 429, with the room's queue on and
-      nothing reported, so what is written after it stays "sending"
-      without a word. The key claims before an encrypted message do the
-      same. The same reading applies to a request taken back while it is
-      on its way, which the SDK redacts afterwards under the room's
-      lock: until that ends, a command for the room waits, and the
-      account's actor with it. Ways out: an upstream change that gives
-      `Room::redact` a request setting (upstream wait
-      `sdk-redaction-retry`); a limit for all of the client's requests,
-      which would change how soon sync gives up (D107); or a bar once
-      the first request has waited for some seconds, which needs a case
-      in ME-10. Done when a room held back this way says so within half
-      a minute, with a test whose `/redact/` answers 503.
-
 - [ ] The second check of the log table's selection
       ([D77](docs/architecture.md#decision-records),
       [verification.md, 59](docs/verification.md#59-the-log-tables-selection)).
@@ -5818,6 +5802,14 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Say that a deletion is being repeated (2026-12-23, B208,
+      [D794](docs/architecture.md#decision-records)). matrix-sdk repeats
+      a redaction for up to 15 minutes while the homeserver answers with
+      a fault. After 15 seconds the bar over the composer says that it
+      is still on its way (ME-13), and a room whose queue the SDK keeps
+      locked meanwhile holds up no other room. `kyubi-matrix`'s
+      `message_edits` tests answer `/redact/` with 503.
 
 - [x] The name typed at login does not reach the log (2026-12-23,
       [D823](docs/architecture.md#decision-records), Q329). matrix-sdk's
