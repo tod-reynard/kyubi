@@ -107,6 +107,10 @@ fn field(
     let safe = safe_tokens(a.safe.as_ref(), &variants_fn);
     let session = a.session;
     let restricted = a.restricted;
+    let identifies = match a.identifies {
+        None => quote!(::core::option::Option::None),
+        Some(declared) => quote!(::core::option::Option::Some(#declared)),
+    };
     let nonempty = match &a.nonempty_scopes {
         None => quote!(::core::option::Option::None),
         Some(scopes) => {
@@ -177,6 +181,7 @@ fn field(
             effect: #ks::Effect::#effect,
             session: #session,
             restricted: #restricted,
+            identifies: #identifies,
             nonempty_scopes: #nonempty,
             sync: #ks::SyncMode::#sync,
             storage: #ks::Storage::#storage,

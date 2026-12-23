@@ -671,6 +671,10 @@ pub struct Workspace {
     /// The accounts whose room settings the window said could not be read
     /// (`room_settings.rs`, D146).
     lost_rooms: std::collections::BTreeSet<String>,
+    /// The same of accounts' own settings (D620).
+    lost_accounts: std::collections::BTreeMap<String, kyubi_settings::accounts::Lost>,
+    /// The plain settings the window has said were left on the disk.
+    left_plain: kyubi_settings::accounts::LeftPlain,
     /// The stage that holds this workspace among the other profiles'
     /// (D240); none in a test of one alone.
     stage: Option<WeakEntity<crate::stage::Stage>>,
@@ -752,7 +756,7 @@ impl Workspace {
             this.window_bounds_changed(cx);
         });
         let settings = cx.observe_global::<SettingsGlobal>(|this: &mut Self, cx| {
-            this.say_lost_rooms(cx);
+            this.say_lost(cx);
             this.report_rooms(cx);
         });
         let mut this = Self {
@@ -862,6 +866,8 @@ impl Workspace {
             window: window.window_handle().window_id(),
             session,
             lost_rooms: std::collections::BTreeSet::new(),
+            lost_accounts: std::collections::BTreeMap::new(),
+            left_plain: kyubi_settings::accounts::LeftPlain::default(),
             stage: seat.stage,
             profile_number: seat.number,
             resting: seat.resting,
@@ -872,7 +878,7 @@ impl Workspace {
             ],
         };
         this.say_unread_settings(cx);
-        this.say_lost_rooms(cx);
+        this.say_lost(cx);
         this
     }
 
@@ -1409,7 +1415,7 @@ impl Workspace {
             tab_rooms_for: None,
         });
         self.refresh_markers(cx);
-        self.say_lost_rooms(cx);
+        self.say_lost(cx);
         self.notifier.muted = self.notifications_off(cx);
         let index = self.accounts.len() - 1;
         if let Some(model) = self.accounts.get(index) {
@@ -4185,6 +4191,11 @@ impl Render for Workspace {
                     this.discard_lost_rooms(cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &actions::DiscardUnreadAccountSettings, _, cx| {
+                    this.discard_lost_own(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
                 this.open_log(w, cx);
             }))
@@ -5163,11 +5174,6 @@ impl Render for Workspace {
                     this.removal_step(removal::RemovalAct::ConfirmKeyLoss, w, cx);
                 },
             ))
-            .on_action(
-                cx.listener(|this, _: &removal::removal_actions::KeepSettings, w, cx| {
-                    this.removal_step(removal::RemovalAct::KeepSettings, w, cx);
-                }),
-            )
             .on_action(
                 cx.listener(|this, _: &removal::removal_actions::Cancel, w, cx| {
                     this.removal_step(removal::RemovalAct::Cancel, w, cx);

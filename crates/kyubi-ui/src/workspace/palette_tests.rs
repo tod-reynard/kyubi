@@ -274,7 +274,6 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("account_removal::Confirm", &[]),
     ("account_removal::ConfirmKeyLoss", &[]),
     ("account_removal::SetUpRecoveryFirst", &[]),
-    ("account_removal::KeepSettings", &[]),
     ("account_removal::Cancel", &[]),
     ("device_rename::Continue", &[]),
     ("device_rename::Generate", &[]),

@@ -50,7 +50,8 @@ fn window(
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let handles = (0..accounts)
         .map(|_| {

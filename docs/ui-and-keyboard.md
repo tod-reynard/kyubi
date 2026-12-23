@@ -1769,10 +1769,8 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   the selected account (`account_manager::RemoveAccount`), `shift-f` the
   same dialog without the sign-out (`account_manager::ForgetAccount`), a
   `Dialog` (`kyubi.panel.account_manager.<p>.removal`); the panel's
-  context then says `removing`. Its `CheckBox`
-  (`.removal.keep_settings`) says whether the account's settings are
-  kept, deleted by default; `alt-k` toggles it
-  (`account_removal::KeepSettings`). `enter`
+  context then says `removing`. The account's settings go with it (until
+  2026-12-23 a `CheckBox` offered to keep them, D620). `enter`
   (`account_removal::Confirm`) has the account's own actor read whether
   this is its last device and whether recovery is set up, and asks the
   core whether the removal begins. With the keys at stake an `Alert`
@@ -2561,7 +2559,7 @@ the form, 2026-12-17.
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `shift-d` / `shift-f` | remove the selected account, signing its device out (`account_manager::RemoveAccount`) / forget it locally, without the sign-out (`account_manager::ForgetAccount`): both open the removal dialog | yes |
-| `enter` / `ctrl-enter` / `alt-r` / `alt-k` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / keep or delete the settings (`account_removal::KeepSettings`) / close the dialog (`account_removal::Cancel`) | yes |
+| `enter` / `ctrl-enter` / `alt-r` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / close the dialog (`account_removal::Cancel`) | yes |
 
 #### Features view
 

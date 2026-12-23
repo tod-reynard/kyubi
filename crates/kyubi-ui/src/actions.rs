@@ -101,6 +101,8 @@ actions!(
         ReopenClosed,
         /// Discard unread room settings: an account whose own room settings cannot be read starts again without them.
         DiscardUnreadRoomSettings,
+        /// Discard unread account settings: an account whose own settings cannot be read starts again without them.
+        DiscardUnreadAccountSettings,
         /// Go back to the panel that had focus before this one.
         JumpBack,
         /// Go forward again after going back.

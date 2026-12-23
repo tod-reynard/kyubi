@@ -189,8 +189,15 @@ pub fn account_settings_source(sealed: SealedFound, plain: PlainFound) -> (sourc
         // SD-3. Two files that say different things.
         sealed is Opened && plain == (PlainFound::Whole { same: false }) ==> source is Unread,
 {
-    let _ = (sealed, plain);
-    AccountSource::Unread
+    match (sealed, plain) {
+        (SealedFound::Missing, PlainFound::None) => AccountSource::Nothing,
+        (SealedFound::Missing, PlainFound::Whole { .. }) => AccountSource::Move,
+        (SealedFound::Opened, PlainFound::None) => AccountSource::Sealed { drop_plain: false },
+        (SealedFound::Opened, PlainFound::Whole { same: true }) => AccountSource::Sealed {
+            drop_plain: true,
+        },
+        _ => AccountSource::Unread,
+    }
 }
 
 /// Decides what an editing session does: each time its file or the app's
@@ -228,8 +235,15 @@ pub fn text_edit_step(wish: EditWish, disk: DiskText, behind: bool) -> (step: Ed
         // it holds what kyubi last wrote or took: no save is written over.
         step is Rewrite <==> wish is Live && disk is Same && behind,
 {
-    let _ = (wish, disk, behind);
-    EditStep::Wait
+    match (wish, disk) {
+        (_, DiskText::Good) => EditStep::Take,
+        (EditWish::GiveUp, _) | (EditWish::Done, DiskText::Gone | DiskText::Same) => { EditStep::End
+        },
+        (_, DiskText::Bad) | (EditWish::Done, DiskText::Unreadable) => EditStep::Refuse,
+        (EditWish::Live, DiskText::Same) if behind => EditStep::Rewrite,
+        (EditWish::Live, DiskText::Gone | DiskText::Unreadable | DiskText::Same) => { EditStep::Wait
+        },
+    }
 }
 
 /// SD-2. A move that is cut short is finished when the files are next looked

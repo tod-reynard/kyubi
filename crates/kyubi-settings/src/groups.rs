@@ -563,7 +563,7 @@ pub struct AccountMarkers {
     /// # Account tag
     /// A short tag of up to three characters shown beside the marker's
     /// colour. Empty shows the account's label instead.
-    #[setting(max_scope = "account")]
+    #[setting(max_scope = "account", identifies = true)]
     pub marker_tag: MarkerTag,
 }
 
@@ -772,7 +772,7 @@ pub struct Spellcheck {
     /// # Spelling languages
     /// Languages the composer checks spelling in, as language tags such as
     /// `en-GB`. Languages set at every scope are combined.
-    #[setting(merge = "union", keywords = ["spelling", "dictionary"])]
+    #[setting(identifies = false, merge = "union", keywords = ["spelling", "dictionary"])]
     pub languages: BTreeSet<String>,
 }
 
@@ -896,7 +896,7 @@ pub struct Privacy {
     /// homeserver. Empty, the default, is no name: Kyubi sends none of its
     /// own. Not applied yet: Kyubi does not send this value, and a name
     /// set in the account manager's rename dialog is not kept here.
-    #[setting(max_scope = "account", tags = ["privacy"], keywords = ["device", "session", "display name"])]
+    #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
 }
 
@@ -1608,13 +1608,13 @@ pub struct Notifications {
     pub quiet_hours: bool,
     /// # Quiet from
     /// When the quiet hours begin, as a time of day such as `22:00`.
-    #[setting(keywords = ["quiet", "hours", "begin", "start", "night"])]
+    #[setting(identifies = false, keywords = ["quiet", "hours", "begin", "start", "night"])]
     pub quiet_from: QuietTime,
     /// # Quiet until
     /// When the quiet hours end, as a time of day such as `08:00`. A time
     /// before the start is on the next day. The same time as the start means
     /// that there are none.
-    #[setting(keywords = ["quiet", "hours", "end", "morning"])]
+    #[setting(identifies = false, keywords = ["quiet", "hours", "end", "morning"])]
     pub quiet_to: QuietTime,
     /// # Days quiet hours begin on
     /// The days on which the quiet hours begin. The night before Monday
