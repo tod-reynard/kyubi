@@ -92,6 +92,8 @@ pub(crate) trait Disk {
     fn remove_tree(&self, path: &Path) -> io::Result<()>;
     /// As `kyubi_platform::flush_names`.
     fn flush_names(&self, dir: &Path) -> io::Result<bool>;
+    /// Whether `e` says that some program has a file open there.
+    fn in_use(&self, e: &io::Error) -> bool;
 }
 
 /// The computer's own disks.
@@ -143,6 +145,10 @@ impl Disk for RealDisk {
     fn flush_names(&self, dir: &Path) -> io::Result<bool> {
         kyubi_platform::flush_names(dir)
     }
+
+    fn in_use(&self, e: &io::Error) -> bool {
+        in_use(e)
+    }
 }
 
 /// Whether `e` says that some program has a file open there: Windows'
@@ -161,8 +167,9 @@ pub(crate) struct Settled {
     pub(crate) moved: bool,
     /// What stayed in the roaming folder, of which the user is told.
     pub(crate) behind: Option<Behind>,
-    /// Keeps another start from moving until this kyubi ends.
-    _mover: Option<SoleInstance>,
+    /// Keeps another start from moving until this kyubi ends. Where `<data>`
+    /// stays in the roaming folder, no other computer moves it either.
+    _mover: Option<Locks>,
 }
 
 impl Settled {
@@ -188,6 +195,8 @@ pub(crate) enum Behind {
     Old,
     /// Data that was set aside and is not known to be in NEW.
     Aside,
+    /// Some of what was set aside and copied: it could not be deleted.
+    Copied,
 }
 
 impl Behind {
@@ -197,6 +206,7 @@ impl Behind {
             Self::InUse => "in_use",
             Self::Old => "old",
             Self::Aside => "aside",
+            Self::Copied => "copied",
         }
     }
 
@@ -204,8 +214,8 @@ impl Behind {
     pub(crate) const fn text(self) -> &'static str {
         match self {
             Self::InUse => {
-                "Kyubi's data could not be moved out of the roaming folder, because another \
-                 program is using it. Kyubi will try again at the next start"
+                "Kyubi's data could not be moved out of the roaming folder. Another program may \
+                 be using it, or Windows may not allow it. Kyubi will try again at the next start"
             }
             Self::Old => {
                 "There is other Kyubi data in AppData\\Roaming\\kyubi\\data, which this version \
@@ -214,6 +224,10 @@ impl Behind {
             Self::Aside => {
                 "There is other Kyubi data in AppData\\Roaming\\kyubi\\data.moving, which this \
                  version does not use. Kyubi has not deleted it"
+            }
+            Self::Copied => {
+                "Kyubi has moved its data, but some of the old copy could not be deleted from \
+                 AppData\\Roaming\\kyubi\\data.done. Kyubi will try again at the next start"
             }
         }
     }
@@ -260,20 +274,33 @@ pub(crate) fn settle(
             continue;
         }
         let done = match step {
-            MoveStep::MoveOld => folders.move_old(disk).map_err(|e| (&mut failed.old, e)),
+            MoveStep::MoveOld => match folders.move_old(disk) {
+                Err(e) if disk.in_use(&e) && folders.never_locked() => {
+                    // The next start finds the lock file and goes on.
+                    drop(hold_instance(&folders.old, Duration::ZERO));
+                    return Err(OLDER_RUNS.to_owned());
+                }
+                answer => answer.map_err(|e| (&mut failed.old, e)),
+            },
             MoveStep::CopyAside => folders.copy_aside(disk).map_err(|e| (&mut failed.aside, e)),
             MoveStep::DeleteAside => folders
                 .delete_aside(disk)
                 .map_err(|e| (&mut failed.aside, e)),
             MoveStep::UseNew { old_left } => {
                 let mark = folders.new.join(COPIED);
-                if places.aside == Place::Missing && mark.is_file() {
+                if places.aside == Place::Missing
+                    && mark.is_file()
+                    && folders.aside_gone_for_good(disk)
+                {
                     // Nothing asks for it any more. One that stays does no
-                    // harm: ASIDE is made only where there is no NEW.
+                    // harm: ASIDE is made only where there is no NEW, and a
+                    // copy leaves the mark out.
                     let _gone = disk.remove_file(&mark);
                 }
                 let behind = if aside_kept {
                     Some(Behind::Aside)
+                } else if there(&folders.done) {
+                    Some(Behind::Copied)
                 } else {
                     old_left.then_some(Behind::Old)
                 };
@@ -281,7 +308,10 @@ pub(crate) fn settle(
                     data: folders.new.clone(),
                     moved,
                     behind,
-                    _mover: locks.map(|locks| locks.local),
+                    _mover: locks.map(|locks| Locks {
+                        _roaming: None,
+                        ..locks
+                    }),
                 });
             }
             MoveStep::UseOld => {
@@ -289,7 +319,9 @@ pub(crate) fn settle(
                     data: folders.old.clone(),
                     moved,
                     behind: Some(Behind::InUse),
-                    _mover: locks.map(|locks| locks.local),
+                    // The roaming one too: no other computer may move the
+                    // folder before this kyubi holds it.
+                    _mover: locks,
                 });
             }
             MoveStep::Stop => return Err(stopped(failed.why.as_ref())),
@@ -305,6 +337,12 @@ pub(crate) fn settle(
     Err(stopped(failed.why.as_ref()))
 }
 
+/// Said once, where the folder cannot be moved and no kyubi has held it yet:
+/// the versions before D790 take no lock, so one of them may have it open.
+const OLDER_RUNS: &str = "An older version of Kyubi may still be running. Quit it, then start \
+                          Kyubi again. If none is running, start Kyubi again all the same: it \
+                          then uses its data where they are.";
+
 /// Why kyubi does not start when data may be out of its reach.
 fn stopped(why: Option<&io::Error>) -> String {
     let why = why.map_or_else(
@@ -319,9 +357,10 @@ fn stopped(why: Option<&io::Error>) -> String {
 }
 
 /// The locks of a start that moves something.
+#[derive(Debug)]
 struct Locks {
     /// `Local\kyubi\kyubi.lock`: no other kyubi of this computer moves.
-    local: SoleInstance,
+    _local: SoleInstance,
     /// `Roaming\kyubi\kyubi.lock`: nor does one of another computer, where
     /// both have the same roaming folder on a server.
     _roaming: Option<SoleInstance>,
@@ -362,9 +401,19 @@ impl Folders {
 
     /// Whether an earlier start left something to delete.
     fn rubbish(&self) -> bool {
-        [&self.done, &self.partial]
-            .iter()
-            .any(|path| std::fs::symlink_metadata(path).is_ok())
+        there(&self.done) || there(&self.partial)
+    }
+
+    /// Whether no kyubi that takes D790's lock has used OLD.
+    fn never_locked(&self) -> bool {
+        !there(&self.old.join(INSTANCE_LOCK))
+    }
+
+    /// Whether the disk holds that ASIDE is gone. A power cut could otherwise
+    /// bring it back, and without the mark nothing would say what it is.
+    fn aside_gone_for_good(&self, disk: &dyn Disk) -> bool {
+        let roaming = parent(&self.old);
+        !there(roaming) || matches!(disk.flush_names(roaming), Ok(true))
     }
 
     /// Deletes it. What cannot be deleted now is tried again at the next
@@ -387,8 +436,8 @@ impl Folders {
                 Ok(held) => Some(held),
                 Err(InstanceError::Held) => {
                     return Err(
-                        "Kyubi's data is being moved on another computer that uses the \
-                                same roaming folder. Start Kyubi again when it is done."
+                        "Kyubi uses its data, or moves them, on another computer that has the \
+                         same roaming folder. Quit it there, then start Kyubi again."
                             .to_owned(),
                     );
                 }
@@ -412,7 +461,7 @@ impl Folders {
             }
         }
         Ok(Locks {
-            local,
+            _local: local,
             _roaming: roaming,
         })
     }
@@ -434,6 +483,8 @@ impl Folders {
     /// [`MoveStep::CopyAside`].
     fn copy_aside(&self, disk: &dyn Disk) -> io::Result<()> {
         copy_tree(disk, &self.aside, &self.partial)?;
+        // One of an earlier move says nothing of this copy.
+        let _none = disk.remove_file(&self.partial.join(COPIED));
         disk.mark(&self.partial.join(COPIED))?;
         disk.flush_names(&self.partial)?;
         self.remove_bare_new(disk)?;
@@ -458,6 +509,11 @@ impl Folders {
         gone(disk.remove_file(&self.new.join(INSTANCE_LOCK)))?;
         gone(disk.remove_dir(&self.new))
     }
+}
+
+/// Whether anything is at `path`.
+fn there(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
 }
 
 /// The folder `path` is in.

@@ -418,8 +418,8 @@ pub const KEY_POOL_OWN_READ: &str = "key_pool.own_read";
 pub const FEATURES_DUPLICATE: &str = "features.duplicate";
 /// On Windows, the data directory was moved out of the roaming folder, or
 /// something is still there (D792); `moved` is whether this start moved
-/// anything, `behind` what is left: `nothing`, `in_use`, `old` or `aside`.
-/// `kyubi` emits it; it is declared here with the others.
+/// anything, `behind` what is left: `nothing`, `in_use`, `old`, `aside` or
+/// `copied`. `kyubi` emits it; it is declared here with the others.
 pub const DATA_MOVE: &str = "data.move";
 /// An attachment went through the processing step, or could not:
 /// `outcome` is what the step did or why it stopped, `findings` how many

@@ -11310,7 +11310,10 @@ is and roams.
   not.** Where a folder cannot be read, or the copy fails, kyubi says so
   and creates nothing: a new, empty folder would hide the data. Where
   some program has a file open in the old folder, kyubi uses it there
-  for this run, says so, and tries again at the next start.
+  for this run, says so, and tries again at the next start. The first
+  time it says instead that an older kyubi may still run, and ends: the
+  versions before D790 take no lock, and after an update that is the
+  likeliest program.
 - **Data that kyubi did not move is never deleted** *(proposed)*. An
   older version that runs later makes a new folder in the old place, and
   a folder set aside may stand beside a new one that is not its copy.
@@ -11321,6 +11324,13 @@ is and roams.
 - **The keys need nothing.** Entries of the Windows keyring do not name
   the folder and do not roam; `keys.enc` is in `<data>` and goes with
   it.
+- **The first computer to start takes the data** *(proposed)*. Where two
+  computers of one user share the roaming folder, the data go to the one
+  that starts this version first, and the other then has none. With the
+  keyring only the computer that made the data could ever open them, so
+  that one is to start first; if the other did, its `Local\kyubi\data`
+  goes back by hand. No release has had the old folder, so nothing is
+  built for it.
 - **Going back is by hand**: an older version looks in the old place and
   finds nothing there.
 

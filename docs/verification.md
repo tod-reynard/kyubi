@@ -35662,12 +35662,22 @@ answer is `UseNew`, `UseOld` or `Stop`. What it is to do beside that:
 - **`Roaming\kyubi\kyubi.lock` is held as well while something moves**,
   so that of two machines with one roaming folder on a server one waits
   for the other. Where that folder takes no lock, nothing is moved out
+- **A folder that cannot be renamed and holds no `kyubi.lock`** may be
+  open in a kyubi from before D790, which takes no lock. The shell then
+  makes the lock file and does not start, and says to quit that one. The
+  next start finds the file, and a move that fails again is a step that
+  failed.
+- **The mark goes only when the disk holds that ASIDE is gone**, by a
+  flush of `Roaming\kyubi`. A mark that an earlier move left in the data
+  is not copied.
+- **What is left of DONE is named to the user** until it is deleted.
   of it: OLD is `Stays` and ASIDE `Unusable`.
 - **An older kyubi that has D790 holds `kyubi.lock` in OLD.** The shell
   asks `runs_on` for OLD, and for a NEW that looks bare because a kyubi
   has only just begun there, which creates nothing, before the first
   step, and does not start beside one that runs. On `UseOld` it holds
-  the lock in OLD too, so that none starts beside it.
+  the lock in OLD too, so that none starts beside it, and lets go of the
+  one in `Roaming\kyubi` only when it ends.
 - **`MoveOld` goes to ASIDE only when the system says that the volumes
   differ.** On Windows a folder in which some program has a file or a
   window open is not renamed, and that is a step that failed. After the

@@ -116,6 +116,8 @@ struct TestDisk {
     full: bool,
     /// The file system does not say what it holds.
     unsure: bool,
+    /// No folder can be deleted.
+    keeps: bool,
 }
 
 /// What a killed start unwinds with.
@@ -180,11 +182,18 @@ impl Disk for TestDisk {
         self.change(|| {
             let _some = std::fs::remove_file(path.join("keys.enc"));
         });
+        if self.keeps && there(path) {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
         RealDisk.remove_tree(path)
     }
 
     fn flush_names(&self, dir: &Path) -> io::Result<bool> {
         Ok(RealDisk.flush_names(dir)? && !self.unsure)
+    }
+
+    fn in_use(&self, e: &io::Error) -> bool {
+        e.kind() == io::ErrorKind::PermissionDenied
     }
 }
 
@@ -284,7 +293,9 @@ fn without_data_nothing_is_made() {
     assert_eq!(home.names(), [""; 0]);
 }
 
-/// Data that a program holds on to is used where it is, for this run.
+/// Data that a program holds on to is used where it is, for this run. The
+/// first time that program may be a kyubi from before the lock, so the start
+/// says so and ends.
 #[test]
 fn data_that_cannot_be_moved_are_used_where_they_are() {
     let home = Home::with_data();
@@ -292,15 +303,64 @@ fn data_that_cannot_be_moved_are_used_where_they_are() {
         in_use: Some("data"),
         ..TestDisk::default()
     };
+    let why = home
+        .settle(&disk)
+        .expect_err("no start beside an old kyubi");
+    assert!(why.contains("older version"), "{why}");
+    assert!(whole(&home.folders.old) && !home.folders.new.exists());
     let settled = home.settle(&disk).expect("a start");
     assert_eq!(settled.data, home.folders.old);
     assert_eq!(settled.behind, Some(Behind::InUse));
     assert!(whole(&home.folders.old));
     assert!(!home.folders.new.exists());
+    // Until this kyubi ends no other computer moves the folder.
+    let roaming = home.root.join("Roaming/kyubi");
+    assert!(hold_instance(&roaming, Duration::ZERO).is_err());
     drop(settled);
     let next = home.settle(&TestDisk::default()).expect("the next start");
     assert_eq!((&next.data, next.behind), (&home.folders.new, None));
     assert!(whole(&next.data));
+}
+
+/// The same with Windows' own answer to a rename of a folder in which a file
+/// is open.
+#[cfg(windows)]
+#[test]
+fn windows_moves_no_folder_with_an_open_file() {
+    let home = Home::with_data();
+    let open = File::open(home.folders.old.join("1/store/crypto.sqlite3")).expect("a file");
+    let why = home.settle(&RealDisk).expect_err("no start");
+    assert!(why.contains("older version"), "{why}");
+    let settled = home.settle(&RealDisk).expect("a start");
+    assert_eq!(
+        (&settled.data, settled.behind),
+        (&home.folders.old, Some(Behind::InUse))
+    );
+    drop((settled, open));
+    let next = home.settle(&RealDisk).expect("the next start");
+    assert_eq!((&next.data, next.behind), (&home.folders.new, None));
+    assert!(whole(&next.data));
+}
+
+/// What is left of the old copy is named until it is gone, and a mark that
+/// an earlier move left in the data is in nobody's way.
+#[test]
+fn an_old_copy_that_cannot_be_deleted_is_named() {
+    let home = Home::with_data();
+    std::fs::write(home.folders.old.join(COPIED), "").expect("a mark");
+    let disk = TestDisk {
+        apart: true,
+        keeps: true,
+        ..TestDisk::default()
+    };
+    for _start in 0..2 {
+        let settled = home.settle(&disk).expect("a start");
+        assert_eq!(settled.behind, Some(Behind::Copied));
+        assert!(whole(&settled.data) && whole(&home.folders.done));
+    }
+    let settled = home.settle(&RealDisk).expect("a start");
+    assert_eq!(settled.behind, None);
+    assert!(!home.folders.done.exists());
 }
 
 /// A copy that fails stops the start, makes no new folder that would hide
