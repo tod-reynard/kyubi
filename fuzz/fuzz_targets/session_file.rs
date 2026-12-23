@@ -36,8 +36,8 @@ mod session_file;
 mod window_place;
 
 use session_file::{
-    Contexts, LastShown, LinksFile, Loaded, NodeFile, NodePath, PanelFile, RegionFile, RegionName,
-    RegionsFile, RoleFile, SavedLayouts, TabsFile, VisibilityFile, WindowFile, Windows,
+    Contexts, Dismissals, LastShown, LinksFile, Loaded, NodeFile, NodePath, PanelFile, RegionFile,
+    RegionName, RegionsFile, RoleFile, SavedLayouts, TabsFile, VisibilityFile, WindowFile, Windows,
     WindowsFile,
 };
 
@@ -133,6 +133,7 @@ fn fallback() -> kyubi_core::layout::LayoutDesc {
         navigator: Vec::new(),
         window: None,
         layouts: SavedLayouts::default(),
+        dismissed: Dismissals::default(),
     };
     session_file::to_desc(&start, &mut Views).0
 }

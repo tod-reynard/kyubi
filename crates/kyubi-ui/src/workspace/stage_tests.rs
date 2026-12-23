@@ -73,7 +73,7 @@ impl Config {
         }
     }
 
-    fn load(&self) -> Settings {
+    pub(super) fn load(&self) -> Settings {
         let mut settings = Settings::load(Options {
             config: self.0.clone(),
             machine_policy: Some(self.0.join("machine")),

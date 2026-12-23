@@ -238,6 +238,7 @@ impl Account {
             notify: None,
             facts_timer: None,
             own_users: None,
+            linked: None,
             restart_bounds: None,
             threading: kyubi_matrix::account::Threading::Off,
             tor: None,

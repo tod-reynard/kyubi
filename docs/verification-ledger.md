@@ -60346,6 +60346,128 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   because two closures that compare a `u64` were not seen as equal
   across functions.
 
+### 2026-12-23, The privacy audit, verified
+
+- **Component and properties**: PD-1 to PD-14 of
+  [126. The privacy audit](verification.md#126-the-privacy-audit), in
+  `kyubi-core::privacy_audit`, against the spec frozen again in
+  `625d616e`. Proved: all fourteen, that is the whole contract of the
+  nine public functions and the fourteen lemmas whose bodies were empty
+  and failed; the other four lemmas verify with empty bodies as before.
+  Not proved: none. The entry of the specification is
+  ["The privacy audit, not verified"](#2026-12-23-the-privacy-audit-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the dashboard (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `privacy_audit.rs` 2,618 lines without blank and comment
+  lines, where the frozen file had 2,013, and five private submodules:
+  `walk` (686: the lists gone through for `audit`), `names` (230: the
+  words and the search for them), and `found` (463), `order` (273) and
+  `places` (226), which hold lemmas alone. 28 private lemmas and 40
+  private exec functions.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI, on the module and its submodules (`cargo verus focus`,
+  about 70 s a run). The specifier's scratch proofs of the lemmas were
+  the start, and their structure stands: `found`, `order` and most of
+  `places` are those proofs, with names and layout of their own. The
+  runs that failed:
+  1. Contracts of `pub(super)` functions named a private specification
+     function: the walk has one function that its parent sees since.
+  2. 12 errors. Hints the solver needed: a lemma's equivalence is lost
+     in a loop (`stands_at`), the member that is missing is to be named
+     (`all_members`), an empty list of numbers is that of an empty list
+     of places (`mark`), and three facts of the scratch proofs that had
+     been left out (`lemma_pa8_looser_in_values`,
+     `lemma_pa9_names_in_values`). A trigger on a `let` variable was
+     refused. `==` of the enum `Kind` says nothing in a proof although
+     it is derived: `same_kind` matches the pairs. A loop did not know
+     that the argument `now` was `Some` (`is_dismissed`).
+  3. 139 verified, 1 error: the hint in `stands_at` again.
+  4. One run after a rewrite for clippy: a `Vec` cannot be moved out of
+     a borrowed `Value` in a proof block.
+
+  Then a trim: each of 361 one-statement hints was left out in turn, 118
+  were not needed alone and 115 together. Those in `order` were put
+  back, since the proof without them takes 9.3 million rlimit units
+  where it takes 2.6 with them. After the trim `assert(false)` was
+  planted in each function, exec functions at their beginning and lemmas
+  at their end: Verus refused all 95.
+  - The module at the end: 140 verified, 0 errors, 7.7 s of solver time
+    and 26.3 million rlimit units; the costliest is
+    `lemma_pa3_devices_in_values` with 2.8 million of the 30 allowed. No
+    limit was raised.
+  - The gate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    7,773 verified, 0 errors. `scripts/verus-api-check.py`: 0 findings
+    in 682 files. Clippy with warnings denied passed after three rounds
+    over the draft's style, as did rustdoc for this module and verusfmt
+    0.7.4.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the
+  [TODO.md](../TODO.md) item "The property test of the privacy audit"
+  stays open. `kyubi-core` holds no tests, so none were added there. A
+  scratch program outside the tree ran the bodies once on a dozen
+  literal cases, written by the prover, and found nothing.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature: of `privacy_audit.rs` as
+  frozen, only the stub bodies and one `use` are gone. It found no
+  statement false or unprovable, and noticed no slip that the spec would
+  let pass. The audit (D89) came before the proof and is told of in the
+  entry above. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 126 lists under *Not proved*.
+
+- **Notes**:
+  - *Time.* `audit` goes through the rooms once (`count_rooms`): each
+    room's list is read three times at most, and an account that a room
+    names twice is told by the number of the room it was last counted
+    for. Every other list is short, and gone through once for each
+    account at worst. In a release build with 20 accounts, 100 devices
+    and 60 settings, 20,000 rooms took 0.2 to 0.4 ms and 200,000 took
+    1.5 to 2.1. That the time is linear is seen in the code and
+    measured, not proved.
+  - *One loop for each kind of question.* `Run` names what is looked for
+    at each place of a list, and `Which` what is asked of an account, so
+    one loop collects findings (`add`) and one accounts
+    (`accounts_before`). A new row of the table is a case of `Run`.
+  - *The search in a name* (`stands_in`, `stands_at`, `fold`) does what
+    private functions of `device_name` do for `check_typed`. Those are
+    not visible here, and `check_typed` itself could not be used for the
+    words: nothing says outside `device_name` what `spec_texts` gives
+    for a list. The search is proved against `device_name`'s own
+    specification through its DN-6 lemmas. To share the code,
+    `contains_folded` would be made `pub(crate)`.
+  - *A child module sees the body of its parent's closed specification
+    functions*, which verus.md had left untried.
+
 ### 2026-12-23, Reactions of one meaning, not verified
 
 - **Component and properties**:

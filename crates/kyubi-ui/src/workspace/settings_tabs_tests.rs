@@ -244,6 +244,25 @@ fn the_tabs_are_walked_by_key(cx: &mut TestAppContext) {
     assert_eq!(config.sealed(&bob), "");
 }
 
+/// What opens a setting that accounts share leaves an account's tab for the
+/// profile's, and keeps a tab that is shared.
+#[gpui::test]
+fn a_shared_setting_is_shown_on_a_shared_tab(cx: &mut TestAppContext) {
+    let config = Config::new(&[]);
+    let (ws, _, cx) = two(cx, &config);
+    let open = |cx: &mut VisualTestContext| {
+        ws.update_in(cx, |ws, window, cx| {
+            assert!(ws.open_shared_settings(window, cx));
+        });
+        cx.run_until_parked();
+        shown(&ws, cx).tab
+    };
+    run(cx, to_account(Some(2)));
+    assert_eq!(open(cx), "profile:default");
+    press(cx, "left");
+    assert_eq!(open(cx), "application");
+}
+
 /// `SetTarget` asks which account where there are several, and refuses one
 /// that is not there; neither moves the tab.
 #[gpui::test]

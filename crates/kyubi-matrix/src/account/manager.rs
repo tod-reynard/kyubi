@@ -41,7 +41,7 @@ use kyubi_core::storage::{
 };
 use kyubi_net::SocksSlots;
 use matrix_sdk::ruma::UserId;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tracing::Instrument as _;
 use zeroize::Zeroizing;
 
@@ -55,6 +55,7 @@ pub use super::adding::{
     Started, left_name,
 };
 use super::layouts::{Op, WindowsWriter};
+use super::linked::{Linked, Links, Of, Place, number};
 use super::notify::ProfileInterners;
 use super::own_users::OwnUsers;
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
@@ -299,6 +300,8 @@ pub(super) struct Shared {
     /// The user IDs of the accounts whose session was read in this run, by
     /// profile (KV-13 to KV-16).
     pub(super) own_users: OwnUsers,
+    /// What the accounts that ran have in common (D590).
+    pub(super) linked: Linked,
     /// The accounts that still wait for their start delay: nothing of them
     /// has been built.
     waiting: Arc<Mutex<HashSet<AcctId>>>,
@@ -398,6 +401,7 @@ impl Manager {
                 room_settings: None,
                 notify: ProfileInterners::default(),
                 own_users: OwnUsers::new(),
+                linked: Linked::default(),
                 waiting: Arc::default(),
                 held: Arc::default(),
                 runtimes: Runtimes::default(),
@@ -532,6 +536,56 @@ impl Manager {
             exits.entry(entry.profile.clone()).or_default().push(exit);
         }
         exits
+    }
+
+    /// What `accounts`, accounts of `profile`, have in common with each
+    /// other and with those of the other profiles, for the privacy dashboard
+    /// (D590). Reads the registry in memory and what running accounts
+    /// recorded, and asks no account.
+    pub fn links(&self, profile: &str, accounts: &[AcctId]) -> Links {
+        let Ok(registry) = self.shared.book.registry() else {
+            return Links {
+                unreadable: true,
+                ..Links::default()
+            };
+        };
+        let place = |entry: &RegistryEntry| Place {
+            acct: entry.acct,
+            server: number(Of::Server, entry.homeserver.trim_end_matches('/')),
+            address: match &entry.network {
+                NetworkPolicy::Direct => Some(number(Of::Address, "direct")),
+                NetworkPolicy::Tor | NetworkPolicy::TorExternal { .. } => None,
+                NetworkPolicy::Proxy { url } => Some(number(Of::Address, &proxy_endpoint(url))),
+            },
+        };
+        let own: Vec<Place> = accounts
+            .iter()
+            .map(|acct| {
+                let entry = registry.accounts.iter().find(|entry| entry.acct == *acct);
+                // One the registry does not list is like no other.
+                entry.map_or_else(
+                    || Place {
+                        acct: *acct,
+                        server: number(Of::Account, &acct.to_string()),
+                        address: None,
+                    },
+                    place,
+                )
+            })
+            .collect();
+        let others: Vec<Place> = registry
+            .accounts
+            .iter()
+            .filter(|entry| entry.profile != profile)
+            .map(place)
+            .collect();
+        self.shared.linked.links(&own, &others)
+    }
+
+    /// Hears of every change of what [`Self::links`] compares.
+    #[must_use]
+    pub fn links_changed(&self) -> watch::Receiver<()> {
+        self.shared.linked.changes()
     }
 
     /// Activates `profile` (D134) with the OS random source's seeds; see
@@ -688,6 +742,7 @@ impl Manager {
             if written {
                 shared.key_pool.forget(acct);
                 shared.own_users.forget(acct);
+                shared.linked.touch();
                 if let Some(entry) = shared.book.registry().ok().and_then(|registry| {
                     let mut accounts = registry.accounts.into_iter();
                     accounts.find(|entry| entry.acct == acct)
@@ -912,6 +967,7 @@ impl Manager {
         if matches!(next, RemovalNext::Finished) {
             self.shared.key_pool.forget(acct);
             self.shared.own_users.forget(acct);
+            self.shared.linked.forget(acct);
             // A set-aside copy of the windows' layouts may name the account
             // and its rooms; the next save writes the file without them.
             self.windows_op(Op::ClearRejected);
@@ -1424,6 +1480,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         notify: Some(shared.notify.profile(&profile)),
         facts_timer: Some(facts_timer),
         own_users: Some(shared.own_users.profile(&profile)),
+        linked: Some(shared.linked.clone()),
         restart_bounds: None,
         threading: settings.threading,
         halt,

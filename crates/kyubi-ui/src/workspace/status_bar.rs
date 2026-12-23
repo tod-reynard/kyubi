@@ -494,6 +494,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(2.))
+            .children(self.render_privacy_button())
             .children(notifier::do_not_disturb(cx).then(|| self.status_quiet()))
             .children(self.status_bar.log.then(|| self.status_log()))
             .child(self.render_inbox_button())

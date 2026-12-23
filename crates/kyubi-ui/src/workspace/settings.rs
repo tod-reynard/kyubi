@@ -175,6 +175,26 @@ impl Workspace {
         }
     }
 
+    /// Opens the window's settings on a tab that accounts share: the one
+    /// they were left on, or the profile's. Says whether it did.
+    pub(super) fn open_shared_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        self.open_settings(window, cx);
+        let panel = self.layout.focused_panel().raw();
+        let Some(editor) = self.editors.get_mut(&panel) else {
+            return false;
+        };
+        if matches!(editor.tab, Tab::Account(_)) {
+            editor.show(Tab::Profile);
+            self.data_revision += 1;
+            cx.notify();
+        }
+        true
+    }
+
     /// `account::OpenSettings`: opens the window's settings on the tab of
     /// the account named, from 1, or else of the focused panel's account (in
     /// the account manager, the selected one), or else of the only one. Says

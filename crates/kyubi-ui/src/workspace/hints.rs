@@ -429,7 +429,7 @@ impl Workspace {
                 // run, before the target acts: the overlay that had it is
                 // not drawn again.
                 if let Some(back) = &active.back {
-                    window.focus(back, cx);
+                    self.leave_hints(back, window, cx);
                 }
                 let chosen = usize::try_from(target)
                     .ok()
@@ -443,11 +443,23 @@ impl Workspace {
             }
             HintState::Cancelled => {
                 if let Some(back) = self.hints.active.take().and_then(|a| a.back) {
-                    window.focus(&back, cx);
+                    self.leave_hints(&back, window, cx);
                 }
                 cx.notify();
             }
         }
+    }
+
+    /// Gives the keys back to `back`, which had them when hint mode began.
+    /// Where that is a panel's own element, the panel's rule says again who
+    /// takes them: a dialog may have opened in it meanwhile (B599).
+    fn leave_hints(&mut self, back: &FocusHandle, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let to = if self.focus_handles.values().any(|own| own == back) {
+            self.focus_target(self.layout.focused_panel(), cx)
+        } else {
+            back.clone()
+        };
+        window.focus(&to, cx);
     }
 
     /// Carries out a completed label; `split` runs a pressed target's
