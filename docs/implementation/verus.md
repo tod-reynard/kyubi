@@ -107,6 +107,8 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
+Text files (component 124) are `text_file`'s.
+
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
@@ -258,6 +260,7 @@ From
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
+- **`TF-`** is the prefix of text files (component 124).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -1751,6 +1754,8 @@ account's settings count as unread.
 
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.
+Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
+without a click, and TF-12, which characters cannot hide.
 
 ### Checking a spec by mutating it
 

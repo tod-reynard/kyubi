@@ -10623,6 +10623,95 @@ runs of letters and not scattered ones. Hidden words were added so that
 "preferences" finds "Open settings", and must not outrank a title that
 says what was typed.
 
+### D570. Text files show their beginning in the timeline and open in the media viewer (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for previews of text files in the
+timeline, which open in kyubi as images do, over the whole window, with
+syntax highlighting and a safe rendering of Markdown
+([D571](#d571-a-markdown-file-is-drawn-through-the-messages-sanitizer-accepted-the-choices-listed-as-proposed-are-proposed)).
+
+- **What counts as a text file.** The sender chooses a file's name and
+  its declared type, so the two only say whether kyubi looks: a `m.file`
+  message whose name has an extension of a fixed list, or whose declared
+  type is `text/*` or one of a few others, *claims* to be text
+  (`kyubi_core::text_file::text_claim`,
+  [verification.md §124](verification.md#124-text-files)). Whether it is
+  text is read from its bytes: UTF-8, or UTF-16 with a byte order mark,
+  without a NUL. A file that claims to be text and is not keeps the card
+  it had, and the viewer says so.
+- **When one is fetched.** By the rules of image previews: `media_loads`
+  is asked for the server that has the file, for the room it is shown
+  in, and an unasked request waits its random delay (D11, D190). A
+  preview loads by itself up to 256 KiB (**proposed**), and never where
+  the event names no size, since a download cannot be stopped at a
+  limit. Opening a file is the user's own wish and fetches up to 4 MiB
+  (**proposed**). For a larger one the viewer opens too, says so and
+  offers to save it.
+- **In the timeline.** The file's card shows its first ten lines, in the
+  monospace face, highlighted, each cut at the card's edge
+  (**proposed**). A card whose preview is held back, too large or not
+  text looks as it did before this record. A click on it, `o`, and
+  *Open file* in its menu open the viewer.
+- **In the viewer.** The same overlay as an image's (D301), with its
+  head, its buttons and its keys, and `h` and `l` step through images
+  and text files in the order the panel has them. Lines are numbered and
+  wrap at the window's width, after a space where there is one
+  (**proposed**: always). `j`, `k`, the paging keys, `g g` and `shift-g`
+  scroll, text is selected with the mouse, and `y` copies all of it.
+- **What cannot be seen is named.** A control character, a character
+  that turns the direction of the text round and one that has no width
+  are drawn as their code point, `[U+202E]`, in another colour, so that
+  a file cannot read otherwise than it is. The joiners and the variation
+  selectors, which Persian and emoji need, are left to the font where
+  they stand one at a time after a character they can belong to, and are
+  named anywhere else: between Latin letters, and in a run, which is how
+  code has been hidden in them (**proposed**, Q861). A copy has the
+  characters themselves.
+- **Highlighting.** By the file's name, as a code block's language is
+  found (D136), on the background executor, up to 1 MiB and for two
+  seconds at most (**proposed**). A line over 2,000 bytes is left plain,
+  and so is everything after the time is up: syntect is driven by
+  regular expressions, and the text is the sender's.
+- **What the window gets.** The account's actor fetches, decrypts and
+  decodes. The window gets a string that has passed the core's check,
+  and never a server's bytes. It draws the string as text: nothing in a
+  file is run, opened or fetched, and an HTML or SVG file shows its
+  source.
+- **Egress (D16).** No new host and no new kind of request: inventory
+  row 3 in [privacy-and-security.md](privacy-and-security.md) now names
+  text files.
+
+Reason: the owner's request. One viewer keeps one set of keys, and a
+name that only decides whether to look cannot make a program look like a
+note.
+
+### D571. A Markdown file is drawn through the messages' sanitizer (accepted; the choices listed as proposed are proposed)
+
+- **One way in.** `comrak` turns the file into HTML, with the HTML
+  written in it left as it is, and that goes the way a received message
+  goes: the same parser and the verified sanitizer
+  (`kyubi_core::rich_text::sanitize`), with its allowlist and its link
+  schemes, under limits for a document in place of a message's
+  (**proposed**: 65,536 spans and 1 MiB of text, at the same depth). So
+  a file can show nothing that a message could not.
+- **Nothing is fetched.** An image shows its alternative text, and a
+  style, a script, a form or a frame is not drawn.
+- **Links behave as a message's do.** The core's `link_action_for`
+  decides with the account's network policy; the question it asks before
+  a browser opens is drawn in the viewer, with the whole address. A
+  relative link is text, since there is nothing it could open.
+- **Rendered first, source at a key.** A Markdown file opens rendered,
+  and `m` or a button goes between that and its highlighted source
+  (**proposed**). The card in the timeline shows the source.
+- **Bounds.** A file over 256 KiB, one nested deeper than 64 levels, and
+  one with more than 2,000 pieces of raw HTML are shown as source alone,
+  with a word that says why (**proposed**): html5ever's time grows with
+  the square of the depth, and the sender chooses the file.
+
+Reason: the owner asked for a safe rendering. The sanitizer is the part
+of kyubi that already decides what foreign markup may show, and it is
+proved; a second renderer would be a second thing to get wrong.
+
 ### D580. Kyubi says that a file gives something away, and what only where that does no harm (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for a way to see the metadata in received

@@ -5106,6 +5106,43 @@ document in brackets at the end of an entry is the one that raised it.
   outside ASCII and not followed by `U+FE0E` is drawn as emoji, decided
   in the verified core (EP-8).
 
+- **Q860. How large may a text file be to be shown?** (Raised 2026-12-23
+  with [D570](architecture.md#decision-records), as
+  [Q355](#for-the-user) asks it for images.) The card in the timeline
+  loads by itself a file whose event declares at most 256 KiB, and never
+  one whose event declares no size; the viewer fetches up to 4 MiB, and
+  a larger file is only saved. The sizes are the sender's statements,
+  and a download cannot be stopped at a limit yet, so a sender who
+  declares a small size can make kyubi download a large file without a
+  click, where `privacy.media.autoload` allows the preview; kyubi
+  refuses the body before it decodes it.
+  *Built so, and changed if answered otherwise:* another value changes
+  the two constants of `kyubi-core::text_file` and its lemma in values.
+  Are these the values? [verification.md, §124]
+
+- **Q861. Are the joiners and the variation selectors named in a text
+  file?** (Raised 2026-12-23 with the specification of
+  [D570](architecture.md#decision-records).) A text file names what
+  cannot be seen, `[U+202E]`, so that it cannot read otherwise than it
+  is. Left out are ZWNJ and ZWJ (U+200C, U+200D), which Persian and many
+  emoji are written with, and the variation selectors (U+180B to U+180D,
+  U+180F, U+FE00 to U+FE0F, U+E0100 to U+E01EF), which emoji and the
+  characters of some Japanese names are. The worm GlassWorm hid its code
+  in published VS Code extensions that way in October 2025, in runs of
+  U+E0100 to U+E01EF, which editors drew as nothing
+  ([Snyk](https://snyk.io/articles/defending-against-glassworm/), read
+  2026-12-23). *Built as (b), and changed if answered otherwise* (the
+  choice of the session that builds D570, after the audit of the
+  specification, 2026-12-23): (a) none of them is named. Or (b) each is
+  drawn only where writing uses it, and named elsewhere. A joiner is
+  drawn after a character from U+0600 on that is no joiner, so not
+  between Latin letters. A variation selector is drawn after a character
+  outside ASCII that is neither a selector nor a joiner, and U+FE0F in
+  the keycaps too (`1`, U+FE0F, U+20E3). A hidden run is seen, and
+  Persian, emoji and names stay as they are; a single selector after
+  each of many Chinese characters or emoji stays hidden. Or (c) all are
+  named. Recommended: (b). [verification.md, §124]
+
 - **Q420. How are one room's settings stored?** (Raised 2026-12-21,
   [plans/settings-scopes.md](plans/settings-scopes.md#options).) Sealed
   values with presets added later, sealed values only, presets only with

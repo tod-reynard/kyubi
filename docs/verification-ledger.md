@@ -55880,6 +55880,294 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   first harmful one. Its invariant says that no message from `i` on is
   harmful, and that `from` is the first wanted one of them.
 
+### 2026-12-23, Text files, and opening one, not verified
+
+- **Component and properties**:
+  [124. Text files](verification.md#124-text-files), TF-1 to TF-21, in
+  the new module `kyubi-core::text_file` (`text_claim`, `text_fetch`,
+  `text_kept`, `text_code`, `reads_as_text`, `char_shown`, `char_name`,
+  `text_rows`, `text_card`, `markdown_view` and `line_highlighted`), for
+  [D570 and D571](architecture.md#decision-records);
+  `Limits::document()` of
+  [16. Rich-text sanitizer](verification.md#16-rich-text-sanitizer)
+  (HS-4, HS-5); and RF-7 of
+  [97. Received files](verification.md#97-received-files) amended:
+  `message_opens` takes a file that claims to be text, which opens the
+  viewer. Specified and frozen, audited, and frozen again with the
+  changes under *Spec review*; the twelve bodies are stubs, and
+  `message_opens` answers `Nothing` for the new kind until its body is
+  written. Not proved: TF-1 to TF-21, the document's limits and RF-7 as
+  amended. The other properties of component 97 are not touched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The second freeze: another run of the same role, model and
+  effort. The audit between them: Fable 5.2, `high`, as the
+  verus-auditor. No switch of model within a run.
+
+- **Size**: counted without blank and comment lines: `text_file.rs` 546
+  lines, `claim.rs` 483, `rows.rs` 694 and `bounds.rs` 97; eleven exec
+  functions with stub bodies, and `Limits::document()` in
+  `rich_text.rs`; 50 specification functions, 43 public lemmas with
+  empty bodies, three private ones, which are proved, and eight types.
+
+- **Effort**: two sessions of the specifier. The first freeze: neither
+  Verus nor verusfmt is installed where the spec was written;
+  `cargo check`, clippy, rustdoc and `scripts/verus-api-check.py` passed
+  there. Run on CI of `58ee2894`, the commit that freezes the spec:
+  `check-verus` 51314032106, well formed, 7,662 verified and 27 errors.
+  Eight are the bodies: `text_claim`, `text_fetch`, `text_kept`,
+  `text_code`, `reads_as_text`, `char_shown`, `text_rows` and
+  `message_opens`, each failing its mirror clause, and all but
+  `text_claim` a clause beside it. Nineteen are lemmas whose empty
+  bodies leave the proof to the prover: the eleven of `claim.rs`, which
+  need the string literals revealed; `lemma_tf11_each_part_is_a_text`;
+  and seven of `rows.rs`, the three of TF-13, `lemma_tf14_a_row_fits`,
+  the two of TF-15 and the one of TF-16. The other eleven new lemmas,
+  `lemma_rf7_a_file_wins_over_links` and the three private ones verified
+  as they are. `check` 51314032078: the lint stage failed on verusfmt
+  0.7.4's layout, which `on-ci` 51314042369 gave and the next commit
+  applies, changing line breaks and trailing commas alone. The second
+  freeze: the same checks passed there. Run on CI of `39517052`, the
+  commit that freezes it: `check-verus` 51321510188, well formed, 7,682
+  verified and 37 errors, each a postcondition of a body not written
+  yet. Thirteen are the exec bodies: the eleven of `text_file`,
+  `Limits::document()` and `message_opens`. Twenty-four are lemmas left
+  to the prover: the eleven of `claim.rs`;
+  `lemma_tf11_each_part_is_a_text` and `lemma_tf19_names_in_values`; and
+  eleven of `rows.rs`, the three of TF-13, `lemma_tf14_a_row_fits`,
+  `lemma_tf14_a_name_takes_its_length`, the two of TF-15, the one of
+  TF-16 and the three of TF-18. The other nineteen lemmas and the three
+  private ones verified as they are. `check` 51321510179 failed on
+  verusfmt's layout alone, which `on-ci` 51321508691 gave and the next
+  commit applies.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: TF-1:
+  `lemma_tf1_what_follows_the_last_full_stop`, the five lemmas that
+  spell the lists, and `lemma_tf1_the_lists_are_well_formed`. TF-2: the
+  first of these, the names letter by letter, and
+  `lemma_tf4_claims_in_values`. TF-3:
+  `lemma_tf3_parameters_and_spaces_count_for_nothing` and the values.
+  TF-4: `lemma_tf4_the_name_goes_first`, `lemma_tf4_no_case_counts` and
+  the values. TF-5 and TF-6: the literal clauses and
+  `lemma_tf6_what_matters_alone`. TF-7: the literal clause and
+  `lemma_tf7_the_limits_in_values`. TF-8: the two literal clauses,
+  `lemma_tf8_opening_only_adds`, `lemma_tf8_only_a_size_holds_back` and
+  the values. TF-9: the two literal clauses,
+  `lemma_tf9_a_refused_body_is_not_fetched_again` and the values. TF-10:
+  the literal clauses and `lemma_tf10_marks_in_values`. TF-11: the
+  clause on each character and `lemma_tf11_each_part_is_a_text`. TF-12:
+  the literal clauses, `lemma_tf12_named_characters_in_values`,
+  `lemma_tf12_drawn_characters_in_values`,
+  `lemma_tf12_joiners_and_selectors_in_values`,
+  `lemma_tf12_a_run_is_seen`,
+  `lemma_tf12_when_what_stands_before_counts` and
+  `lemma_tf12_printable_ascii_is_drawn`. TF-13:
+  `lemma_tf13_the_rows_tile_the_text`,
+  `lemma_tf13_every_character_is_in_one_row` and
+  `lemma_tf13_rows_in_values`. TF-14: `lemma_tf14_a_row_fits`,
+  `lemma_tf14_a_character_takes_cells`,
+  `lemma_tf14_letters_and_lines_take_one_cell`,
+  `lemma_tf14_a_name_takes_its_length`, `lemma_tf14_cells_in_values` and
+  `lemma_tf14_wide_characters_in_values`. TF-15:
+  `lemma_tf15_a_row_ends_where_it_must`,
+  `lemma_tf15_a_line_that_fits_is_one_row` and the values of TF-13.
+  TF-16: `lemma_tf16_the_lines_are_counted` and the same values. TF-17:
+  none beside the signatures. TF-18: the literal clauses,
+  `lemma_tf18_the_card_is_the_first_lines`,
+  `lemma_tf18_the_rest_does_not_count` and
+  `lemma_tf18_the_card_in_values`. TF-19: the literal clauses,
+  `lemma_tf19_names_in_values` and `lemma_tf14_a_name_takes_its_length`.
+  TF-20: the literal clauses, `lemma_tf20_bounds_in_values` and
+  `lemma_tf20_less_is_rendered_too`. TF-21: the literal clause and
+  `lemma_tf21_the_end_is_plain`. The document's limits: the three
+  numbers of the contract, which names no specification function. RF-7:
+  the literal clause on `Viewer`, and the relation and the values added
+  to `lemma_rf7_a_file_wins_over_links`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) TF-1, a first full stop begins no extension, as for a
+  saved name: `lemma_tf1_what_follows_the_last_full_stop` with an empty
+  stem, and `.env` in the values; (2) TF-1, the first full stop counts:
+  the same lemma and `a.tar.md`; (3) TF-1, an entry left out of a list,
+  or put on the other: the letters and the well-formedness; (4) TF-2, a
+  name without a full stop is taken for an extension: the same lemma,
+  `txt` and `md`; (5) TF-2, a whole name counts before an extension: the
+  same lemma and `readme.doc`; (6) TF-3, the parameters stay: TF-3's
+  lemma and three values; (7) TF-3, every type that begins with `text`:
+  `textual/plain` and `text`; (8) TF-3, a type that ends in `+xml` or
+  `+json`: `image/svg+xml`; (9) TF-4, the type goes first:
+  `lemma_tf4_the_name_goes_first`; (10) TF-4, Markdown by either wins
+  over text: the same lemma and `Log.TXT`; (11) TF-5, a pending upload
+  is read whatever it claims: the clauses on `NotText` and `Stored`;
+  (12) TF-6, a pending upload over the limit is too large: the clause on
+  `Stored` and the values; (13) TF-7, too large for the preview is
+  `TooLarge`: the clauses on both answers, TF-8's relation and TF-9's
+  lemma; (14) TF-8, a preview of unknown size is fetched, as an image's
+  is: the clause on `Fetch`, `lemma_tf8_only_a_size_holds_back` and the
+  values; (15) TF-8, an opened file of unknown size waits: the same;
+  (16) TF-9, one limit for both purposes: the clauses and TF-9's lemma;
+  (17) TF-7 to TF-9, below a limit and not at it: the clauses and the
+  values; (18) TF-7, KiB and MiB read as thousands: the values; (19)
+  TF-10, the two orders of UTF-16 swapped: the literal clauses and the
+  values; (20) TF-10, the mark is not counted: the clauses on the count;
+  (21) TF-11, only a NUL at the beginning counts, or any other control
+  does: the clause and the values; (22) TF-12, the marks U+200E, U+200F
+  and U+061C are left out, as in a saved name: the named values; (23)
+  TF-12, a joiner or a selector is named wherever it stands: the clause
+  on a joiner, and `lemma_tf12_joiners_and_selectors_in_values`; (24)
+  TF-12, U+2028 ends a line and is not named: the named values; (25)
+  TF-13, a line end that ends the text opens an empty line: the clause
+  on the last row, `rows@.len() == 0` for no text, and the values; (26)
+  TF-13, an empty line has no row: TF-13's first lemma and the values;
+  (27) TF-13, `\r\n` is two line ends, or a `\r` alone none: the same,
+  and TF-16's count; (28) TF-14, a tab is four cells wherever it stands:
+  `lemma_tf14_a_character_takes_cells` and the values; (29) TF-14, a
+  tab's stops are counted from the line's beginning and not the row's:
+  TF-14's and TF-15's lemmas; (30) TF-14, a named character takes one
+  cell: the values, `lemma_tf14_cells_in_values` and
+  `lemma_tf14_a_name_takes_its_length`; (31) TF-14, a row holds less
+  than the window's width and never as much:
+  `lemma_tf15_a_line_that_fits_is_one_row`; (32) TF-15, the break is
+  before the last space: `lemma_tf15_a_row_ends_where_it_must` and the
+  values; (33) TF-15, the break is made also where the line ends with
+  the row: `lemma_tf15_a_line_that_fits_is_one_row` and `a b` in three
+  cells; (34) TF-15, the first space and not the last: the same lemma as
+  (32); (35) TF-15, a word that is longer than the window stands alone
+  and is not cut: TF-14's lemma; (36) TF-16, the rows are counted and
+  not the lines: `lemma_tf16_the_lines_are_counted`; (37) TF-16, lines
+  count from 0: the same; (38) RF-7, a text file is saved, as it was:
+  the clause on `Viewer` and the relation. Slips, the body alone: (39)
+  TF-1, the name's capitals not folded; (40) TF-8, `opened` not looked
+  at; (41) TF-9, the two limits swapped; (42) TF-10, `FF FE` looked for
+  before the length is; (43) TF-11, the last character not looked at;
+  (44) TF-12, `0x202D` for `0x202E`; (45) TF-14, the column not set back
+  at a new row; (46) TF-15, the last space of the row before remembered
+  into the next; (47) TF-14, no cells taken as none, so that no row
+  takes a character; (48) TF-16, `line` counted up after every row; (49)
+  RF-7, the new kind answered with `Nothing`, which is the body as
+  committed. Planned with the second freeze. Misreadings: (50) TF-5, a
+  refused file that is pending is read again, or one that is opened
+  fetched: the clauses on `NotText` and `Stored` and the values; (51)
+  TF-12, a joiner or a selector is drawn after a character of its own
+  kind, so that a run stays hidden: `lemma_tf12_a_run_is_seen` and the
+  values; (52) TF-12, a joiner is not drawn after a selector: the clause
+  on a joiner, and the heart on fire in the values; (53) TF-12, a joiner
+  is drawn after any character outside ASCII: the clause, and U+00E9 and
+  U+05FF in the values; (54) TF-12, every selector is drawn after a
+  digit, or U+FE0F after any ASCII: the values; (55) TF-12, first in a
+  line is drawn: the clause, the values and
+  `lemma_tf12_when_what_stands_before_counts`; (56) TF-14, the character
+  before is none at the beginning of each row: the values of TF-13,
+  U+6F22 with U+E0100 in one cell; (57) TF-14, two cells from U+1100 on:
+  `lemma_tf14_letters_and_lines_take_one_cell` and the wide values; (58)
+  TF-14, a drawn joiner takes one cell:
+  `lemma_tf14_a_character_takes_cells` and the values; (59) TF-15, the
+  space after a full row begins the next, as first frozen:
+  `lemma_tf15_a_row_ends_where_it_must` and `abcde fghij` in the values;
+  (60) TF-15, all the spaces after a full row stay in it: the same lemma
+  and the values; (61) TF-15, a full row before a space ends after an
+  earlier one: the same, `ab cd ef` in five cells; (62) TF-18, ten rows
+  and not ten lines, or an empty line not counted:
+  `lemma_tf18_the_card_is_the_first_lines` and the values; (63) TF-18, a
+  line that is cut goes on in the next row: the same; (64) TF-19,
+  lower-case digits, no zeros in front, or always six digits: the
+  clauses and the values; (65) TF-20, the depth named before the size,
+  or a bound that is itself refused: the clauses and the values; (66)
+  TF-21, only what stands before the line is held against the MiB: the
+  clause and `lemma_tf21_the_end_is_plain`. Slips: (67) TF-12, `before`
+  not looked at for U+FE0F; (68) TF-18, `\r\n` stepped over as one
+  character; (69) TF-19, 0x10000 given four digits; (70) TF-21,
+  `before + line` added in `usize`; (71) `Limits::document()` with a
+  message's text, which is the body as committed.
+
+- **Second check**: none yet. The row "Text files" of verification.md's
+  *Property tests in the shell* says what is owed, by neither Verus
+  role; it is planned for the change that builds D570, and an open item
+  of [TODO.md](../TODO.md) ("The property test of text files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D570, D571, D190,
+  D300, D301 and D136, the brief of the session that builds the shell,
+  components 17, 48, 82 and 97, and ruma-events 0.36.0's
+  `FileMessageEventContent`. The brief's list of characters was held
+  against Unicode 15.0's properties as Perl 5 has them: TF-12 names
+  exactly `Bidi_Control`, `Default_Ignorable_Code_Point` without ZWNJ,
+  ZWJ and `Variation_Selector`, the controls, U+FFF9 to U+FFFB, U+2028
+  and U+2029, and so 3,750 characters more than the brief listed, nearly
+  all of them reserved. A throwaway Python model, not committed, found
+  no counterexample: the rows of `spec_text_rows` meet the statements of
+  TF-13 to TF-16 for each of the 19,608 texts of up to five characters
+  of seven kinds in nine windows (176,472 cases); those statements leave
+  no other list for the 781 texts of up to four characters of five kinds
+  in four windows; and the 41 claims, 18 lists of rows, 18 columns and
+  109 characters in values are what the model gives. It is the
+  specifier's own and no second check. Each stub fails its contract, as
+  the run on CI shows.
+
+  The verus-auditor read the first freeze on 2026-12-23 (D89; Fable 5.2,
+  `high`). Its findings and the answers, decided by the session that
+  builds D570, each a change of the spec: (1) joiners and variation
+  selectors were always drawn, so a run of them hid text: `char_shown`
+  takes the character before, and draws one only after a character it
+  can belong to (TF-12), which is option (b) of
+  [Q861](open-questions.md#for-the-user). (2) Two cells for all from
+  U+1100 on wrapped the output of `tree`, Vietnamese and curly quotes
+  early: two cells for a list of stretches, none for a drawn joiner or
+  selector (TF-14), and a word on rows that are drawn too wide under
+  *What the shell supplies*. (3) Rules were left to the shell:
+  `text_card` (TF-18), `char_name` (TF-19), `markdown_view` (TF-20),
+  `line_highlighted` (TF-21) and `Limits::document()`. (4) What `o` does
+  on a file over 4 MiB contradicted D570: D570 now says that the viewer
+  opens and offers to save it, RF-7 stands, and the comment at
+  `TEXT_VIEW_BYTES` says so. (5) A file read and found to be no text was
+  fetched again: `SentText::refused` (TF-5). (6) A space after a word
+  that just fits stood in a row of its own, or took the word with it:
+  the row takes that one space or tab past the edge (TF-14, TF-15).
+  Everything else stands, the note on memory among it.
+
+  The second freeze was checked by the specifier against these and D570
+  and D571 as edited. U+2B1B, U+2B1C, U+2B50 and U+2B55 were added to
+  the list of finding 2, which named the emoji of the basic plane that
+  are drawn as such by default and left these out. `sanitize` has no
+  precondition and its contract is stated for any `Limits`, so HS-1 to
+  HS-9 need nothing for the document's. A throwaway Python model of the
+  changed functions, not committed, found no counterexample: TF-13 to
+  TF-16 and TF-18's relation for each of the 66,430 texts of up to five
+  characters of nine kinds in nine windows (597,870 cases), where the
+  statement of TF-15 left exactly one end for each row; TF-18's second
+  lemma for the 1,365 texts of up to five characters of four kinds, both
+  with three lines of one or two characters for the card's ten of 200;
+  and the values of the changed lemmas, 26 lists of rows, 107 widths,
+  155 characters and eight names. TF-5 to TF-9 and TF-12 are on the
+  high-stakes list; the owner has not read their top-level clauses.
+
+- **Upgrade breakage**: none. A new version of Unicode may add to the
+  three properties TF-12 follows; the reserved characters of the first
+  are named already.
+
+- **Left unverified**: the bodies and the proofs, the verus-prover's;
+  what section 124 lists under *Not proved*.
+
+- **Notes**: two lemmas that the specification function of the rows
+  needs to end are proved here, since without them that function is not
+  well formed. Until the proof lands no file claims to be text, so
+  everything stays as it was before D570.
+
 ### 2026-12-23, Sealed settings, not verified
 
 - **Component and properties**:

@@ -3234,6 +3234,36 @@ What M6 built is under Done. What is left of the rules in
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
 
+- [ ] Text files, component 124 (TF-1 to TF-21;
+      [verification.md §124](docs/verification.md#124-text-files)), and
+      RF-7 as amended for them. `kyubi-core::text_file` was specified on
+      2026-12-23 for
+      [D570 and D571](docs/architecture.md#decision-records); its spec
+      was audited ([D89](docs/architecture.md#decision-records)) and
+      frozen again that day. Its eleven functions are stubs that claim,
+      fetch, accept, draw, render and highlight nothing,
+      `Limits::document()` gives a message's limits, and `message_opens`
+      does nothing for a text file. Left: the bodies and their proofs,
+      and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when
+      `just verify` passes with every property proved and the mutation
+      pass has run with each survivor fixed or explained. The limits
+      wait for [Q860](docs/open-questions.md#for-the-user), and the
+      joiners and variation selectors for
+      [Q861](docs/open-questions.md#for-the-user).
+
+- [ ] The property test of text files (TF-1 to TF-21;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row "Text files"), by neither Verus role
+      ([D77](docs/architecture.md#decision-records)). The
+      verus-specifier wrote the rule on 2026-12-23 and nothing checks it
+      apart from them. The session that builds D570 plans it for the
+      same change, from D570, D571 and the prose of the properties,
+      without reading the specification functions. What it covers is in
+      the row, `message_opens` for a text file and `Limits::document()`
+      with it. Done when it fails on the frozen spec's stub bodies and
+      passes on the proved ones.
+
 ## Testing and automation
 
 - [ ] Two tests of the readers beside messages fail when the machine is

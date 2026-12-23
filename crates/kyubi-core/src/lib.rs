@@ -73,6 +73,10 @@
 //! and why a message or a room does or does not notify ([`quiet`]). For
 //! received files: what opening a message does, whether the media viewer
 //! fetches an image whole, which body is accepted, and its zoom ([`received`]).
+//! For a text file: whether a file claims to be one, when it is fetched and
+//! which body is accepted, how its bytes are read, which characters are named
+//! because they cannot be seen, the rows it is drawn in, and how much of it is
+//! rendered and highlighted ([`text_file`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
 //! which order they are sent ([`broadcast`]); and whether a room's send queue
@@ -312,6 +316,8 @@ pub mod storage;
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod text_file;
 
 pub mod theme;
 
