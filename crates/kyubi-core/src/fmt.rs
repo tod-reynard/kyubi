@@ -6382,7 +6382,6 @@ impl fmt::Debug for crate::person::RoomSeen {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RoomSeen")
             .field("joined", &self.joined)
-            .field("space", &self.space)
             .field("here", &self.here)
             .field("said", &self.said)
             .finish()
@@ -6505,6 +6504,7 @@ impl fmt::Debug for crate::person::LookFacts {
             .field("mutual_offered", &self.mutual_offered)
             .field("follows", &self.follows)
             .field("names", &self.names)
+            .field("rooms", &self.rooms)
             .finish()
     }
 }
@@ -6523,6 +6523,7 @@ impl fmt::Debug for crate::person::In {
         f.debug_struct("In")
             .field("room", &self.room)
             .field("account", &self.account)
+            .field("person", &self.person)
             .finish()
     }
 }
