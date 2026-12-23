@@ -1758,6 +1758,19 @@ What M6 built is under Done. What is left of the rules in
       `crates/kyubi-matrix/tests/room_list.rs`; they fail on the stubs.
       What remains is to pass on the proved bodies.
 
+- [ ] The test of a space's own room order (SO-1 to SO-8,
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), written from
+      [D450](docs/architecture.md#decision-records) and the prose of
+      section 113 without reading the specification functions of
+      `space_order`. In `kyubi-ui`'s `tests/core`: the eight cases of
+      `change_place`, the way back on a space's tab and on another, and
+      random runs of presses, answers and reports against a model of an
+      account, in every order its two channels allow, after which the
+      space shows what the account holds and each accepted change has
+      been spoken of at most once. Done when it exists, fails on the
+      frozen spec's stubs and passes on the proved bodies.
+
 - [ ] The navigator's selection follows its room (B221). It is a place
       in the list, so a new message or a new room puts another room
       under it, and `enter` opens that one. Wanted: after the list, the

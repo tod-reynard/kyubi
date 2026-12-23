@@ -36,7 +36,8 @@
 //! events a pin or an unpin sends ([`pins`]).
 //! For the navigator's room tree: its rows
 //! with subspaces that fold, and which tab and folds show a room
-//! ([`room_tree`]), and the order the user sorts them in ([`room_order`]).
+//! ([`room_tree`]), the order the user sorts them in ([`room_order`]), and
+//! the order a space keeps of its own ([`space_order`]).
 //! For the log viewer: its query, which records it keeps,
 //! and the edits of the query its quick keys make ([`log_filter`]), and
 //! the order its table shows them in and the sort a press gives
@@ -221,6 +222,8 @@ pub mod settle;
 pub mod space;
 
 pub mod status_bar;
+
+pub mod space_order;
 
 pub mod storage;
 
