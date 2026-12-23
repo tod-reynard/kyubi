@@ -158,7 +158,7 @@ attempt, successful or not, is recorded in
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-17 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place; an actor handed another account's receipt permit, or the end of another account's typing notice, sends nothing (SA-16, SA-17, specified and proved 2026-12-22) ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-25, NT-27 to NT-29 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive in one room; a title names an account's user ID only when it names that account alone; a thread reply is put to the thread rules first; a room whose sync was cut short is asked for what was missed, three requests at most, and every event of the answers that the session had not heard of is heard, the oldest first, whatever its date ([D432](architecture.md#decision-records)) |
 | 10 | Notification body as markup | `kyubi-core::notify` | NT-26 | A body written for a desktop that reads it as markup holds no tag and reads back as the body (NT-26, [D321](architecture.md#decision-records), specified and verified 2026-12-22) |
-| 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
+| 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-20 | Every delay stays within its bounds and is fixed by its seed, an explicit multi-account action never puts two accounts in the same instant, and the requests one gesture makes several accounts ask are at least the least gap apart whatever frames they come in ([D11](architecture.md#decision-records), D332) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-6 | The theme mode follows the setting, and the OS when the setting is `system`; the high-contrast themes are used when `appearance.contrast` is `high`, or when it is `system` and the OS reports that high contrast is wanted, and not where the OS cannot say ([D401](architecture.md#decision-records)); AP-3 to AP-6 specified and proved 2026-12-22 |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-10 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule, and closing the gates voids every opening scheduled before it (RS-10, specified and proved 2026-12-22) ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified and proved 2026-12-22); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
@@ -9781,6 +9781,12 @@ the registry's rows before it reads any keys, through
 Nothing calls `fan_out_schedule` or the phase yet
 ([TODO.md](../TODO.md)).
 
+**Status of the queue of turns (2026-12-23).** `TurnQueue`, TM-11 to
+TM-20, is specified and frozen, and not proved: its `ask` is a stub
+([D332](architecture.md#decision-records); ledger entry "Timing schedule
+(the queue of turns)"). The caller planned for it is the timeline list's
+`send_asks` ([36](#36-timeline-list), reading 42).
+
 **Exec data structure.** *Unchecked sketch:*
 
 ```rust
@@ -9969,6 +9975,148 @@ schedules and the phase)"), each for the owner to confirm:
 - The gates of the Tor accounts still reopen by one `gate_open_delay`
   draw each and not by a schedule;
   [Q120](open-questions.md#for-the-user) is open.
+
+**The queue of turns** ([D332](architecture.md#decision-records),
+specified 2026-12-23). A fan-out needs the list of its accounts
+beforehand. The requests that one gesture of the user's causes come
+without such a list: while a window is dragged, the panels of two
+accounts ask in different frames, and each frame knows its own requests
+alone (bug B55). `TurnQueue` answers each request as it comes and
+remembers the turns it gave.
+
+*As specified:*
+
+```rust
+pub struct Turn { pub account: AcctId, pub at: u64 }
+pub struct TurnQueue { /* turns, clock, bounds; private */ }
+
+impl TurnQueue {
+    pub fn new(bounds: GapBounds) -> (queue: TurnQueue)
+        ensures queue@.turns.len() == 0, queue@.clock == 0, queue@.bounds == bounds;
+    pub fn ask(&mut self, now: u64, draw: Draw) -> (wait: u64)
+        ensures final(self)@ == spec_asked(old(self)@, now, draw),
+            now + wait == spec_turn_at(old(self)@.turns,
+                spec_ask_time(old(self)@.clock, now), draw, old(self)@.bounds),
+            /* and a clause in literal terms for each of TM-11 to TM-18 */;
+}
+```
+
+Times are `u64` numbers of the shell's monotonic clock, in the unit of
+the bounds (milliseconds for the timeline list). The answer is how long
+to wait from `now`, none for at once. An account's *turn* is
+`now + wait`. A turn *waits* at a time before it, and has *passed* at a
+time after it. *The least gap* and *the greatest gap* are those of a
+fan-out under the same bounds: `bounds.min` and never less than one unit
+(TM-3), and `bounds.max`, or the least gap when the bounds are the wrong
+way round.
+
+- TM-11. When an ask counts. A turn is never before its ask. The queue
+  keeps the latest time it was asked at, and an ask with an earlier
+  `now` is answered as one at that time.
+- TM-12. One turn at a time. An account whose turn has not passed goes
+  with that turn and gets no second one.
+- TM-13. At once. An account without such a turn goes at once exactly
+  when no other account's turn waits or went within the greatest gap,
+  that gap included.
+- TM-14. A gap. Otherwise its turn is a gap after the latest turn known,
+  or after the ask when that is later. The gap is
+  `delay_in(seed, least gap, bounds.max)` of this ask's own seed.
+- TM-15. Separation. Any two turns of different accounts are at least
+  the least gap apart, whatever the order and the number of the asks,
+  the frames and the accounts.
+- TM-16. A turn stands. A turn once given never moves: no ask changes
+  another account's turn, and an account that asks again up to its turn
+  is given the same time.
+- TM-17. The wait is bounded: by the greatest gap for each other account
+  whose turn waits, and once more. An account that no other asked beside
+  never waits.
+- TM-18. Forgetting. After an ask the queue holds one turn an account,
+  and of those exactly the ones that wait or went no longer ago than the
+  greatest gap, and the one just given. So it is never longer than the
+  number of accounts, and no later answer is other than it would be if
+  every turn ever given were still held.
+- TM-19. Own seeds. A seed is read only where a gap is drawn. An ask
+  answered by a standing turn, or at once, is answered the same with any
+  seed, and a gap is a function of the seed of its own ask and of no
+  other.
+- TM-20. Totality. No precondition, no panic, no overflow. A turn that
+  would lie past the last time a `u64` holds is at that time, where
+  TM-15 no longer holds (584 million years of milliseconds).
+
+*Where each is stated a second time.* The contract of `ask` names
+`spec_turn_at` and `spec_asked`; beside them it has clauses in literal
+terms for TM-11, TM-12, TM-13, TM-14, TM-15, TM-16 with TM-18, and
+TM-17. The lemmas are over whole runs of asks from an empty queue:
+
+- TM-11: the clauses, and the last ask of
+  `lemma_tm11_to_tm18_a_drag_in_values`, whose clock went back.
+- TM-12, TM-13, TM-14, TM-18:
+  `lemma_tm18_nothing_forgotten_would_change_an_answer`, which judges an
+  ask by the turns of all the asks before it, without the queue; the
+  gaps in values, `lemma_tm14_gaps_in_values`.
+- TM-15: `lemma_tm15_turns_of_different_accounts_are_apart`, for any two
+  asks of a run, also when one of the turns is long forgotten.
+- TM-16: `lemma_tm16_a_turn_stands_until_it_comes`.
+- TM-17: `lemma_tm17_an_account_alone_never_waits`.
+- TM-19: `lemma_tm19_a_seed_moves_its_own_gap_alone`.
+- TM-20: `lemma_tm20_the_end_of_the_clock_in_values`, and the signature.
+- All but TM-19 and TM-20: `lemma_tm11_to_tm18_a_drag_in_values`, eleven
+  asks of three accounts.
+
+Readings chosen by the specification (2026-12-23), where the rule as the
+task gave it is silent:
+
+1. **At its turn's very time** an account still goes with that turn. So
+   a second panel of the account in the same frame goes at once with the
+   first, although other accounts may have got turns since.
+2. **Just after its own turn went**, while another account's waits, an
+   account is not let through: its new turn is a gap after the latest.
+   At once it could fall within the least gap of the turn that waits.
+   Its own old turn holds nothing back: were the other quiet, it would
+   go at once.
+3. **"Within the greatest gap" includes the gap itself.** A turn that
+   went 5000 ms ago still counts under a greatest gap of 5000 ms, one of
+   5001 ms ago does not.
+4. **The first account goes at once**, where `fan_out_schedule` makes
+   its first account wait a gap too. A request that no other account's
+   is near tells no server anything about another account.
+5. **An earlier `now` counts as the latest one asked with.** Taken as it
+   is, it could find an account's passed turn still waiting, or miss a
+   turn that was forgotten. A monotonic clock never gives one.
+6. **The bounds belong to the queue**, given when it is made, and not to
+   the ask, as the task had it. With other bounds in each ask, "the
+   least gap" of two turns would not be one number, and a later, greater
+   greatest gap would count turns the queue had forgotten rightly. A
+   change of the bounds is a new queue, which knows no turn.
+7. **The order is the order of the asks.** Of the accounts of one frame
+   the first asked about goes at once. `fan_out_schedule` put them in
+   the random order of their seeds; the queue cannot, since it does not
+   know who else will ask.
+8. **A turn counts whether or not anything was sent at it.** A panel
+   closed before its turn leaves the turn, and others keep their
+   distance from it. Taking it back would move nothing (TM-16) and tell
+   the queue less.
+9. **An account's turn depends on the seeds of others through their
+   turns**, since it stands after them. What TM-19 says is that its gap
+   does not. An observer of one account alone sees a sum of gaps.
+
+*What the shell is to do.* One queue for all the accounts that can ask
+together: a workspace's, which holds one profile's accounts (D134,
+D240), kept as long as the workspace and not made again when a layout is
+loaded. For each request it reads its monotonic clock, draws a fresh
+seed from the operating system, asks, waits as told and sends. It must
+not order, group or drop the asks by a rule of its own; asking once for
+each request is right (TM-12). An account no seed can be drawn for is
+refused and the queue is not asked.
+
+*Not proved.* That the shell does so. That its waits end on time: a
+timer that ends late sends late, and after a stall longer than the gaps
+(a blocked main thread, on some systems a suspended machine) the
+requests of several turns can go together. `fan_out_schedule`'s caller
+waited for one gap after another and did not have this; the shell change
+has to deal with it ([TODO.md](../TODO.md)). That `now` comes from one
+clock that does not go back. And what the last paragraphs of this
+section say of seeds and observers.
 
 **Not proved.** The seed's quality, and how evenly the delays fall
 beyond what TM-9 says of the seeds; that the shell draws an independent
@@ -21709,6 +21857,23 @@ them; 42's gaps are for the owner, in
     most (`FAN_OUT_MIN_GAP_MS` and `FAN_OUT_MAX_GAP_MS` in
     `kyubi-ui/src/workspace/timeline_list.rs`, since `858cc4363`; the
     core's `FAN_OUT_MIN_GAP` is one unit, whatever the shell's unit is).
+    **Amended 2026-12-23 ([D332](architecture.md#decision-records); bug
+    B55).** The unit is no longer the frame. The requests that layout
+    steps ask for, in whatever frames, and those of the moves that
+    waited for a layout (reading 44) go by one `TurnQueue` for the
+    workspace, asked once for each request ([11](#11-timing-schedule),
+    TM-11 to TM-20): at once when no other account's turn waits or went
+    within the greatest gap, and otherwise a gap after the latest turn.
+    So the first account of a frame goes at once and no longer after a
+    gap, and a frame of one account only waits when another account's
+    turn is near. Unchanged: the bounds (Q378); that a request counts as
+    outstanding from the step that asks (TL-12); and that a request
+    asked for by a step after an answer goes at once, on its account's
+    own clock. So does the request of a move taken at the press: a key
+    moves one account's panel, at a time of the user's own. Neither gets
+    a turn, so the distance of TM-15 does not cover them. The shell
+    still does what this reading said before, until the queue is proved
+    and called ([TODO.md](../TODO.md)).
 43. The rows on screen are those whose bounds, as the list prepainted
     them in its latest frame, meet the list's own bounds
     (`ListState::viewport_bounds`). A row the list prepaints because it
@@ -21826,15 +21991,15 @@ drew other places or rows than that panel's previous step saw, its first
 layout included, at once after a move of the selection, and (TL-19)
 after an answer for which `answered` says so, for every panel that shows
 the timeline (readings 40 and 41), and at no other time; that the
-requests one frame's steps ask of several accounts go out one after
-another by `fan_out_schedule` (reading 42); that the keys of reading 44
-wait for the layout (`j` and `k` do; the paging keys have no action
-yet); that it gives the mirror's rows as they are, each with the kind it
-draws it by, and the first row on screen as the list drew it in its
-latest layout of those rows, `None` otherwise (reading 38; until
-2026-12-19, as the list's latest scroll event gave it and none once the
-rows had changed since), and gives the selected row's place as it is;
-that GPUI's list prepaints exactly the rows in its view
+requests layout steps ask for go out by the workspace's `TurnQueue`
+(reading 42 as amended; one frame's by `fan_out_schedule` until then);
+that the keys of reading 44 wait for the layout (`j` and `k` do; the
+paging keys have no action yet); that it gives the mirror's rows as they
+are, each with the kind it draws it by, and the first row on screen as
+the list drew it in its latest layout of those rows, `None` otherwise
+(reading 38; until 2026-12-19, as the list's latest scroll event gave it
+and none once the rows had changed since), and gives the selected row's
+place as it is; that GPUI's list prepaints exactly the rows in its view
 (`StateInner::layout_items` and `prepaint_items`, `gpui-pre` 0.3.14,
 read 2026-12-19, not run); that it sends one request for each step that
 asks and reports that request's outcome with `answered`, a failure
@@ -31675,6 +31840,7 @@ island lands.
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-13, by neither Verus role, D77): the NT-2 table with `notifications.show_encrypted_text` on and off, the room named or not under `notifications.show_room` with an empty name among them, two accounts that agree on both settings, each setting read as a value and failed, and the room's name in what is posted, against the answer to Q136 written as code, failing on the frozen spec's bodies and passing on the proved ones; the cases that rest on a reading of [Q265](open-questions.md#for-the-user) wait ([TODO.md](../TODO.md)); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for. Not built for NT-27 to NT-29 (specified and frozen 2026-12-22, frozen again after their audit, proved 2026-12-23; [TODO.md](../TODO.md), "The test of what a cut sync left out"), owed by neither Verus role ([D77](architecture.md#decision-records)), written from D432 without reading the specification functions: `asks_for_missed` over both states of a session, every combination of the flags, the three values of the room's mute and the times of NT-16's table; `missed_events` over every run of up to five events, known or not and new, old or undated, against the standard library's `enumerate`, `filter` and `rev`, with D432's order in values (of two events not known, a known one, three not known and a known one: 5, 4, 3, 1, 0); `asks_again` over every batch of up to four such events, the empty one too, every count of requests from 1 to 4 and both answers on the start; and a room's history with known events scattered in it, cut into batches of random sizes, where what the whole search hears is every event not known of the batches asked for, up to three, the oldest first |
 | Notification body as markup | `kyubi-matrix` | For NT-26 (2026-12-22) not built: owed by neither Verus role, from D321's text, in `kyubi-ui`: random texts over an alphabet of `&`, `<`, `>`, `;`, quotes and the letters of the entities, against `str::replace` of `&` first and then of the two brackets, and read back by an XML parser the workspace already has, where one is |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
+| Timing schedule, the queue of turns | `kyubi-net` | To be written, by an agent that has not read `TurnQueue`'s specification ([TODO.md](../TODO.md)). From D332's words and D11: random runs of asks (few accounts, close times, many in one instant, some with a clock that goes back or stands near `u64::MAX`, bounds of none, equal and the wrong way round) against a reference that keeps every turn ever given and never forgets; any two turns of different accounts the least gap apart; an account alone never waiting; a standing turn given again; the drag of bug B55 by hand |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance. For AP-3 to AP-6 (`contrast_setting_tests.rs`, 2026-12-22, by neither Verus role, [D77](architecture.md#decision-records)): all nine combinations of `appearance.contrast` and what the OS says, each list built through a `match` with no wildcard, against D401's sentences written as code |
 | Screen-capture exclusion | `kyubi-ui` | Built 2026-12-23, `capture_notices_tests`, for SC-1 to SC-8: written by neither Verus role ([D77](architecture.md#decision-records)), from D42, privacy-and-security.md's *Screen capture* and bug B60: `capture_exclusion` for all five reads; `capture_notices` for all fifty inputs (five reads, five outcomes of the call, the flag), each list built through a `match` with no wildcard, against sentences written as code; and random runs of calls that hand the flag on, with at most one first-hidden notice a run, at the first window hidden after a good read |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For RS-10 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), in `tests/gates.rs`, random runs of helper events with openings that fall due at any time, against a list that every `CloseGates` empties, and a reopening on the same port and on another. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |

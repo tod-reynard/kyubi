@@ -54188,3 +54188,126 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the loop walks back from the last message and stops at the
   first harmful one. Its invariant says that no message from `i` on is
   harmful, and that `from` is the first wanted one of them.
+
+### 2026-12-23, Timing schedule (the queue of turns), not verified
+
+- **Component and properties**:
+  [11. Timing schedule](verification.md#11-timing-schedule), TM-11 to
+  TM-20, new properties for [D332](architecture.md#decision-records) and
+  bug B55, in `kyubi-core::timing` (`TurnQueue` with `Turn`). Specified
+  and frozen; `ask` is a stub. TM-1 to TM-10 and their functions, last
+  proved in the entry of 2026-12-05, are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: 612 lines added to `timing.rs` and 1 removed, by
+  `git diff --numstat`: the specification functions, a type with an
+  invariant, `new`, the contract of `ask` over a stub, and eight lemmas,
+  of which seven are to be proved. `Debug` impls in `fmt.rs`.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally. `cargo verus focus` on the module: 64 verified, 8 errors:
+  `ask` and seven lemmas with empty bodies. `lemma_tm14_gaps_in_values`,
+  `new` and all that was there before verify. On a copy of the module
+  that was thrown away, with a stand-in for `AcctId`, a body and proofs
+  for all of it went through (105 verified, 0 errors, no assumption,
+  three lemmas with a raised resource limit), so the specification can
+  be met. One value of the worked example was wrong in the draft (the
+  gap counted from the latest turn, where the ask was later); that run
+  found it. The API scan and clippy on `kyubi-core` alone are clean.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: a clause of `ask` in literal terms for each of
+  TM-11 to TM-15, TM-16 with TM-18, and TM-17. TM-11 to TM-14 and TM-18:
+  `lemma_tm18_nothing_forgotten_would_change_an_answer`, over all the
+  asks ever made, and `lemma_tm14_gaps_in_values`. TM-15, TM-16, TM-17
+  and TM-19: the lemma of that number. TM-20:
+  `lemma_tm20_the_end_of_the_clock_in_values` and the signature.
+  `lemma_tm11_to_tm18_a_drag_in_values`: eleven asks.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier tried the misreadings on a model of the rule outside Verus
+  (a thrown-away script, 20,000 random runs each, the literal clauses
+  and lemmas written as checks): each breaks what is named here, and the
+  rule as meant broke nothing. Misreadings, for `spec_turn_at` or
+  `spec_asked` and the body together: (1) TM-13, a turn that went
+  exactly the greatest gap ago no longer counts: the clause of TM-13,
+  the lemma of TM-18, the drag; (2) TM-13, only turns that wait count,
+  not those that went: also the clause and lemma of TM-15; (3) TM-13,
+  the least gap in place of the greatest: as (1); (4) TM-13, the
+  account's own passed turn holds it back: the clause of TM-13, the
+  lemmas of TM-17 and TM-18; (5) TM-12, a turn at the time of the ask
+  has passed: the clause of TM-12, the lemma of TM-16, the drag; (6)
+  TM-14, the gap after the ask alone, whatever turns wait (B55 between
+  frames): the clauses of TM-14 and TM-15, the lemma of TM-15, both
+  lemmas in values; (7) TM-14, the gap after the latest turn even where
+  the ask is later: the clauses of TM-11 and TM-14, the lemma of TM-19,
+  the drag; (8) TM-14, `bounds.min` as it is, without the floor of one
+  unit: the clauses of TM-14 and TM-15 and the lemma of TM-15 (no
+  example shows it); (9) TM-11, an earlier `now` taken as it is: the
+  clause of TM-11, the lemma of TM-18, the drag; (10) TM-12, an account
+  with a turn to come gets a new one: the clauses of TM-12 and TM-17,
+  the lemmas of TM-16 and TM-17, the drag; (11) TM-18, turns forgotten
+  after the least gap: the clause of TM-16 and TM-18, and the lemma of
+  TM-18; (12) TM-16, an ask leaves only its own turn: the same and the
+  drag; (13) TM-18, the account's old turn kept beside the new: the
+  clause of TM-18 alone; (14) TM-17, a gap for each account that waits
+  on top of the latest turn: the clauses of TM-14 and TM-17, the lemma
+  of TM-19; (15) TM-13, the first account waits a gap, as in
+  `fan_out_schedule`: the clause of TM-13, the lemma of TM-17, both
+  lemmas in values. Slips, the body alone, run with Verus on the copy,
+  each rejected in `ask` (for some the only word was the exceeded
+  resource limit): (16) `<` for `<=` where a turn counts as recent; (17)
+  `now` for the ask's time where it goes at once, and (18) as the new
+  clock; (19) the ask's time in place of the last one at the end of the
+  clock; (20) `bounds.min` without the floor; (21) the account's own
+  standing turn dropped; (22) `>` for `>=` where its turn has not
+  passed; (23) only waiting turns looked at; (24) the wait counted from
+  the queue's clock and not from `now`; (25) always none.
+
+- **Second check**: missing. The row "Timing schedule, the queue of
+  turns" in verification.md's *Property tests in the shell* says what is
+  owed, and `TODO.md` has the item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: verusfmt 0.7.4 breaks a long clause
+  inside `final(self)`, adds a comma there and then refuses its own
+  output. The clauses bind `final(self)@` and `old(self)@` by `let`
+  first.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D11, D134, Q378,
+  accounts-and-crypto.md's *Timing linkage* and the cases the task
+  listed; then against the planned caller, `Workspace::send_asks` and
+  its callers in `timeline_list.rs` and `focused.rs`. The readings are
+  in section 11, nine of them; the ones that differ from the task's
+  words are that an ask at its turn's very time still goes with it, and
+  that the bounds belong to the queue. Reading the caller found that a
+  move that waited for a layout sends its request past `send_asks`, and
+  that turns are times, so timers that end late together would send
+  together; both are in the caller's `TODO.md` item. Not audited yet
+  (D89). Not on the high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and seven lemmas, the verus-prover's;
+  the clock, the seeds, the waiting and the sending, the shell's
+  (section 11, *Not proved*).
+
+- **Notes**: for the prover. The queue is sorted by time, which
+  `queue_ok` says pair by pair. `*self` is assigned whole, since Verus
+  refuses a mutable reference to a field of a type with an invariant.
+  Over runs, what the induction needs of an earlier turn is one of
+  three: it is still held, it went longer ago than the greatest gap, or
+  it has passed and its account holds a later one.

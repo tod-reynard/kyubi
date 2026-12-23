@@ -7430,6 +7430,49 @@ and kyubi sends its read receipts, since it has focus (B275).
 Not chosen: keeping `into`'s tab in front, which leaves what stands
 there undisturbed, but is not what the user was reading.
 
+### D332. The requests one gesture causes take turns from one queue, whatever frames they come in (proposed)
+
+[D11](#decision-records) wants jitter between the accounts one user
+action makes act. A drag of a window or a divider is one action and
+spans many frames, and each frame knows only its own requests, so two
+accounts whose panels reached the start of their rows in different
+frames asked at once (bug B55).
+
+- **One queue for a workspace**, held and decided in the core
+  (`kyubi_core::timing::TurnQueue`,
+  [verification.md §11](verification.md#11-timing-schedule), TM-11 to
+  TM-20). It remembers when each account's turn is.
+- **The rule.** A request goes at once when no other account's turn
+  waits or went within the greatest gap. Otherwise its account gets a
+  turn, a random gap after the latest one. An account that has a turn to
+  come goes with it. Two accounts' turns are then never closer than the
+  least gap, and a turn given does not move.
+- **What takes a turn**: a request for older rows that a layout step
+  asks for, or a move that waited for a layout. What one key press does
+  in one account at once, and the page that follows an answer, go
+  without one ([verification.md §36](verification.md#36-timeline-list),
+  reading 42).
+- **What it costs.** An account alone never waits. With others, a
+  request waits up to the greatest gap for each account ahead of it and
+  once more: with the five seconds of
+  [Q378](open-questions.md#for-the-user), the third account of a drag up
+  to ten seconds, as in a fan-out of three it was up to fifteen.
+- **Within one profile**, since a workspace holds one profile's accounts
+  (D240). D134 promises no unlinkability there and keeps the gaps of a
+  schedule that exists; this is one.
+
+`fan_out_schedule` stays for an action whose accounts are known
+beforehand.
+
+Reason: the frame is GPUI's unit and says nothing about what the user
+did, and only something that remembers the turns can keep a distance
+between them.
+
+Not chosen: collecting the requests of a gesture until it ends and then
+making one fan-out, which leaves blank rows for as long as the user
+drags and needs a rule for when a gesture ends; and a timer for each
+account alone, which spreads the requests and rules nothing out.
+
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner

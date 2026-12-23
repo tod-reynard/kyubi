@@ -1723,6 +1723,21 @@ impl fmt::Debug for crate::timing::GapBounds {
     }
 }
 
+impl fmt::Debug for crate::timing::Turn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Turn")
+            .field("account", &self.account)
+            .field("at", &self.at)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timing::TurnQueue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TurnQueue").finish_non_exhaustive()
+    }
+}
+
 // A Matrix link names a user, a room or an event. Its `Debug` writes what
 // kind of thing it names and lengths, never an identifier or a server name.
 debug_variants!(crate::ids::UriKind {
@@ -2586,6 +2601,8 @@ impl fmt::Debug for crate::invite::PendingInvites {
 }
 
 debug_model!(crate::invite::InvitesModel => "InvitesModel");
+debug_model!(crate::timing::QueueModel => "QueueModel");
+debug_model!(crate::timing::TurnAsk => "TurnAsk");
 
 debug_variants!(crate::key_verification::RequestPhase {
     Created,
