@@ -69,3 +69,8 @@ futures-util.workspace = true
 [build-dependencies]
 # Embeds resources/kyubi.ico in the Windows executable (build.rs).
 embed-resource.workspace = true
+
+# The bundled emoji faces as DirectWrite draws them (`tests/faces.rs`).
+[target.'cfg(windows)'.dev-dependencies]
+image.workspace = true
+skrifa.workspace = true

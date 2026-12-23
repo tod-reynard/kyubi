@@ -763,15 +763,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `emoji::tests::the_newest_emoji_are_emoji` passes without the
       list.
 
-- [ ] Emoji in the composer
-      ([D133](docs/architecture.md#decision-records)). The composer is
-      gpui-component's `Input`, which lays out its own text with no face
-      overrides, so a heart typed with `U+FE0F` is drawn in Source Sans
-      3 there while it is drawn as emoji once sent. Done when the input
-      draws the core's emoji runs (an upstream option, or kyubi's own
-      text element) and a view test shows the heart's run in the emoji
-      face.
-
 - [ ] Decide on switchable icon themes
       ([D210](docs/architecture.md#decision-records)). The owner raised
       them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
@@ -795,17 +786,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       colour face and one with text presentation from the text face.
       Done when it runs in every `kyubi-ui` run on each OS.
 
-- [ ] Emoji where text is measured or typed
-      ([D133](docs/architecture.md#decision-records)). Since 2026-12-22
-      every site found that draws text a user or a server wrote takes
-      the chosen emoji face (B94, B165), and a view test covers a room's
-      timeline, header and replies. Two places remain. A composer and
-      the other input fields draw emoji in the system's face while they
-      are typed. A sender name's measured width (`head_line::Shaped`) is
-      shaped in the text face, so a name with emoji may be cut a little
-      early. Done when both use the chosen face, and a view test shows
-      an emoji run in each other kind of site: tabs, the member list,
-      the thread list, the pickers and invites.
+- [ ] View tests of emoji in every kind of site
+      ([D133, D640](docs/architecture.md#decision-records)). Every site
+      found draws emoji in the chosen face, the input fields and the
+      measured width of a sender's name included since 2026-12-23. View
+      tests cover a room's timeline, header and replies, the composer
+      and the command palette. Done when one shows an emoji run in each
+      other kind of site: tabs, the member list, the thread list, the
+      pickers and invites.
 
 - [ ] The rest of Suzuri's window
   ([design-language.md](docs/design-language.md#what-the-spec-shows-and-the-app-does-not),
@@ -10103,6 +10091,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] Emoji in the composer and the other input fields (2026-12-23,
+      [D640](docs/architecture.md#decision-records), B641). They are
+      drawn in the face `appearance.emoji` names, with the caret, the
+      selection and the wrap by its widths, and a sender's name is
+      measured with it too. Evidence: `kyubi-ui`'s
+      `view_tests::typed_emoji::typed_emoji_are_laid_out_in_the_emoji_faces`
+      and `emoji::faces::tests`, and on Windows
+      `a_typed_emoji_is_drawn_from_the_setting_s_face` in
+      `crates/kyubi/tests/faces.rs`.
 
 - [x] The palette lists what a query names (B550, built 2026-12-23,
       [D550](docs/architecture.md#decision-records), component 122).
