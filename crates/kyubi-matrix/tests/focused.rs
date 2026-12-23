@@ -94,7 +94,7 @@ async fn an_event_opens_with_its_context_as_rows() {
     let bodies: Vec<&str> = rows
         .iter()
         .filter_map(|r| match &r.content {
-            RowContent::Message { body } => Some(body.as_str()),
+            RowContent::Message { body, .. } => Some(body.as_str()),
             _ => None,
         })
         .collect();
@@ -102,7 +102,7 @@ async fn an_event_opens_with_its_context_as_rows() {
     let at = target.expect("the event's row is named");
     let named = rows.iter().find(|r| r.key == at).map(|r| &r.content);
     assert!(
-        matches!(named, Some(RowContent::Message { body }) if body == "the pinned one"),
+        matches!(named, Some(RowContent::Message { body, .. }) if body == "the pinned one"),
         "the named row is the event's"
     );
 
@@ -211,7 +211,7 @@ async fn older_rows_arrive_as_diffs_on_request() {
         mirror
             .iter()
             .filter_map(|r| match &r.content {
-                RowContent::Message { body } => Some(body.clone()),
+                RowContent::Message { body, .. } => Some(body.clone()),
                 _ => None,
             })
             .collect()

@@ -29,10 +29,12 @@
 use crate::emoji::{EmojiChar, EmojiPlatform, EmojiSetting, Face, Run, TextKind, emoji_runs};
 #[cfg(verus_only)]
 use crate::emoji::{spec_char, spec_char_faces, spec_expand, spec_platform, spec_total};
+use crate::ids::{MatrixUri, RoomAlias, UserId};
 #[cfg(verus_only)]
 use crate::ids::{
-    UriError, UriKind, UriModel, room_alias_ok, spec_format_matrix_to, spec_parse_link,
-    spec_parse_matrix_to, user_id_acceptable,
+    UriError, UriKind, UriModel, lemma_id12_the_two_forms_are_apart,
+    lemma_id13_matrix_to_round_trip, room_alias_ok, spec_format_matrix_to, spec_parse_link,
+    spec_parse_matrix_to, uri_model_ok, user_id_acceptable,
 };
 use crate::registry::same_text;
 use crate::rich_text::HtmlToken;
@@ -1675,8 +1677,8 @@ pub closed spec fn spec_codes(text: Seq<char>) -> Seq<u32> {
     Seq::new(text.len(), |k: int| text[k] as u32)
 }
 
-// The code points of "http://", "https://" and "example.org", for the proofs
-// of the values below. There a text is written out as its code points, so that
+// The code points of "http://", "https://", "matrix:" and "example.org", for the
+// proofs of the values below. There a text is written out as its code points, so that
 // the specification functions can be evaluated on it.
 spec fn spec_http() -> Seq<u32> {
     seq![0x68u32, 0x74u32, 0x74u32, 0x70u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
@@ -1684,6 +1686,10 @@ spec fn spec_http() -> Seq<u32> {
 
 spec fn spec_https() -> Seq<u32> {
     seq![0x68u32, 0x74u32, 0x74u32, 0x70u32, 0x73u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
+}
+
+spec fn spec_uri_scheme() -> Seq<u32> {
+    seq![0x6Du32, 0x61u32, 0x74u32, 0x72u32, 0x69u32, 0x78u32, 0x3Au32]
 }
 
 spec fn spec_example() -> Seq<u32> {
@@ -3705,6 +3711,1103 @@ pub closed spec fn spec_in_a_name(found: Seq<MatrixName>, at: int) -> bool {
     exists|k: int| 0 <= k < found.len() && (#[trigger] found[k]).from <= at < found[k].to
 }
 
+// What follows up to `matrix_names` is its exec helpers, each proved against
+// the specification function it computes, and the proof's own specification
+// functions and lemmas.
+// MT-9. `spec_outside`: the text's characters, each one that is taken marked
+// as a space. The stretches are gone over once, not once for each character.
+fn outside(text: &[u32], taken: &[Address]) -> (seen: Vec<u32>)
+    ensures
+        seen@ == spec_outside(text@, taken@),
+{
+    let mut seen: Vec<u32> = Vec::new();
+    let mut k: usize = 0;
+    while k < text.len()
+        invariant
+            k <= text@.len(),
+            seen@ == text@.take(k as int),
+        decreases text@.len() - k,
+    {
+        seen.push(text[k]);
+        k += 1;
+    }
+    let mut j: usize = 0;
+    while j < taken.len()
+        invariant
+            j <= taken@.len(),
+            seen@ == spec_outside(text@, taken@.take(j as int)),
+        decreases taken@.len() - j,
+    {
+        let stretch = taken[j];
+        seen = mark(seen, stretch.from, stretch.to);
+        proof {
+            let now = taken@.take(j + 1);
+            assert(now.drop_last() =~= taken@.take(j as int));
+            assert forall|i: int| #[trigger]
+                spec_taken(now, i) == (stretch.from <= i < stretch.to || spec_taken(
+                    taken@.take(j as int),
+                    i,
+                )) by {}
+        }
+        j += 1;
+    }
+    proof {
+        assert(taken@.take(taken@.len() as int) =~= taken@);
+    }
+    seen
+}
+
+// MT-9. The text with the characters of one stretch made spaces, as far as the
+// text goes.
+fn mark(text: Vec<u32>, from: usize, to: usize) -> (seen: Vec<u32>)
+    ensures
+        seen@.len() == text@.len(),
+        forall|i: int|
+            0 <= i < text@.len() ==> #[trigger] seen@[i] == if from <= i < to {
+                0x20u32
+            } else {
+                text@[i]
+            },
+{
+    let mut seen = text;
+    let mut at = from;
+    while at < to && at < seen.len()
+        invariant
+            from <= at,
+            seen@.len() == text@.len(),
+            forall|i: int|
+                0 <= i < seen@.len() ==> #[trigger] seen@[i] == if from <= i < at {
+                    0x20u32
+                } else {
+                    text@[i]
+                },
+            at <= to || at == from,
+        decreases to - at,
+    {
+        seen[at] = 0x20;
+        at += 1;
+    }
+    seen
+}
+
+// MT-10. `spec_matrix`.
+fn matrix_at(text: &[u32], at: usize) -> (r: bool)
+    requires
+        at < text.len(),
+    ensures
+        r == spec_matrix(text@, at as int),
+{
+    text.len() - at >= 7 && small(text[at]) == 0x6D && small(text[at + 1]) == 0x61 && small(
+        text[at + 2],
+    ) == 0x74 && small(text[at + 3]) == 0x72 && small(text[at + 4]) == 0x69 && small(text[at + 5])
+        == 0x78 && text[at + 6] == 0x3A
+}
+
+// MT-10. `spec_type`.
+fn type_at(text: &[u32], at: usize) -> (count: usize)
+    requires
+        at <= text.len(),
+    ensures
+        count == spec_type(text@, at as int),
+        at + count <= text@.len(),
+{
+    let left = text.len() - at;
+    if left < 2 {
+        0
+    } else if text[at] == 0x75 {
+        if text[at + 1] == 0x2F {
+            2
+        } else if left >= 5 && text[at + 1] == 0x73 && text[at + 2] == 0x65 && text[at + 3] == 0x72
+            && text[at + 4] == 0x2F {
+            5
+        } else {
+            0
+        }
+    } else if text[at] != 0x72 {
+        0
+    } else if text[at + 1] == 0x2F {
+        2
+    } else if left < 5 || text[at + 1] != 0x6F || text[at + 2] != 0x6F || text[at + 3] != 0x6D {
+        0
+    } else if text[at + 4] == 0x2F {
+        5
+    } else if left >= 7 && text[at + 4] == 0x69 && text[at + 5] == 0x64 && text[at + 6] == 0x2F {
+        7
+    } else {
+        0
+    }
+}
+
+// MT-10. `spec_opens_id`.
+fn opens_id(code: u32) -> (r: bool)
+    ensures
+        r == spec_opens_id(code),
+{
+    letter_or_digit(code) || matches!(code, 0x5F | 0x25 | 0x2D | 0x2E | 0x3D | 0x2B) || (code
+        >= 0x80 && !ends(code) && !trails(code))
+}
+
+// MT-10. `spec_uri_to`.
+fn uri_to(text: &[u32], seen: &[u32], at: usize) -> (to: usize)
+    requires
+        at < text.len(),
+        seen.len() == text.len(),
+    ensures
+        to == spec_uri_to(text@, seen@, at as int),
+        at <= to <= text@.len(),
+{
+    if !matrix_at(seen, at) || (at > 0 && letter_or_digit(text[at - 1])) {
+        return at;
+    }
+    let count = type_at(seen, at + 7);
+    let first = at + 7 + count;
+    if count == 0 || first >= seen.len() || !opens_id(seen[first]) {
+        return at;
+    }
+    let end = end_from(seen, first);
+    let to = kept(seen, at, end);
+    if to > first {
+        to
+    } else {
+        at
+    }
+}
+
+// MT-11, MT-12. `spec_glues`.
+fn glues(code: u32) -> (r: bool)
+    ensures
+        r == spec_glues(code),
+{
+    letter_or_digit(code)
+        || matches!(
+        code,
+        0x5F | 0x2E | 0x2D | 0x2B | 0x2F | 0x3D | 0x25 | 0x26 | 0x40 | 0x23 | 0x3A
+    )
+}
+
+// MT-11, MT-12. Whether a character may stand before the `:` of a room alias
+// (`room`) or of a user ID.
+spec fn spec_local(code: u32, room: bool) -> bool {
+    (room && spec_in_alias(code)) || (!room && spec_in_user(code))
+}
+
+// MT-11, MT-12. `spec_local`.
+fn local(code: u32, room: bool) -> (r: bool)
+    ensures
+        r == spec_local(code, room),
+{
+    if room {
+        !matches!(code, 0x3A | 0x2C | 0x28 | 0x29 | 0x5B | 0x5D) && !ends(code)
+    } else {
+        letter_or_digit(code) || matches!(code, 0x2E | 0x5F | 0x3D | 0x2D | 0x2F | 0x2B)
+    }
+}
+
+// MT-11, MT-12. `spec_colon_at`.
+fn colon_at(text: &[u32], first: usize, room: bool) -> (colon: usize)
+    requires
+        first <= text.len(),
+    ensures
+        colon == spec_colon_at(text@, first as int, room),
+        first <= colon <= text@.len(),
+{
+    let mut at = first;
+    while at < text.len() && local(text[at], room)
+        invariant
+            first <= at <= text@.len(),
+            spec_colon_at(text@, at as int, room) == spec_colon_at(text@, first as int, room),
+        decreases text@.len() - at,
+    {
+        at += 1;
+    }
+    at
+}
+
+// MT-13. `spec_host_end` from the start of a name on.
+fn host_end(text: &[u32], first: usize) -> (end: usize)
+    requires
+        first <= text.len(),
+    ensures
+        end == spec_host_end(text@, first as int, false, false, true, first as int),
+        first <= end <= text@.len(),
+{
+    let mut at = first;
+    let mut dotted = false;
+    let mut lettered = false;
+    let mut fresh = true;
+    let mut best = first;
+    while at < text.len()
+        invariant
+            first <= best <= at <= text@.len(),
+            !fresh ==> first < at,
+            spec_host_end(text@, at as int, dotted, lettered, fresh, best as int) == spec_host_end(
+                text@,
+                first as int,
+                false,
+                false,
+                true,
+                first as int,
+            ),
+        decreases text@.len() - at,
+    {
+        let code = text[at];
+        if letter_or_digit(code) {
+            if fresh {
+                lettered = code > 0x39;
+            } else if dotted && lettered {
+                best = at + 1;
+            }
+            fresh = false;
+        } else if code == 0x2E && !fresh && text[at - 1] != 0x2D {
+            dotted = true;
+            lettered = false;
+            fresh = true;
+        } else if code != 0x2D || fresh {
+            return best;
+        }
+        at += 1;
+    }
+    best
+}
+
+// MT-13. `spec_digits_end`.
+fn digits_end(text: &[u32], first: usize) -> (end: usize)
+    requires
+        first <= text.len(),
+    ensures
+        end == spec_digits_end(text@, first as int),
+        first <= end <= text@.len(),
+{
+    let mut at = first;
+    while at < text.len() && matches!(text[at], 0x30..=0x39)
+        invariant
+            first <= at <= text@.len(),
+            spec_digits_end(text@, at as int) == spec_digits_end(text@, first as int),
+        decreases text@.len() - at,
+    {
+        at += 1;
+    }
+    at
+}
+
+// MT-13. `spec_server_end`.
+fn server_end(text: &[u32], at: usize) -> (end: usize)
+    requires
+        at <= text.len(),
+    ensures
+        end == spec_server_end(text@, at as int),
+        at <= end <= text@.len(),
+{
+    let host = host_end(text, at);
+    if host == at || host >= text.len() || text[host] != 0x3A {
+        return host;
+    }
+    let port = digits_end(text, host + 1);
+    let digits = port - (host + 1);
+    if digits == 0 || digits > 5 {
+        host
+    } else {
+        port
+    }
+}
+
+// MT-11, MT-12. The place after the server name that follows a `:` at `colon`,
+// or 0 where no `:` stands there or no server name follows it.
+spec fn spec_after(text: Seq<u32>, colon: int) -> int {
+    if spec_has(text, colon, 0x3A) && spec_server_end(text, colon + 1) > colon + 1 {
+        spec_server_end(text, colon + 1)
+    } else {
+        0
+    }
+}
+
+// MT-11, MT-12. `spec_after`.
+fn after(text: &[u32], colon: usize) -> (to: usize)
+    requires
+        colon <= text.len(),
+    ensures
+        to == spec_after(text@, colon as int),
+        to > 0 ==> colon < to <= text@.len(),
+{
+    if colon >= text.len() || text[colon] != 0x3A {
+        return 0;
+    }
+    let to = server_end(text, colon + 1);
+    if to > colon + 1 {
+        to
+    } else {
+        0
+    }
+}
+
+// MT-12. What the scan keeps of the last localpart of an alias it read: where
+// that ends, and where the server name after it does (`spec_after`). Both are
+// the same for each `#` in it, so neither is looked for again.
+struct Ahead {
+    colon: usize,
+    to: usize,
+}
+
+// MT-12. What `Ahead` says holds for every `#` from `at` on up to its end.
+spec fn spec_ahead(text: Seq<u32>, ahead: Ahead, at: int) -> bool {
+    &&& forall|i: int|
+        at < i <= ahead.colon ==> #[trigger] spec_colon_at(text, i, true) == ahead.colon
+    &&& at < ahead.colon ==> ahead.to == spec_after(text, ahead.colon as int) && ahead.to
+        <= text.len()
+}
+
+// MT-12. From each place inside a localpart its end is the same.
+proof fn lemma_colon_inside(text: Seq<u32>, at: int, i: int)
+    requires
+        at <= i <= spec_colon_at(text, at, true),
+    ensures
+        spec_colon_at(text, i, true) == spec_colon_at(text, at, true),
+    decreases i - at,
+{
+    if at < i {
+        lemma_colon_inside(text, at + 1, i);
+    }
+}
+
+// MT-11. `spec_id_to` of a user ID.
+fn user_to(text: &[u32], at: usize) -> (to: usize)
+    requires
+        at < text.len(),
+    ensures
+        to == spec_id_to(text@, at as int, false),
+        at <= to <= text@.len(),
+{
+    let colon = colon_at(text, at + 1, false);
+    let to = after(text, colon);
+    if colon > at + 1 && to > 0 {
+        to
+    } else {
+        at
+    }
+}
+
+// MT-12. `spec_id_to` of a room alias.
+fn alias_to(text: &[u32], at: usize, ahead: &mut Ahead) -> (to: usize)
+    requires
+        at < text.len(),
+        spec_ahead(text@, *old(ahead), at as int),
+    ensures
+        spec_ahead(text@, *final(ahead), at as int),
+        to == spec_id_to(text@, at as int, true),
+        at <= to <= text@.len(),
+{
+    if ahead.colon <= at {
+        let colon = colon_at(text, at + 1, true);
+        let to = after(text, colon);
+        proof {
+            assert forall|i: int| at < i <= colon implies #[trigger] spec_colon_at(text@, i, true)
+                == colon by {
+                lemma_colon_inside(text@, at + 1, i);
+            }
+        }
+        *ahead = Ahead { colon, to };
+    }
+    if ahead.colon > at + 1 && ahead.to > 0 {
+        ahead.to
+    } else {
+        at
+    }
+}
+
+// MT-10 to MT-12. `spec_name_at`.
+fn name_at(text: &[u32], seen: &[u32], at: usize, ahead: &mut Ahead) -> (name: Option<
+    (usize, NameKind),
+>)
+    requires
+        at < text.len(),
+        seen.len() == text.len(),
+        spec_ahead(seen@, *old(ahead), at as int),
+    ensures
+        spec_ahead(seen@, *final(ahead), at as int),
+        match name {
+            Some((to, kind)) => spec_name_at(text@, seen@, at as int) == Some((to as int, kind))
+                && at < to <= text@.len(),
+            None => spec_name_at(text@, seen@, at as int) is None,
+        },
+{
+    let to = uri_to(text, seen, at);
+    if to > at {
+        return Some((to, NameKind::Uri));
+    }
+    if at > 0 && glues(text[at - 1]) {
+        return None;
+    }
+    if seen[at] == 0x40 {
+        let to = user_to(seen, at);
+        if to > at {
+            return Some((to, NameKind::User));
+        }
+    } else if seen[at] == 0x23 {
+        let to = alias_to(seen, at, ahead);
+        if to > at {
+            return Some((to, NameKind::Room));
+        }
+    }
+    None
+}
+
+// MT-10 to MT-12. The two ways the characters are listed agree.
+proof fn lemma_name_lists(code: u32)
+    ensures
+        spec_glues(code) == !spec_lets_start(code),
+        spec_in_user(code) == spec_user_holds(code),
+        spec_in_alias(code) == spec_alias_holds(code),
+        spec_opens_id(code) == spec_may_open(code),
+        spec_letter_or_digit(code) == spec_alphanumeric(code),
+{
+}
+
+// MT-10 to MT-12. What the contract of `matrix_names` says of one name, in the
+// functions of the clauses.
+spec fn spec_reads(text: Seq<u32>, seen: Seq<u32>, from: int, to: int, kind: NameKind) -> bool {
+    match kind {
+        NameKind::Uri => spec_reads_as_uri(text, seen, from, to),
+        NameKind::User => spec_reads_as_user(text, seen, from, to),
+        NameKind::Room => spec_reads_as_room(text, seen, from, to),
+    }
+}
+
+// MT-10. The scheme and the type of a URI, said in the two ways; and no
+// character of either ends an address or is a bracket.
+proof fn lemma_uri_opens(seen: Seq<u32>, at: int)
+    requires
+        spec_matrix(seen, at),
+        spec_type(seen, at + 7) > 0,
+    ensures
+        spec_reads_as_type(seen, at + 7, at + 7 + spec_type(seen, at + 7)),
+        2 <= spec_type(seen, at + 7) <= 7,
+        at + 7 + spec_type(seen, at + 7) <= seen.len(),
+        forall|i: int|
+            at <= i < at + 7 + spec_type(seen, at + 7) ==> {
+                &&& spec_holds(#[trigger] seen[i])
+                &&& seen[i] != 0x28 && seen[i] != 0x29
+                &&& seen[i] != 0x5B && seen[i] != 0x5D
+            },
+{
+    let first = at + 7 + spec_type(seen, at + 7);
+    assert forall|i: int| at <= i < first implies {
+        &&& spec_holds(#[trigger] seen[i])
+        &&& seen[i] != 0x28 && seen[i] != 0x29
+        &&& seen[i] != 0x5B && seen[i] != 0x5D
+    } by {}
+}
+
+// MT-10. From a URI's start, what the rule's end of an address from `first` on
+// is: the first place where an address from `at` must stop.
+proof fn lemma_uri_end(seen: Seq<u32>, at: int, first: int)
+    requires
+        0 <= at <= first <= seen.len(),
+        forall|i: int|
+            at <= i < first ==> {
+                &&& spec_holds(#[trigger] seen[i])
+                &&& seen[i] != 0x28 && seen[i] != 0x29
+                &&& seen[i] != 0x5B && seen[i] != 0x5D
+            },
+    ensures
+        first <= spec_end(seen, first, 0, 0) <= seen.len(),
+        spec_stops(seen, at, spec_end(seen, first, 0, 0)),
+        forall|i: int|
+            at <= i < spec_end(seen, first, 0, 0) ==> !(#[trigger] spec_stops(seen, at, i)),
+{
+    lemma_count_none(seen, 0x28, at, first);
+    lemma_count_none(seen, 0x29, at, first);
+    lemma_count_none(seen, 0x5B, at, first);
+    lemma_count_none(seen, 0x5D, at, first);
+    assert forall|i: int| at <= i < first implies !(#[trigger] spec_stops(seen, at, i)) by {}
+    lemma_end_stops(seen, at, first, 0, 0);
+}
+
+// MT-10. A URI of the rule reads as one.
+proof fn lemma_uri_reads(text: Seq<u32>, seen: Seq<u32>, at: int)
+    requires
+        0 <= at,
+        seen.len() == text.len(),
+        spec_uri_to(text, seen, at) > at,
+    ensures
+        spec_reads_as_uri(text, seen, at, spec_uri_to(text, seen, at)),
+{
+    let first = at + 7 + spec_type(seen, at + 7);
+    let end = spec_end(seen, first, 0, 0);
+    let to = spec_kept(seen, at, end);
+    lemma_uri_end(seen, at, first);
+    lemma_kept(seen, at, end);
+    assert(spec_leaves_none_out(seen, at, to)) by {
+        assert forall|m: int| to <= m < end implies spec_sentence_mark(#[trigger] seen[m]) by {
+            lemma_lists(seen[m]);
+        }
+        assert(spec_stops(seen, at, end));
+    }
+    assert(spec_reads_as_type(seen, at + 7, first) && first < to && spec_may_open(seen[first]));
+}
+
+// MT-14. Where something reads as a URI the rule has one.
+proof fn lemma_uri_found(text: Seq<u32>, seen: Seq<u32>, at: int, to: int)
+    requires
+        seen.len() == text.len(),
+        spec_reads_as_uri(text, seen, at, to),
+    ensures
+        spec_uri_to(text, seen, at) > at,
+{
+    let first = choose|first: int| #[trigger]
+        spec_reads_as_type(seen, at + 7, first) && first < to && spec_may_open(seen[first]);
+    assert(first == at + 7 + spec_type(seen, at + 7));
+    let end = spec_end(seen, first, 0, 0);
+    lemma_uri_opens(seen, at);
+    lemma_uri_end(seen, at, first);
+    assert(end >= to) by {
+        assert(spec_stops(seen, at, end));
+    }
+    lemma_kept(seen, at, end);
+}
+
+// MT-13. What the rule has read of a server's name from `from` up to `at`: it
+// is in the label that starts at `start`, which its three flags tell of.
+spec fn spec_reading(
+    text: Seq<u32>,
+    from: int,
+    at: int,
+    start: int,
+    dotted: bool,
+    lettered: bool,
+    fresh: bool,
+) -> bool {
+    &&& 0 <= from <= start <= at <= text.len()
+    &&& dotted == (from < start)
+    &&& fresh == (start == at)
+    &&& !fresh ==> spec_alphanumeric(text[start]) && lettered == (text[start] > 0x39)
+    &&& from < start ==> from + 1 < start && spec_dot(text, start - 1)
+    &&& from < at ==> spec_alphanumeric(text[from])
+    &&& forall|i: int| start <= i < at ==> !(#[trigger] spec_dot(text, i))
+    &&& forall|i: int|
+        from <= i < at ==> spec_alphanumeric(#[trigger] text[i]) || 0x2D <= text[i] <= 0x2E
+    &&& forall|i: int|
+        from <= i < at && #[trigger] spec_dot(text, i) ==> from < i && spec_alphanumeric(
+            text[i - 1],
+        ) && (i + 1 < at ==> spec_alphanumeric(text[i + 1]))
+}
+
+// MT-13. Whether `best` is the longest server's name from `from` on that ends
+// at `upto` or before, or `from` itself where there is none.
+spec fn spec_best(text: Seq<u32>, from: int, best: int, upto: int) -> bool {
+    &&& from <= best <= upto
+    &&& from < best ==> spec_reads_as_host(text, from, best)
+    &&& forall|to: int| best < to <= upto ==> !(#[trigger] spec_reads_as_host(text, from, to))
+}
+
+// MT-13. Where the rule stops, no longer name goes on.
+proof fn lemma_host_stops(
+    text: Seq<u32>,
+    from: int,
+    at: int,
+    start: int,
+    dotted: bool,
+    lettered: bool,
+    fresh: bool,
+    to: int,
+)
+    requires
+        spec_reading(text, from, at, start, dotted, lettered, fresh),
+        at < text.len(),
+        !spec_alphanumeric(text[at]),
+        !(text[at] == 0x2D && !fresh),
+        !(text[at] == 0x2E && !fresh && text[at - 1] != 0x2D),
+        at < to,
+    ensures
+        !spec_reads_as_host(text, from, to),
+{
+    if spec_reads_as_host(text, from, to) {
+        if !fresh {
+            assert(spec_dot(text, at));
+        }
+    }
+}
+
+// MT-13. The rule's walk over the labels ends with the longest server's name.
+proof fn lemma_host_walk(
+    text: Seq<u32>,
+    from: int,
+    at: int,
+    start: int,
+    dotted: bool,
+    lettered: bool,
+    fresh: bool,
+    best: int,
+)
+    requires
+        spec_reading(text, from, at, start, dotted, lettered, fresh),
+        spec_best(text, from, best, at),
+    ensures
+        spec_best(
+            text,
+            from,
+            spec_host_end(text, at, dotted, lettered, fresh, best),
+            text.len() as int,
+        ),
+    decreases text.len() - at,
+{
+    if at < text.len() {
+        let code = text[at];
+        if spec_letter_or_digit(code) {
+            let starts = if fresh {
+                code > 0x39
+            } else {
+                lettered
+            };
+            let next = if dotted && starts && !fresh {
+                at + 1
+            } else {
+                best
+            };
+            lemma_host_walk(text, from, at + 1, start, dotted, starts, false, next);
+        } else if code == 0x2D && !fresh {
+            assert(!spec_dot(text, at));
+            lemma_host_walk(text, from, at + 1, start, dotted, lettered, false, best);
+        } else if code == 0x2E && !fresh && text[at - 1] != 0x2D {
+            assert(!spec_dot(text, at - 1));
+            lemma_host_walk(text, from, at + 1, at + 1, true, false, true, best);
+        } else {
+            assert forall|to: int| best < to <= text.len() implies !(#[trigger] spec_reads_as_host(
+                text,
+                from,
+                to,
+            )) by {
+                if at < to {
+                    lemma_host_stops(text, from, at, start, dotted, lettered, fresh, to);
+                }
+            }
+        }
+    }
+}
+
+// MT-13. The digits from a place on.
+proof fn lemma_digits(text: Seq<u32>, at: int)
+    requires
+        0 <= at <= text.len(),
+    ensures
+        at <= spec_digits_end(text, at) <= text.len(),
+        forall|i: int| at <= i < spec_digits_end(text, at) ==> 0x30 <= #[trigger] text[i] <= 0x39,
+        spec_digits_end(text, at) < text.len() ==> !(0x30 <= text[spec_digits_end(text, at)]
+            <= 0x39),
+    decreases text.len() - at,
+{
+    if at < text.len() && 0x30 <= text[at] <= 0x39 {
+        lemma_digits(text, at + 1);
+    }
+}
+
+// MT-13. The rule's server name after a `:` reads as one.
+proof fn lemma_server_reads(text: Seq<u32>, colon: int)
+    requires
+        spec_has(text, colon, 0x3A),
+        spec_server_end(text, colon + 1) > colon + 1,
+    ensures
+        spec_reads_as_server(text, colon, spec_server_end(text, colon + 1)),
+        colon + 5 <= spec_server_end(text, colon + 1) <= text.len(),
+{
+    let from = colon + 1;
+    let host = spec_host_end(text, from, false, false, true, from);
+    lemma_host_walk(text, from, from, from, false, false, true, from);
+    assert(spec_longest_host(text, colon + 1, host));
+    if host < text.len() {
+        let port = spec_digits_end(text, host + 1);
+        lemma_digits(text, host + 1);
+        if !(text[host] == 0x3A && 1 <= port - (host + 1) <= 5) {
+            assert forall|end: int| !(#[trigger] spec_reads_as_port(text, host, end)) by {}
+        }
+    }
+}
+
+// MT-14. Where something reads as a server name the rule has one.
+proof fn lemma_server_found(text: Seq<u32>, colon: int, to: int)
+    requires
+        spec_reads_as_server(text, colon, to),
+    ensures
+        spec_server_end(text, colon + 1) > colon + 1,
+{
+    let from = colon + 1;
+    let host = choose|host: int| #[trigger]
+        spec_longest_host(text, colon + 1, host) && (spec_reads_as_port(text, host, to) || (to
+            == host && forall|end: int| !(#[trigger] spec_reads_as_port(text, host, end))));
+    lemma_host_walk(text, from, from, from, false, false, true, from);
+}
+
+// MT-11, MT-12. Where a localpart ends.
+proof fn lemma_colon(text: Seq<u32>, at: int, room: bool)
+    requires
+        0 <= at <= text.len(),
+    ensures
+        at <= spec_colon_at(text, at, room) <= text.len(),
+        forall|i: int|
+            at <= i < spec_colon_at(text, at, room) ==> spec_local(#[trigger] text[i], room),
+        spec_colon_at(text, at, room) < text.len() ==> !spec_local(
+            text[spec_colon_at(text, at, room)],
+            room,
+        ),
+    decreases text.len() - at,
+{
+    if at < text.len() && spec_local(text[at], room) {
+        lemma_colon(text, at + 1, room);
+    }
+}
+
+// MT-11, MT-12. A user ID or an alias of the rule reads as one.
+proof fn lemma_id_reads(text: Seq<u32>, seen: Seq<u32>, at: int, room: bool)
+    requires
+        seen.len() == text.len(),
+        spec_has(
+            seen,
+            at,
+            if room {
+                0x23
+            } else {
+                0x40
+            },
+        ),
+        !(at > 0 && spec_glues(text[at - 1])),
+        spec_id_to(seen, at, room) > at,
+    ensures
+        at + 7 <= spec_id_to(seen, at, room) <= seen.len(),
+        room ==> spec_reads_as_room(text, seen, at, spec_id_to(seen, at, room)),
+        !room ==> spec_reads_as_user(text, seen, at, spec_id_to(seen, at, room)),
+{
+    let colon = spec_colon_at(seen, at + 1, room);
+    lemma_colon(seen, at + 1, room);
+    lemma_server_reads(seen, colon);
+    if room {
+        assert forall|i: int| at < i < colon implies spec_alias_holds(#[trigger] seen[i]) by {}
+    } else {
+        assert forall|i: int| at < i < colon implies spec_user_holds(#[trigger] seen[i]) by {}
+    }
+}
+
+// MT-14. Where a localpart, a `:` and a server name follow, the rule has a user
+// ID or an alias.
+proof fn lemma_id_found(seen: Seq<u32>, at: int, colon: int, to: int, room: bool)
+    requires
+        0 <= at,
+        at + 2 <= colon,
+        spec_reads_as_server(seen, colon, to),
+        forall|i: int| at < i < colon ==> spec_local(#[trigger] seen[i], room),
+    ensures
+        spec_id_to(seen, at, room) > at,
+{
+    let end = spec_colon_at(seen, at + 1, room);
+    lemma_colon(seen, at + 1, room);
+    if end < colon {
+        assert(spec_local(seen[end], room));
+    }
+    lemma_server_found(seen, colon, to);
+}
+
+// MT-10 to MT-12. A name of the rule reads as one of its kind, and has seven
+// characters or more.
+proof fn lemma_name_reads(text: Seq<u32>, seen: Seq<u32>, at: int)
+    requires
+        0 <= at < text.len(),
+        seen.len() == text.len(),
+        spec_name_at(text, seen, at) is Some,
+    ensures
+        spec_name_at(text, seen, at) matches Some((to, kind)) ==> at + 7 <= to <= text.len()
+            && spec_reads(text, seen, at, to, kind),
+{
+    if spec_uri_to(text, seen, at) > at {
+        lemma_uri_reads(text, seen, at);
+    } else if seen[at] == 0x40 {
+        lemma_id_reads(text, seen, at, false);
+    } else {
+        lemma_id_reads(text, seen, at, true);
+    }
+}
+
+// MT-14. Where something reads as a name the rule has one.
+proof fn lemma_name_found(text: Seq<u32>, seen: Seq<u32>, at: int, to: int, kind: NameKind)
+    requires
+        seen.len() == text.len(),
+        spec_reads(text, seen, at, to, kind),
+    ensures
+        0 <= at < text.len(),
+        spec_name_at(text, seen, at) is Some,
+{
+    match kind {
+        NameKind::Uri => {
+            lemma_uri_found(text, seen, at, to);
+        },
+        NameKind::User => {
+            let colon = choose|colon: int|
+                at + 2 <= colon && #[trigger] spec_reads_as_server(seen, colon, to) && (forall|
+                    i: int,
+                |
+                    at < i < colon ==> spec_user_holds(#[trigger] seen[i]));
+            assert forall|i: int| at < i < colon implies spec_local(#[trigger] seen[i], false) by {
+                lemma_name_lists(seen[i]);
+            }
+            lemma_id_found(seen, at, colon, to, false);
+        },
+        NameKind::Room => {
+            let colon = choose|colon: int|
+                at + 2 <= colon && #[trigger] spec_reads_as_server(seen, colon, to) && (forall|
+                    i: int,
+                |
+                    at < i < colon ==> spec_alias_holds(#[trigger] seen[i]));
+            assert forall|i: int| at < i < colon implies spec_local(#[trigger] seen[i], true) by {
+                lemma_name_lists(seen[i]);
+            }
+            lemma_id_found(seen, at, colon, to, true);
+        },
+    }
+}
+
+// MT-9. No space stands in a server name or in the `:` before it.
+proof fn lemma_no_space_in_server(seen: Seq<u32>, colon: int, to: int, at: int)
+    requires
+        spec_reads_as_server(seen, colon, to),
+        colon <= at < to,
+    ensures
+        seen[at] != 0x20,
+{
+    let host = choose|host: int| #[trigger]
+        spec_longest_host(seen, colon + 1, host) && (spec_reads_as_port(seen, host, to) || (to
+            == host && forall|end: int| !(#[trigger] spec_reads_as_port(seen, host, end))));
+}
+
+// MT-9. No space stands in a name.
+proof fn lemma_no_space(text: Seq<u32>, seen: Seq<u32>, from: int, to: int, kind: NameKind, at: int)
+    requires
+        spec_reads(text, seen, from, to, kind),
+        from <= at < to,
+    ensures
+        seen[at] != 0x20,
+{
+    match kind {
+        NameKind::Uri => {
+            assert(!spec_stops(seen, from, at));
+        },
+        NameKind::User => {
+            let colon = choose|colon: int|
+                from + 2 <= colon && #[trigger] spec_reads_as_server(seen, colon, to) && (forall|
+                    i: int,
+                |
+                    from < i < colon ==> spec_user_holds(#[trigger] seen[i]));
+            if colon <= at {
+                lemma_no_space_in_server(seen, colon, to, at);
+            } else if from < at {
+                assert(spec_user_holds(seen[at]));
+            }
+        },
+        NameKind::Room => {
+            let colon = choose|colon: int|
+                from + 2 <= colon && #[trigger] spec_reads_as_server(seen, colon, to) && (forall|
+                    i: int,
+                |
+                    from < i < colon ==> spec_alias_holds(#[trigger] seen[i]));
+            if colon <= at {
+                lemma_no_space_in_server(seen, colon, to, at);
+            } else if from < at {
+                assert(spec_alias_holds(seen[at]));
+            }
+        },
+    }
+}
+
+// MT-9. A place in one of the stretches is taken.
+proof fn lemma_taken(taken: Seq<Address>, j: int, at: int)
+    requires
+        0 <= j < taken.len(),
+        taken[j].from <= at < taken[j].to,
+    ensures
+        spec_taken(taken, at),
+    decreases taken.len(),
+{
+    if j < taken.len() - 1 {
+        lemma_taken(taken.drop_last(), j, at);
+    }
+}
+
+// MT-9. What the rule's list up to place `upto` keeps of its entry `k`: a name
+// where the rule has one.
+proof fn lemma_name_entry(text: Seq<u32>, seen: Seq<u32>, upto: int, k: int)
+    requires
+        0 <= k < spec_names_before(text, seen, upto).len(),
+    ensures
+        0 <= spec_names_before(text, seen, upto)[k].0 < upto,
+        spec_name_at(text, seen, spec_names_before(text, seen, upto)[k].0) == Some(
+            (spec_names_before(text, seen, upto)[k].1, spec_names_before(text, seen, upto)[k].2),
+        ),
+    decreases upto,
+{
+    if upto > 0 && k < spec_names_before(text, seen, upto - 1).len() {
+        lemma_name_entry(text, seen, upto - 1, k);
+    }
+}
+
+// MT-9. Two entries of the rule's list are apart.
+proof fn lemma_names_apart(text: Seq<u32>, seen: Seq<u32>, upto: int, j: int, k: int)
+    requires
+        0 <= j < k < spec_names_before(text, seen, upto).len(),
+    ensures
+        spec_names_before(text, seen, upto)[j].1 <= spec_names_before(text, seen, upto)[k].0,
+    decreases upto,
+{
+    if upto > 0 {
+        let before = spec_names_before(text, seen, upto - 1);
+        let last = before.len() - 1;
+        if k <= last {
+            lemma_names_apart(text, seen, upto - 1, j, k);
+        } else if j < last {
+            lemma_names_apart(text, seen, upto - 1, j, last);
+            lemma_name_entry(text, seen, upto - 1, last);
+        }
+    }
+}
+
+// MT-14. The entry of the rule's list that holds a place where a name can
+// start.
+proof fn lemma_holds_name(text: Seq<u32>, seen: Seq<u32>, upto: int, at: int) -> (k: int)
+    requires
+        0 <= at < upto,
+        spec_name_at(text, seen, at) is Some,
+    ensures
+        0 <= k < spec_names_before(text, seen, upto).len(),
+        spec_names_before(text, seen, upto)[k].0 <= at < spec_names_before(text, seen, upto)[k].1,
+    decreases upto,
+{
+    if at < upto - 1 {
+        lemma_holds_name(text, seen, upto - 1, at)
+    } else {
+        let k = spec_names_before(text, seen, upto).len() - 1;
+        if k >= 0 {
+            lemma_name_entry(text, seen, upto, k);
+        }
+        k
+    }
+}
+
+// MT-14. Inside its last name the rule's list does not change.
+proof fn lemma_names_inside(text: Seq<u32>, seen: Seq<u32>, from: int, to: int)
+    requires
+        0 <= from <= to,
+        spec_names_before(text, seen, from).len() > 0,
+        to <= spec_names_before(text, seen, from).last().1,
+    ensures
+        spec_names_before(text, seen, to) == spec_names_before(text, seen, from),
+    decreases to - from,
+{
+    if from < to {
+        lemma_names_inside(text, seen, from, to - 1);
+    }
+}
+
+// MT-9 to MT-13. What the contract of `matrix_names` says of one name holds of
+// the rule's list.
+proof fn lemma_one_name(text: Seq<u32>, taken: Seq<Address>, found: Seq<MatrixName>, k: int)
+    requires
+        spec_name_places(found) == spec_names(text, taken),
+        0 <= k < found.len(),
+    ensures
+        found[k].from + 7 <= found[k].to <= text.len(),
+        spec_reads(
+            text,
+            spec_outside(text, taken),
+            found[k].from as int,
+            found[k].to as int,
+            found[k].kind,
+        ),
+{
+    let seen = spec_outside(text, taken);
+    let places = spec_name_places(found);
+    lemma_name_entry(text, seen, text.len() as int, k);
+    lemma_name_reads(text, seen, places[k].0);
+}
+
+// MT-9. A name and a stretch that holds characters are apart.
+proof fn lemma_beside(text: Seq<u32>, taken: Seq<Address>, found: Seq<MatrixName>, k: int, j: int)
+    requires
+        spec_name_places(found) == spec_names(text, taken),
+        0 <= k < found.len(),
+        0 <= j < taken.len(),
+        taken[j].from < taken[j].to,
+    ensures
+        found[k].to <= taken[j].from || taken[j].to <= found[k].from,
+{
+    lemma_one_name(text, taken, found, k);
+    if taken[j].from < found[k].to && found[k].from < taken[j].to {
+        let at = if found[k].from <= taken[j].from {
+            taken[j].from as int
+        } else {
+            found[k].from as int
+        };
+        lemma_taken(taken, j, at);
+        lemma_no_space(
+            text,
+            spec_outside(text, taken),
+            found[k].from as int,
+            found[k].to as int,
+            found[k].kind,
+            at,
+        );
+    }
+}
+
+// MT-14. Where something reads as a name, one of the names holds the place.
+proof fn lemma_none_missed(
+    text: Seq<u32>,
+    taken: Seq<Address>,
+    found: Seq<MatrixName>,
+    at: int,
+    to: int,
+    kind: NameKind,
+)
+    requires
+        spec_name_places(found) == spec_names(text, taken),
+        spec_reads(text, spec_outside(text, taken), at, to, kind),
+    ensures
+        spec_in_a_name(found, at),
+{
+    let seen = spec_outside(text, taken);
+    lemma_name_found(text, seen, at, to, kind);
+    let k = lemma_holds_name(text, seen, text.len() as int, at);
+    let places = spec_name_places(found);
+}
+
+// MT-9 to MT-14. `spec_names`, for the text as `spec_outside` has it.
+fn scan_names(text: &[u32], seen: &[u32]) -> (found: Vec<MatrixName>)
+    requires
+        seen.len() == text.len(),
+    ensures
+        spec_name_places(found@) == spec_names_before(text@, seen@, text@.len() as int),
+{
+    // One pass from the left. After a name the scan goes on from its end; what
+    // a URI gives back there is read once more, and holds no start.
+    let mut found: Vec<MatrixName> = Vec::new();
+    let mut ahead = Ahead { colon: 0, to: 0 };
+    let mut at: usize = 0;
+    while at < text.len()
+        invariant
+            at <= text@.len(),
+            seen@.len() == text@.len(),
+            spec_ahead(seen@, ahead, at as int),
+            spec_name_places(found@) == spec_names_before(text@, seen@, at as int),
+            spec_name_places(found@).len() == 0 || spec_name_places(found@).last().1 <= at,
+        decreases text@.len() - at,
+    {
+        if let Some((to, kind)) = name_at(text, seen, at, &mut ahead) {
+            found.push(MatrixName { from: at, to, kind });
+            proof {
+                lemma_names_inside(text@, seen@, at + 1, to as int);
+            }
+            at = to;
+        } else {
+            at += 1;
+        }
+    }
+    found
+}
+
 /// Finds the `matrix:` URIs, user IDs and room aliases that somebody typed in a
 /// text (D269), given as its characters' code points in order, outside the
 /// stretches `taken`: the web addresses that [`addresses`] finds in the same
@@ -3792,15 +4895,66 @@ pub fn matrix_names(text: &[u32], taken: &[Address]) -> (found: Vec<MatrixName>)
                 at,
             ),
 {
-    // The stub of the frozen spec: no name, whatever the text.
-    let _ = (text, taken);
-    Vec::new()
+    let seen = outside(text, taken);
+    let found = scan_names(text, seen.as_slice());
+    proof {
+        let marked = spec_outside(text@, taken@);
+        assert forall|k: int| 0 <= k < found@.len() implies (#[trigger] found@[k]).from + 7
+            <= found@[k].to <= text@.len() && spec_reads(
+            text@,
+            marked,
+            found@[k].from as int,
+            found@[k].to as int,
+            found@[k].kind,
+        ) by {
+            lemma_one_name(text@, taken@, found@, k);
+        }
+        assert forall|j: int, k: int| 0 <= j < k < found@.len() implies (#[trigger] found@[j]).to
+            <= (#[trigger] found@[k]).from by {
+            let places = spec_name_places(found@);
+            assert(places[j].1 == found@[j].to && places[k].0 == found@[k].from);
+            lemma_names_apart(text@, marked, text@.len() as int, j, k);
+        }
+        assert forall|k: int, j: int|
+            0 <= k < found@.len() && 0 <= j < taken@.len() && (#[trigger] taken@[j]).from
+                < taken@[j].to implies (#[trigger] found@[k]).to <= taken@[j].from || taken@[j].to
+            <= found@[k].from by {
+            lemma_beside(text@, taken@, found@, k, j);
+        }
+        assert forall|at: int, to: int| #[trigger]
+            spec_reads_as_uri(text@, marked, at, to) implies spec_in_a_name(found@, at) by {
+            lemma_none_missed(text@, taken@, found@, at, to, NameKind::Uri);
+        }
+        assert forall|at: int, to: int| #[trigger]
+            spec_reads_as_user(text@, marked, at, to) implies spec_in_a_name(found@, at) by {
+            lemma_none_missed(text@, taken@, found@, at, to, NameKind::User);
+        }
+        assert forall|at: int, to: int| #[trigger]
+            spec_reads_as_room(text@, marked, at, to) implies spec_in_a_name(found@, at) by {
+            lemma_none_missed(text@, taken@, found@, at, to, NameKind::Room);
+        }
+    }
+    found
 }
 
 /// MT-15. What the link of a user ID or a room alias names: that user or that
 /// room, by the bytes of the text, and no event, action or routing server.
 pub open spec fn spec_named(name: Seq<char>, kind: UriKind) -> UriModel {
     UriModel { kind, id: encode_utf8(name), event: None, action: None, via: Seq::empty() }
+}
+
+// MT-15. The link that is written of a value without an action reads back as
+// that value (ID-13), and is a Matrix link (ID-12).
+proof fn lemma_target(model: UriModel)
+    requires
+        uri_model_ok(model),
+        model.action is None,
+    ensures
+        spec_parse_matrix_to(spec_format_matrix_to(model)) == Ok::<UriModel, UriError>(model),
+        spec_parse_link(spec_format_matrix_to(model)) is Some,
+{
+    lemma_id13_matrix_to_round_trip(model);
+    lemma_id12_the_two_forms_are_apart(spec_format_matrix_to(model));
 }
 
 /// Says where a name that [`matrix_names`] found leads (D269): the target of its
@@ -3863,9 +5017,35 @@ pub fn name_target(name: &str, kind: NameKind) -> (target: Option<String>)
             },
         ),
 {
-    // The stub of the frozen spec: no name leads anywhere.
-    let _ = (name, kind);
-    None
+    match kind {
+        NameKind::Uri => if MatrixUri::parse_link(name).is_some() {
+            Some(name.to_owned())
+        } else {
+            None
+        },
+        NameKind::User => match UserId::parse(name) {
+            Ok(user) => {
+                let uri = MatrixUri::of_user(&user);
+                let href = uri.format_matrix_to();
+                proof {
+                    lemma_target(uri@);
+                }
+                Some(href)
+            },
+            Err(_) => None,
+        },
+        NameKind::Room => match RoomAlias::parse(name) {
+            Ok(alias) => {
+                let uri = MatrixUri::of_alias(&alias);
+                let href = uri.format_matrix_to();
+                proof {
+                    lemma_target(uri@);
+                }
+                Some(href)
+            },
+            Err(_) => None,
+        },
+    }
 }
 
 /// The names of a text in which no web address stands, for the values below.
@@ -3910,6 +5090,248 @@ pub proof fn lemma_mt9_beside_addresses_in_values()
             seq![Address { from: 4, to: 4 }, Address { from: 2, to: 3 }],
         ).len() == 0,
 {
+    // Unfolded beside the values, the rule spends most of the limit.
+    hide(spec_addresses);
+    hide(spec_names);
+    hide(spec_names_alone);
+    assert(spec_addresses(spec_codes("https://example.org/(@mika:example.org) #room:example.org"@))
+        == seq![(0int, 39int)]) by {
+        reveal_strlit("https://example.org/(@mika:example.org) #room:example.org");
+        assert(spec_codes("https://example.org/(@mika:example.org) #room:example.org"@)
+            =~= spec_https() + spec_example() + seq![
+            0x2Fu32,
+            0x28u32,
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example() + seq![
+            0x29u32,
+            0x20u32,
+            0x23u32,
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_addresses(
+            spec_https() + spec_example() + seq![
+                0x2Fu32,
+                0x28u32,
+                0x40u32,
+                0x6Du32,
+                0x69u32,
+                0x6Bu32,
+                0x61u32,
+                0x3Au32,
+            ] + spec_example() + seq![
+                0x29u32,
+                0x20u32,
+                0x23u32,
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x3Au32,
+            ] + spec_example(),
+        ) == seq![(0int, 39int)]) by (compute_only);
+    }
+    assert(spec_names(
+        spec_codes("https://example.org/(@mika:example.org) #room:example.org"@),
+        seq![Address { from: 0, to: 39 }],
+    ) == seq![(40int, 57int, NameKind::Room)]) by {
+        reveal_strlit("https://example.org/(@mika:example.org) #room:example.org");
+        assert(spec_codes("https://example.org/(@mika:example.org) #room:example.org"@)
+            =~= spec_https() + spec_example() + seq![
+            0x2Fu32,
+            0x28u32,
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example() + seq![
+            0x29u32,
+            0x20u32,
+            0x23u32,
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names(
+            spec_https() + spec_example() + seq![
+                0x2Fu32,
+                0x28u32,
+                0x40u32,
+                0x6Du32,
+                0x69u32,
+                0x6Bu32,
+                0x61u32,
+                0x3Au32,
+            ] + spec_example() + seq![
+                0x29u32,
+                0x20u32,
+                0x23u32,
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x3Au32,
+            ] + spec_example(),
+            seq![Address { from: 0, to: 39 }],
+        ) == seq![(40int, 57int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(
+        spec_codes("https://example.org/(@mika:example.org) #room:example.org"@),
+    ) == seq![(21int, 38int, NameKind::User), (40int, 57int, NameKind::Room)]) by {
+        reveal_strlit("https://example.org/(@mika:example.org) #room:example.org");
+        assert(spec_codes("https://example.org/(@mika:example.org) #room:example.org"@)
+            =~= spec_https() + spec_example() + seq![
+            0x2Fu32,
+            0x28u32,
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example() + seq![
+            0x29u32,
+            0x20u32,
+            0x23u32,
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_https() + spec_example() + seq![
+                0x2Fu32,
+                0x28u32,
+                0x40u32,
+                0x6Du32,
+                0x69u32,
+                0x6Bu32,
+                0x61u32,
+                0x3Au32,
+            ] + spec_example() + seq![
+                0x29u32,
+                0x20u32,
+                0x23u32,
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x3Au32,
+            ] + spec_example(),
+        ) == seq![(21int, 38int, NameKind::User), (40int, 57int, NameKind::Room)])
+            by (compute_only);
+    }
+    assert(spec_names(
+        spec_codes("matrix:r/room:example.org,https://example.org"@),
+        seq![Address { from: 26, to: 45 }],
+    ) == seq![(0int, 25int, NameKind::Uri)]) by {
+        reveal_strlit("matrix:r/room:example.org,https://example.org");
+        assert(spec_codes("matrix:r/room:example.org,https://example.org"@) =~= spec_uri_scheme()
+            + seq![0x72u32, 0x2Fu32, 0x72u32, 0x6Fu32, 0x6Fu32, 0x6Du32, 0x3Au32] + spec_example()
+            + seq![0x2Cu32] + spec_https() + spec_example());
+        assert(spec_names(
+            spec_uri_scheme() + seq![0x72u32, 0x2Fu32, 0x72u32, 0x6Fu32, 0x6Fu32, 0x6Du32, 0x3Au32]
+                + spec_example() + seq![0x2Cu32] + spec_https() + spec_example(),
+            seq![Address { from: 26, to: 45 }],
+        ) == seq![(0int, 25int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names(spec_codes(",@a:b.org"@), seq![Address { from: 0, to: 1 }]) == seq![
+        (1int, 9int, NameKind::User),
+    ]) by {
+        reveal_strlit(",@a:b.org");
+        assert(spec_codes(",@a:b.org"@) =~= seq![
+            0x2Cu32,
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32]);
+        assert(spec_names(
+            seq![0x2Cu32, 0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32] + seq![
+                0x67u32,
+            ],
+            seq![Address { from: 0, to: 1 }],
+        ) == seq![(1int, 9int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names(spec_codes("x@a:b.org"@), seq![Address { from: 0, to: 1 }]).len() == 0) by {
+        reveal_strlit("x@a:b.org");
+        assert(spec_codes("x@a:b.org"@) =~= seq![
+            0x78u32,
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32]);
+        assert(spec_names(
+            seq![0x78u32, 0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32] + seq![
+                0x67u32,
+            ],
+            seq![Address { from: 0, to: 1 }],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names(
+        spec_codes(",@a:b.org"@),
+        seq![Address { from: 8, to: 20 }, Address { from: 5, to: 2 }],
+    ) == seq![(1int, 8int, NameKind::User)]) by {
+        reveal_strlit(",@a:b.org");
+        assert(spec_codes(",@a:b.org"@) =~= seq![
+            0x2Cu32,
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32]);
+        assert(spec_names(
+            seq![0x2Cu32, 0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32] + seq![
+                0x67u32,
+            ],
+            seq![Address { from: 8, to: 20 }, Address { from: 5, to: 2 }],
+        ) == seq![(1int, 8int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names(
+        spec_codes(",@a:b.org"@),
+        seq![Address { from: 4, to: 4 }, Address { from: 2, to: 3 }],
+    ).len() == 0) by {
+        reveal_strlit(",@a:b.org");
+        assert(spec_codes(",@a:b.org"@) =~= seq![
+            0x2Cu32,
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32]);
+        assert(spec_names(
+            seq![0x2Cu32, 0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32] + seq![
+                0x67u32,
+            ],
+            seq![Address { from: 4, to: 4 }, Address { from: 2, to: 3 }],
+        ).len() == 0) by (compute_only);
+    }
 }
 
 /// MT-10, in values: `matrix:` URIs. With each of the five types; with the
@@ -3967,6 +5389,403 @@ pub proof fn lemma_mt10_uris_in_values()
             (0int, 23int, NameKind::Uri),
         ],
 {
+    // Unfolded beside the values, the rule spends most of the limit.
+    hide(spec_names_alone);
+    assert(spec_names_alone(spec_codes("matrix:u/mika:example.org"@)) == seq![
+        (0int, 25int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:u/mika:example.org");
+        assert(spec_codes("matrix:u/mika:example.org"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x3Au32]
+                + spec_example(),
+        ) == seq![(0int, 25int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("MaTRiX:r/room:example.org"@)) == seq![
+        (0int, 25int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("MaTRiX:r/room:example.org");
+        assert(spec_codes("MaTRiX:r/room:example.org"@) =~= seq![
+            0x4Du32,
+            0x61u32,
+            0x54u32,
+            0x52u32,
+            0x69u32,
+            0x58u32,
+            0x3Au32,
+            0x72u32,
+        ] + seq![0x2Fu32, 0x72u32, 0x6Fu32, 0x6Fu32, 0x6Du32, 0x3Au32] + spec_example());
+        assert(spec_names_alone(
+            seq![0x4Du32, 0x61u32, 0x54u32, 0x52u32, 0x69u32, 0x58u32, 0x3Au32, 0x72u32] + seq![
+                0x2Fu32,
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x3Au32,
+            ] + spec_example(),
+        ) == seq![(0int, 25int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(
+        spec_codes("matrix:roomid/abc:example.org?via=example.org&action=join."@),
+    ) == seq![(0int, 57int, NameKind::Uri)]) by {
+        reveal_strlit("matrix:roomid/abc:example.org?via=example.org&action=join.");
+        assert(spec_codes("matrix:roomid/abc:example.org?via=example.org&action=join."@)
+            =~= spec_uri_scheme() + seq![
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x69u32,
+            0x64u32,
+            0x2Fu32,
+            0x61u32,
+        ] + seq![0x62u32, 0x63u32, 0x3Au32] + spec_example() + seq![
+            0x3Fu32,
+            0x76u32,
+            0x69u32,
+            0x61u32,
+            0x3Du32,
+        ] + spec_example() + seq![
+            0x26u32,
+            0x61u32,
+            0x63u32,
+            0x74u32,
+            0x69u32,
+            0x6Fu32,
+            0x6Eu32,
+            0x3Du32,
+        ] + seq![0x6Au32, 0x6Fu32, 0x69u32, 0x6Eu32, 0x2Eu32]);
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x69u32,
+                0x64u32,
+                0x2Fu32,
+                0x61u32,
+            ] + seq![0x62u32, 0x63u32, 0x3Au32] + spec_example() + seq![
+                0x3Fu32,
+                0x76u32,
+                0x69u32,
+                0x61u32,
+                0x3Du32,
+            ] + spec_example() + seq![
+                0x26u32,
+                0x61u32,
+                0x63u32,
+                0x74u32,
+                0x69u32,
+                0x6Fu32,
+                0x6Eu32,
+                0x3Du32,
+            ] + seq![0x6Au32, 0x6Fu32, 0x69u32, 0x6Eu32, 0x2Eu32],
+        ) == seq![(0int, 57int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:user/mika:example.org"@)) == seq![
+        (0int, 28int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:user/mika:example.org");
+        assert(spec_codes("matrix:user/mika:example.org"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x73u32,
+            0x65u32,
+            0x72u32,
+            0x2Fu32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+        ] + seq![0x61u32, 0x3Au32] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![
+                0x75u32,
+                0x73u32,
+                0x65u32,
+                0x72u32,
+                0x2Fu32,
+                0x6Du32,
+                0x69u32,
+                0x6Bu32,
+            ] + seq![0x61u32, 0x3Au32] + spec_example(),
+        ) == seq![(0int, 28int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:room/room:example.org"@)) == seq![
+        (0int, 28int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:room/room:example.org");
+        assert(spec_codes("matrix:room/room:example.org"@) =~= spec_uri_scheme() + seq![
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x2Fu32,
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+        ] + seq![0x6Du32, 0x3Au32] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x2Fu32,
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+            ] + seq![0x6Du32, 0x3Au32] + spec_example(),
+        ) == seq![(0int, 28int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("see (matrix:u/mika:example.org)."@)) == seq![
+        (5int, 30int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("see (matrix:u/mika:example.org).");
+        assert(spec_codes("see (matrix:u/mika:example.org)."@) =~= seq![
+            0x73u32,
+            0x65u32,
+            0x65u32,
+            0x20u32,
+            0x28u32,
+        ] + spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x3Au32]
+            + spec_example() + seq![0x29u32, 0x2Eu32]);
+        assert(spec_names_alone(
+            seq![0x73u32, 0x65u32, 0x65u32, 0x20u32, 0x28u32] + spec_uri_scheme() + seq![
+                0x75u32,
+                0x2Fu32,
+                0x6Du32,
+                0x69u32,
+                0x6Bu32,
+                0x61u32,
+                0x3Au32,
+            ] + spec_example() + seq![0x29u32, 0x2Eu32],
+        ) == seq![(5int, 30int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("_matrix:u/a_"@)) == seq![(1int, 11int, NameKind::Uri)]) by {
+        reveal_strlit("_matrix:u/a_");
+        assert(spec_codes("_matrix:u/a_"@) =~= seq![0x5Fu32] + spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x61u32,
+            0x5Fu32,
+        ]);
+        assert(spec_names_alone(
+            seq![0x5Fu32] + spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x61u32, 0x5Fu32],
+        ) == seq![(1int, 11int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/_bot:example.org"@)) == seq![
+        (0int, 25int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:u/_bot:example.org");
+        assert(spec_codes("matrix:u/_bot:example.org"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x5Fu32,
+            0x62u32,
+            0x6Fu32,
+            0x74u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x5Fu32, 0x62u32, 0x6Fu32, 0x74u32, 0x3Au32]
+                + spec_example(),
+        ) == seq![(0int, 25int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:r/%E9%83%A8:example.org"@)) == seq![
+        (0int, 30int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:r/%E9%83%A8:example.org");
+        assert(spec_codes("matrix:r/%E9%83%A8:example.org"@) =~= spec_uri_scheme() + seq![
+            0x72u32,
+            0x2Fu32,
+            0x25u32,
+            0x45u32,
+            0x39u32,
+            0x25u32,
+            0x38u32,
+            0x33u32,
+        ] + seq![0x25u32, 0x41u32, 0x38u32, 0x3Au32] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![
+                0x72u32,
+                0x2Fu32,
+                0x25u32,
+                0x45u32,
+                0x39u32,
+                0x25u32,
+                0x38u32,
+                0x33u32,
+            ] + seq![0x25u32, 0x41u32, 0x38u32, 0x3Au32] + spec_example(),
+        ) == seq![(0int, 30int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(
+        spec_codes("matrix:r/"@) + seq![0x90E8u32, 0x5C4Bu32] + spec_codes(":example.org"@) + seq![
+            0x3002u32,
+        ],
+    ) == seq![(0int, 23int, NameKind::Uri)]) by {
+        reveal_strlit(":example.org");
+        assert(spec_codes(":example.org"@) =~= seq![0x3Au32] + spec_example());
+        reveal_strlit("matrix:r/");
+        assert(spec_codes("matrix:r/"@) =~= spec_uri_scheme() + seq![0x72u32, 0x2Fu32]);
+        assert(spec_names_alone(
+            (spec_uri_scheme() + seq![0x72u32, 0x2Fu32]) + seq![0x90E8u32, 0x5C4Bu32] + (seq![
+                0x3Au32,
+            ] + spec_example()) + seq![0x3002u32],
+        ) == seq![(0int, 23int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/a,matrix:u/b"@)) == seq![
+        (0int, 21int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:u/a,matrix:u/b");
+        assert(spec_codes("matrix:u/a,matrix:u/b"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x61u32,
+            0x2Cu32,
+        ] + spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x62u32]);
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x61u32, 0x2Cu32] + spec_uri_scheme() + seq![
+                0x75u32,
+                0x2Fu32,
+                0x62u32,
+            ],
+        ) == seq![(0int, 21int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(
+        spec_codes("matrix:roomid/-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdeE?via=example.org"@),
+    ) == seq![(0int, 73int, NameKind::Uri)]) by {
+        reveal_strlit("matrix:roomid/-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdeE?via=example.org");
+        assert(spec_codes(
+            "matrix:roomid/-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdeE?via=example.org"@,
+        ) =~= spec_uri_scheme() + seq![
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x69u32,
+            0x64u32,
+            0x2Fu32,
+            0x2Du32,
+        ] + seq![0x41u32, 0x62u32, 0x43u32, 0x64u32, 0x45u32, 0x66u32, 0x47u32, 0x68u32] + seq![
+            0x49u32,
+            0x6Au32,
+            0x4Bu32,
+            0x6Cu32,
+            0x4Du32,
+            0x6Eu32,
+            0x4Fu32,
+            0x70u32,
+        ] + seq![0x51u32, 0x72u32, 0x53u32, 0x74u32, 0x55u32, 0x76u32, 0x57u32, 0x78u32] + seq![
+            0x59u32,
+            0x7Au32,
+            0x30u32,
+            0x31u32,
+            0x32u32,
+            0x33u32,
+            0x34u32,
+            0x35u32,
+        ] + seq![0x36u32, 0x37u32, 0x38u32, 0x39u32, 0x61u32, 0x62u32, 0x63u32, 0x64u32] + seq![
+            0x65u32,
+            0x45u32,
+            0x3Fu32,
+            0x76u32,
+            0x69u32,
+            0x61u32,
+            0x3Du32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x69u32,
+                0x64u32,
+                0x2Fu32,
+                0x2Du32,
+            ] + seq![0x41u32, 0x62u32, 0x43u32, 0x64u32, 0x45u32, 0x66u32, 0x47u32, 0x68u32] + seq![
+                0x49u32,
+                0x6Au32,
+                0x4Bu32,
+                0x6Cu32,
+                0x4Du32,
+                0x6Eu32,
+                0x4Fu32,
+                0x70u32,
+            ] + seq![0x51u32, 0x72u32, 0x53u32, 0x74u32, 0x55u32, 0x76u32, 0x57u32, 0x78u32] + seq![
+                0x59u32,
+                0x7Au32,
+                0x30u32,
+                0x31u32,
+                0x32u32,
+                0x33u32,
+                0x34u32,
+                0x35u32,
+            ] + seq![0x36u32, 0x37u32, 0x38u32, 0x39u32, 0x61u32, 0x62u32, 0x63u32, 0x64u32] + seq![
+                0x65u32,
+                0x45u32,
+                0x3Fu32,
+                0x76u32,
+                0x69u32,
+                0x61u32,
+                0x3Du32,
+            ] + spec_example(),
+        ) == seq![(0int, 73int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/.a:example.org"@)) == seq![
+        (0int, 23int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:u/.a:example.org");
+        assert(spec_codes("matrix:u/.a:example.org"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x2Eu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x2Eu32, 0x61u32, 0x3Au32] + spec_example(),
+        ) == seq![(0int, 23int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/=a:example.org"@)) == seq![
+        (0int, 23int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:u/=a:example.org");
+        assert(spec_codes("matrix:u/=a:example.org"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x3Du32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x3Du32, 0x61u32, 0x3Au32] + spec_example(),
+        ) == seq![(0int, 23int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/+a:example.org"@)) == seq![
+        (0int, 23int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:u/+a:example.org");
+        assert(spec_codes("matrix:u/+a:example.org"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x2Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x2Bu32, 0x61u32, 0x3Au32] + spec_example(),
+        ) == seq![(0int, 23int, NameKind::Uri)]) by (compute_only);
+    }
 }
 
 /// MT-10, in values: texts without a `matrix:` URI. Another type, or one in
@@ -3997,6 +5816,245 @@ pub proof fn lemma_mt10_no_uris_in_values()
         spec_names_alone(spec_codes("matrix:roomid/$a"@)).len() == 0,
         spec_names_alone(spec_codes("matrix:u//a:example.org"@)).len() == 0,
 {
+    // Unfolded beside the values, the rule spends most of the limit.
+    hide(spec_names_alone);
+    assert(spec_names_alone(spec_codes("matrix:U/a"@)).len() == 0) by {
+        reveal_strlit("matrix:U/a");
+        assert(spec_codes("matrix:U/a"@) =~= spec_uri_scheme() + seq![0x55u32, 0x2Fu32, 0x61u32]);
+        assert(spec_names_alone(spec_uri_scheme() + seq![0x55u32, 0x2Fu32, 0x61u32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:e/a"@)).len() == 0) by {
+        reveal_strlit("matrix:e/a");
+        assert(spec_codes("matrix:e/a"@) =~= spec_uri_scheme() + seq![0x65u32, 0x2Fu32, 0x61u32]);
+        assert(spec_names_alone(spec_uri_scheme() + seq![0x65u32, 0x2Fu32, 0x61u32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:rooms/a"@)).len() == 0) by {
+        reveal_strlit("matrix:rooms/a");
+        assert(spec_codes("matrix:rooms/a"@) =~= spec_uri_scheme() + seq![
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x73u32,
+            0x2Fu32,
+            0x61u32,
+        ]);
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x72u32, 0x6Fu32, 0x6Fu32, 0x6Du32, 0x73u32, 0x2Fu32, 0x61u32],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u"@)).len() == 0) by {
+        reveal_strlit("matrix:u");
+        assert(spec_codes("matrix:u"@) =~= spec_uri_scheme() + seq![0x75u32]);
+        assert(spec_names_alone(spec_uri_scheme() + seq![0x75u32]).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/"@)).len() == 0) by {
+        reveal_strlit("matrix:u/");
+        assert(spec_codes("matrix:u/"@) =~= spec_uri_scheme() + seq![0x75u32, 0x2Fu32]);
+        assert(spec_names_alone(spec_uri_scheme() + seq![0x75u32, 0x2Fu32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/ a"@)).len() == 0) by {
+        reveal_strlit("matrix:u/ a");
+        assert(spec_codes("matrix:u/ a"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x20u32,
+            0x61u32,
+        ]);
+        assert(spec_names_alone(spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x20u32, 0x61u32]).len()
+            == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/_"@)).len() == 0) by {
+        reveal_strlit("matrix:u/_");
+        assert(spec_codes("matrix:u/_"@) =~= spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x5Fu32]);
+        assert(spec_names_alone(spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x5Fu32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/(a)"@)).len() == 0) by {
+        reveal_strlit("matrix:u/(a)");
+        assert(spec_codes("matrix:u/(a)"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x28u32,
+            0x61u32,
+            0x29u32,
+        ]);
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x28u32, 0x61u32, 0x29u32],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/"@) + seq![0x2026u32]).len() == 0) by {
+        reveal_strlit("matrix:u/");
+        assert(spec_codes("matrix:u/"@) =~= spec_uri_scheme() + seq![0x75u32, 0x2Fu32]);
+        assert(spec_names_alone(
+            (spec_uri_scheme() + seq![0x75u32, 0x2Fu32]) + seq![0x2026u32],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/@a"@)).len() == 0) by {
+        reveal_strlit("matrix:u/@a");
+        assert(spec_codes("matrix:u/@a"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x40u32,
+            0x61u32,
+        ]);
+        assert(spec_names_alone(spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x40u32, 0x61u32]).len()
+            == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix://example.org/u/a"@)).len() == 0) by {
+        reveal_strlit("matrix://example.org/u/a");
+        assert(spec_codes("matrix://example.org/u/a"@) =~= spec_uri_scheme() + seq![
+            0x2Fu32,
+            0x2Fu32,
+        ] + spec_example() + seq![0x2Fu32, 0x75u32, 0x2Fu32, 0x61u32]);
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x2Fu32, 0x2Fu32] + spec_example() + seq![
+                0x2Fu32,
+                0x75u32,
+                0x2Fu32,
+                0x61u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("xmatrix:u/a"@)).len() == 0) by {
+        reveal_strlit("xmatrix:u/a");
+        assert(spec_codes("xmatrix:u/a"@) =~= seq![0x78u32] + spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x61u32,
+        ]);
+        assert(spec_names_alone(
+            seq![0x78u32] + spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x61u32],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("9matrix:u/a"@)).len() == 0) by {
+        reveal_strlit("9matrix:u/a");
+        assert(spec_codes("9matrix:u/a"@) =~= seq![0x39u32] + spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x61u32,
+        ]);
+        assert(spec_names_alone(
+            seq![0x39u32] + spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x61u32],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix u/a"@)).len() == 0) by {
+        reveal_strlit("matrix u/a");
+        assert(spec_codes("matrix u/a"@) =~= seq![
+            0x6Du32,
+            0x61u32,
+            0x74u32,
+            0x72u32,
+            0x69u32,
+            0x78u32,
+            0x20u32,
+            0x75u32,
+        ] + seq![0x2Fu32, 0x61u32]);
+        assert(spec_names_alone(
+            seq![0x6Du32, 0x61u32, 0x74u32, 0x72u32, 0x69u32, 0x78u32, 0x20u32, 0x75u32] + seq![
+                0x2Fu32,
+                0x61u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/."@)).len() == 0) by {
+        reveal_strlit("matrix:u/.");
+        assert(spec_codes("matrix:u/."@) =~= spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x2Eu32]);
+        assert(spec_names_alone(spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x2Eu32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/..."@)).len() == 0) by {
+        reveal_strlit("matrix:u/...");
+        assert(spec_codes("matrix:u/..."@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x2Eu32,
+            0x2Eu32,
+            0x2Eu32,
+        ]);
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x2Eu32, 0x2Eu32, 0x2Eu32],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:r/#a:example.org"@)).len() == 0) by {
+        reveal_strlit("matrix:r/#a:example.org");
+        assert(spec_codes("matrix:r/#a:example.org"@) =~= spec_uri_scheme() + seq![
+            0x72u32,
+            0x2Fu32,
+            0x23u32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x72u32, 0x2Fu32, 0x23u32, 0x61u32, 0x3Au32] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:roomid/!a:example.org"@)).len() == 0) by {
+        reveal_strlit("matrix:roomid/!a:example.org");
+        assert(spec_codes("matrix:roomid/!a:example.org"@) =~= spec_uri_scheme() + seq![
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x69u32,
+            0x64u32,
+            0x2Fu32,
+            0x21u32,
+        ] + seq![0x61u32, 0x3Au32] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x69u32,
+                0x64u32,
+                0x2Fu32,
+                0x21u32,
+            ] + seq![0x61u32, 0x3Au32] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:roomid/$a"@)).len() == 0) by {
+        reveal_strlit("matrix:roomid/$a");
+        assert(spec_codes("matrix:roomid/$a"@) =~= spec_uri_scheme() + seq![
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x69u32,
+            0x64u32,
+            0x2Fu32,
+            0x24u32,
+        ] + seq![0x61u32]);
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x69u32,
+                0x64u32,
+                0x2Fu32,
+                0x24u32,
+            ] + seq![0x61u32],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u//a:example.org"@)).len() == 0) by {
+        reveal_strlit("matrix:u//a:example.org");
+        assert(spec_codes("matrix:u//a:example.org"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x2Fu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![0x75u32, 0x2Fu32, 0x2Fu32, 0x61u32, 0x3Au32] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
 }
 
 /// MT-11, in values: user IDs.
@@ -4037,6 +6095,305 @@ pub proof fn lemma_mt11_user_ids_in_values()
         spec_names_alone(spec_codes("@@a:b.org"@)).len() == 0,
         spec_names_alone(spec_codes("@5:30p.m."@)).len() == 0,
 {
+    // Unfolded beside the values, the rule spends most of the limit.
+    hide(spec_names_alone);
+    assert(spec_names_alone(spec_codes("@mika:example.org"@)) == seq![
+        (0int, 17int, NameKind::User),
+    ]) by {
+        reveal_strlit("@mika:example.org");
+        assert(spec_codes("@mika:example.org"@) =~= seq![
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            seq![0x40u32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x3Au32] + spec_example(),
+        ) == seq![(0int, 17int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("Ask @Mika_1.a=b-c/d+e:example.org."@)) == seq![
+        (4int, 33int, NameKind::User),
+    ]) by {
+        reveal_strlit("Ask @Mika_1.a=b-c/d+e:example.org.");
+        assert(spec_codes("Ask @Mika_1.a=b-c/d+e:example.org."@) =~= seq![
+            0x41u32,
+            0x73u32,
+            0x6Bu32,
+            0x20u32,
+            0x40u32,
+            0x4Du32,
+            0x69u32,
+            0x6Bu32,
+        ] + seq![0x61u32, 0x5Fu32, 0x31u32, 0x2Eu32, 0x61u32, 0x3Du32, 0x62u32, 0x2Du32] + seq![
+            0x63u32,
+            0x2Fu32,
+            0x64u32,
+            0x2Bu32,
+            0x65u32,
+            0x3Au32,
+        ] + spec_example() + seq![0x2Eu32]);
+        assert(spec_names_alone(
+            seq![0x41u32, 0x73u32, 0x6Bu32, 0x20u32, 0x40u32, 0x4Du32, 0x69u32, 0x6Bu32] + seq![
+                0x61u32,
+                0x5Fu32,
+                0x31u32,
+                0x2Eu32,
+                0x61u32,
+                0x3Du32,
+                0x62u32,
+                0x2Du32,
+            ] + seq![0x63u32, 0x2Fu32, 0x64u32, 0x2Bu32, 0x65u32, 0x3Au32] + spec_example() + seq![
+                0x2Eu32,
+            ],
+        ) == seq![(4int, 33int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("(@a:b.cd)"@)) == seq![(1int, 8int, NameKind::User)]) by {
+        reveal_strlit("(@a:b.cd)");
+        assert(spec_codes("(@a:b.cd)"@) =~= seq![
+            0x28u32,
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x63u32,
+            0x64u32,
+        ] + seq![0x29u32]);
+        assert(spec_names_alone(
+            seq![0x28u32, 0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x63u32, 0x64u32] + seq![
+                0x29u32,
+            ],
+        ) == seq![(1int, 8int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names_alone(seq![0x22u32] + spec_codes("@a:b.cd"@) + seq![0x22u32]) == seq![
+        (1int, 8int, NameKind::User),
+    ]) by {
+        reveal_strlit("@a:b.cd");
+        assert(spec_codes("@a:b.cd"@) =~= seq![
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x63u32,
+            0x64u32,
+        ]);
+        assert(spec_names_alone(
+            seq![0x22u32] + seq![0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x63u32, 0x64u32]
+                + seq![0x22u32],
+        ) == seq![(1int, 8int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names_alone(seq![0x306Fu32] + spec_codes("@mika:example.org"@) + seq![0x3068u32])
+        == seq![(1int, 18int, NameKind::User)]) by {
+        reveal_strlit("@mika:example.org");
+        assert(spec_codes("@mika:example.org"@) =~= seq![
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            seq![0x306Fu32] + (seq![0x40u32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x3Au32]
+                + spec_example()) + seq![0x3068u32],
+        ) == seq![(1int, 18int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@a:b.org,@c:d.org"@)) == seq![
+        (0int, 8int, NameKind::User),
+        (9int, 17int, NameKind::User),
+    ]) by {
+        reveal_strlit("@a:b.org,@c:d.org");
+        assert(spec_codes("@a:b.org,@c:d.org"@) =~= seq![
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+            0x67u32,
+        ] + seq![0x2Cu32, 0x40u32, 0x63u32, 0x3Au32, 0x64u32, 0x2Eu32, 0x6Fu32, 0x72u32] + seq![
+            0x67u32,
+        ]);
+        assert(spec_names_alone(
+            seq![0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32, 0x67u32] + seq![
+                0x2Cu32,
+                0x40u32,
+                0x63u32,
+                0x3Au32,
+                0x64u32,
+                0x2Eu32,
+                0x6Fu32,
+                0x72u32,
+            ] + seq![0x67u32],
+        ) == seq![(0int, 8int, NameKind::User), (9int, 17int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("write to mika@example.org"@)).len() == 0) by {
+        reveal_strlit("write to mika@example.org");
+        assert(spec_codes("write to mika@example.org"@) =~= seq![
+            0x77u32,
+            0x72u32,
+            0x69u32,
+            0x74u32,
+            0x65u32,
+            0x20u32,
+            0x74u32,
+            0x6Fu32,
+        ] + seq![0x20u32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x40u32] + spec_example());
+        assert(spec_names_alone(
+            seq![0x77u32, 0x72u32, 0x69u32, 0x74u32, 0x65u32, 0x20u32, 0x74u32, 0x6Fu32] + seq![
+                0x20u32,
+                0x6Du32,
+                0x69u32,
+                0x6Bu32,
+                0x61u32,
+                0x40u32,
+            ] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("mika@example.org:80"@)).len() == 0) by {
+        reveal_strlit("mika@example.org:80");
+        assert(spec_codes("mika@example.org:80"@) =~= seq![
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x40u32,
+        ] + spec_example() + seq![0x3Au32, 0x38u32, 0x30u32]);
+        assert(spec_names_alone(
+            seq![0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x40u32] + spec_example() + seq![
+                0x3Au32,
+                0x38u32,
+                0x30u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@:example.org"@)).len() == 0) by {
+        reveal_strlit("@:example.org");
+        assert(spec_codes("@:example.org"@) =~= seq![0x40u32, 0x3Au32] + spec_example());
+        assert(spec_names_alone(seq![0x40u32, 0x3Au32] + spec_example()).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@mika"@)).len() == 0) by {
+        reveal_strlit("@mika");
+        assert(spec_codes("@mika"@) =~= seq![0x40u32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32]);
+        assert(spec_names_alone(seq![0x40u32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@mika:"@)).len() == 0) by {
+        reveal_strlit("@mika:");
+        assert(spec_codes("@mika:"@) =~= seq![
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ]);
+        assert(spec_names_alone(seq![0x40u32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x3Au32]).len()
+            == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@mika:example"@)).len() == 0) by {
+        reveal_strlit("@mika:example");
+        assert(spec_codes("@mika:example"@) =~= seq![
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+            0x65u32,
+            0x78u32,
+        ] + seq![0x61u32, 0x6Du32, 0x70u32, 0x6Cu32, 0x65u32]);
+        assert(spec_names_alone(
+            seq![0x40u32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x3Au32, 0x65u32, 0x78u32] + seq![
+                0x61u32,
+                0x6Du32,
+                0x70u32,
+                0x6Cu32,
+                0x65u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@mi ka:example.org"@)).len() == 0) by {
+        reveal_strlit("@mi ka:example.org");
+        assert(spec_codes("@mi ka:example.org"@) =~= seq![
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x20u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            seq![0x40u32, 0x6Du32, 0x69u32, 0x20u32, 0x6Bu32, 0x61u32, 0x3Au32] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@mi!ka:example.org"@)).len() == 0) by {
+        reveal_strlit("@mi!ka:example.org");
+        assert(spec_codes("@mi!ka:example.org"@) =~= seq![
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x21u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            seq![0x40u32, 0x6Du32, 0x69u32, 0x21u32, 0x6Bu32, 0x61u32, 0x3Au32] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@"@) + seq![0x90E8u32] + spec_codes(":example.org"@)).len()
+        == 0) by {
+        reveal_strlit(":example.org");
+        assert(spec_codes(":example.org"@) =~= seq![0x3Au32] + spec_example());
+        reveal_strlit("@");
+        assert(spec_codes("@"@) =~= seq![0x40u32]);
+        assert(spec_names_alone(
+            seq![0x40u32] + seq![0x90E8u32] + (seq![0x3Au32] + spec_example()),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@@a:b.org"@)).len() == 0) by {
+        reveal_strlit("@@a:b.org");
+        assert(spec_codes("@@a:b.org"@) =~= seq![
+            0x40u32,
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32]);
+        assert(spec_names_alone(
+            seq![0x40u32, 0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32] + seq![
+                0x67u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@5:30p.m."@)).len() == 0) by {
+        reveal_strlit("@5:30p.m.");
+        assert(spec_codes("@5:30p.m."@) =~= seq![
+            0x40u32,
+            0x35u32,
+            0x3Au32,
+            0x33u32,
+            0x30u32,
+            0x70u32,
+            0x2Eu32,
+            0x6Du32,
+        ] + seq![0x2Eu32]);
+        assert(spec_names_alone(
+            seq![0x40u32, 0x35u32, 0x3Au32, 0x33u32, 0x30u32, 0x70u32, 0x2Eu32, 0x6Du32] + seq![
+                0x2Eu32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
 }
 
 /// MT-12, in values: room aliases.
@@ -4080,6 +6437,317 @@ pub proof fn lemma_mt12_room_aliases_in_values()
         spec_names_alone(spec_codes("#note:e.g."@)).len() == 0,
         spec_names_alone(spec_codes("#3:4.50"@)).len() == 0,
 {
+    // Unfolded beside the values, the rule spends most of the limit.
+    hide(spec_names_alone);
+    assert(spec_names_alone(spec_codes("#room:example.org"@)) == seq![
+        (0int, 17int, NameKind::Room),
+    ]) by {
+        reveal_strlit("#room:example.org");
+        assert(spec_codes("#room:example.org"@) =~= seq![
+            0x23u32,
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            seq![0x23u32, 0x72u32, 0x6Fu32, 0x6Fu32, 0x6Du32, 0x3Au32] + spec_example(),
+        ) == seq![(0int, 17int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(
+        seq![0x4ECAu32, 0x65E5u32, 0x306Fu32] + spec_codes("#"@) + seq![0x90E8u32, 0x5C4Bu32]
+            + spec_codes(":example.org"@) + seq![0x3067u32, 0x8A71u32, 0x3059u32, 0x3002u32],
+    ) == seq![(3int, 18int, NameKind::Room)]) by {
+        reveal_strlit("#");
+        assert(spec_codes("#"@) =~= seq![0x23u32]);
+        reveal_strlit(":example.org");
+        assert(spec_codes(":example.org"@) =~= seq![0x3Au32] + spec_example());
+        assert(spec_names_alone(
+            seq![0x4ECAu32, 0x65E5u32, 0x306Fu32] + seq![0x23u32] + seq![0x90E8u32, 0x5C4Bu32] + (
+            seq![0x3Au32] + spec_example()) + seq![0x3067u32, 0x8A71u32, 0x3059u32, 0x3002u32],
+        ) == seq![(3int, 18int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#irc_#chan:example.org"@)) == seq![
+        (0int, 22int, NameKind::Room),
+    ]) by {
+        reveal_strlit("#irc_#chan:example.org");
+        assert(spec_codes("#irc_#chan:example.org"@) =~= seq![
+            0x23u32,
+            0x69u32,
+            0x72u32,
+            0x63u32,
+            0x5Fu32,
+            0x23u32,
+            0x63u32,
+            0x68u32,
+        ] + seq![0x61u32, 0x6Eu32, 0x3Au32] + spec_example());
+        assert(spec_names_alone(
+            seq![0x23u32, 0x69u32, 0x72u32, 0x63u32, 0x5Fu32, 0x23u32, 0x63u32, 0x68u32] + seq![
+                0x61u32,
+                0x6Eu32,
+                0x3Au32,
+            ] + spec_example(),
+        ) == seq![(0int, 22int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@mika:example.org,#room:example.org"@)) == seq![
+        (0int, 17int, NameKind::User),
+        (18int, 35int, NameKind::Room),
+    ]) by {
+        reveal_strlit("@mika:example.org,#room:example.org");
+        assert(spec_codes("@mika:example.org,#room:example.org"@) =~= seq![
+            0x40u32,
+            0x6Du32,
+            0x69u32,
+            0x6Bu32,
+            0x61u32,
+            0x3Au32,
+        ] + spec_example() + seq![0x2Cu32, 0x23u32, 0x72u32, 0x6Fu32, 0x6Fu32, 0x6Du32, 0x3Au32]
+            + spec_example());
+        assert(spec_names_alone(
+            seq![0x40u32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x3Au32] + spec_example() + seq![
+                0x2Cu32,
+                0x23u32,
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x3Au32,
+            ] + spec_example(),
+        ) == seq![(0int, 17int, NameKind::User), (18int, 35int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#a,#b:example.org"@)) == seq![
+        (3int, 17int, NameKind::Room),
+    ]) by {
+        reveal_strlit("#a,#b:example.org");
+        assert(spec_codes("#a,#b:example.org"@) =~= seq![
+            0x23u32,
+            0x61u32,
+            0x2Cu32,
+            0x23u32,
+            0x62u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            seq![0x23u32, 0x61u32, 0x2Cu32, 0x23u32, 0x62u32, 0x3Au32] + spec_example(),
+        ) == seq![(3int, 17int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#a!'*:b.org"@)) == seq![(0int, 11int, NameKind::Room)]) by {
+        reveal_strlit("#a!'*:b.org");
+        assert(spec_codes("#a!'*:b.org"@) =~= seq![
+            0x23u32,
+            0x61u32,
+            0x21u32,
+            0x27u32,
+            0x2Au32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+        ] + seq![0x6Fu32, 0x72u32, 0x67u32]);
+        assert(spec_names_alone(
+            seq![0x23u32, 0x61u32, 0x21u32, 0x27u32, 0x2Au32, 0x3Au32, 0x62u32, 0x2Eu32] + seq![
+                0x6Fu32,
+                0x72u32,
+                0x67u32,
+            ],
+        ) == seq![(0int, 11int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("(#a:b.org)"@)) == seq![(1int, 9int, NameKind::Room)]) by {
+        reveal_strlit("(#a:b.org)");
+        assert(spec_codes("(#a:b.org)"@) =~= seq![
+            0x28u32,
+            0x23u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32, 0x29u32]);
+        assert(spec_names_alone(
+            seq![0x28u32, 0x23u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32] + seq![
+                0x67u32,
+                0x29u32,
+            ],
+        ) == seq![(1int, 9int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("example.org/#/room:example.org"@)).len() == 0) by {
+        reveal_strlit("example.org/#/room:example.org");
+        assert(spec_codes("example.org/#/room:example.org"@) =~= spec_example() + seq![
+            0x2Fu32,
+            0x23u32,
+            0x2Fu32,
+            0x72u32,
+            0x6Fu32,
+            0x6Fu32,
+            0x6Du32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            spec_example() + seq![
+                0x2Fu32,
+                0x23u32,
+                0x2Fu32,
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+                0x6Du32,
+                0x3Au32,
+            ] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix.to/#/#room:example.org"@)).len() == 0) by {
+        reveal_strlit("matrix.to/#/#room:example.org");
+        assert(spec_codes("matrix.to/#/#room:example.org"@) =~= seq![
+            0x6Du32,
+            0x61u32,
+            0x74u32,
+            0x72u32,
+            0x69u32,
+            0x78u32,
+            0x2Eu32,
+            0x74u32,
+        ] + seq![0x6Fu32, 0x2Fu32, 0x23u32, 0x2Fu32, 0x23u32, 0x72u32, 0x6Fu32, 0x6Fu32] + seq![
+            0x6Du32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            seq![0x6Du32, 0x61u32, 0x74u32, 0x72u32, 0x69u32, 0x78u32, 0x2Eu32, 0x74u32] + seq![
+                0x6Fu32,
+                0x2Fu32,
+                0x23u32,
+                0x2Fu32,
+                0x23u32,
+                0x72u32,
+                0x6Fu32,
+                0x6Fu32,
+            ] + seq![0x6Du32, 0x3Au32] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#todo:fix"@)).len() == 0) by {
+        reveal_strlit("#todo:fix");
+        assert(spec_codes("#todo:fix"@) =~= seq![
+            0x23u32,
+            0x74u32,
+            0x6Fu32,
+            0x64u32,
+            0x6Fu32,
+            0x3Au32,
+            0x66u32,
+            0x69u32,
+        ] + seq![0x78u32]);
+        assert(spec_names_alone(
+            seq![0x23u32, 0x74u32, 0x6Fu32, 0x64u32, 0x6Fu32, 0x3Au32, 0x66u32, 0x69u32] + seq![
+                0x78u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#3:4.5"@)).len() == 0) by {
+        reveal_strlit("#3:4.5");
+        assert(spec_codes("#3:4.5"@) =~= seq![
+            0x23u32,
+            0x33u32,
+            0x3Au32,
+            0x34u32,
+            0x2Eu32,
+            0x35u32,
+        ]);
+        assert(spec_names_alone(seq![0x23u32, 0x33u32, 0x3Au32, 0x34u32, 0x2Eu32, 0x35u32]).len()
+            == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#:example.org"@)).len() == 0) by {
+        reveal_strlit("#:example.org");
+        assert(spec_codes("#:example.org"@) =~= seq![0x23u32, 0x3Au32] + spec_example());
+        assert(spec_names_alone(seq![0x23u32, 0x3Au32] + spec_example()).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("# a:example.org"@)).len() == 0) by {
+        reveal_strlit("# a:example.org");
+        assert(spec_codes("# a:example.org"@) =~= seq![0x23u32, 0x20u32, 0x61u32, 0x3Au32]
+            + spec_example());
+        assert(spec_names_alone(seq![0x23u32, 0x20u32, 0x61u32, 0x3Au32] + spec_example()).len()
+            == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#a(b):example.org"@)).len() == 0) by {
+        reveal_strlit("#a(b):example.org");
+        assert(spec_codes("#a(b):example.org"@) =~= seq![
+            0x23u32,
+            0x61u32,
+            0x28u32,
+            0x62u32,
+            0x29u32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            seq![0x23u32, 0x61u32, 0x28u32, 0x62u32, 0x29u32, 0x3Au32] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#a[b]:example.org"@)).len() == 0) by {
+        reveal_strlit("#a[b]:example.org");
+        assert(spec_codes("#a[b]:example.org"@) =~= seq![
+            0x23u32,
+            0x61u32,
+            0x5Bu32,
+            0x62u32,
+            0x5Du32,
+            0x3Au32,
+        ] + spec_example());
+        assert(spec_names_alone(
+            seq![0x23u32, 0x61u32, 0x5Bu32, 0x62u32, 0x5Du32, 0x3Au32] + spec_example(),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(
+        spec_codes("#a"@) + seq![0x3001u32] + spec_codes("b:example.org"@),
+    ).len() == 0) by {
+        reveal_strlit("#a");
+        assert(spec_codes("#a"@) =~= seq![0x23u32, 0x61u32]);
+        reveal_strlit("b:example.org");
+        assert(spec_codes("b:example.org"@) =~= seq![0x62u32, 0x3Au32] + spec_example());
+        assert(spec_names_alone(
+            seq![0x23u32, 0x61u32] + seq![0x3001u32] + (seq![0x62u32, 0x3Au32] + spec_example()),
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("a#b:example.org"@)).len() == 0) by {
+        reveal_strlit("a#b:example.org");
+        assert(spec_codes("a#b:example.org"@) =~= seq![0x61u32, 0x23u32, 0x62u32, 0x3Au32]
+            + spec_example());
+        assert(spec_names_alone(seq![0x61u32, 0x23u32, 0x62u32, 0x3Au32] + spec_example()).len()
+            == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#note:e.g."@)).len() == 0) by {
+        reveal_strlit("#note:e.g.");
+        assert(spec_codes("#note:e.g."@) =~= seq![
+            0x23u32,
+            0x6Eu32,
+            0x6Fu32,
+            0x74u32,
+            0x65u32,
+            0x3Au32,
+            0x65u32,
+            0x2Eu32,
+        ] + seq![0x67u32, 0x2Eu32]);
+        assert(spec_names_alone(
+            seq![0x23u32, 0x6Eu32, 0x6Fu32, 0x74u32, 0x65u32, 0x3Au32, 0x65u32, 0x2Eu32] + seq![
+                0x67u32,
+                0x2Eu32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#3:4.50"@)).len() == 0) by {
+        reveal_strlit("#3:4.50");
+        assert(spec_codes("#3:4.50"@) =~= seq![
+            0x23u32,
+            0x33u32,
+            0x3Au32,
+            0x34u32,
+            0x2Eu32,
+            0x35u32,
+            0x30u32,
+        ]);
+        assert(spec_names_alone(
+            seq![0x23u32, 0x33u32, 0x3Au32, 0x34u32, 0x2Eu32, 0x35u32, 0x30u32],
+        ).len() == 0) by (compute_only);
+    }
 }
 
 /// MT-13, in values: where a server name that starts a text ends, 0 for none.
@@ -4135,6 +6803,459 @@ pub proof fn lemma_mt13_server_names_in_values()
         spec_server_end(spec_codes("example.org"@) + seq![0x3068u32], 0) == 11,
         spec_server_end(spec_codes("ex"@) + seq![0xE4u32] + spec_codes("mple.org"@), 0) == 0,
 {
+    // Unfolded beside the values, the rule spends most of the limit.
+    hide(spec_server_end);
+    assert(spec_server_end(spec_codes("example.org"@), 0) == 11) by {
+        reveal_strlit("example.org");
+        assert(spec_codes("example.org"@) =~= spec_example());
+        assert(spec_server_end(spec_example(), 0) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("EXAMPLE.ORG"@), 0) == 11) by {
+        reveal_strlit("EXAMPLE.ORG");
+        assert(spec_codes("EXAMPLE.ORG"@) =~= seq![
+            0x45u32,
+            0x58u32,
+            0x41u32,
+            0x4Du32,
+            0x50u32,
+            0x4Cu32,
+            0x45u32,
+            0x2Eu32,
+        ] + seq![0x4Fu32, 0x52u32, 0x47u32]);
+        assert(spec_server_end(
+            seq![0x45u32, 0x58u32, 0x41u32, 0x4Du32, 0x50u32, 0x4Cu32, 0x45u32, 0x2Eu32] + seq![
+                0x4Fu32,
+                0x52u32,
+                0x47u32,
+            ],
+            0,
+        ) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.bc"@), 0) == 4) by {
+        reveal_strlit("a.bc");
+        assert(spec_codes("a.bc"@) =~= seq![0x61u32, 0x2Eu32, 0x62u32, 0x63u32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x63u32], 0) == 4) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("xn--e1af.example"@), 0) == 16) by {
+        reveal_strlit("xn--e1af.example");
+        assert(spec_codes("xn--e1af.example"@) =~= seq![
+            0x78u32,
+            0x6Eu32,
+            0x2Du32,
+            0x2Du32,
+            0x65u32,
+            0x31u32,
+            0x61u32,
+            0x66u32,
+        ] + seq![0x2Eu32, 0x65u32, 0x78u32, 0x61u32, 0x6Du32, 0x70u32, 0x6Cu32, 0x65u32]);
+        assert(spec_server_end(
+            seq![0x78u32, 0x6Eu32, 0x2Du32, 0x2Du32, 0x65u32, 0x31u32, 0x61u32, 0x66u32] + seq![
+                0x2Eu32,
+                0x65u32,
+                0x78u32,
+                0x61u32,
+                0x6Du32,
+                0x70u32,
+                0x6Cu32,
+                0x65u32,
+            ],
+            0,
+        ) == 16) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a-b.c-d.org"@), 0) == 11) by {
+        reveal_strlit("a-b.c-d.org");
+        assert(spec_codes("a-b.c-d.org"@) =~= seq![
+            0x61u32,
+            0x2Du32,
+            0x62u32,
+            0x2Eu32,
+            0x63u32,
+            0x2Du32,
+            0x64u32,
+            0x2Eu32,
+        ] + seq![0x6Fu32, 0x72u32, 0x67u32]);
+        assert(spec_server_end(
+            seq![0x61u32, 0x2Du32, 0x62u32, 0x2Eu32, 0x63u32, 0x2Du32, 0x64u32, 0x2Eu32] + seq![
+                0x6Fu32,
+                0x72u32,
+                0x67u32,
+            ],
+            0,
+        ) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org."@), 0) == 11) by {
+        reveal_strlit("example.org.");
+        assert(spec_codes("example.org."@) =~= spec_example() + seq![0x2Eu32]);
+        assert(spec_server_end(spec_example() + seq![0x2Eu32], 0) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org..."@), 0) == 11) by {
+        reveal_strlit("example.org...");
+        assert(spec_codes("example.org..."@) =~= spec_example() + seq![0x2Eu32, 0x2Eu32, 0x2Eu32]);
+        assert(spec_server_end(spec_example() + seq![0x2Eu32, 0x2Eu32, 0x2Eu32], 0) == 11)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org:8448"@), 0) == 16) by {
+        reveal_strlit("example.org:8448");
+        assert(spec_codes("example.org:8448"@) =~= spec_example() + seq![
+            0x3Au32,
+            0x38u32,
+            0x34u32,
+            0x34u32,
+            0x38u32,
+        ]);
+        assert(spec_server_end(
+            spec_example() + seq![0x3Au32, 0x38u32, 0x34u32, 0x34u32, 0x38u32],
+            0,
+        ) == 16) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org:8448."@), 0) == 16) by {
+        reveal_strlit("example.org:8448.");
+        assert(spec_codes("example.org:8448."@) =~= spec_example() + seq![
+            0x3Au32,
+            0x38u32,
+            0x34u32,
+            0x34u32,
+            0x38u32,
+            0x2Eu32,
+        ]);
+        assert(spec_server_end(
+            spec_example() + seq![0x3Au32, 0x38u32, 0x34u32, 0x34u32, 0x38u32, 0x2Eu32],
+            0,
+        ) == 16) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org:12345"@), 0) == 17) by {
+        reveal_strlit("example.org:12345");
+        assert(spec_codes("example.org:12345"@) =~= spec_example() + seq![
+            0x3Au32,
+            0x31u32,
+            0x32u32,
+            0x33u32,
+            0x34u32,
+            0x35u32,
+        ]);
+        assert(spec_server_end(
+            spec_example() + seq![0x3Au32, 0x31u32, 0x32u32, 0x33u32, 0x34u32, 0x35u32],
+            0,
+        ) == 17) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org:123456"@), 0) == 11) by {
+        reveal_strlit("example.org:123456");
+        assert(spec_codes("example.org:123456"@) =~= spec_example() + seq![
+            0x3Au32,
+            0x31u32,
+            0x32u32,
+            0x33u32,
+            0x34u32,
+            0x35u32,
+            0x36u32,
+        ]);
+        assert(spec_server_end(
+            spec_example() + seq![0x3Au32, 0x31u32, 0x32u32, 0x33u32, 0x34u32, 0x35u32, 0x36u32],
+            0,
+        ) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org:"@), 0) == 11) by {
+        reveal_strlit("example.org:");
+        assert(spec_codes("example.org:"@) =~= spec_example() + seq![0x3Au32]);
+        assert(spec_server_end(spec_example() + seq![0x3Au32], 0) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org:x"@), 0) == 11) by {
+        reveal_strlit("example.org:x");
+        assert(spec_codes("example.org:x"@) =~= spec_example() + seq![0x3Au32, 0x78u32]);
+        assert(spec_server_end(spec_example() + seq![0x3Au32, 0x78u32], 0) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org:80a"@), 0) == 14) by {
+        reveal_strlit("example.org:80a");
+        assert(spec_codes("example.org:80a"@) =~= spec_example() + seq![
+            0x3Au32,
+            0x38u32,
+            0x30u32,
+            0x61u32,
+        ]);
+        assert(spec_server_end(spec_example() + seq![0x3Au32, 0x38u32, 0x30u32, 0x61u32], 0) == 14)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org:80:90"@), 0) == 14) by {
+        reveal_strlit("example.org:80:90");
+        assert(spec_codes("example.org:80:90"@) =~= spec_example() + seq![
+            0x3Au32,
+            0x38u32,
+            0x30u32,
+            0x3Au32,
+            0x39u32,
+            0x30u32,
+        ]);
+        assert(spec_server_end(
+            spec_example() + seq![0x3Au32, 0x38u32, 0x30u32, 0x3Au32, 0x39u32, 0x30u32],
+            0,
+        ) == 14) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.bc-"@), 0) == 4) by {
+        reveal_strlit("a.bc-");
+        assert(spec_codes("a.bc-"@) =~= seq![0x61u32, 0x2Eu32, 0x62u32, 0x63u32, 0x2Du32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x63u32, 0x2Du32], 0) == 4)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.b-c-"@), 0) == 5) by {
+        reveal_strlit("a.b-c-");
+        assert(spec_codes("a.b-c-"@) =~= seq![
+            0x61u32,
+            0x2Eu32,
+            0x62u32,
+            0x2Du32,
+            0x63u32,
+            0x2Du32,
+        ]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x2Du32, 0x63u32, 0x2Du32], 0) == 5)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.bc_d"@), 0) == 4) by {
+        reveal_strlit("a.bc_d");
+        assert(spec_codes("a.bc_d"@) =~= seq![
+            0x61u32,
+            0x2Eu32,
+            0x62u32,
+            0x63u32,
+            0x5Fu32,
+            0x64u32,
+        ]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x63u32, 0x5Fu32, 0x64u32], 0) == 4)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.bc..de"@), 0) == 4) by {
+        reveal_strlit("a.bc..de");
+        assert(spec_codes("a.bc..de"@) =~= seq![
+            0x61u32,
+            0x2Eu32,
+            0x62u32,
+            0x63u32,
+            0x2Eu32,
+            0x2Eu32,
+            0x64u32,
+            0x65u32,
+        ]);
+        assert(spec_server_end(
+            seq![0x61u32, 0x2Eu32, 0x62u32, 0x63u32, 0x2Eu32, 0x2Eu32, 0x64u32, 0x65u32],
+            0,
+        ) == 4) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.bc.-de"@), 0) == 4) by {
+        reveal_strlit("a.bc.-de");
+        assert(spec_codes("a.bc.-de"@) =~= seq![
+            0x61u32,
+            0x2Eu32,
+            0x62u32,
+            0x63u32,
+            0x2Eu32,
+            0x2Du32,
+            0x64u32,
+            0x65u32,
+        ]);
+        assert(spec_server_end(
+            seq![0x61u32, 0x2Eu32, 0x62u32, 0x63u32, 0x2Eu32, 0x2Du32, 0x64u32, 0x65u32],
+            0,
+        ) == 4) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.bc.12"@), 0) == 4) by {
+        reveal_strlit("a.bc.12");
+        assert(spec_codes("a.bc.12"@) =~= seq![
+            0x61u32,
+            0x2Eu32,
+            0x62u32,
+            0x63u32,
+            0x2Eu32,
+            0x31u32,
+            0x32u32,
+        ]);
+        assert(spec_server_end(
+            seq![0x61u32, 0x2Eu32, 0x62u32, 0x63u32, 0x2Eu32, 0x31u32, 0x32u32],
+            0,
+        ) == 4) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.bc.12.de"@), 0) == 10) by {
+        reveal_strlit("a.bc.12.de");
+        assert(spec_codes("a.bc.12.de"@) =~= seq![
+            0x61u32,
+            0x2Eu32,
+            0x62u32,
+            0x63u32,
+            0x2Eu32,
+            0x31u32,
+            0x32u32,
+            0x2Eu32,
+        ] + seq![0x64u32, 0x65u32]);
+        assert(spec_server_end(
+            seq![0x61u32, 0x2Eu32, 0x62u32, 0x63u32, 0x2Eu32, 0x31u32, 0x32u32, 0x2Eu32] + seq![
+                0x64u32,
+                0x65u32,
+            ],
+            0,
+        ) == 10) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.b9"@), 0) == 4) by {
+        reveal_strlit("a.b9");
+        assert(spec_codes("a.b9"@) =~= seq![0x61u32, 0x2Eu32, 0x62u32, 0x39u32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x39u32], 0) == 4) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("3.ab"@), 0) == 4) by {
+        reveal_strlit("3.ab");
+        assert(spec_codes("3.ab"@) =~= seq![0x33u32, 0x2Eu32, 0x61u32, 0x62u32]);
+        assert(spec_server_end(seq![0x33u32, 0x2Eu32, 0x61u32, 0x62u32], 0) == 4) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example"@), 0) == 0) by {
+        reveal_strlit("example");
+        assert(spec_codes("example"@) =~= seq![
+            0x65u32,
+            0x78u32,
+            0x61u32,
+            0x6Du32,
+            0x70u32,
+            0x6Cu32,
+            0x65u32,
+        ]);
+        assert(spec_server_end(
+            seq![0x65u32, 0x78u32, 0x61u32, 0x6Du32, 0x70u32, 0x6Cu32, 0x65u32],
+            0,
+        ) == 0) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("localhost:80"@), 0) == 0) by {
+        reveal_strlit("localhost:80");
+        assert(spec_codes("localhost:80"@) =~= seq![
+            0x6Cu32,
+            0x6Fu32,
+            0x63u32,
+            0x61u32,
+            0x6Cu32,
+            0x68u32,
+            0x6Fu32,
+            0x73u32,
+        ] + seq![0x74u32, 0x3Au32, 0x38u32, 0x30u32]);
+        assert(spec_server_end(
+            seq![0x6Cu32, 0x6Fu32, 0x63u32, 0x61u32, 0x6Cu32, 0x68u32, 0x6Fu32, 0x73u32] + seq![
+                0x74u32,
+                0x3Au32,
+                0x38u32,
+                0x30u32,
+            ],
+            0,
+        ) == 0) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("192.0.2.10"@), 0) == 0) by {
+        reveal_strlit("192.0.2.10");
+        assert(spec_codes("192.0.2.10"@) =~= seq![
+            0x31u32,
+            0x39u32,
+            0x32u32,
+            0x2Eu32,
+            0x30u32,
+            0x2Eu32,
+            0x32u32,
+            0x2Eu32,
+        ] + seq![0x31u32, 0x30u32]);
+        assert(spec_server_end(
+            seq![0x31u32, 0x39u32, 0x32u32, 0x2Eu32, 0x30u32, 0x2Eu32, 0x32u32, 0x2Eu32] + seq![
+                0x31u32,
+                0x30u32,
+            ],
+            0,
+        ) == 0) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("4.50"@), 0) == 0) by {
+        reveal_strlit("4.50");
+        assert(spec_codes("4.50"@) =~= seq![0x34u32, 0x2Eu32, 0x35u32, 0x30u32]);
+        assert(spec_server_end(seq![0x34u32, 0x2Eu32, 0x35u32, 0x30u32], 0) == 0) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.9b"@), 0) == 0) by {
+        reveal_strlit("a.9b");
+        assert(spec_codes("a.9b"@) =~= seq![0x61u32, 0x2Eu32, 0x39u32, 0x62u32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x39u32, 0x62u32], 0) == 0) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a..bc"@), 0) == 0) by {
+        reveal_strlit("a..bc");
+        assert(spec_codes("a..bc"@) =~= seq![0x61u32, 0x2Eu32, 0x2Eu32, 0x62u32, 0x63u32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x2Eu32, 0x62u32, 0x63u32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes(".a.bc"@), 0) == 0) by {
+        reveal_strlit(".a.bc");
+        assert(spec_codes(".a.bc"@) =~= seq![0x2Eu32, 0x61u32, 0x2Eu32, 0x62u32, 0x63u32]);
+        assert(spec_server_end(seq![0x2Eu32, 0x61u32, 0x2Eu32, 0x62u32, 0x63u32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("-a.bc"@), 0) == 0) by {
+        reveal_strlit("-a.bc");
+        assert(spec_codes("-a.bc"@) =~= seq![0x2Du32, 0x61u32, 0x2Eu32, 0x62u32, 0x63u32]);
+        assert(spec_server_end(seq![0x2Du32, 0x61u32, 0x2Eu32, 0x62u32, 0x63u32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a-.bc"@), 0) == 0) by {
+        reveal_strlit("a-.bc");
+        assert(spec_codes("a-.bc"@) =~= seq![0x61u32, 0x2Du32, 0x2Eu32, 0x62u32, 0x63u32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Du32, 0x2Eu32, 0x62u32, 0x63u32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.-bc"@), 0) == 0) by {
+        reveal_strlit("a.-bc");
+        assert(spec_codes("a.-bc"@) =~= seq![0x61u32, 0x2Eu32, 0x2Du32, 0x62u32, 0x63u32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x2Du32, 0x62u32, 0x63u32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a_b.cd"@), 0) == 0) by {
+        reveal_strlit("a_b.cd");
+        assert(spec_codes("a_b.cd"@) =~= seq![
+            0x61u32,
+            0x5Fu32,
+            0x62u32,
+            0x2Eu32,
+            0x63u32,
+            0x64u32,
+        ]);
+        assert(spec_server_end(seq![0x61u32, 0x5Fu32, 0x62u32, 0x2Eu32, 0x63u32, 0x64u32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("[::1]"@), 0) == 0) by {
+        reveal_strlit("[::1]");
+        assert(spec_codes("[::1]"@) =~= seq![0x5Bu32, 0x3Au32, 0x3Au32, 0x31u32, 0x5Du32]);
+        assert(spec_server_end(seq![0x5Bu32, 0x3Au32, 0x3Au32, 0x31u32, 0x5Du32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(Seq::<u32>::empty(), 0) == 0) by {
+        assert(spec_server_end(Seq::<u32>::empty(), 0) == 0) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org"@) + seq![0x3068u32], 0) == 11) by {
+        reveal_strlit("example.org");
+        assert(spec_codes("example.org"@) =~= spec_example());
+        assert(spec_server_end(spec_example() + seq![0x3068u32], 0) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("ex"@) + seq![0xE4u32] + spec_codes("mple.org"@), 0) == 0)
+        by {
+        reveal_strlit("ex");
+        assert(spec_codes("ex"@) =~= seq![0x65u32, 0x78u32]);
+        reveal_strlit("mple.org");
+        assert(spec_codes("mple.org"@) =~= seq![
+            0x6Du32,
+            0x70u32,
+            0x6Cu32,
+            0x65u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+            0x67u32,
+        ]);
+        assert(spec_server_end(
+            seq![0x65u32, 0x78u32] + seq![0xE4u32] + seq![
+                0x6Du32,
+                0x70u32,
+                0x6Cu32,
+                0x65u32,
+                0x2Eu32,
+                0x6Fu32,
+                0x72u32,
+                0x67u32,
+            ],
+            0,
+        ) == 0) by (compute_only);
+    }
 }
 
 /// MT-13, in values: the last label of a server name has two or more
@@ -4155,6 +7276,92 @@ pub proof fn lemma_mt13_last_labels_in_values()
         spec_server_end(spec_codes("30p.m."@), 0) == 0,
         spec_server_end(spec_codes("e.g."@), 0) == 0,
 {
+    // Unfolded beside the values, the rule spends most of the limit.
+    hide(spec_server_end);
+    assert(spec_server_end(spec_codes("example.org.a"@), 0) == 11) by {
+        reveal_strlit("example.org.a");
+        assert(spec_codes("example.org.a"@) =~= spec_example() + seq![0x2Eu32, 0x61u32]);
+        assert(spec_server_end(spec_example() + seq![0x2Eu32, 0x61u32], 0) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("example.org.a:80"@), 0) == 11) by {
+        reveal_strlit("example.org.a:80");
+        assert(spec_codes("example.org.a:80"@) =~= spec_example() + seq![
+            0x2Eu32,
+            0x61u32,
+            0x3Au32,
+            0x38u32,
+            0x30u32,
+        ]);
+        assert(spec_server_end(
+            spec_example() + seq![0x2Eu32, 0x61u32, 0x3Au32, 0x38u32, 0x30u32],
+            0,
+        ) == 11) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.b.cd"@), 0) == 6) by {
+        reveal_strlit("a.b.cd");
+        assert(spec_codes("a.b.cd"@) =~= seq![
+            0x61u32,
+            0x2Eu32,
+            0x62u32,
+            0x2Eu32,
+            0x63u32,
+            0x64u32,
+        ]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x2Eu32, 0x63u32, 0x64u32], 0) == 6)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.b"@), 0) == 0) by {
+        reveal_strlit("a.b");
+        assert(spec_codes("a.b"@) =~= seq![0x61u32, 0x2Eu32, 0x62u32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32], 0) == 0) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.b."@), 0) == 0) by {
+        reveal_strlit("a.b.");
+        assert(spec_codes("a.b."@) =~= seq![0x61u32, 0x2Eu32, 0x62u32, 0x2Eu32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x2Eu32], 0) == 0) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.b-"@), 0) == 0) by {
+        reveal_strlit("a.b-");
+        assert(spec_codes("a.b-"@) =~= seq![0x61u32, 0x2Eu32, 0x62u32, 0x2Du32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x2Du32], 0) == 0) by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.b:80"@), 0) == 0) by {
+        reveal_strlit("a.b:80");
+        assert(spec_codes("a.b:80"@) =~= seq![
+            0x61u32,
+            0x2Eu32,
+            0x62u32,
+            0x3Au32,
+            0x38u32,
+            0x30u32,
+        ]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x3Au32, 0x38u32, 0x30u32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("a.b.c"@), 0) == 0) by {
+        reveal_strlit("a.b.c");
+        assert(spec_codes("a.b.c"@) =~= seq![0x61u32, 0x2Eu32, 0x62u32, 0x2Eu32, 0x63u32]);
+        assert(spec_server_end(seq![0x61u32, 0x2Eu32, 0x62u32, 0x2Eu32, 0x63u32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("30p.m."@), 0) == 0) by {
+        reveal_strlit("30p.m.");
+        assert(spec_codes("30p.m."@) =~= seq![
+            0x33u32,
+            0x30u32,
+            0x70u32,
+            0x2Eu32,
+            0x6Du32,
+            0x2Eu32,
+        ]);
+        assert(spec_server_end(seq![0x33u32, 0x30u32, 0x70u32, 0x2Eu32, 0x6Du32, 0x2Eu32], 0) == 0)
+            by (compute_only);
+    }
+    assert(spec_server_end(spec_codes("e.g."@), 0) == 0) by {
+        reveal_strlit("e.g.");
+        assert(spec_codes("e.g."@) =~= seq![0x65u32, 0x2Eu32, 0x67u32, 0x2Eu32]);
+        assert(spec_server_end(seq![0x65u32, 0x2Eu32, 0x67u32, 0x2Eu32], 0) == 0) by (compute_only);
+    }
 }
 
 /// MT-10 to MT-12, in values: the characters. The two ways each list is written
@@ -4244,6 +7451,220 @@ pub proof fn lemma_mt14_the_scan_in_values()
         spec_names_alone(spec_codes("#a#b"@)).len() == 0,
         spec_names_alone(Seq::<u32>::empty()).len() == 0,
 {
+    // Unfolded beside the values, the rule spends most of the limit.
+    hide(spec_names_alone);
+    assert(spec_names_alone(spec_codes("#a@b:example.org"@)) == seq![(0int, 16int, NameKind::Room)])
+        by {
+        reveal_strlit("#a@b:example.org");
+        assert(spec_codes("#a@b:example.org"@) =~= seq![0x23u32, 0x61u32, 0x40u32, 0x62u32, 0x3Au32]
+            + spec_example());
+        assert(spec_names_alone(seq![0x23u32, 0x61u32, 0x40u32, 0x62u32, 0x3Au32] + spec_example())
+            == seq![(0int, 16int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("matrix:u/a:b.org?x=(@c:d.org)"@)) == seq![
+        (0int, 29int, NameKind::Uri),
+    ]) by {
+        reveal_strlit("matrix:u/a:b.org?x=(@c:d.org)");
+        assert(spec_codes("matrix:u/a:b.org?x=(@c:d.org)"@) =~= spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32, 0x3Fu32, 0x78u32, 0x3Du32, 0x28u32, 0x40u32, 0x63u32, 0x3Au32] + seq![
+            0x64u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+            0x67u32,
+            0x29u32,
+        ]);
+        assert(spec_names_alone(
+            spec_uri_scheme() + seq![
+                0x75u32,
+                0x2Fu32,
+                0x61u32,
+                0x3Au32,
+                0x62u32,
+                0x2Eu32,
+                0x6Fu32,
+                0x72u32,
+            ] + seq![0x67u32, 0x3Fu32, 0x78u32, 0x3Du32, 0x28u32, 0x40u32, 0x63u32, 0x3Au32] + seq![
+                0x64u32,
+                0x2Eu32,
+                0x6Fu32,
+                0x72u32,
+                0x67u32,
+                0x29u32,
+            ],
+        ) == seq![(0int, 29int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#todo:fix @mika:example.org"@)) == seq![
+        (10int, 27int, NameKind::User),
+    ]) by {
+        reveal_strlit("#todo:fix @mika:example.org");
+        assert(spec_codes("#todo:fix @mika:example.org"@) =~= seq![
+            0x23u32,
+            0x74u32,
+            0x6Fu32,
+            0x64u32,
+            0x6Fu32,
+            0x3Au32,
+            0x66u32,
+            0x69u32,
+        ] + seq![0x78u32, 0x20u32, 0x40u32, 0x6Du32, 0x69u32, 0x6Bu32, 0x61u32, 0x3Au32]
+            + spec_example());
+        assert(spec_names_alone(
+            seq![0x23u32, 0x74u32, 0x6Fu32, 0x64u32, 0x6Fu32, 0x3Au32, 0x66u32, 0x69u32] + seq![
+                0x78u32,
+                0x20u32,
+                0x40u32,
+                0x6Du32,
+                0x69u32,
+                0x6Bu32,
+                0x61u32,
+                0x3Au32,
+            ] + spec_example(),
+        ) == seq![(10int, 27int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@matrix:u/a:b.org"@)) == seq![(1int, 17int, NameKind::Uri)])
+        by {
+        reveal_strlit("@matrix:u/a:b.org");
+        assert(spec_codes("@matrix:u/a:b.org"@) =~= seq![0x40u32] + spec_uri_scheme() + seq![
+            0x75u32,
+            0x2Fu32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32]);
+        assert(spec_names_alone(
+            seq![0x40u32] + spec_uri_scheme() + seq![
+                0x75u32,
+                0x2Fu32,
+                0x61u32,
+                0x3Au32,
+                0x62u32,
+                0x2Eu32,
+                0x6Fu32,
+                0x72u32,
+            ] + seq![0x67u32],
+        ) == seq![(1int, 17int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#matrix:r/a:b.org"@)) == seq![(1int, 17int, NameKind::Uri)])
+        by {
+        reveal_strlit("#matrix:r/a:b.org");
+        assert(spec_codes("#matrix:r/a:b.org"@) =~= seq![0x23u32] + spec_uri_scheme() + seq![
+            0x72u32,
+            0x2Fu32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32]);
+        assert(spec_names_alone(
+            seq![0x23u32] + spec_uri_scheme() + seq![
+                0x72u32,
+                0x2Fu32,
+                0x61u32,
+                0x3Au32,
+                0x62u32,
+                0x2Eu32,
+                0x6Fu32,
+                0x72u32,
+            ] + seq![0x67u32],
+        ) == seq![(1int, 17int, NameKind::Uri)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#@a:b.org"@)) == seq![(0int, 9int, NameKind::Room)]) by {
+        reveal_strlit("#@a:b.org");
+        assert(spec_codes("#@a:b.org"@) =~= seq![
+            0x23u32,
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+        ] + seq![0x67u32]);
+        assert(spec_names_alone(
+            seq![0x23u32, 0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32] + seq![
+                0x67u32,
+            ],
+        ) == seq![(0int, 9int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@a:b.org#c:d.org"@)) == seq![(0int, 8int, NameKind::User)])
+        by {
+        reveal_strlit("@a:b.org#c:d.org");
+        assert(spec_codes("@a:b.org#c:d.org"@) =~= seq![
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+            0x67u32,
+        ] + seq![0x23u32, 0x63u32, 0x3Au32, 0x64u32, 0x2Eu32, 0x6Fu32, 0x72u32, 0x67u32]);
+        assert(spec_names_alone(
+            seq![0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32, 0x67u32] + seq![
+                0x23u32,
+                0x63u32,
+                0x3Au32,
+                0x64u32,
+                0x2Eu32,
+                0x6Fu32,
+                0x72u32,
+                0x67u32,
+            ],
+        ) == seq![(0int, 8int, NameKind::User)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("@a:b.org"@) + seq![0xAu32] + spec_codes("#c:d.org"@))
+        == seq![(0int, 8int, NameKind::User), (9int, 17int, NameKind::Room)]) by {
+        reveal_strlit("#c:d.org");
+        assert(spec_codes("#c:d.org"@) =~= seq![
+            0x23u32,
+            0x63u32,
+            0x3Au32,
+            0x64u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+            0x67u32,
+        ]);
+        reveal_strlit("@a:b.org");
+        assert(spec_codes("@a:b.org"@) =~= seq![
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+            0x67u32,
+        ]);
+        assert(spec_names_alone(
+            seq![0x40u32, 0x61u32, 0x3Au32, 0x62u32, 0x2Eu32, 0x6Fu32, 0x72u32, 0x67u32] + seq![
+                0xAu32,
+            ] + seq![0x23u32, 0x63u32, 0x3Au32, 0x64u32, 0x2Eu32, 0x6Fu32, 0x72u32, 0x67u32],
+        ) == seq![(0int, 8int, NameKind::User), (9int, 17int, NameKind::Room)]) by (compute_only);
+    }
+    assert(spec_names_alone(spec_codes("#a#b"@)).len() == 0) by {
+        reveal_strlit("#a#b");
+        assert(spec_codes("#a#b"@) =~= seq![0x23u32, 0x61u32, 0x23u32, 0x62u32]);
+        assert(spec_names_alone(seq![0x23u32, 0x61u32, 0x23u32, 0x62u32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_names_alone(Seq::<u32>::empty()).len() == 0) by {
+        assert(spec_names_alone(Seq::<u32>::empty()).len() == 0) by (compute_only);
+    }
 }
 
 } // verus!

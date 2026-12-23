@@ -134,6 +134,95 @@ pub struct Row {
     pub message: Option<Message>,
 }
 
+/// MH-2. The message of the nearest drawn row above row `at`: `None` where no
+/// row above it is drawn, and where that row is no message.
+spec fn spec_message_above(rows: Seq<Row>, at: int) -> Option<Message> {
+    match spec_drawn_above(rows, at) {
+        Some(above) => rows[above].message,
+        None => None,
+    }
+}
+
+/// MH-2. Whether `above` is the nearest drawn row above row `at`, read from
+/// the rows: no row between the two is drawn, and for `None` no row above.
+spec fn spec_nearest(rows: Seq<Row>, at: int, above: Option<int>) -> bool {
+    match above {
+        Some(above) => {
+            &&& 0 <= above < at
+            &&& rows[above].drawn
+            &&& forall|k: int| above < k < at ==> !(#[trigger] rows[k]).drawn
+        },
+        None => forall|k: int| 0 <= k < at ==> !(#[trigger] rows[k]).drawn,
+    }
+}
+
+/// The search for the nearest drawn row finds it.
+proof fn lemma_nearest(rows: Seq<Row>, at: int)
+    requires
+        0 <= at <= rows.len(),
+    ensures
+        spec_nearest(rows, at, spec_drawn_above(rows, at)),
+    decreases at,
+{
+    if at > 0 {
+        lemma_nearest(rows, at - 1);
+    }
+}
+
+/// MH-3. A row without a head has the head of its run above it: the drawn row
+/// above has it, or is itself without one and has the same head above.
+proof fn lemma_named_by(rows: Seq<Row>, heads: Seq<bool>, at: int)
+    requires
+        heads.len() == rows.len(),
+        forall|k: int| 0 <= k < rows.len() ==> (#[trigger] heads[k]) == !spec_continues(rows, k),
+        0 <= at < rows.len(),
+        !heads[at],
+    ensures
+        exists|head: int| #[trigger] spec_named_by(rows, heads, head, at),
+    decreases at,
+{
+    lemma_nearest(rows, at);
+    let above = spec_drawn_above(rows, at)->0;
+    if heads[above] {
+        assert(spec_named_by(rows, heads, above, at));
+    } else {
+        lemma_named_by(rows, heads, above);
+        let head = choose|head: int| #[trigger] spec_named_by(rows, heads, head, above);
+        assert(spec_named_by(rows, heads, head, at));
+    }
+}
+
+/// MH-2. Whether two messages were sent at most [`GAP_MS`] apart.
+fn is_near(one: Option<u64>, other: Option<u64>) -> (near: bool)
+    ensures
+        near == spec_near(one, other),
+{
+    match (one, other) {
+        (Some(one), Some(other)) => if one <= other {
+            other - one <= GAP_MS
+        } else {
+            one - other <= GAP_MS
+        },
+        _ => false,
+    }
+}
+
+/// MH-2. Whether `message` goes on where `before`, the message of the nearest
+/// drawn row above it, stopped.
+fn goes_on(before: Message, message: Message) -> (on: bool)
+    ensures
+        on == {
+            &&& !message.opens
+            &&& !before.closes
+            &&& before.sender == message.sender
+            &&& before.look == message.look
+            &&& spec_near(before.sent_at, message.sent_at)
+        },
+{
+    !message.opens && !before.closes && before.sender == message.sender && before.look
+        == message.look && is_near(before.sent_at, message.sent_at)
+}
+
 /// Says which rows of a timeline have a head: `true` for a row that is drawn
 /// as it is on its own, and `false` for a message drawn without its sender's
 /// avatar, name and user ID, because it continues the drawn row above it.
@@ -204,13 +293,40 @@ pub fn row_heads(rows: &[Row]) -> (heads: Vec<bool>)
                 ==> #[trigger] heads@[at],
 {
     let mut heads: Vec<bool> = Vec::new();
+    // The message of the last drawn row so far, if that row is one.
+    let mut above: Option<Message> = None;
     while heads.len() < rows.len()
         invariant
             heads@.len() <= rows@.len(),
-            forall|at: int| 0 <= at < heads@.len() ==> #[trigger] heads@[at],
+            above == spec_message_above(rows@, heads@.len() as int),
+            forall|at: int|
+                0 <= at < heads@.len() ==> (#[trigger] heads@[at]) == !spec_continues(rows@, at),
         decreases rows.len() - heads.len(),
     {
-        heads.push(true);
+        let row = rows[heads.len()];
+        let mut head = true;
+        if row.drawn {
+            if let (Some(before), Some(message)) = (above, row.message) {
+                head = !goes_on(before, message);
+            }
+            above = row.message;
+        }
+        heads.push(head);
+    }
+    proof {
+        assert forall|at: int| 0 <= at < rows@.len() implies spec_nearest(
+            rows@,
+            at,
+            #[trigger] spec_drawn_above(rows@, at),
+        ) by {
+            lemma_nearest(rows@, at);
+        }
+        assert forall|at: int| 0 <= at < rows@.len() && !(#[trigger] heads@[at]) implies exists|
+            head: int,
+        | #[trigger]
+            spec_named_by(rows@, heads@, head, at) by {
+            lemma_named_by(rows@, heads@, at);
+        }
     }
     heads
 }
@@ -321,6 +437,26 @@ pub proof fn lemma_mh2_a_timeline_in_values()
             &&& spec_continues(rows, 23)
         }),
 {
+    reveal_with_fuel(spec_drawn_above, 2);
+}
+
+/// MH-5. The nearest drawn row above is the same in two lists that differ only
+/// in rows neither draws.
+proof fn lemma_same_drawn_above(rows: Seq<Row>, other: Seq<Row>, at: int)
+    requires
+        rows.len() == other.len(),
+        forall|k: int|
+            #![trigger rows[k]]
+            #![trigger other[k]]
+            0 <= k < rows.len() ==> rows[k] == other[k] || (!rows[k].drawn && !other[k].drawn),
+        0 <= at <= rows.len(),
+    ensures
+        spec_drawn_above(rows, at) == spec_drawn_above(other, at),
+    decreases at,
+{
+    if at > 0 {
+        lemma_same_drawn_above(rows, other, at - 1);
+    }
 }
 
 /// MH-5. What a row holds that is not drawn changes nothing: two lists that
@@ -338,6 +474,39 @@ pub proof fn lemma_mh5_an_undrawn_row_may_hold_anything(rows: Seq<Row>, other: S
             #![trigger spec_continues(other, at)]
             spec_continues(rows, at) == spec_continues(other, at),
 {
+    assert forall|at: int|
+        #![trigger spec_continues(rows, at)]
+        #![trigger spec_continues(other, at)]
+        spec_continues(rows, at) == spec_continues(other, at) by {
+        if 0 <= at < rows.len() {
+            lemma_same_drawn_above(rows, other, at);
+            lemma_nearest(rows, at);
+        }
+    }
+}
+
+/// MH-5. Without the undrawn row `gone`, the nearest drawn row above is the
+/// one it was, at its new place.
+proof fn lemma_drawn_above_without(rows: Seq<Row>, gone: int, at: int)
+    requires
+        0 <= gone < rows.len(),
+        !rows[gone].drawn,
+        0 <= at < rows.len(),
+    ensures
+        at <= gone ==> spec_drawn_above(rows.remove(gone), at) == spec_drawn_above(rows, at),
+        at >= gone ==> spec_drawn_above(rows.remove(gone), at) == match spec_drawn_above(
+            rows,
+            at + 1,
+        ) {
+            Some(above) if above >= gone => Some(above - 1),
+            above => above,
+        },
+    decreases at,
+{
+    lemma_nearest(rows, at);
+    if at > 0 {
+        lemma_drawn_above_without(rows, gone, at - 1);
+    }
 }
 
 /// MH-5. Without a row that is not drawn, every other row has a head exactly
@@ -358,6 +527,17 @@ pub proof fn lemma_mh5_an_undrawn_row_may_go(rows: Seq<Row>, gone: int)
             gone <= at < rows.len() - 1 ==> #[trigger] spec_continues(rows.remove(gone), at)
                 == spec_continues(rows, at + 1),
 {
+    let left = rows.remove(gone);
+    assert forall|at: int| 0 <= at < gone implies #[trigger] spec_continues(left, at)
+        == spec_continues(rows, at) by {
+        lemma_drawn_above_without(rows, gone, at);
+        lemma_nearest(rows, at);
+    }
+    assert forall|at: int| gone <= at < rows.len() - 1 implies #[trigger] spec_continues(left, at)
+        == spec_continues(rows, at + 1) by {
+        lemma_drawn_above_without(rows, gone, at);
+        lemma_nearest(rows, at + 1);
+    }
 }
 
 } // verus!

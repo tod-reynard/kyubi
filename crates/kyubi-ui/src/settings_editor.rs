@@ -1238,11 +1238,11 @@ pub const EXPERIMENTAL: &str = "Experimental";
 pub const NEXT_START: &str = "Takes effect at the account's next start";
 
 /// The note on a setting read once, when kyubi starts.
-pub const NEXT_LAUNCH: &str = "Takes effect when kyubi is restarted";
+pub const NEXT_LAUNCH: &str = "Takes effect when Kyubi is restarted";
 
 /// The note on a setting that acts at once when it is turned on, and is
 /// read when kyubi starts otherwise.
-pub const OFF_AT_NEXT_LAUNCH: &str = "Turning it off takes effect when kyubi is restarted";
+pub const OFF_AT_NEXT_LAUNCH: &str = "Turning it off takes effect when Kyubi is restarted";
 
 /// The settings marked with [`NEXT_LAUNCH`]: the account manager is given
 /// them when kyubi starts, so accounts already connected stay as they are

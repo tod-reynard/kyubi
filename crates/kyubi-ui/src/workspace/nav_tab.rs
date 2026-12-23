@@ -19,11 +19,11 @@
 //! `strip_after` (RL-20, `AccountModel::apply`), and the strip, the
 //! navigator's snapshot and the space browser read those, while this file
 //! passes the mirror to `kept_tab_after`. A restored browsing (D118) asks
-//! the core's `kept_tab` whether its space is still one of the tabs.
+//! the same function, and waits while the account's spaces have not come.
 //! Nothing here decides: the functions convert, ask and carry out the
 //! answer (D15).
 
-use kyubi_core::room_list::{TabStep, kept_tab, kept_tab_after};
+use kyubi_core::room_list::{TabStep, kept_tab_after};
 use kyubi_core::timeline::DiffKind;
 use kyubi_matrix::account::actor::{AccountEvent, Command, Tab, diff_kind};
 use kyubi_matrix::account::rows::RoomKey;
@@ -50,13 +50,18 @@ pub(super) fn tab_to_browse(current: Tab, batch: &[DiffKind], spaces: &[RoomKey]
     }
 }
 
-/// The tab a restored browsing of `space` browses (D118): the space's tab
-/// while it is one of the account's `spaces`, else the pinned tab, as the
-/// core's `kept_tab` says (RL-14). A space that became a subspace has a
-/// room but no tab.
-pub(super) fn kept_space(space: RoomKey, spaces: &[RoomKey]) -> Tab {
+/// The tab a restored browsing of `space` browses (D118) after a batch of
+/// changes to the account's `spaces`: the space's tab while it is one of
+/// them, else the pinned tab (RL-14), as the core says. None while the
+/// spaces have not come (RL-16). A space that became a subspace has a room
+/// but no tab.
+pub(super) fn restored_tab(space: RoomKey, batch: &[DiffKind], spaces: &[RoomKey]) -> Option<Tab> {
     let spaces: Vec<u64> = spaces.iter().map(|space| space.0).collect();
-    kept_tab(Tab::Space(space).into(), &spaces).into()
+    match kept_tab_after(Tab::Space(space).into(), batch, &spaces) {
+        TabStep::Wait => None,
+        TabStep::Keep => Some(Tab::Space(space)),
+        TabStep::Browse(tab) => Some(tab.into()),
+    }
 }
 
 impl Workspace {

@@ -86,7 +86,7 @@ fn message(n: u64) -> Value {
 /// The number of the message a row shows, if it shows one of [`message`]'s.
 fn number(row: &TimelineRow) -> Option<u64> {
     match &row.content {
-        RowContent::Message { body } => body.strip_prefix("message ")?.parse().ok(),
+        RowContent::Message { body, .. } => body.strip_prefix("message ")?.parse().ok(),
         _ => None,
     }
 }

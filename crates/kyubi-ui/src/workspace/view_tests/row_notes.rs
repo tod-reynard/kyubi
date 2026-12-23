@@ -56,6 +56,7 @@ pub(in crate::workspace) fn shielded(shield: Shield) -> Arc<RowSource> {
         shield,
         html: None,
         caption_html: None,
+        addressed: None,
         image: None,
         file: None,
         utd: None,
@@ -301,7 +302,7 @@ fn the_notes_reach_the_status_line_and_the_snapshot_holds_no_identifier(cx: &mut
     cx.dispatch_action(ShowRowNotes);
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: no row selected")
+        Some("Refused: no message selected")
     );
     for (key, said) in [
         (1, "The selected row has no notes"),

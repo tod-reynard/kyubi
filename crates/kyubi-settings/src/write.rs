@@ -127,7 +127,7 @@ pub enum WriteError {
     #[error("no setting has this key")]
     UnknownKey,
     /// The condition block names a condition kyubi does not know.
-    #[error("the condition block names a condition kyubi does not know")]
+    #[error("the condition block names a condition Kyubi does not know")]
     UnknownCondition,
     /// The value does not fit the setting's type.
     #[error("the value does not fit the setting")]
@@ -162,7 +162,7 @@ pub enum WriteError {
     #[error("a value could not be converted for the resolver")]
     Convert(#[from] convert::ConvertError),
     /// The target is not a file kyubi writes.
-    #[error("this file is not written by kyubi")]
+    #[error("this file is not written by Kyubi")]
     NotWritable,
     /// A room's or a space's settings are sealed, and the account's actor
     /// writes them ([`Settings::edit_rooms`]).

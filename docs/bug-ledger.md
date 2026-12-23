@@ -61,12 +61,12 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 118: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B480 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 130: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B480, B491 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 48: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 13: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 4: B1, B91, B251, B457 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 10: B7, B51, B130, B141, B240, B262, B300, B356, B380, B490 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 9: B6, B80, B127, B212, B215, B220, B302, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 6: B52, B53, B54, B55, B193, B195 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 11: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
@@ -74,10 +74,10 @@ found is answered under I or V, which would have come before it.
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 12: B49, B110, B173, B177, B197, B238, B354, B355, B405, B437, B438, B439 | yes, with every change |
-| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 3: B58, B81, B407 | no |
+| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 4: B58, B81, B211, B407 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
-| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 6: B56, B71, B111, B116, B120, B216 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
-| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths; marks that hold one place in the rows of a list have their middles on one line | 6: B82, B83, B85, B86, B121, B390 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
+| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 7: B56, B71, B111, B116, B120, B216, B217 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
+| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths; marks that hold one place in the rows of a list have their middles on one line | 7: B82, B83, B85, B86, B121, B390, B492 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 4: B88, B244, B245, B269 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
 | V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 7: B89, B94, B165, B166, B168, B170, B357 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
@@ -5124,6 +5124,246 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the buttons stand before the marks,
   which they neither cover nor take the pointer from.
 
+### B217. 2026-12-23, the window bar's field covers the mark and the buttons
+
+- **Found by**: an agent looking at the running app at small window
+  sizes.
+- **Where**: `kyubi-ui`'s `workspace/chrome.rs` and
+  `workspace/navigator_view.rs`, unverified shell.
+- **What goes wrong**: the field in the window bar is laid over the bar,
+  centred, and keeps 210 units for its words. In a narrow window, or at
+  a high zoom, that is more than the bar's ends leave, so it covered the
+  name, the settings button and part of the dock buttons, and took their
+  clicks. In a low window the words of an empty room list were drawn
+  over the list of what is on screen below them.
+- **Since**: 2026-12-20 (b2d85970), both.
+- **Would have caught it first**: the paint order check
+  ([Z](#checks-the-entries-call-for)), had the walk drawn a window this
+  small and read text as well as quads.
+- **Regression test**: `kyubi-ui`'s
+  `zoom_tests::the_bars_field_covers_nothing_in_a_narrow_window`; none
+  for the list's words.
+- **Fixed by**: this entry's commit: where there is no room to centre
+  it, the field stands between the ends and the name is left out; the
+  list cuts what it has no room for.
+
+### B218. 2026-12-23, the open tab is past the end of its tab bar
+
+- **Found by**: an agent looking at the running app with three tabs in a
+  narrow panel.
+- **Where**: `kyubi-ui`'s `workspace/chrome.rs`, unverified shell.
+- **What goes wrong**: a tab bar with more tabs than it has room for
+  scrolls, but only by the wheel. A panel opened or chosen by key, from
+  the menu or from a button had its tab out of sight, so the bar showed
+  no tab as the open one.
+- **Since**: 2026-12-20 (b2d85970).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "the shown tab of every
+  group is drawn within its bar".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::navigator::the_shown_tab_is_in_view`.
+- **Fixed by**: this entry's commit: the bar follows the shown tab when
+  it changes, when a tab comes or goes, and when the width does.
+
+### B219. 2026-12-23, the inbox's selected room cannot be muted
+
+- **Found by**: an agent looking at the running app.
+- **Where**: `kyubi-ui`'s `workspace/quiet.rs`, unverified shell.
+- **What goes wrong**: muting, taking a mute off and "Why?" take the
+  room of the focused panel or the navigator's selected one. In the
+  inbox, which came at the same time, and in a room's info and its
+  search they said "no room is selected" with a room selected in plain
+  sight.
+- **Since**: the inbox (D430) and the room info and search (D360, D362),
+  2026-12-22.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "an action the palette
+  lists for a room acts on the selected row's room in every view that
+  selects one".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::inbox::the_selected_rows_room_is_muted`.
+- **Fixed by**: this entry's commit.
+
+### B460. 2026-12-23, a narrow space browser covers the space's name
+
+- **Found by**: an agent looking at the running app with the browser in
+  half of a split.
+- **Where**: `kyubi-ui`'s `workspace/space_rows.rs`, unverified shell.
+- **What goes wrong**: the account that the space is browsed as kept its
+  whole width in the header. In a narrow panel it lay over "Add a room",
+  and the space's name had no room at all.
+- **Since**: the browser's header (D263, 2026-12-22).
+- **Would have caught it first**: the paint order check
+  ([Z](#checks-the-entries-call-for)), had the walk drawn this view in a
+  narrow panel and read text as well as quads.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::spaces::the_account_covers_nothing_in_a_narrow_header`.
+- **Fixed by**: this entry's commit: the account is its avatar and its
+  ID, which gives way to the name, and its tooltip says it whole.
+
+### B461. 2026-12-23, an identifier cut short shows no ellipsis
+
+- **Found by**: an agent looking at the running app.
+- **Where**: `kyubi-ui`'s `workspace/space_rows.rs` and
+  `workspace/switcher.rs`, unverified shell.
+- **What goes wrong**: GPUI 0.3.0 looks for the place to cut a line in
+  the face of the element around the text (`elements/text.rs`,
+  `line_wrapper`), and not in that of the part it cuts. An identifier is
+  drawn in the monospace face (D123), which is wider, so the line was
+  cut too late and ended at the edge in the middle of a letter, as if
+  the identifier were whole.
+- **Since**: the quick switcher (D370) and the space browser's rows
+  (D263), both 2026-12-22.
+- **Would have caught it first**: a check of every frame a view test
+  draws: no line of text is wider than the element that cuts it.
+- **Regression test**: none.
+- **Fixed by**: this entry's commit: `navigator_view::id_line` gives the
+  element the identifier's face. A line that mixes words and identifiers
+  can still be cut late.
+
+### B462. 2026-12-23, room info and the attachment review lose their text in a narrow panel
+
+- **Found by**: an agent looking at the running app in a narrow panel
+  and at a high zoom.
+- **Where**: `kyubi-ui`'s `workspace/room_info.rs` and
+  `workspace/attachment_review.rs`, unverified shell.
+- **What goes wrong**: room info kept 200 units for what a line asks and
+  gave the answer the rest, which was none. The attachment review kept
+  its lines beside the picture, a word to a line and the user ID broken
+  inside, so that "Send" was below the panel's edge.
+- **Since**: room info (D362) and the attachment review (D290),
+  2026-12-22.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) in a narrow panel, judged by "no
+  text that a view gives an accessible label is drawn with no width".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::attaching::the_lines_go_under_the_picture_in_a_narrow_panel`
+  for the review; none for room info.
+- **Fixed by**: this entry's commit: the answer and the lines go under
+  what they stood beside.
+
+### B463. 2026-12-23, a space browser comes back from a restart as a tab that says "Unavailable view"
+
+- **Found by**: an agent restarting the running app with one open.
+- **Where**: `kyubi-ui`'s `workspace/session.rs`, unverified shell.
+- **What goes wrong**: the saved layout names the browser's account and
+  not its space, so a restore cannot open it. Each start brings back a
+  tab that can only be closed.
+- **Since**: saved window layouts (D110, 2026-12-19), known then and
+  listed in `TODO.md`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a save and a restore as one
+  of its steps, judged by "every panel comes back with the kind it had,
+  or is left out by a written rule".
+- **Regression test**: `kyubi-ui`'s
+  `session_tests::a_space_browser_comes_back`.
+- **Fixed by**: this entry's commit: the file names the space, and the
+  panel waits for its account and for the spaces feature (D490).
+
+### B464. 2026-12-23, after a restart the navigator forgets the space it browsed
+
+- **Found by**: an agent restarting the running app: in three of four
+  starts the navigator showed the rooms outside any space.
+- **Where**: `kyubi-ui`'s `workspace/session.rs`, unverified shell.
+- **What goes wrong**: the account answers which saved rooms it has
+  before it sends its spaces. The saved space was then no tab yet, so
+  the restored browsing was given up, and the next save forgot it.
+- **Since**: the restored browsing (D118), 2026-12-19. `TODO.md` named
+  the order as possible and untested on a live account.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an account's messages in
+  every order they can come in, judged by "a save after a restore names
+  the space the file named, while the account still has it".
+- **Regression test**: `kyubi-ui`'s
+  `session_tests::the_navigators_folds_and_space_come_back`.
+- **Fixed by**: this entry's commit: the space waits for the account's
+  spaces, and the core's `kept_tab_after` says when they have come.
+
+### B465. 2026-12-23, the shown tab has no X, because the bar cuts it off
+
+- **Found by**: an agent looking at a space browser it had just opened.
+- **Where**: `kyubi-ui`'s `scroll.rs` (`Strip`), unverified shell.
+- **What goes wrong**: a tab bar brings the shown tab into view when the
+  tab opens. The tab grows when its name comes, a moment later, and its
+  end, with the X, is then past the bar's.
+- **Since**: B218's fix.
+- **Would have caught it first**: the same check as B218, with an
+  account that answers late.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::navigator::the_shown_tab_is_in_view`.
+- **Fixed by**: this entry's commit: the bar looks again when a tab has
+  another width.
+
+### B466. 2026-12-23, the Manage view cuts choices off, and a heading stands on a note
+
+- **Found by**: an agent looking at the running app with the Manage view
+  in half a window.
+- **Where**: `kyubi-ui`'s `workspace/manage_view.rs`, unverified shell.
+- **What goes wrong**: a long answer to "Who can join" ran past the
+  panel's edge, without an ellipsis. "Only admins can change this",
+  under a line, was laid out below the line's own height, so the next
+  section's heading followed it without a gap.
+- **Since**: the Manage view (D470), 2026-12-23.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) in a narrow panel, judged by "no
+  text runs past its panel's edge, and no two lines of a list overlap".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::moderation::a_narrow_manage_view_shows_its_lines_whole`.
+- **Fixed by**: this entry's commit: a choice wraps, and the note stands
+  under its row instead of in it.
+
+### B467. 2026-12-23, the completion list cuts names that would fit
+
+- **Found by**: an agent looking at the running app with a timeline in
+  half a window.
+- **Where**: `kyubi-ui`'s `workspace/timeline_view.rs`, unverified
+  shell.
+- **What goes wrong**: the list over the composer was as wide as the
+  text field, which three buttons narrow, so a user ID was cut to its
+  first letters although half the panel beside the list was free.
+- **Since**: completion in the composer (D410), 2026-12-23.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a judgement that no text is
+  shortened while its panel has room for it.
+- **Regression test**: none: the width is one line of layout.
+- **Fixed by**: this entry's commit: the list is as wide as the
+  composer, up to its own limit.
+
+### B468. 2026-12-23, "On screen" changes its order when a tab opens
+
+- **Found by**: an agent looking at the running app, whose list of two
+  panels turned round when a search opened on the left.
+- **Where**: `kyubi-ui`'s `workspace/navigator_view.rs`, unverified
+  shell.
+- **What goes wrong**: the list was in the order the panels were made
+  in, not in the order they stand in on the screen.
+- **Since**: the navigator's list of what is on screen.
+- **Would have caught it first**: a property test that compares each
+  list of panels with the core's `reading_order` after random layout
+  edits.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::navigator::on_screen_is_in_reading_order`.
+- **Fixed by**: this entry's commit: the groups are listed in reading
+  order.
+
+### B469. 2026-12-23, a tab cuts its account's user ID without saying so
+
+- **Found by**: an agent looking at the running app with a search of
+  every room beside other tabs.
+- **Where**: `kyubi-ui`'s `workspace/chrome.rs`, unverified shell.
+- **What goes wrong**: the tabs of a search of every room, of an
+  account's settings and of its verification ended in the user ID, which
+  the tab's greatest width cut off in the middle, without an ellipsis.
+  Two accounts with a long common beginning looked the same.
+- **Since**: tabs that name an account in words (D92).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "text that is cut ends
+  in an ellipsis".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::navigator::an_accounts_view_has_its_avatar_on_its_tab`.
+- **Fixed by**: this entry's commit: the tab leads with the account's
+  avatar and names only the view. The tooltip has the ID.
+
 ### B330. 2026-12-22, a recovery key can be lost before anyone saw it
 
 - **Found by**: an agent reading the code, while it built the identity
@@ -5983,16 +6223,18 @@ found is answered under I or V, which would have come before it.
   the text field keep their width and the field gives way to them. In a
   panel of some 180 pixels, one of four side by side in such a window,
   nothing is left of it: what is typed cannot be seen.
-- **Since**: the emoji button of the change itself, which took the last
-  35 pixels; it never reached master.
+- **Since**: the composer's emoji button (D411), which took the last 35
+  pixels; on master since 2026-12-23. No landing waits for
+  `gui-windows`.
 - **Would have caught it first**: the workspace walk
   ([W](#checks-the-entries-call-for)), which resizes the window, judged
   by "a text field that is drawn has room for some letters". It does not
   judge that.
 - **Regression test**:
-  `view_tests::composer::a_narrow_composer_keeps_its_text`.
-- **Fixed by**: this entry's commit: the button for emoji goes first,
-  then the one for files. The composer's menu holds both.
+  `view_tests::composer::a_narrow_composer_keeps_its_field`.
+- **Fixed by**: this entry's commit: the text field keeps a least width,
+  and the buttons go under it where they do not fit beside it. The
+  composer's menu holds them too.
 
 ### B420. 2026-12-22, a failed move of an account is not marked as a failure
 
@@ -6046,6 +6288,100 @@ found is answered under I or V, which would have come before it.
   `view_tests::status_bar::accounts_speak_up_only_with_something_to_say`
   checks when one is drawn.
 - **Fixed by**: this entry's commit (D420).
+
+### B210. 2026-12-22, a click on a listed thread does nothing
+
+- **Found by**: an agent looking through the running app with
+  `kyubi-ctl` and a mouse.
+- **Where**: `kyubi-ui`'s `workspace/threads.rs`, unverified shell.
+- **What goes wrong**: an entry of the thread list took the pointer's
+  press only to select itself. Nothing on the panel opened the selected
+  thread, so without the keyboard no listed thread could be read.
+- **Since**: the thread list (2026-12-03).
+- **Would have caught it first**: the workspace walk with presses on
+  whatever is drawn ([W](#checks-the-entries-call-for)), judged by "what
+  `enter` does on a list's selected entry, some press on the entry does
+  too". The walk presses, but has no such rule.
+- **Regression test**: `kyubi-ui`'s
+  `a_click_opens_a_listed_thread_and_its_label_names_no_user_id`.
+- **Fixed by**: this entry's commit.
+
+### B211. 2026-12-22, a listed thread's label and snapshot hold a user ID
+
+- **Found by**: an agent reading code, for the redrawn thread list. It
+  was known: B81 left it open.
+- **Where**: `kyubi-matrix::account::threads` and `kyubi-ui`'s
+  `workspace/threads.rs`, unverified shell.
+- **What goes wrong**: where whoever started a thread, or answered it
+  last, has no display name, the actor sent their user ID as the name.
+  The entry's label, which other programs can read, and the snapshot
+  then carried it, against D92 and D25.
+- **Since**: the thread list (2026-12-03).
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)): a session whose members have no
+  display names, judged by "no label holds a planted identifier". It
+  does not exist.
+- **Regression test**: the same test as B210's.
+- **Fixed by**: this entry's commit.
+
+### B212. 2026-12-22, a thread's root says "0 replies"
+
+- **Found by**: an agent looking through the running app with
+  `kyubi-ctl`, after a restart.
+- **Where**: matrix-sdk 0.20.1 (upstream), as `kyubi-matrix` uses it.
+- **What goes wrong**: the event cache keeps a count of its own for each
+  thread and makes it 0 when it first hears of the thread, as when one
+  is opened. It counts again only when a synced reply or a reload
+  touches the thread, not when the room is read back, and the timeline
+  takes that count over all others. So a thread with three replies said
+  that it had none, beside a thread list that said three.
+- **Since**: upstream behaviour (`event_cache/caches/thread/state.rs`,
+  read 2026-12-22).
+- **Would have caught it first**: random sequences of library calls
+  ([R](#checks-the-entries-call-for)): open a thread, read back, sync
+  and restart in any order, judged by "a root's count is no less than
+  the replies held". It does not exist.
+- **Regression test**: `kyubi-matrix`'s
+  `a_root_counts_the_replies_read_back_after_its_thread_was_opened`.
+- **Fixed by**: this entry's commit: the actor counts the replies the
+  account holds itself and takes the larger number. A thread whose
+  replies are not held has no number.
+
+### B213. 2026-12-22, "Unpin" in a message's menu unpins another message
+
+- **Found by**: an agent reading code, for the redrawn pinned list.
+- **Where**: `kyubi-ui`'s `workspace/pins.rs`, unverified shell.
+- **What goes wrong**: while the pinned list was shown with an entry
+  selected, `pins::Unpin` always took that entry. The menu of a message
+  in the timeline selects its message and runs the same action, so it
+  took the pin off the list's entry and left the message pinned.
+- **Since**: the messages' menu (2026-12-22, D161).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with menus opened on whatever is
+  drawn, judged by "a menu's entry acts on what the menu is of". The
+  walk has no such rule.
+- **Regression test**: `kyubi-ui`'s
+  `unpin_acts_on_the_message_chosen_last`.
+- **Fixed by**: this entry's commit.
+
+### B215. 2026-12-22, a quick click on a link does nothing
+
+- **Found by**: an agent clicking a link in the running app with a
+  synthetic pointer, on Linux.
+- **Where**: `kyubi-ui`'s `workspace/rich_rows.rs`, unverified shell,
+  through GPUI 0.3.0's `InteractiveText::on_click`.
+- **What goes wrong**: `InteractiveText` starts to listen for the
+  button's release in the frame drawn after the press. A press and a
+  release that arrive within one frame, as a tap on a touchpad may,
+  opened no link, revealed no spoiler and opened no summary.
+- **Since**: links drawn by `InteractiveText` (2026-12-20).
+- **Would have caught it first**: library sequences
+  ([R](#checks-the-entries-call-for)) of pointer events sent with no
+  frame between them, against "a click does the same however quick".
+  GPUI's test clicks draw a frame after the press.
+- **Regression test**: `kyubi-ui`'s `view_tests/message_text.rs`, the
+  click without a frame between press and release.
+- **Fixed by**: this entry's commit: the row listens for both itself.
 
 ### B370. 2026-12-22, marking a room read hides a message that arrives meanwhile
 
@@ -7156,3 +7492,60 @@ found is answered under I or V, which would have come before it.
   `a_draft_cut_short_is_written_at_the_end`.
 - **Fixed by**: this entry's commit: a draft stays in the store's line
   until its write has ended, and the end of the account writes the rest.
+
+### B491. 2026-12-23, a refused edit of the layout names itself in code
+
+- **Found by**: an agent looking at the running app.
+- **Where**: `kyubi-ui`'s `Workspace::edited`, unverified shell.
+- **What goes wrong**: the status bar said "Refused: LastExpanded" where
+  the last open group was to be collapsed, and so for each of the
+  layout's 23 refusals. The words for them existed and nothing showed
+  them.
+- **Since**: layout edits (M2).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "no text on screen is a
+  name from the code".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::navigator::a_refused_layout_edit_says_why_in_words`.
+- **Fixed by**: this entry's commit, which also words the refusals for
+  readers who do not know the layout's parts.
+
+### B492. 2026-12-23, a space's name pushes the account under the header's buttons
+
+- **Found by**: an agent looking at the running app in a small window.
+- **Where**: `kyubi-ui`'s `Workspace::browser_header`, unverified shell.
+- **What goes wrong**: in a panel about 250 px wide the space's name
+  kept its whole width, and the account's picture beside it lay under
+  "Add a room". B460's fix let the account's ID give way, and nothing
+  else.
+- **Since**: B460's fix.
+- **Would have caught it first**: a check of text geometry
+  ([G](#checks-the-entries-call-for)) at random panel widths, judged by
+  "what gives way first does".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::spaces::the_account_covers_nothing_in_a_narrow_header`,
+  at a narrower width.
+- **Fixed by**: this entry's commit: the name is cut short too.
+
+### B494. 2026-12-23, leaving a space with a screen reader connected stops a development build
+
+- **Found by**: the `gui` tier on Linux, run on CI before a landing; it
+  never reached `master`.
+- **Where**: `kyubi-ui`'s `Workspace::browser_header`, unverified shell.
+- **What goes wrong**: the header's new "Leave" button and the leave
+  question had the same element ID. GPUI stops a development build over
+  it once a screen reader is connected, and in a release build drops one
+  of the two from the accessibility tree without a word.
+- **Since**: the space browser's buttons, in the same landing.
+- **Would have caught it first**: the accessibility contract, which
+  every view test holds, had the button been drawn. A module's buttons
+  are drawn only where its actions exist, and `kyubi-ui`'s unit tests
+  link no module, so no view test had ever drawn one.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::spaces::the_questions_stand_beside_the_headers_buttons`.
+- **Fixed by**: this entry's commit: the button has a name of its own,
+  and in unit tests a stand-in takes the place of a module's missing
+  action (`questions::module_action`), so that such buttons are drawn
+  there. That showed two smaller faults, fixed too: the thread list's
+  chosen filter was a button nothing could press, and a space browser
+  still named its selected row while a question held the keys.

@@ -147,8 +147,13 @@ icons! {
     React => "lucide/face-slightly-smiling-plus",
     /// Two angle brackets and a slash: the source.
     Source => "lucide/code-xml",
-    /// A pin.
+    /// A pin: pinned messages.
     Pin => "lucide/pin",
+    /// A pin struck through: take a message's pin off.
+    Unpin => "lucide/pin-off",
+    Newest => "lucide/arrow-down",
+    /// An anchor: keep a preview's tab open.
+    Keep => "lucide/anchor",
     /// A key: a row decrypted with another account's keys (D46, D138).
     Key => "lucide/key-round",
     /// An eye: a room the account only reads (D350).
@@ -186,6 +191,10 @@ icons! {
     ChevronRight => "lucide/chevron-right",
     /// The one before.
     ChevronLeft => "lucide/chevron-left",
+    /// An arrow to the left: back to where one was.
+    Back => "lucide/arrow-left",
+    /// An arrow to the right: forward again.
+    Forward => "lucide/arrow-right",
     /// A minus sign.
     Minus => "lucide/minus",
     /// An arrow down into a tray: save a file.
@@ -216,6 +225,8 @@ icons! {
     Globe => "lucide/globe",
     /// A warning triangle.
     Warning => "lucide/triangle-alert",
+    /// Three dots in a row: what there is no room for.
+    More => "lucide/ellipsis",
     /// A cross.
     Close => "lucide/x",
     /// Minimize the window.

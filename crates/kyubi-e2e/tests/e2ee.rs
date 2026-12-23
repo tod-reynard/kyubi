@@ -436,7 +436,7 @@ impl Account {
             a.rows.get(&room).is_some_and(|rows| {
                 rows.iter().any(|r| {
                     r.send_state == SendState::Sent
-                        && matches!(&r.content, RowContent::Message { body: b } if b == body)
+                        && matches!(&r.content, RowContent::Message { body: b, .. } if b == body)
                 })
             })
         })
@@ -448,7 +448,7 @@ impl Account {
         self.rows
             .get(&room)?
             .iter()
-            .find(|r| matches!(&r.content, RowContent::Message { body: b } if b == body))
+            .find(|r| matches!(&r.content, RowContent::Message { body: b, .. } if b == body))
     }
 
     /// The row of `room` with `key`, if there is one.
@@ -460,7 +460,7 @@ impl Account {
         self.rows
             .values()
             .flatten()
-            .any(|r| matches!(&r.content, RowContent::Message { body: b } if b == body))
+            .any(|r| matches!(&r.content, RowContent::Message { body: b, .. } if b == body))
     }
 
     /// The latest step of the flow that matches `pick`, waiting for it.
@@ -3226,7 +3226,7 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
         .until("A's reply sent in its thread", |s| {
             s.threads.values().flatten().any(|r| {
                 r.send_state == SendState::Sent
-                    && matches!(&r.content, RowContent::Message { body } if *body == reply)
+                    && matches!(&r.content, RowContent::Message { body, .. } if *body == reply)
             })
         })
         .await;
@@ -3267,7 +3267,7 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
             s.threads.get(&b_thread).is_some_and(|rows| {
                 rows.iter().any(|r| {
                     shown_by(r, by)
-                        && matches!(&r.content, RowContent::Message { body } if *body == reply)
+                        && matches!(&r.content, RowContent::Message { body, .. } if *body == reply)
                 })
             })
         })
@@ -3310,8 +3310,9 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
     second
         .until("B's confirmed reply in its thread", |s| {
             s.threads.get(&b_thread).is_some_and(|rows| {
-                rows.iter()
-                    .any(|r| matches!(&r.content, RowContent::Message { body } if *body == b_reply))
+                rows.iter().any(
+                    |r| matches!(&r.content, RowContent::Message { body, .. } if *body == b_reply),
+                )
             })
         })
         .await;

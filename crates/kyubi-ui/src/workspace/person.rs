@@ -53,6 +53,7 @@ use super::labels::time_text;
 use super::navigator_view::id_text;
 use super::people::plain_name;
 use super::previews::Shown;
+use super::questions::Answer;
 use super::room_info::role_text;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -989,10 +990,11 @@ impl Workspace {
     /// A person view's tab title.
     pub(super) fn person_title(&self, reader: Reader, account: usize, person: PersonIn) -> String {
         let name = self.person_name(account, person);
-        let name = name.as_deref().unwrap_or("Profile");
+        let name = name.as_deref().unwrap_or("a person");
         self.accounts.get(account).map_or_else(
             || "Profile".to_owned(),
-            |a| format!("{name} - {}", a.name(reader)),
+            // Not only a dash: the account's ID would read as the person's.
+            |a| format!("Profile of {name} - {}", a.name(reader)),
         )
     }
 
@@ -1032,13 +1034,17 @@ impl Workspace {
                     .children(self.person_profile(p, details))
                     .child(self.person_ways(p, account, details, cx))
                     .children((view.map(|v| v.chat) == Some(Chat::Asking)).then(|| {
-                        self.dialog(
-                            format!("person-{p}-chat"),
-                            format!("kyubi.panel.{PERSON_VIEW}.{p}.chat"),
+                        self.ask(
+                            p,
+                            &format!("kyubi.panel.{PERSON_VIEW}.{p}.chat"),
                             CHAT_ASK.to_owned(),
                             vec![
-                                "enter: start the chat".to_owned(),
-                                "escape: cancel".to_owned(),
+                                Answer::strong(
+                                    "start",
+                                    "Start the chat".to_owned(),
+                                    actions::StartChat,
+                                ),
+                                Answer::cancel(actions::CancelChat),
                             ],
                             &[],
                         )
@@ -1606,7 +1612,7 @@ impl Workspace {
                             div()
                                 .id(SharedString::from(format!("person-{p}-field-{at}")))
                                 .role(Role::Paragraph)
-                                .aria_label("A profile field kyubi does not know")
+                                .aria_label("A profile field Kyubi does not know")
                                 .accessibility_id(format!(
                                     "kyubi.panel.{PERSON_VIEW}.{p}.field.{at}"
                                 ))

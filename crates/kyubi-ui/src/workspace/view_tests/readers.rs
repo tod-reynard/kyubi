@@ -14,7 +14,7 @@ use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountState};
 use kyubi_matrix::account::rows::{
-    Divider, Person, RoomKey, RowContent, RowKey, RowReader, TimelineRow, UserKey,
+    Divider, Person, RoomKey, RowContent, RowKey, RowReader, SentAs, TimelineRow, UserKey,
 };
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
@@ -44,7 +44,8 @@ fn reader(n: u64) -> RowReader {
 fn row(key: u64, readers: &[u64]) -> TimelineRow {
     let mut row = message_row(key, false);
     row.time = Some(1_766_000_000_000);
-    row.sender = Some(UserKey(1000));
+    // Each by another person, so each has its head and its time (D264).
+    row.sender = Some(UserKey(1000 + key));
     row.readers = readers.iter().map(|n| reader(*n)).collect();
     row
 }
@@ -84,6 +85,7 @@ fn the_readers_stand_under_the_time(cx: &mut TestAppContext) {
         let mut long = row(4, &[2, 3, 4, 5, 6]);
         long.content = RowContent::Message {
             body: "a long message ".repeat(60),
+            sent_as: SentAs::Text,
         };
         long
     }];

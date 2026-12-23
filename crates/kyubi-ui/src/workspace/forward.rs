@@ -156,7 +156,7 @@ fn refusal(what: Forwarded) -> Option<&'static str> {
 /// Markdown or not; `None` where it would show what the message hides
 /// (ME-4).
 fn draft_of(row: &TimelineRow, markdown: bool) -> Option<String> {
-    let RowContent::Message { body } = &row.content else {
+    let RowContent::Message { body, .. } = &row.content else {
         return None;
     };
     let html = row.rich_html();
@@ -197,7 +197,7 @@ impl Workspace {
             return self.say(why, cx);
         }
         self.status = None;
-        self.open_palette_with(crate::palette::Listing::Forward, window, cx);
+        self.open_palette_with(None, crate::palette::Listing::Forward, window, cx);
         self.forwards.picked = Some(found);
     }
 

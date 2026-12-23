@@ -119,7 +119,9 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [108. Completion, the emoji grid and stored drafts](#108-completion-the-emoji-grid-and-stored-drafts)
   - [109. The status bar](#109-the-status-bar)
   - [110. The inbox](#110-the-inbox)
+  - [94. Message heads](#94-message-heads)
   - [111. Person panel](#111-person-panel)
+  - [112. Message text](#112-message-text)
   - [113. A space's own room order](#113-a-spaces-own-room-order)
   - [114. The command language](#114-the-command-language)
   - [115. Moderation](#115-moderation)
@@ -221,7 +223,9 @@ attempt, successful or not, is recorded in
 | 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-13 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends at the caret; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
+| 94 | Message heads | `kyubi-core::message_heads` | MH-1 to MH-6 | A message drawn without its sender's name and avatar stands under a head that names its own sender, drawn alike, with nothing drawn between the two but messages of that sender; it has none exactly when it shows no quote and is no thread's reply among the room's messages, and the nearest drawn row above it is a message of the same sender, drawn alike and at most five minutes apart in either order, that is neither such a thread's reply nor a thread's root with its line about the thread; the first drawn row has a head; and a row that is not drawn changes nothing for the others ([D264](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-22 |
 | 111 | Person panel | `kyubi-core::person` | PV-1 to PV-17 | A panel that came back with a saved window asks the homeserver nothing; the profile is asked only when the user opened the panel or asked again, the mutual rooms only with it, where the server offers it and never of oneself, and a key query only on its own button and for a person whose device list matrix-sdk does not follow; a server's word adds no mutual room the account is not joined to; whether a device reads what the account sends, and if not why, is what matrix-sdk-crypto 0.20.1 does under each value of `encryption.send_to`, a block that it passes over included, and of the account's own user's other devices that one held as verified gets any key it asks for; a long text is cut to the longest beginning within its limits of characters and lines, a biography at 4,000 and 60, any other field at 256 and one ([D440, D441](architecture.md#decision-records)); specified, audited and amended 2026-12-22, proved 2026-12-22 |
+| 112 | Message text | `kyubi-core::message_text` | MT-1 to MT-16 | An address found in a message's text starts with `http://` or `https://` where no letter or digit stands before it, holds no character that ends one and no closing bracket that closes none of its own, and leaves out none that belongs to it: what follows it up to such a character is only the punctuation and the quotation marks that its end gives back to the sentence; no address is missed, and none starts inside another; the texts of a formatted body that are looked through are exactly those outside every `a`, `code` and `pre`; and a text is only emoji exactly when it holds one to ten emoji clusters and nothing else but white space ([D266](architecture.md#decision-records)); specified and frozen 2026-12-22, and proved the same day, one clause (that a link leaves out no character that belongs to it) after it was frozen in another form that says the same; and the `matrix:` URIs, user IDs and room aliases that somebody typed as plain text are found outside those addresses, none missed, none holding a character that its grammar does not allow, and each is linked only where the core's parsers accept it, to a target that reads back as exactly the user or alias in the text ([D269](architecture.md#decision-records), MT-9 to MT-16); specified, audited, frozen again and proved 2026-12-23 |
 | 113 | A space's own room order | `kyubi-core::space_order` | SO-1 to SO-8 | A change of the navigator's order goes to the space while its tab is shown, else to the file component 70 names; the way back to the usual order is offered exactly on the tab of a space that has an own value; a change shows at once and only the answer to the newest one counts, a refusal going back to what the account last said; a space without an own value shows the usual order, and one with an own value the order the account reports to apply; that something else decides over an own value is said at most once for each accepted change ([D450](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
@@ -562,6 +566,9 @@ existing one:
 | What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
+| Which rows of a timeline are drawn without their sender's avatar, name and user ID, because they continue the message above them | [94. Message heads](#94-message-heads) | [ui-and-keyboard.md](ui-and-keyboard.md#successive-messages-of-one-person), [D264](architecture.md#decision-records) |
+| Where the web addresses stand in a message's text, which text of a formatted body is looked through for them, and whether a text is only emoji | [112. Message text](#112-message-text) | [D266](architecture.md#decision-records) |
+| Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 
 #### Decisions without a section yet
@@ -30032,6 +30039,166 @@ asks first and keeps the accounts apart in time (component 11).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 94. Message heads
+
+**Purpose.** "Successive messages of one sender under one name"
+([D264](architecture.md#decision-records);
+[ui-and-keyboard.md](ui-and-keyboard.md#successive-messages-of-one-person)).
+Which messages are drawn without their sender's avatar, name and user ID
+is a choice over plain data, and under D15 the core's. What it must rule
+out is a message that reads as somebody else's, so that is a property of
+its own (MH-3), stated over the answer and not over the rule. The
+component is `kyubi-core::message_heads`, specified on 2026-12-22 by the
+verus-specifier, audited, frozen again the same day with what the audit
+led to, and proved by the verus-prover against that spec (ledger entries
+"Message heads").
+
+*Sketch (as frozen):*
+
+```rust
+pub const GAP_MS: u64 = 300_000;
+pub struct Message {
+    pub sender: u64,
+    pub look: u64,
+    pub sent_at: Option<u64>,
+    pub opens: bool,
+    pub closes: bool,
+}
+pub struct Row { pub drawn: bool, pub message: Option<Message> }
+pub fn row_heads(rows: &[Row]) -> (heads: Vec<bool>)
+    ensures
+        heads@.len() == rows@.len(),
+        forall|at: int| 0 <= at < rows@.len() ==> heads@[at] == !spec_continues(rows@, at),
+        /* and the clauses below */;
+```
+
+**What the shell supplies.** The caller is the timeline panel of
+`kyubi-ui`, planned for the same feature. It gives every row of the
+panel's mirror, in order:
+
+- `drawn`: whether the panel draws anything for the row. This is not
+  what `drawn_positions` answers, which is `kyubi-core::readers`' input:
+  that lists the rows the selection rests on, and a day divider and the
+  start of the room are drawn and are not among them. Taken from there,
+  a run would go on through a day divider. The read marker is drawn as
+  nothing today ([Q470](open-questions.md#for-the-user)), so its row is
+  not drawn.
+- `message`: `None` for a drawn row that is no message with a known
+  sender, and otherwise its facts. What it holds for a row that is not
+  drawn is not read.
+- `sender` and `look`: two user IDs never share a key, and neither do
+  two appearances, an appearance being the drawn name, the drawn user ID
+  and the avatar together. MH-3 says no more of names than these keys
+  do.
+- `sent_at`: the event's `origin_server_ts`, or the local echo's time.
+  Another server sets it, so any value may come. matrix-sdk-ui gives one
+  for every event (`EventTimelineItem::timestamp`, read at 0.20.1 on
+  2026-12-22), so it is `None` only where the shell does not know it.
+- `opens`: whether the row shows a quote of another message, or is a
+  thread's reply shown among the room's messages, which it is only where
+  the timeline does not hide them. In a thread's own timeline
+  matrix-sdk-ui leaves the reply out that a thread's message carries for
+  older clients (`is_falling_back` in `extract_reply_and_thread_root`,
+  the same version), so there only a real reply counts. To count every
+  message of a thread panel would give each its head.
+- `closes`: whether the row is a thread's reply shown among the room's
+  messages, or a thread's root that shows its line about the thread. The
+  shell knows both of a room's timeline only (`TimelineRow::thread`,
+  which is `None` in a thread's), so in a thread's own panel no row
+  closes, the root at its top among them.
+
+**Properties.**
+
+- MH-1. One answer for each row, in the order of the rows. The clause on
+  the length names no specification function, and MH-2's literal clauses
+  speak of each row at its place; `lemma_mh2_a_timeline_in_values`
+  counts the places out.
+- MH-2. When a row has no head: it is a drawn message that does not
+  open, the nearest drawn row above it is a message that does not close,
+  with the same sender and the same look, both times are known, and they
+  are at most five minutes apart, in either order. Every other row has
+  one. Second statements: the literal clause on what a row without a
+  head is; the literal clause on two drawn rows with nothing drawn
+  between them, which writes the five minutes as 300,000 and as two
+  bounds where `spec_near` takes a difference;
+  `lemma_mh2_the_gap_in_values`; and `lemma_mh2_a_timeline_in_values`,
+  twenty-four rows with their answers, among them a message under a
+  thread's root (row 18) and one under a thread's reply shown among the
+  room's messages (row 22).
+- MH-3. No message under another's name. Above each row without a head
+  is a row with one, of the same sender and drawn alike, and every drawn
+  row between the two is a message of that sender, drawn alike and
+  without a head. Second statement, from the reader's side: whoever
+  looks up from a row without a head meets first, among the drawn rows,
+  a head of that row's sender. Both are clauses of `row_heads` over its
+  answer, and neither names the rule (`spec_continues`) that MH-2
+  states. They speak of the names in heads only. That no thread's line,
+  which names another person, stands between a message without a head
+  and that head is `closes`, and MH-2's alone.
+- MH-4. The first drawn row has a head, and so has every row before it.
+  Stated as a literal clause; rows 0 and 1 of
+  `lemma_mh2_a_timeline_in_values` are such rows.
+- MH-5. A row that is not drawn changes nothing for the others. Two
+  relational lemmas: `lemma_mh5_an_undrawn_row_may_hold_anything` (what
+  it holds) and `lemma_mh5_an_undrawn_row_may_go` (whether it is there,
+  and read the other way, that one may be put in). Second statement:
+  rows 0, 3 and 4 of `lemma_mh2_a_timeline_in_values`, where a run goes
+  on past another person's message that is not drawn and that opens and
+  closes.
+- MH-6. Totality. The function has no precondition and never panics, and
+  no difference of times overflows.
+
+The literal clauses of MH-1, MH-2 and MH-4 leave one answer for every
+list without the specification functions (a script outside the tree
+tried every answer to 291,919 lists of up to three rows). The stub of
+the frozen spec, which gave every row a head, meets MH-1, MH-3 and MH-4
+and fails MH-2: a head too many is safe and still wrong.
+
+**Readings chosen**, where D264 is silent:
+
+- A row that is not drawn, and one that is no message, is answered
+  `true`. Nothing is drawn by the answer there, and `false` keeps the
+  one meaning "stands under the head above".
+- Each message is measured against the drawn row above it, not against
+  the head of its run. A run can last any length
+  ([Q560](open-questions.md#for-the-user)).
+- Exactly five minutes still continues.
+- That a row opens says nothing of the row below it: a message under a
+  reply of the same person with its quote continues it. And that a row
+  closes says nothing of its own head: a thread's root that shows no
+  quote continues the message above it.
+- Two replies in one thread that follow each other among the room's
+  messages each have a head, since each opens and each closes.
+- A message whose sender changed their name or avatar in between has a
+  head, also where only one of its row's three parts differs.
+- An event that could not be decrypted, or was deleted, is a message
+  like any other where its sender is known. `opens` and `closes` are
+  read from what its row shows and never from what kind of message it
+  is. What it answers is not known, since matrix-sdk-ui leaves it out
+  (`MsgLikeContent::unable_to_decrypt` and `redacted`, read at 0.20.1 on
+  2026-12-22), so its row shows no quote; D264 makes this the one
+  exception to "what is not known gives a head", and the row gains its
+  head if it is decrypted and quotes something. Its place in a thread
+  can be known all the same: `handle_thread_summary` puts a thread's
+  summary on such a root too, and an item deleted in place keeps its
+  thread root and its summary (the same version). Such a row shows the
+  thread's line, so it closes, and opens where it is a thread's reply.
+
+**Cost.** One pass over the list for each batch of changes, with a look
+at the last drawn row for each.
+
+**Not proved.** That the shell gives one record for each row in order,
+that `drawn` is what the panel draws, that `opens` and `closes` say what
+the row shows, which one function of the shell reads from the row's
+quote and its place in a thread, with a test of every case (a root whose
+`closes` is missing puts the next message under a line that names
+another person), that its keys tell senders and appearances apart, and
+that it draws by the answer and measures the changed rows again. What is
+said of matrix-sdk-ui above. Where the notes and the time of a row
+without a head stand (EX-1).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 111. Person panel
 
 **Purpose.** The panel of one person
@@ -30315,6 +30482,419 @@ the server need not tell of their devices any more: the panel may show
 an old list, and the button asks nothing.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 112. Message text
+
+**Purpose.** "Addresses in a message are links", and a message of only
+emoji is large ([D266](architecture.md#decision-records)). Most clients
+send a web address as it was typed, and leave it to the reader's client
+to find it. Where an address stands in a text, which text of a formatted
+body is looked through for one, and whether a text is only emoji are
+choices over plain data, and under D15 the core's. What it must rule out
+is a link that leads somewhere else than it reads: one that ends a
+character late, or leaves out a character that belongs to it. So both
+are said of the answer itself (MT-3, MT-4), and not only of the rule
+that gave it. The component is `kyubi-core::message_text`, specified on
+2026-12-22 by the verus-specifier, and frozen a second time that day
+after D266 changed where an address ends (ledger entry "Message text").
+It was audited the same day, with no change to the spec. The bodies are
+written and all but one clause is proved, the same day (ledger entry
+"Message text, all but one clause proved"). The clause left is MT-4's on
+what an address leaves out. It holds, and is proved as an assertion in
+the body of `addresses`, but Verus could not prove it as the
+postcondition the spec wrote: nothing in that form triggers the fact. So
+the spec was frozen a third time that day with the clause's `exists`
+under a name, `spec_leaves_none_out`, which says the same (ledger entry
+"Message text, one clause frozen in another form"). In that form it is
+proved, and the whole component passes the gate.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Address { pub from: usize, pub to: usize }
+pub fn addresses(text: &[u32]) -> (found: Vec<Address>)
+    ensures spec_places(found@) == spec_addresses(text@), /* and the clauses below */;
+pub fn looked_through(tokens: &[HtmlToken]) -> (looked: Vec<bool>)
+    ensures looked@.len() == tokens@.len(),
+            forall|at: int| 0 <= at < tokens@.len() ==> looked@[at] == spec_looked(tokens@, at),
+            /* and the clause below */;
+pub const MOST_EMOJI: usize = 10;
+pub fn only_emoji(text: &Vec<EmojiChar>) -> (only: bool)
+    ensures only == spec_only_emoji(text@), /* and the clauses below */;
+```
+
+**What the shell supplies**, and what it does with the answer. The
+caller is `prepare` of `kyubi-ui`'s `workspace/rich_rows.rs`, planned
+for the same feature:
+
+- `addresses` takes the code point of each `char` of one text, in order.
+  Its places count characters. The shell turns them into byte offsets of
+  the same text, and builds the link's target and the link's text both
+  from that one slice; nothing is added, decoded or folded between.
+- `looked_through` takes the tokens as `crate::html::tokens` gives them,
+  before `sanitize`. html5ever (EX-3, EX-5) balances them and writes an
+  HTML element's tag in lower case, and `tag_name` puts `svg:`, `math:`
+  or `other:` before the name of any other element. In the place of each
+  address found in a text that is looked through, the shell writes
+  `Open` with the tag `a` and the one attribute `href`, `Text` and
+  `Close`, with the text before and after as texts of their own, and
+  hands the result to `sanitize`, whose rules hold for these links as
+  for any other: HS-2 keeps both schemes, and HS-3 makes a `matrix.to`
+  link a Matrix link. A plain body is one text token.
+- Each address adds up to three spans (the link, its text and the text
+  after it), and HS-5 cuts a message short at 4,096 of them, so at some
+  1,365 addresses, for which 12 KiB are enough. Such a message is shown
+  shortened, like any formatted body (D266); the shell does not fall
+  back to its text without the links.
+- `only_emoji` takes what component 50 takes, and `kyubi-ui`'s
+  `emoji::chars` gives: one `EmojiChar` for each character, with its two
+  properties and whether it starts a grapheme cluster (section 50 says
+  what is assumed of the two libraries). White space needs no flag; the
+  core knows it by the code point.
+
+**Properties.**
+
+- MT-1. Places. The addresses stand in the text's order, apart from each
+  other and inside the text, and each is longer than its scheme. Stated
+  as two literal clauses of `addresses`, apart from the rule
+  (`spec_addresses`).
+- MT-2. Where one starts: at `https://` or `http://`, in any ASCII case,
+  with no ASCII letter or digit right before it, and right after it an
+  ASCII letter or digit, or a character beyond ASCII that neither ends
+  an address nor is given back at its end. Second statements: the clause
+  that each address starts where `spec_reads_as_start` reads a start,
+  which spells the letters out in both cases and takes the character
+  after them from the lists of MT-3's and MT-4's second statements,
+  where the rule folds the case and asks `spec_ends` and `spec_trails`;
+  and `lemma_mt2_starts_in_values`, 26 texts, six with a start and
+  twenty without.
+- MT-3. Where it ends, but for what MT-4 gives back: before the first
+  character that D266 lists as ending one, or the first `)` or `]` that
+  closes no `(` or `[` of the address, each kind counted by itself. The
+  rule (`spec_end`) goes forward once with the number of each kind still
+  open. Second statements: the clause that an address holds no place
+  where it would have to stop (`spec_stops`), which counts the brackets
+  between and takes the characters that an address may hold from
+  `spec_holds`, by their codes from the lowest to the highest, where the
+  rule (`spec_ends`) lists the others in D266's order;
+  `lemma_mt3_the_end_rule_in_values`, which says that the two lists part
+  every code between them, and gives both sides of each of their edges;
+  `lemma_mt3_markdown_in_values`, D266's two Markdown texts;
+  `lemma_mt3_brackets_in_values`, eleven texts; and
+  `lemma_mt3_addresses_in_japanese_text`.
+- MT-4. What its end gives back: one by one, `?`, `!`, `.`, `,`, `:`,
+  `;`, `*`, `_`, `~`, `'` and `U+2026`, and the quotation marks
+  `U+00AB`, `U+00BB`, `U+2018` to `U+201F`, `U+2039` and `U+203A`; and
+  nothing else. Second statements: the clause that an address's last
+  character is none of them, and the clause that only they stand between
+  its end and a place where it had to stop (MT-3;
+  `spec_leaves_none_out`), both by the list `spec_sentence_mark`, in the
+  order of the codes, where the rule (`spec_trails`) has D266's order;
+  `lemma_mt4_the_designs_example`, "(see `https://example.org/a_(b)`)."
+  whose link is places 5 to 30; and
+  `lemma_mt4_what_is_given_back_in_values`, that the two lists are one,
+  and ten texts, two of them an address in curly quotation marks.
+- MT-5. The scan. Every place where an address can start is in an
+  address: it starts one, or it lies inside one that started before it.
+  Second statements: that clause, which asks `spec_reads_as_start` and
+  the answer alone, where the rule (`spec_found`) goes over the text
+  from the left; and `lemma_mt5_the_scan_in_values`, seven texts.
+- MT-6. Which text is looked through: exactly the texts of a body that
+  stand in no `a`, `code` or `pre` element, however deep; one answer for
+  each token. A `Close` that closes nothing changes nothing, and an
+  element that is never closed goes on to the end. Second statements:
+  the clause that a text is looked through exactly when every `a`,
+  `code` or `pre` opened before it is closed before it, by the balance
+  of opened and closed elements since (`spec_balance`), where the rule
+  (`spec_inside`) carries a depth from the first token on; and
+  `lemma_mt6_a_body_in_values`, thirty tokens that do not balance, with
+  thirteen texts.
+- MT-7. Only emoji: the text holds one to ten grapheme clusters drawn as
+  emoji in a message's text, and every other character is white space.
+  What is drawn as emoji is component 50's rule (EP-3, EP-4), named
+  through `emoji::spec_char_faces` and not stated again. Second
+  statements: four literal clauses in codes and flags (some cluster
+  starts with an `Emoji=Yes` character; every cluster starts with one
+  that has no `U+FE0E` after it, or with white space; a text of emoji of
+  one character each is only emoji exactly when it has one to ten; ASCII
+  text is not); `lemma_mt7_only_emoji_in_values`, nine texts that are
+  and ten that are not; and `lemma_mt7_white_space_counts_for_nothing`,
+  the relation that a white-space character put in where a cluster
+  starts changes no answer.
+- MT-8. Totality. The three functions have no precondition and never
+  panic, whatever the codes, the flags and the balance of the tokens.
+
+*Determinacy.* The literal clauses of `addresses` leave one answer
+without `spec_addresses`: MT-3 and the two clauses of MT-4 leave one end
+for each start, and MT-1, MT-2 and MT-5 one list of starts. A script
+outside the tree tried every list of places for each of 271,453 texts of
+up to five pieces (both schemes, a letter, the four brackets, a dot, a
+closing curly quotation mark, a letter beyond ASCII, a space, an
+ideographic comma), and for each of 58,824 texts of one address, alone
+or after `(` or `[`, with up to five more of the brackets, a dot, the
+quotation mark and a letter, and found the rule's alone. The clause of
+`looked_through` agrees with the rule on all 21,845 lists of up to seven
+tokens. The clauses of `only_emoji` alone do not fix its answer: its
+first one does, through component 50's rule. The stubs find no address,
+look through no text and call no text only emoji; they fail MT-5, MT-6
+and MT-7.
+
+**Readings chosen**, where D266 is silent:
+
+- White space is Unicode's `White_Space`, and control characters are
+  `U+0000` to `U+001F` and `U+007F` to `U+009F`.
+- D266's lists of the characters that end an address and that its end
+  gives back are taken as complete. The list of those that draw nothing
+  is closed on purpose (D266). So an address holds the characters that
+  draw nothing and that D266 does not name: `U+034F`, `U+17B4`,
+  `U+17B5`, `U+180B` to `U+180D`, `U+180F`, `U+FE00` to `U+FE0F` (an
+  emoji in a path has one), `U+FFF0` to `U+FFF8`, `U+1BCA0` to `U+1BCA3`
+  and `U+1D173` to `U+1D17A`.
+- An address does not start where its end would give back the character
+  after the scheme. By D266's words "it starts with `https://`…" has an
+  address, of which `https://` alone would be left, a link to nothing;
+  the same goes for a scheme in curly quotation marks. So
+  `https://…a.org` is none either; a host name starts with a letter or a
+  digit.
+- Any other number is taken for a letter beyond ASCII. The shell gives
+  code points of `char`s only.
+- A comma ends no address, so a second scheme after one begins no other:
+  `http://a,http://b` is one address. Nor does a quotation mark that
+  letters or a dash follow without a space: it stays, with them.
+- After a scheme that no address follows, the rule goes on at the next
+  character. To go on right after the scheme finds the same addresses,
+  since no scheme starts inside another.
+- Each text of a body is read on its own. A letter before the scheme
+  with the sender's markup between them hides no address.
+- An `a` keeps its text out with or without `href`. `svg:a` is no `a`:
+  the sanitizer keeps its text alone, so an address in it can be a link.
+- Tags are compared as the parser gives them. The sanitizer reads the
+  same tokens in the same way, so an upper-case tag, which cannot come,
+  would be no link and no code to it either.
+- A text in an element that the sanitizer drops, such as `mx-reply`, is
+  looked through. It is dropped with the links in it.
+- Exactly ten emoji are still only emoji, however many lines they stand
+  on.
+- A zero-width space beside an emoji, and a space that carries a
+  combining mark, are not white space. A character of a cluster that is
+  drawn as emoji counts with the cluster.
+
+**Cost.** No property. A text can have 64 KiB, and a stranger writes it,
+so each function takes one pass. `addresses` counts the open brackets of
+each kind while it scans to an address's end, and goes on from that end.
+What the address gives back is read a second time there and holds no
+start, so no character is read more often than that. `looked_through`
+keeps one number, the depth since the outermost element that keeps its
+text out. `only_emoji` asks `emoji_runs` once and goes over its runs.
+
+**Not proved.** That the shell gives the characters of the text it
+draws, turns places into the right byte offsets, and takes target and
+text from one slice; that it asks for the texts that `looked_through`
+names and for no other; what the operating system's browser makes of the
+address; which messages `only_emoji` is asked for, which are those
+without formatting; the size they are drawn at. What is said of
+html5ever, `unicode-properties` and `unicode-segmentation`.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+**Matrix links and names typed as text.** Since
+[D269](architecture.md#decision-records) `matrix:` URIs, user IDs and
+room aliases that somebody typed are links too, in the timeline and in
+the composer. Where they stand and where each leads is the second half
+of the component, MT-9 to MT-16. It was specified on 2026-12-23 by the
+verus-specifier (ledger entry "Message text, typed Matrix names") and
+adds to the first half without changing it. What it must rule out is the
+same, a link that leads somewhere else than it reads, so a target is
+said to read back as exactly the user or the alias that stands in the
+text (MT-15). It was audited and frozen again the same day, after D269
+had changed in two points: with what a URI's identifier may start, and
+how long the last label of a server name is. The bodies are written and
+everything is proved, the same day (ledger entry "Message text, typed
+Matrix names, verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub enum NameKind { Uri, User, Room }
+pub struct MatrixName { pub from: usize, pub to: usize, pub kind: NameKind }
+pub fn matrix_names(text: &[u32], taken: &[Address]) -> (found: Vec<MatrixName>)
+    ensures spec_name_places(found@) == spec_names(text@, taken@), /* and the clauses below */;
+pub fn name_target(name: &str, kind: NameKind) -> (target: Option<String>)
+    ensures
+        kind is Uri ==> (target is Some <==> spec_parse_link(encode_utf8(name@)) is Some),
+        kind is User ==> (target is Some <==> user_id_acceptable(encode_utf8(name@))),
+        kind is Room ==> (target is Some <==> room_alias_ok(encode_utf8(name@))),
+        /* the target, and what it reads back as */;
+```
+
+*What the shell supplies*, and what it does with the answer. The callers
+are planned for the same feature: `prepare` of `kyubi-ui`'s
+`workspace/rich_rows.rs`, and the composer, which colours what a message
+will show as a link.
+
+- `matrix_names` takes the code points that `addresses` took and what
+  `addresses` answered. The contract holds for any stretches, so nothing
+  is assumed of them.
+- `name_target` takes the characters of one name found, as they stand in
+  the text, and its kind. The shell draws those characters as a link to
+  the target, or as text where there is none, and adds, decodes and
+  folds nothing between. The target goes into the body as an address's
+  does, as the `href` of an `a`; HS-3 keeps it as a Matrix link, since
+  `parse_link` accepts it (MT-15).
+
+*Properties:*
+
+- MT-9. Places. The names stand in the text's order, inside the text,
+  apart from each other and from every stretch in `taken`. Stated as
+  three literal clauses of `matrix_names` (a name has seven characters
+  or more, as `@a:b.cd` has), apart from the rule (`spec_names`, which
+  reads a taken character as a space, `spec_outside`); and
+  `lemma_mt9_beside_addresses_in_values`, seven values, one with a name
+  inside a web address and four with stretches that no address could be.
+- MT-10. A `matrix:` URI: `matrix:` in any ASCII case with no ASCII
+  letter or digit right before it, one of the five types in small
+  letters, and a character that may stand after an address's scheme
+  (MT-2), `_`, `%`, `-`, `.`, `=` or `+`. It ends as an address does, or
+  before one, and something is left after its type. Second statements:
+  the clause that each URI reads as one (`spec_reads_as_uri`), which
+  spells the scheme out in both cases and the types character by
+  character, and says of its end what MT-3's and MT-4's second
+  statements say, where the rule (`spec_uri_to`) folds the case and uses
+  `spec_end` and `spec_kept`; `lemma_mt10_uris_in_values`, fifteen texts
+  with a URI, one with a room ID of room version 12 that starts with
+  `-`; `lemma_mt10_no_uris_in_values`, twenty without; and
+  `lemma_mt12_characters_in_values` for the identifier's first
+  character, whose second writing (`spec_may_open`) goes by the codes.
+- MT-11. A user ID: `@`, one or more ASCII letters, digits, `.`, `_`,
+  `=`, `-`, `/` or `+`, then `:` and a server name (MT-13); and right
+  before it no ASCII letter or digit and none of `_`, `.`, `-`, `+`,
+  `/`, `=`, `%`, `&`, `@`, `#` and `:`. Second statements: the clause
+  that each user ID reads as one (`spec_reads_as_user`), whose lists
+  (`spec_user_holds`, `spec_lets_start`) go by the codes from the lowest
+  to the highest, the second with what is allowed before it, where the
+  rule's (`spec_in_user`, `spec_glues`) have D269's order and what is
+  not; `lemma_mt11_user_ids_in_values`, six texts with one and eleven
+  without, a mail address and `@5:30p.m.` among them; and
+  `lemma_mt12_characters_in_values`.
+- MT-12. A room alias: `#`, one or more characters but `:`, `,`, `(`,
+  `)`, `[`, `]` and those that end an address (MT-3), then `:` and a
+  server name; and right before it what may stand before a user ID.
+  Second statements: the clause that each alias reads as one
+  (`spec_reads_as_room`), whose list (`spec_alias_holds`) is built on
+  what an address may hold; `lemma_mt12_room_aliases_in_values`, seven
+  texts with one and twelve without, D269's among them (a path with
+  `/#/`, `#todo:fix`, `#3:4.5`, `#note:e.g.`, a bridge's alias with a
+  second `#`, a Japanese sentence without spaces, two names divided by a
+  comma); and `lemma_mt12_characters_in_values`, that the two writings
+  of each list of characters are one for every code, and both sides of
+  their edges.
+- MT-13. A server name: two or more labels of ASCII letters, digits and
+  `-`, divided by single dots, each starting and ending with a letter or
+  digit, the last one starting with a letter and having two or more
+  characters, as long as the text allows; then, if they follow, `:` and
+  one to five digits that no other digit follows. Second statements:
+  `spec_reads_as_server` in the clauses of MT-11 and MT-12, which says
+  of a finished name what stands beside its dots, what follows the last
+  one and that two characters or more do, and that no longer one stands
+  there, where the rule (`spec_host_end`) goes over the labels once; and
+  `lemma_mt13_server_names_in_values`, 25 texts that start with one and
+  fourteen that do not, and `lemma_mt13_last_labels_in_values`, ten
+  about the last label's length.
+- MT-14. The scan. Every place where a name can start is in a name: it
+  starts one, or it lies inside one that started before it. Second
+  statements: three clauses, one for each kind, which ask the second
+  statements of MT-10 to MT-12 and the answer alone, where the rule
+  (`spec_names_before`) goes over the text from the left; and
+  `lemma_mt14_the_scan_in_values`, ten texts.
+- MT-15. Where a name leads. A URI leads somewhere exactly when
+  `MatrixUri::parse_link` accepts it, and its target is the text itself.
+  A user ID or an alias does exactly when `UserId::parse` or
+  `RoomAlias::parse` accepts it, and its target is what
+  `format_matrix_to` writes of it. Second statements: read back by the
+  parser of `matrix.to` links, that target names a user, or a room by
+  its alias, with exactly the bytes of the text, sigil included, and no
+  event, action or server (the round trip ID-13 carries it); and every
+  target is one that `parse_link` accepts.
+- MT-16. Totality. The two functions have no precondition and never
+  panic, whatever the codes, the stretches (which may overlap, end
+  before they start or lie outside the text), the text and the kind.
+
+*Determinacy.* The literal clauses of `matrix_names` leave one answer
+without `spec_names`: each place reads as a name of at most one kind and
+end, and MT-9 and MT-14 leave one list of starts. A script outside the
+tree wrote the rule, the clauses and, from D269's words, a regular
+expression, and for the second freeze the three agreed on 149,744 texts
+of up to four of 30 pieces and on 119,486 texts of one server name of up
+to six of nine pieces; the rule and the clauses also on 60,000 texts
+with up to three random stretches taken. The auditor's own script,
+changed as D269 was, agreed with it on 100,000 more. The frozen stub of
+`matrix_names` finds nothing and fails the rule's clause and MT-14; that
+of `name_target` leads nowhere and fails MT-15.
+
+*Readings chosen.* These four are written into D269, which was silent on
+them or said otherwise:
+
+- A URI's identifier may start with `_` and `%` too, and since the audit
+  with `-`, `.`, `=` and `+`. D269 had only what may stand after an
+  address's scheme. That left out the users and rooms of bridges, whose
+  names start with `_`, and each URI that a Matrix client, Kyubi among
+  them, writes of an alias that starts with a letter beyond ASCII. The
+  first freeze still left out one in 64 rooms of version 12, whose IDs
+  start with `-`, and user IDs that MT-11 finds as text. What D269 meant
+  to rule out, a link that is a bare `matrix:u/`, is ruled out by its
+  end, also before a full stop.
+- A URI ends before a web address that starts in it, and gives back what
+  an address gives back there. D269 says that an address stays whole and
+  that a name is looked for outside it only.
+- What follows a server name does not matter. So `chat.example` is found
+  in `chat.example_x`, and a server's name with letters beyond ASCII is
+  cut before the first of them. The link holds what is drawn as one and
+  leads there.
+- What a parser refuses is text as a whole: no name is looked for inside
+  it. Two URIs divided by a comma alone are one, as two addresses are
+  (MT-5).
+
+The others:
+
+- No other mark may stand first in a URI's identifier. A `/` may in a
+  user ID, but in a URI it divides the path, and Kyubi writes it as
+  `%2F`. `~`, `!` and `'`, with which a historical user ID or an alias
+  can start and which a writer leaves as they are, stay out: D269's list
+  does not have them.
+- The two characters of a last label are its first letter and any
+  letter, digit or `-` that a letter or digit ends: `a.b9` and `a.b-c`
+  are server names. Only the last label needs two, so `a.b.cd` is one. A
+  name ends before a last label that is too short: of `@a:example.org.a`
+  the link is `@a:example.org`.
+- The types are read in small letters, as `MatrixUri::parse` reads them,
+  and `matrix://` with an authority is no URI here, though the parser
+  accepts it: no type follows the colon.
+- What stands right before a name is asked of the text itself, also
+  where it belongs to a web address. With the addresses that `addresses`
+  finds it makes no difference: none ends right before an `@`, a `#` or
+  a letter.
+- Before a URI only a letter or digit counts, as D269 says, so one is
+  found after an `@` or a `#` that starts no name of its own.
+- An alias may hold an `@`, so `#a@b:example.org` is one alias and holds
+  no user ID.
+- A port is found whatever its number; above 65535 the parser refuses
+  the name, which is then text, server and all. The same goes for a name
+  of more than 255 bytes.
+- `name_target` answers for any text and kind. For a URI it accepts a
+  `matrix.to` link as well, as `parse_link` does; `matrix_names` never
+  calls one a URI.
+
+*Cost.* No property. A text can have 64 KiB, and a stranger writes it,
+so `matrix_names` has to take one pass too. The localpart of an alias
+can be begun again and again without a colon (`#a!#a!#a!…`): its end is
+the same for each `#` before it, so it is looked for once and kept, and
+with it the end of the server name that follows. Whether a character is
+taken is read from marks made once from the stretches, which `addresses`
+gives apart from each other.
+
+*Not proved.* What is said of the shell above; that the composer colours
+what the message will show; that a user ID typed by hand notifies
+nobody; and what opens when a link is followed (LA-8 to LA-10).
 
 ### 113. A space's own room order
 
@@ -31660,11 +32240,14 @@ island lands.
 | Completion, the emoji grid and stored drafts | `kyubi-ui` | Built 2026-12-22 by neither Verus role ([D77](architecture.md#decision-records)), in `completion_property_tests.rs`, from D410 to D412, the prose of CM-1 to CM-13 and the signatures: `completion_at` over the design's examples, every draft of up to four of twelve characters, 12,000 random drafts with well-formed and malformed mention lists and drafts near the 128 bytes, at every caret and under both flags, against a model that searches the draft's characters backwards from the caret, and over arbitrary bytes for the absence of a panic; `menu_move` against an iterator that goes round; `space_after` over every byte; `grid_move` over all 341 grids of up to four rows of up to three cells against the list of their cells; and the three steps of the draft over every input. All 17 fail on the frozen spec's stubs and pass on the proved bodies. Four readings of the prose are asserted and agree with the code: an empty draft with none stored writes nothing, a caret inside a character is answered bytewise, a second `/` behind the caret counts as following, and CM-4's 128 bytes are counted without the leading marks. Which menu opens for bytes that are not UTF-8 is not said, and not tested |
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
+| Message heads | `kyubi-ui` | Built 2026-12-22 (`workspace/runs.rs`), by the implementer of the shell's part, neither Verus role ([D77](architecture.md#decision-records)), from D264's sentences; two of the specification's helper functions had been seen before. Lists of up to eleven rows as the shell gives them, made of day dividers and of messages by nobody known or by two senders, one of whom has two names, with or without a quote, plain, a thread's root or a thread's reply, drawn or not, with no time and with times around the ends of five minutes and of the clock: the shell's answer against D264 read sentence by sentence, whether the row above is told that the next one goes on, and for every row without a head the name that a reader meets first when looking up. It passes on the proved body and fails on the frozen spec's stub. Unit tests hold which rows open and close a run, for every quote, place in a thread and kind of message, and a view test the drawing |
+| Message text | `kyubi-ui` | Not built: `kyubi-core::message_text` is specified and frozen, and its bodies are written and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Message text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D266 without reading the specification functions. Addresses: random texts put together from schemes in mixed case, letters, brackets, the characters D266 names, those beside each range's ends, brackets of both kinds, open and closed, quotation marks and Japanese text, against a reference written with the standard library (`char::is_whitespace`, `char::is_control`, `str::trim_end_matches`, `str::matches`), and D266's examples; the drawn text of a row is its source, character for character, and each link's target is the text it is drawn with. Bodies: random nested HTML through the real parser, against a reference that walks a tree with the names of a text's ancestors. Only emoji: random texts of emoji sequences, digits, letters and white space through `emoji::chars`, against a count of clusters made with `unicode-segmentation` |
 | A space's own room order | `kyubi-ui` | Built 2026-12-22 in `tests/core/space_order.rs`, by the shell's author and not by a Verus role ([D77](architecture.md#decision-records)), from D450's sentences, though the author had seen the contracts: the eight cases of `change_place`; D450's own runs, with the way back; and random runs of presses, answers and reports against a model of an account that carries changes out in order, whose answers arrive in any order and reports in theirs, after which the space shows what the account holds, and what decides over it was said at most once for each accepted change. Its three tests fail on the frozen spec's stubs and pass on the proved bodies |
 | Moderation | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of moderation"), by neither Verus role ([D77](architecture.md#decision-records)), from D470 to D473 and the authorization rules of room version 12: every act by an account of each standing on a person of each membership, power and entry, against ruma-events' `RoomPowerLevels::user_can_do_to_user` and the memberships the rules name; the questions, and agreements given for another pair, act or membership; the settings and their warnings; the changed levels, `users_default` among them, against the rules, what everyone newly may do and the fall of the account's own level; agreements to these and to servers given for another room; `admits` against ruma's `RoomServerAclEventContent::is_allowed` over random lists and names, and in bounded time for entries of many `*`; `entry_fault` against the names `ServerName` accepts; and that no list that shuts the account's own server out is sent, against the mock homeserver |
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
+| Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 
 Each trusted library specification of a verified island is exercised the
