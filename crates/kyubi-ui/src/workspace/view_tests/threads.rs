@@ -1239,8 +1239,8 @@ fn a_click_opens_a_listed_thread_and_its_label_names_no_user_id(cx: &mut TestApp
     let mut nameless = entry(3, 0);
     nameless.root.name = "@carol:example.org".to_owned();
     nameless.root.id = None;
-    assert!(entry_label(&entry(1, 0)).starts_with("Carol: root 1, 1 reply"));
-    let label = entry_label(&nameless);
+    assert!(entry_label(&entry(1, 0), false).starts_with("Carol: root 1, 1 reply"));
+    let label = entry_label(&nameless, false);
     assert!(!label.contains('@') && !label.contains("example.org"));
     let list = |threads: Vec<ThreadEntry>| ThreadEvent::List {
         room: RoomKey(1),

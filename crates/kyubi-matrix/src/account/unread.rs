@@ -177,7 +177,7 @@ async fn read_up_to(
         },
     };
     let at = loaded.iter().rposition(|id| *id == event);
-    let before = at.map_or(&[][..], |at| &loaded[..at]);
+    let before = at.and_then(|at| loaded.get(..at)).unwrap_or_default();
     let drawn: HashSet<OwnedEventId> = timeline
         .items()
         .await

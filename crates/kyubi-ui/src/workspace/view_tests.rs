@@ -1949,6 +1949,9 @@ mod spaces;
 /// workspace hands out (`view_tests/threads.rs`).
 mod threads;
 
+/// The members or the threads at a timeline's side (`room_sidebar.rs`).
+mod room_sidebar;
+
 /// The event panel's "in thread" link, reopening, pool marks and paging
 /// (`view_tests/focused.rs`).
 mod focused;
@@ -2042,6 +2045,9 @@ mod page_turns;
 /// Sending to several rooms: the picker, the question, the run and what a
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
+
+/// Emoji typed in the fields.
+mod typed_emoji;
 
 /// Opening at the first unread message, and the ways through a room (`reading.rs`).
 mod reading;

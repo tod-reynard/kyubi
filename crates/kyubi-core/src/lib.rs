@@ -106,10 +106,13 @@
 //! which message it opens and how long that one is looked for, where the line
 //! over the new ones stands, when its panel may count as showing the newest,
 //! and what the buttons over the messages show and lead to ([`reading`]). For
-//! image packs: which are listed and in which order, what an image of one is
-//! for, what a custom emoji is called, and when a room's packs are asked for
-//! again ([`image_packs`]). For the command palette: which commands it lists
-//! for what is typed, and in which order ([`command_search`]).
+//! the sidebar of a timeline panel: whether its room's members or threads are
+//! drawn, beside the messages or over them, and what the lists' buttons and
+//! keys leave of it ([`room_sidebar`]). For image packs: which are listed and
+//! in which order, what an image of one is for, what a custom emoji is called,
+//! and when a room's packs are asked for again ([`image_packs`]). For the
+//! command palette: which commands it lists for what is typed, and in which
+//! order ([`command_search`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -170,6 +173,8 @@ pub mod copied;
 pub mod ctl;
 
 pub mod custom_event;
+
+pub mod database;
 
 pub mod device_name;
 
@@ -258,6 +263,8 @@ pub mod rich_text;
 pub mod room_list;
 
 pub mod room_order;
+
+pub mod room_sidebar;
 
 pub mod room_tree;
 

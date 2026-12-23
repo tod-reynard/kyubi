@@ -22,6 +22,7 @@ pub mod attachments;
 pub mod avatars;
 pub mod broadcast;
 pub mod crypto;
+mod databases;
 pub mod device;
 pub mod downloads;
 pub mod drafts;
@@ -390,6 +391,14 @@ pub enum BuildError {
     /// available.
     #[error("Tor is not available for this account")]
     Tor(#[source] Option<TorUnavailable>),
+    /// The account's databases could not be made ready to be opened with
+    /// their key (D630).
+    #[error("the account's databases could not be opened")]
+    Databases(#[source] kyubi_sqlite::OpenError),
+    /// One of the account's databases may not be opened in this run, so that
+    /// nothing hides that it is gone (DB-1, DB-4; Q920).
+    #[error("a database of the account may not be opened")]
+    DatabaseShut,
     /// matrix-sdk refused the build for another reason.
     #[error("matrix-sdk could not build the client")]
     Build(#[source] ClientBuildError),
@@ -662,6 +671,8 @@ async fn build_client_telling(
         },
     )
     .map_err(BuildError::Http)?;
+    // Held by the client, whose stores can open no database without it.
+    let databases = databases::open(spec.dirs, spec.store_key).await?;
     let store = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
         .key(Some(spec.store_key.as_bytes()));
     // `None` asks nothing of the network in `build()`; the version is set
@@ -714,6 +725,7 @@ async fn build_client_telling(
             ClientBuildError::SlidingSyncVersion(_) => BuildError::Unsupported,
             other => BuildError::Build(other),
         })?;
+    client.add_event_handler_context(databases);
     if discover {
         // The host `.well-known` named, or the one first contacted when
         // there was none: the core judges it before anything is sent to

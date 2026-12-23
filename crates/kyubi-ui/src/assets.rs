@@ -265,10 +265,9 @@ const COMPONENT_ICONS: [(&str, Icon); 4] = [
 const LUCIDE_STROKE: &str = "stroke-width=\"2\"";
 
 /// The stroke kyubi draws them with unless `appearance.icon_stroke` says
-/// otherwise, in percent of Lucide's (D210, D600): 1.6 pixels on an icon of
-/// 16. Lucide's own is 1.3 there, which is faint at the 11 to 15 pixels most
-/// of kyubi's icons have. The setting's default, which a test compares.
-const DEFAULT_STROKE: u32 = 120;
+/// otherwise, in percent of Lucide's (D600, D601): Lucide's own. The
+/// setting's default, which a test compares.
+const DEFAULT_STROKE: u32 = 100;
 
 thread_local! {
     /// `appearance.icon_stroke`, in percent, as last recorded. Icons are
@@ -284,7 +283,7 @@ pub(crate) fn set_icon_stroke(stroke: IconStroke) {
 
 /// The asset path of `icon` in the thickness last recorded. GPUI keeps a
 /// drawn icon by its path and size and asks for its file once, so the
-/// thickness is part of the path: `kyubi/lucide/pin.svg#120`.
+/// thickness is part of the path: `kyubi/lucide/pin.svg#100`.
 pub(crate) fn icon_path(icon: Icon) -> SharedString {
     let stroke = ICON_STROKE.get();
     format!("{}#{stroke}", icon.path()).into()
@@ -508,7 +507,8 @@ mod tests {
             assert_eq!(count(file, LUCIDE_STROKE), (1, 1), "{path}");
             for (stroke, width) in [
                 (50, "stroke-width=\"1.00\""),
-                (DEFAULT_STROKE, "stroke-width=\"2.40\""),
+                (DEFAULT_STROKE, "stroke-width=\"2.00\""),
+                (120, "stroke-width=\"2.40\""),
                 (133, "stroke-width=\"2.66\""),
                 (200, "stroke-width=\"4.00\""),
             ] {

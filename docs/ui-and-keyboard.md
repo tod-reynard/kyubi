@@ -530,7 +530,9 @@ too small or lies too deep, the thread opens as a tab in the timeline's
 own group, as with `threads.open_in = "tab"` and `threads.tab_replaces`
 at its default, and no thread place is set (**proposed**, D330; for the
 owner in [open-questions.md](open-questions.md#for-the-user)). A thread
-that is open already is focused, and the thread place stays as it was.
+that is open already is focused, and the thread place stays as it was. A
+new split halves the timeline's group, unless that would take a list
+from beside its messages ([The room's sidebar](#the-rooms-sidebar)).
 
 The thread panel records which timeline opened it, as the core's
 `opened_by` fact ([Data model](#data-model)). The next thread opened
@@ -2288,8 +2290,8 @@ rooms are a tree.
   (`room_list_unread`).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **The filter** field above the tree lists the tab's matching rooms
-  flat, each once and from folded subspaces too, in the palette's order
-  (KT-9 to KT-11).
+  flat, each once and from folded subspaces too, the best match first
+  (D551, KT-23 to KT-27).
 - **Reveal** (`navigator::RevealFocused`) shows the room in view: the
   focused panel's, or from the navigator the one last looked at. It
   browses that account, keeps the browsed space if the room is in it and
@@ -2707,6 +2709,8 @@ selection on the newest row stays there as messages arrive
 | `alt-left`; `cmd-[` on macOS; `ctrl-o` in the `vim-like` preset | go back to the message a jump was made from, and with none to the panel before (`workspace::JumpBack`, D521, D205) | yes |
 | `i`, `a` | focus the composer | yes |
 | `/` | search this room (`search::InRoom`; [Search](#search)) | yes |
+| `m` / `shift-m` | show or hide the room's members at the right of the messages (`timeline::ToggleMembers`) / show them and go there (`timeline::FocusMembers`); [The room's sidebar](#the-rooms-sidebar) | yes |
+| `shift-t` | show the room's threads at the right of the messages and go there (`threads::FocusList`, where the threads module is active for the account); there, hide them | yes |
 | `space o p` | show or hide the room's pinned events above the rows (`timeline::ShowPinned`; where the pins module is active for the account) | yes |
 | `]` / `[` | select the next / previous pinned event of the shown list (`timeline::NextPinned` / `PrevPinned`) | yes |
 | `g p` | select the shown list's selected pinned event among the timeline's rows, where it is loaded; else open it in an event panel (D68) (`timeline::GoToPinned`) | yes |
@@ -3081,18 +3085,52 @@ its read receipt goes out only while it shows its newest row. Only the
 threads the list has loaded count, and a draft in the old thread's
 composer goes with its panel, as on `q`.
 
-*Built (2026-12-22, [D260](architecture.md#decision-records)):* a strip
-under each one's header. The thread panel's names who started the thread
-and how it begins, and has the buttons `.read` (`threads::MarkRead`,
+*Built (2026-12-22, [D260](architecture.md#decision-records); in one
+header since 2026-12-23, [D612](architecture.md#decision-records)):*
+each one's head. It is part of the panel's header, or a strip under the
+tabs where these take the header's place. The thread panel's says how
+the thread begins, and has the buttons `.read` (`threads::MarkRead`,
 while something is unread), `.follow` (`threads::ToggleSubscription`,
-where the account can follow threads), `.threads` (`threads::OpenList`)
-and `.room` (`threads::FocusParent`). The thread list's has its count
-and the filter's answers `.all` and `.mine` (`threads::ToggleFilter`);
-under the entries `.more` (`threads::LoadMore`) stands while the server
-has more. An entry shows the avatar and the name of who started the
-thread, when it was last active, its text, its number of replies and the
-latest one. A click opens it, as `enter` does; a press from the
-accessibility tree selects it, as in every list.
+where the account can follow threads), `.threads` (`threads::FocusList`)
+and `.room` (`threads::FocusParent`); its tab is "Thread · " and how the
+thread begins. The thread list's has its count and the filter's answers
+`.all` and `.mine` (`threads::ToggleFilter`); under the entries `.more`
+(`threads::LoadMore`) stands while the server has more. An entry shows
+the avatar and the name of who started the thread, when it was last
+active, up to two lines of its text, its number of replies and, on a
+line of its own, the latest one. A click opens it, as `enter` does; a
+press from the accessibility tree selects it, as in every list. An entry
+whose thread is on screen or in a tab carries a mark at its left. A
+right click, or `.`, opens its menu: open, open in the other place
+(split or tab), follow or stop following, mark as read. A thread draws
+the same day rules as a room, and says "Loading the thread…" until its
+messages are there.
+
+<a id="the-rooms-sidebar"></a>
+
+*Built (2026-12-23, [D610, D611](architecture.md#decision-records)):*
+the room's sidebar. At the right of a timeline's messages stands one
+list, the room's members or the room's threads; showing one puts it in
+the other's place. The header's Members and Threads buttons
+(`timeline::ToggleMembers`, `threads::ToggleList`) show and hide their
+list, and `shift-m` and `shift-t` (`timeline::FocusMembers`,
+`threads::FocusList`) send the keys to it, showing it first. In the
+threads, every key of the thread list works; `shift-enter`
+(`threads::OpenOther`) opens the selected thread in a tab where
+`threads.open_in` says a split, and in the split where it says a tab;
+`shift-t` hides the list and `escape` goes back to the messages. A
+thread opens where `threads.open_in` says, and the list stays, with the
+thread marked. A new split gives the thread less than half where that
+keeps the list beside the messages and leaves the thread 320 px
+([D613](architecture.md#decision-records)). In a panel too narrow for
+both, a list lies over the messages while it has the keys, and hides
+once a thread is opened from it or the messages get them. Which list a
+timeline shows is saved with the window and with a layout. What is drawn
+and what a press leaves is `kyubi_core::room_sidebar`
+([verification.md §128](verification.md#128-the-rooms-sidebar)); the
+view is `workspace/room_sidebar.rs`. Accessibility IDs: the buttons
+`.members` and `.threads` of `kyubi.panel.timeline.<p>`, and under the
+latter the thread list's own suffixes.
 
 *Built (2026-12-04):* the main timeline's thread rows. Under a thread
 root's row a `Status` (`kyubi.panel.timeline.<p>.row.<k>.thread`) says
@@ -3116,8 +3154,8 @@ under its role headings, with the same order, filter and actions, and
 its accessibility IDs are `kyubi.panel.timeline.<p>.members…`. Since
 2026-12-23, in a panel too narrow for both, it lies over the right part
 of the messages, which keep their width, and covers neither a dialog nor
-the composer; the same keys and buttons hide it (`BESIDE_MEMBERS` in
-`workspace/timeline_view.rs`).
+the composer; the same keys and buttons hide it. It shares its place
+with the room's threads ([The room's sidebar](#the-rooms-sidebar)).
 
 *Built (2026-12-23):* a narrow room header. As the panel gets narrower
 the header leaves out, in this order, the words beside the lock (its
@@ -3839,7 +3877,8 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   also with a plural `s` too many. Of equal commands those whose title
   begins with what is typed stand first, then the table's order. Only
   when nothing fits so, those that have the typed letters scattered over
-  them, by the core's `rank` (KT-9 to KT-11).
+  them, those with the letters closest together first (D551, KT-23 to
+  KT-27).
 - **The list** scrolls, twelve entries in view, and the selection wraps
   from the last to the first. An entry draws its title, its group and
   its key. The action's name is its accessible description. A query
@@ -3885,8 +3924,12 @@ half, "Run a command", opens the palette.
   With nothing typed: the five places focused last, the latest first, so
   `secondary-k` `enter` goes back to the room left last; then rooms with
   a mention, rooms with something unread and the rest; and last where
-  the focus is. With something typed, places found by their name come
-  before those found by their account's label or their alias.
+  the focus is. The rest are the rooms of all accounts together, the one
+  written in last first. With something typed, the places whose name or
+  alias fits best come first: it is what is typed, starts with it, has a
+  word that does, has it inside, or has its letters close together
+  ([D551](architecture.md#decision-records)). The order with nothing
+  typed decides between two that fit equally well.
 - **`#` and `@`.** A query that starts with `#` lists only rooms that
   are not direct messages, one that starts with `@` only direct
   messages.
@@ -5369,11 +5412,15 @@ handling, and stable accessibility IDs.
   account sees them, `#` over the rooms it has joined, `:` over the
   emoji by short code and `/` at the start over the room's slash
   commands. The menu lies over the composer and shows up to eight
-  entries at once, the best match selected; the keys above move in it,
-  `enter`, `tab` or a click takes an entry, and a closing colon takes
-  the emoji whose whole short code was typed (`:tada:`). What the menu
-  completes, which bytes an entry replaces and whether a space follows
-  it are the core's `completion` module's.
+  entries at once, the best match selected
+  ([D551](architecture.md#decision-records)): a name or a user ID typed
+  in full stands before one that only has the letters, and of people who
+  fit equally well the one who wrote last in what the panel has loaded
+  comes first. The keys above move in it, `enter`, `tab` or a click
+  takes an entry, and a closing colon takes the emoji whose whole short
+  code was typed (`:tada:`). What the menu completes, which bytes an
+  entry replaces and whether a space follows it are the core's
+  `completion` module's.
 - **Mentions** ([D410](architecture.md#decision-records), built
   2026-12-22). A chosen person, room or `@room` is one inline token of
   the text field, drawn as a pill, deleted as a unit and kept in place
@@ -5616,8 +5663,11 @@ documents is the message in it, the text an action leaves.
   before.
 - **Which keys.** Those of the place the keyboard is in: `write` and
   `reply` (with a message selected) on a timeline's rows, `send` and
-  `messages` in a composer, `open` and `filter` in the navigator, and
+  `messages` in a composer, `open` and `filter` in the navigator, `open`
+  in a list of threads (with one selected), `write` in a thread, and
   `hints` everywhere. An action no key reaches there is left out.
+- **The view's name** is the list's while a room's members or threads
+  have the keys.
 - **An account's words.** Connecting, waiting for Tor and paused are
   muted. Offline, sync error, locked, unsupported server, sign in again,
   signed out and stopped are in the warning colour. Nobody needs a
@@ -6410,9 +6460,10 @@ snapshot (protocol 21) gives each row its `time` in milliseconds and
 each room entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows
 the entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
 entry's `depth`, `space` and `open`, the navigator's `filter`, and a
-timeline's `members`, the model of its member sidebar while it is shown.
-The wording is pinned by unit tests and the data by view tests; no tier
-reads the labels from the OS tree yet.
+timeline's `members`, the model of its member sidebar while it is shown;
+protocol 62 (2026-12-23) its `threads`, the thread list's model, and an
+entry's `open`. The wording is pinned by unit tests and the data by view
+tests; no tier reads the labels from the OS tree yet.
 
 Not built yet (TODO.md, Accessibility):
 

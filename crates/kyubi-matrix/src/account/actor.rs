@@ -1057,6 +1057,10 @@ pub enum AccountEvent {
     /// network policy does not use Tor (NP-4). Its state becomes `Stopped`
     /// next.
     TorRequired,
+    /// The account was not started: one of its databases is gone although a
+    /// copy of it is still there, or was not safely on the disk yet, and it
+    /// is not made anew (Q920). Its state becomes `Stopped` next.
+    DatabaseShut,
     /// The account's server facts, after [`Command::RefreshServerFacts`]
     /// or a sync recovery, when they differ from the last ones sent.
     ServerFacts(ServerFactsData),
@@ -2164,6 +2168,8 @@ struct OpenTimeline {
     resend: mpsc::UnboundedSender<()>,
     /// The claim set its filter was built with.
     claims: TimelineClaims,
+    /// Whether it was built to hide the replies in threads.
+    hides: bool,
     /// How many times the room's timeline was built before this one: its
     /// rows' keys are made with it.
     generation: u64,
@@ -3065,6 +3071,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                                 send,
                             )
                             .await;
+                        actor.follow_threads().await;
                     }
                     Err(refusal) => command.refuse(refusal),
                 }
@@ -4061,22 +4068,42 @@ impl Actor {
         }
     }
 
+    /// Builds the room timelines again that were opened before the account
+    /// learned whether the threads module is active for it: a window opens
+    /// its rooms at start, before the server's versions are known, and those
+    /// rooms would go on showing the replies of threads among the messages
+    /// (B612).
+    async fn follow_threads(&mut self) {
+        let hides = self.threads.hide_threaded();
+        let behind: Vec<(RoomKey, TimelineClaims)> = self
+            .timelines
+            .iter()
+            .filter(|(_, open)| open.hides != hides)
+            .map(|(room, open)| (*room, open.claims.clone()))
+            .collect();
+        for (room, claims) in behind {
+            self.open_timeline(room, claims).await;
+            self.look_at_sends(room);
+        }
+    }
+
     /// Opens a room's live timeline once and streams its rows from one
     /// forwarding task; a second open with the same claim set asks that
     /// task to send its rows again as a reset, so every diff for the room
-    /// comes from one writer. An open with another claim set stops the
-    /// task, drops the timeline and builds it again with the new filter;
+    /// comes from one writer. An open with another claim set, or after the
+    /// threads module came or went, stops the task, drops the timeline and builds it again with the new filter;
     /// the new task's first diff is a reset of what the room's event cache
     /// holds: its last chunk once the cache has shrunk, which the SDK does
     /// on a background task and only with no subscriber left, else every
     /// event it held. The fill reads the event-cache store and asks the
     /// homeserver nothing (Q47, measured in `tests/actor_timelines.rs`).
     async fn open_timeline(&mut self, room: RoomKey, claims: TimelineClaims) {
+        let hides = self.threads.hide_threaded();
         // A timeline closed before continues its generations.
         let mut generation = self.closed.get(&room).copied().unwrap_or(0);
         let mut rebuilt = false;
         if let Some(open) = self.timelines.get(&room) {
-            if open.claims.same(&claims) {
+            if open.claims.same(&claims) && open.hides == hides {
                 let _asked = open.resend.send(());
                 return;
             }
@@ -4111,7 +4138,7 @@ impl Actor {
         // when `receipts` asks it to.
         let Ok(timeline) = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Live {
-                hide_threaded_events: self.threads.hide_threaded(),
+                hide_threaded_events: hides,
             })
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .event_filter(filter::compose(claims.clone()))
@@ -4125,6 +4152,7 @@ impl Actor {
         tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
         let (resend, resends) = mpsc::unbounded_channel();
         let typists = Arc::new(Typists::new(room, self.events.clone()));
+        let roots = self.threads.roots();
         let forward = Forward {
             room,
             room_id,
@@ -4133,8 +4161,8 @@ impl Actor {
             events: self.events.clone(),
             seat: self.seat.clone(),
             polls: self.polls.watch(),
-            roots: self.threads.roots(),
-            read_by: ReadBy::new(self.keys.clone()),
+            read_by: ReadBy::new(self.keys.clone(), Some(roots.clone())),
+            roots,
             typists: Arc::clone(&typists),
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
             sdk_room: sdk_room.clone(),
@@ -4170,6 +4198,7 @@ impl Actor {
                 timeline,
                 resend,
                 claims,
+                hides,
                 generation,
                 forward,
                 typists,

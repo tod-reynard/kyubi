@@ -27,20 +27,24 @@ use matrix_sdk_ui::timeline::{EventTimelineItem, TimelineItem};
 use tokio::sync::{broadcast, mpsc};
 use tracing::Instrument as _;
 
-use super::rows::{Keys, Person, RowReader, TimelineRow};
+use super::rows::{Keys, Person, RowReader, RowThread, TimelineRow};
+use super::threads::Roots;
 
-/// The readers of one open timeline's rows, and the people who reacted to
-/// them.
+/// The readers of one open timeline's rows, the people who reacted to them,
+/// and the latest to reply in the threads they root.
 pub(super) struct ReadBy {
     keys: Keys,
+    /// The threads a room's own timeline shows; none in a thread's.
+    roots: Option<Roots>,
     /// The people met so far, as the store last had them.
     people: Mutex<HashMap<OwnedUserId, Person>>,
 }
 
 impl ReadBy {
-    pub(super) fn new(keys: Keys) -> Self {
+    pub(super) fn new(keys: Keys, roots: Option<Roots>) -> Self {
         Self {
             keys,
+            roots,
             people: Mutex::default(),
         }
     }
@@ -49,9 +53,33 @@ impl ReadBy {
         self.people.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Fills a converted row's readers, and who reacted to it, from its
-    /// item. Somebody whose profile was not read yet is left out until
-    /// [`Self::learn`] has read it and the row is converted again.
+    /// Who wrote the latest reply in the thread `item` roots.
+    fn replier(&self, item: &TimelineItem) -> Option<OwnedUserId> {
+        self.roots.as_ref()?.latest_replier(item)
+    }
+
+    /// Everybody the rows made from `items` name beside their senders: their
+    /// readers, those who reacted, and the latest to reply in their threads.
+    fn people_at<'a>(
+        &self,
+        items: impl IntoIterator<Item = &'a Arc<TimelineItem>>,
+    ) -> HashSet<OwnedUserId> {
+        items
+            .into_iter()
+            .flat_map(|item| {
+                receipts(item)
+                    .map(|(user, _)| user)
+                    .chain(reacted(item).flatten())
+                    .cloned()
+                    .chain(self.replier(item))
+            })
+            .collect()
+    }
+
+    /// Fills a converted row's readers, who reacted to it, and the name of
+    /// who wrote the latest reply in its thread, from its item. Somebody
+    /// whose profile was not read yet is left out until [`Self::learn`] has
+    /// read it and the row is converted again.
     pub(super) fn attach(&self, item: &TimelineItem, row: &mut TimelineRow) {
         let people = self.people();
         row.readers = receipts(item)
@@ -68,6 +96,11 @@ impl ReadBy {
                 .filter_map(|user| people.get(user).cloned())
                 .collect();
         }
+        if let Some(RowThread::Root(summary)) = &mut row.thread
+            && let Some(person) = self.replier(item).and_then(|user| people.get(&user))
+        {
+            Arc::make_mut(summary).latest_sender = Some(person.name.clone());
+        }
     }
 
     /// Reads from the store the profiles of the people at `items` that are
@@ -79,13 +112,10 @@ impl ReadBy {
         items: impl IntoIterator<Item = &'a Arc<TimelineItem>>,
     ) -> bool {
         let unknown: HashSet<OwnedUserId> = {
+            let mut here = self.people_at(items);
             let people = self.people();
-            items
-                .into_iter()
-                .flat_map(|item| people_at(item))
-                .filter(|user| !people.contains_key(*user))
-                .cloned()
-                .collect()
+            here.retain(|user| !people.contains_key(user));
+            here
         };
         for user in &unknown {
             let person = person_in(room, &self.keys, user).await;
@@ -105,8 +135,7 @@ impl ReadBy {
         changes: &Members,
     ) -> bool {
         let stale: Vec<OwnedUserId> = {
-            let here: HashSet<&OwnedUserId> =
-                items.into_iter().flat_map(|item| people_at(item)).collect();
+            let here = self.people_at(items);
             let mut people = self.people();
             people.retain(|user, _| here.contains(user));
             people
@@ -142,14 +171,6 @@ fn reacted(item: &TimelineItem) -> impl Iterator<Item = impl Iterator<Item = &Ow
     item.as_event()
         .into_iter()
         .flat_map(|event| event.reactions().values().map(|senders| senders.keys()))
-}
-
-/// Everybody a row made from `item` names beside its sender: its readers
-/// and those who reacted.
-fn people_at(item: &TimelineItem) -> impl Iterator<Item = &OwnedUserId> {
-    receipts(item)
-        .map(|(user, _)| user)
-        .chain(reacted(item).flatten())
 }
 
 /// `user` as `room`'s member list in the account's store has them: by their

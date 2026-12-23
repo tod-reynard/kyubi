@@ -310,6 +310,7 @@ impl Workspace {
         self.readers.forget_panels();
         self.threads.forget_panels();
         self.members.forget_panels();
+        self.sidebars.forget_panels();
         self.manage.forget_panels();
         self.acting.keep(&none);
         self.end_searches(|_| false);

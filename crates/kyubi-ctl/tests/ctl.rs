@@ -202,6 +202,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             invitation: None,
             leaving: None,
             members: None,
+            threads: None,
         }),
     };
     Snapshot {

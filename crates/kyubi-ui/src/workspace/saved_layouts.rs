@@ -22,6 +22,7 @@ use kyubi_core::layout::{
     AccountHome, AcctRef, ContextKey, Layout, LayoutDesc, PanelAccounts, PanelFacts, PanelId,
     PanelRole, ProfileRef, SessionCase,
 };
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::saved_layouts::{
     LAYOUT_NAME_MAX, LAYOUTS_MAX, NameFault, Named, RenameStep, SaveStep, layout_named,
     rename_step, save_step,
@@ -31,9 +32,9 @@ use kyubi_matrix::log_events;
 
 use super::layout_list::{Asking, Kept, LayoutRow, RowKind};
 use super::layouts::{Preset, TimelineState};
-use super::session::{in_window, names_of};
+use super::session::{SidebarLists, in_window, names_of};
 use super::session_file::{
-    self, Contexts, LayoutFile, Loaded, PanelFile, PanelPath, RoleFile, unavailable_facts,
+    self, Contexts, LayoutFile, Loaded, PanelFile, RoleFile, unavailable_facts,
 };
 use super::session_plan::{Saving, view_role};
 use super::status::StatusLine;
@@ -45,12 +46,12 @@ use crate::views::ViewKind;
 pub(super) const PREVIOUS: &str = "previous";
 
 /// The workspace a layout replaced (D480), kept in memory alone: its panels,
-/// contexts and links as they were, with its timelines' drafts and which of
-/// them showed their member list. An account that leaves the profile closes its panels here too.
+/// contexts and links as they were, with its timelines' drafts and the
+/// lists at their sides. An account that leaves the profile closes its panels here too.
 pub(super) struct Previous {
     pub(super) layout: Layout,
     pub(super) timelines: TimelineState,
-    members: Vec<(u64, usize, RoomKey)>,
+    sidebars: Vec<(u64, SidebarList, usize, RoomKey)>,
     pub(super) loaded: Load,
 }
 
@@ -80,8 +81,8 @@ pub(super) const LAYOUT_CHANGED: &str = "Not done: another layout was opened mea
 /// The workspace as it was when the user asked to keep it.
 struct Snapshot {
     desc: LayoutDesc,
-    /// Which timelines showed their member list, by path.
-    members: HashMap<PanelPath, bool>,
+    /// The list each timeline had at its side, by path.
+    sidebars: SidebarLists,
 }
 
 /// `name` without white space at its ends, and one space for each run of it.
@@ -408,10 +409,12 @@ impl Workspace {
         self.layout_list = None;
         self.layout_list_back = None;
         let shown = self.layout.panels().into_iter();
-        let members = shown
-            .filter(|panel| self.members_shown(panel.raw()))
+        let sidebars = shown
             .filter_map(|panel| match self.panel_kind(panel) {
-                PanelKind::Timeline(account, room) => Some((panel.raw(), account, room)),
+                PanelKind::Timeline(account, room) => {
+                    let list = self.sidebar_to_save(panel.raw())?;
+                    Some((panel.raw(), list, account, room))
+                }
                 _ => None,
             })
             .collect();
@@ -421,7 +424,7 @@ impl Workspace {
         self.session.previous = Some(Previous {
             layout,
             timelines,
-            members,
+            sidebars,
             loaded,
         });
         self.forget_kept();
@@ -468,11 +471,11 @@ impl Workspace {
         };
         let back = Some(previous.loaded);
         self.swap_layout(previous.layout, previous.timelines, back, window, cx);
-        for (panel, account, room) in previous.members {
+        for (panel, list, account, room) in previous.sidebars {
             if self.panel_numbered(panel).map(|p| self.panel_kind(p))
                 == Some(PanelKind::Timeline(account, room))
             {
-                self.show_member_sidebar(panel, account, room, cx);
+                self.show_sidebar(panel, list, account, room, cx);
             }
         }
         // The accounts stopped what no panel showed.
@@ -549,12 +552,12 @@ impl Workspace {
         let Ok(desc) = now else {
             return self.refuse_layout("The layout could not be saved", cx);
         };
-        let members = if rooms {
-            self.member_lists()
+        let sidebars = if rooms {
+            self.sidebar_lists()
         } else {
             HashMap::new()
         };
-        let now = Snapshot { desc, members };
+        let now = Snapshot { desc, sidebars };
         let pending = if rooms { self.ask_names() } else { Vec::new() };
         if pending.is_empty() {
             if self.keep_layout(name, rooms, step, &now, cx) {
@@ -673,7 +676,7 @@ impl Workspace {
             );
             return false;
         }
-        Self::mark_members(&mut file, &now.members);
+        Self::mark_sidebars(&mut file, &now.sidebars);
         let file = LayoutFile::of(file, name, rooms);
         let kept = match step {
             SaveStep::Replace(at) => self.session.layouts.replace(at, &file),
@@ -778,7 +781,9 @@ impl Workspace {
                 let live = previous.layout.panels();
                 let live: Vec<u64> = live.iter().map(PanelId::raw).collect();
                 previous.timelines.keep(&live);
-                previous.members.retain(|(_, account, _)| *account != index);
+                previous
+                    .sidebars
+                    .retain(|(_, _, account, _)| *account != index);
             } else {
                 self.session.previous = None;
             }

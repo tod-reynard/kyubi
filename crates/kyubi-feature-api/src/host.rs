@@ -48,14 +48,26 @@ pub enum HostRequest {
     NextUnreadThread,
     /// As [`Self::NextUnreadThread`], backwards (`threads::PrevUnread`).
     PrevUnreadThread,
-    /// Open the room's thread list (`threads::OpenList`).
+    /// Open the thread selected in the threads at a timeline's side where
+    /// `threads.open_in` does not say: in a tab for a split, or in a split
+    /// for a tab (`threads::OpenOther`).
+    OpenThreadElsewhere,
+    /// Open the room's thread list in a panel of its own
+    /// (`threads::OpenList`).
     OpenThreadList,
+    /// Show the room's threads at the timeline's side, in place of its
+    /// members, or hide them (`threads::ToggleList`).
+    ToggleThreadSidebar,
+    /// Put the keys in the threads at the timeline's side, showing them if
+    /// they are hidden (`threads::FocusList`).
+    FocusThreadSidebar,
     /// Select the thread's root in a thread panel (`threads::SelectRoot`).
     SelectThreadRoot,
     /// Focus the parent room's timeline panel, opening it if closed
     /// (`threads::FocusParent`).
     FocusParentTimeline,
-    /// Send a read receipt for the panel's thread (`threads::MarkRead`).
+    /// Send a read receipt for the panel's thread, or the thread list's
+    /// selected thread (`threads::MarkRead`).
     MarkThreadRead,
     /// Toggle the thread list's filter between every thread and the
     /// user's own (`threads::ToggleFilter`).

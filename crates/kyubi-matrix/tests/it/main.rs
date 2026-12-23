@@ -31,6 +31,8 @@ mod broadcast_queue;
 mod cross_verify;
 #[path = "../custom_reactions.rs"]
 mod custom_reactions;
+#[path = "../databases.rs"]
+mod databases;
 #[path = "../device_name.rs"]
 mod device_name;
 #[path = "../device_rename.rs"]

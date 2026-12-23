@@ -29,9 +29,10 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
+    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region,
 };
 use kyubi_core::navigator::Step;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadListFacts, ThreadMark,
     UnreadCounts, UnreadDrop, UnreadLook, UnreadMove, UnreadPress, UnreadWait,
@@ -46,7 +47,7 @@ use kyubi_matrix::account::drafts::DraftPlace;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
-    Person, RoomKey, RowContent, RowKey, RowPool, RowThread, SendState, TimelineRow,
+    Divider, Person, RoomKey, RowContent, RowKey, RowPool, RowThread, SendState, TimelineRow,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{
@@ -376,6 +377,12 @@ impl ThreadsUi {
         self.shown.clear();
     }
 
+    /// Forgets the selection and the filter of the thread list at the side
+    /// of timeline panel `panel`: it is gone.
+    pub(super) fn forget_list_panel(&mut self, panel: u64) {
+        self.panels.remove(&panel);
+    }
+
     /// Takes the state its panels leave behind with their workspace. A move
     /// to the next unread thread that waited for a thread list ends.
     pub(super) fn take_state(&mut self) -> ThreadState {
@@ -647,6 +654,22 @@ impl ThreadsUi {
         self.data.get(&account)?.info.get(&(room, thread))
     }
 
+    /// Who wrote the message a thread started with, and its text: from the
+    /// thread itself, or while it loads from the room's list of threads.
+    pub(super) fn root(
+        &self,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+    ) -> Option<(&Person, &str)> {
+        if let Some((Some((sender, text)), _)) = self.info(account, room, thread) {
+            return Some((sender, text));
+        }
+        let entries = &self.list(account, room)?.entries;
+        let entry = entries.iter().find(|e| e.thread == thread)?;
+        Some((&entry.root, &entry.root_body))
+    }
+
     /// Thread list `panel`'s selected thread.
     pub(super) fn selected_entry(&self, panel: u64) -> Option<ThreadKey> {
         self.panels.get(&panel).and_then(|ui| ui.thread)
@@ -761,6 +784,25 @@ fn row_text(ws: &Workspace, p: u64, row: &TimelineRow) -> Option<String> {
         RowContent::Undecryptable => Some(super::row_actions::undecryptable_text(row)),
         _ => None,
     }
+}
+
+/// Whether a timeline panel's request is for the threads at its side while
+/// they have its keys.
+const fn answered_by_list(request: HostRequest) -> bool {
+    matches!(
+        request,
+        HostRequest::OpenThread
+            | HostRequest::OpenThreadElsewhere
+            | HostRequest::FocusParentTimeline
+            | HostRequest::ToggleThreadSubscription
+            | HostRequest::MarkThreadRead
+            | HostRequest::ToggleThreadFilter
+            | HostRequest::LoadMoreThreads
+            | HostRequest::SelectNextThread
+            | HostRequest::SelectPrevThread
+            | HostRequest::NextUnreadThread
+            | HostRequest::PrevUnreadThread
+    )
 }
 
 /// Whether the core counts a thread's badge as something to go to: it
@@ -1014,6 +1056,11 @@ impl Workspace {
                     }
                 }
                 PanelKind::ThreadList(account, room) => shown_lists.push((account, room)),
+                PanelKind::Timeline(account, room) if self.threads_shown(panel.raw()) => {
+                    shown_lists.push((account, room));
+                    // A sidebar restored before its account came asks now.
+                    self.keep_thread_list(account, room);
+                }
                 _ => {}
             }
         }
@@ -1274,13 +1321,60 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The (account, room) whose thread list `panel` shows: a thread list's
+    /// own, or a timeline's while it has its threads at its side.
+    pub(super) fn thread_list_of(&self, panel: PanelId) -> Option<(usize, RoomKey)> {
+        match self.panel_kind(panel) {
+            PanelKind::ThreadList(account, room) => Some((account, room)),
+            PanelKind::Timeline(account, room) if self.threads_shown(panel.raw()) => {
+                Some((account, room))
+            }
+            _ => None,
+        }
+    }
+
+    /// The account of the list `panel` shows and the facts of `thread` in
+    /// it, while it is listed there.
+    pub(super) fn listed_thread(
+        &self,
+        panel: u64,
+        thread: ThreadKey,
+    ) -> Option<(usize, ThreadInfo)> {
+        let (account, room) = self.thread_list_of(self.panel_numbered(panel)?)?;
+        let entries = self.shown_entries(panel, account, room);
+        let entry = entries.iter().find(|e| e.thread == thread)?;
+        Some((account, entry.info))
+    }
+
+    /// Whether `thread` is open in a thread panel through `account`.
+    pub(super) fn thread_is_open(&self, account: usize, room: RoomKey, thread: ThreadKey) -> bool {
+        let shown = PanelKind::Thread(account, room, thread);
+        let panels = self.layout.panels();
+        panels.into_iter().any(|p| self.panel_kind(p) == shown)
+    }
+
+    /// Selects a thread of panel `p`'s list, which shows (account, room),
+    /// when none is: the one that is open, or else the first.
+    pub(super) fn select_first_thread(&mut self, p: u64, account: usize, room: RoomKey) {
+        if self.threads.selected_entry(p).is_some() {
+            return;
+        }
+        let entries = self.shown_entries(p, account, room);
+        let open = entries
+            .iter()
+            .find(|e| self.thread_is_open(account, room, e.thread));
+        if let Some(entry) = open.or(entries.first()) {
+            self.threads.panels.entry(p).or_default().thread = Some(entry.thread);
+        }
+    }
+
     /// `thread_list::Select`: selects the focused thread list's entry of
     /// thread `thread`, where its filter shows it, as `j` and `k` move the
     /// selection. Answers whether it is selected.
     pub(super) fn select_thread_entry(&mut self, thread: u64, cx: &mut Context<'_, Self>) -> bool {
         let panel = self.layout.focused_panel();
-        let PanelKind::ThreadList(account, room) = self.panel_kind(panel) else {
-            self.status = Some("Refused: the focused panel is no thread list".into());
+        let Some((account, room)) = self.thread_list_of(panel) else {
+            self.status = Some("Refused: the focused panel shows no thread list".into());
             cx.notify();
             return false;
         };
@@ -1313,7 +1407,7 @@ impl Workspace {
     ) {
         self.activate_panel(panel.raw(), window, cx);
         if self.layout.focused_panel() == panel
-            && let PanelKind::ThreadList(account, room) = self.panel_kind(panel)
+            && let Some((account, room)) = self.thread_list_of(panel)
             && self.select_thread_entry(thread.0, cx)
         {
             self.open_thread(panel, account, room, thread, window, cx);
@@ -1340,7 +1434,17 @@ impl Workspace {
             cx.notify();
             return result;
         }
-        let kind = self.panel_kind(panel);
+        let kind = match self.panel_kind(panel) {
+            // The threads at a timeline's side answer while they have its
+            // keys, as a thread list's own panel does.
+            PanelKind::Timeline(account, room)
+                if self.active_list(panel.raw()) == Some(SidebarList::Threads)
+                    && answered_by_list(request) =>
+            {
+                PanelKind::ThreadList(account, room)
+            }
+            kind => kind,
+        };
         let result = match (request, kind) {
             (HostRequest::OpenThread, PanelKind::Timeline(account, room)) => {
                 self.open_thread_from_row(panel, account, room, window, cx)
@@ -1353,6 +1457,37 @@ impl Workspace {
                     .and_then(|u| u.thread)
                     .ok_or(HostError::NothingSelected)?;
                 self.open_thread(panel, account, room, thread, window, cx);
+                Ok(())
+            }
+            (HostRequest::OpenThreadElsewhere, PanelKind::ThreadList(account, room))
+                if self.threads_shown(panel.raw()) =>
+            {
+                let thread = self
+                    .threads
+                    .selected_entry(panel.raw())
+                    .ok_or(HostError::NothingSelected)?;
+                let in_tab = !self.threads_open_in_tab(account, cx);
+                self.open_thread_in(in_tab, panel, account, room, thread, window, cx);
+                Ok(())
+            }
+            (
+                HostRequest::ToggleThreadSidebar | HostRequest::FocusThreadSidebar,
+                PanelKind::Timeline(account, room),
+            ) if !self.not_joined_yet(account, room) => {
+                if request == HostRequest::ToggleThreadSidebar {
+                    self.toggle_sidebar(SidebarList::Threads, window, cx);
+                } else {
+                    self.focus_sidebar(SidebarList::Threads, window, cx);
+                }
+                Ok(())
+            }
+            // From a thread, the way back to the list it is one of.
+            (HostRequest::FocusThreadSidebar, PanelKind::Thread(account, room, _)) => {
+                self.focus_parent(account, room, window, cx);
+                let at = self.layout.focused_panel();
+                if self.panel_kind(at) == PanelKind::Timeline(account, room) {
+                    self.focus_sidebar(SidebarList::Threads, window, cx);
+                }
                 Ok(())
             }
             (
@@ -1378,6 +1513,7 @@ impl Workspace {
                 HostRequest::FocusParentTimeline,
                 PanelKind::Thread(account, room, _) | PanelKind::ThreadList(account, room),
             ) => {
+                self.activate_sidebar(panel.raw(), false);
                 self.focus_parent(account, room, window, cx);
                 Ok(())
             }
@@ -1394,6 +1530,14 @@ impl Workspace {
                 self.toggle_subscription(account, room, thread, cx)
             }
             (HostRequest::MarkThreadRead, PanelKind::Thread(account, room, thread)) => {
+                self.mark_read(account, room, thread, cx);
+                Ok(())
+            }
+            (HostRequest::MarkThreadRead, PanelKind::ThreadList(account, room)) => {
+                let thread = self
+                    .threads
+                    .selected_entry(panel.raw())
+                    .ok_or(HostError::NothingSelected)?;
                 self.mark_read(account, room, thread, cx);
                 Ok(())
             }
@@ -1538,10 +1682,10 @@ impl Workspace {
                 room,
                 cx,
             ),
-            // While the timeline's member sidebar has the keys, the sender to
-            // report is the member selected there.
+            // While the members at the timeline's side have the keys, the
+            // sender to report is the member selected there.
             (HostRequest::ReportSelectedSender, PanelKind::Timeline(account, room))
-                if self.active_sidebar(panel.raw()).is_some() =>
+                if self.active_list(panel.raw()) == Some(SidebarList::Members) =>
             {
                 self.open_member_report(panel.raw(), account, room, window, cx)
             }
@@ -1774,12 +1918,40 @@ impl Workspace {
         Ok(())
     }
 
-    /// Opens a thread panel from `from` and asks the account's actor, and no
-    /// other, to stream it (D11). From a timeline it lands in the
-    /// timeline's thread place as `threads.open_in` says; from anywhere
-    /// else in the default target.
+    /// Whether `threads.open_in` has account `account`'s threads open in a
+    /// tab of their timeline's group.
+    pub(super) fn threads_open_in_tab(&self, account: usize, cx: &App) -> bool {
+        let model = self.accounts.get(account);
+        model.is_some_and(|model| open_in_tab(&model.profile, cx))
+    }
+
+    /// Opens a thread panel from `from`, where `threads.open_in` says.
     pub(super) fn open_thread(
         &mut self,
+        from: PanelId,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let in_tab = self.threads_open_in_tab(account, cx);
+        self.open_thread_in(in_tab, from, account, room, thread, window, cx);
+    }
+
+    /// Opens a thread panel from `from` and asks the account's actor, and no
+    /// other, to stream it (D11). From a timeline, or the threads at its
+    /// side, it lands in a tab of the timeline's group with `in_tab`, and
+    /// otherwise in the timeline's thread place; from anywhere else in the
+    /// default target. The keys go along, so threads that lie over the
+    /// messages of a narrow timeline give way to them (D611).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "where to open, from which panel, and the thread's context, each needed once"
+    )]
+    fn open_thread_in(
+        &mut self,
+        in_tab: bool,
         from: PanelId,
         account: usize,
         room: RoomKey,
@@ -1794,7 +1966,9 @@ impl Workspace {
         let Some(profile) = self.accounts.get(account).map(|m| m.profile.clone()) else {
             return;
         };
-        let in_tab = open_in_tab(&profile, cx);
+        self.activate_sidebar(from.raw(), false);
+        let share = self.thread_share(from.raw());
+        let groups = self.layout.reading_order(Region::Centre).len();
         match (from_timeline, in_tab) {
             // `tab` (D60): a tab of the timeline's own group, in place of
             // its earlier thread tab when `threads.tab_replaces` is on
@@ -1806,7 +1980,17 @@ impl Workspace {
             // `split`: the timeline's thread place, which the core makes
             // with the first thread (LT-30). It never makes the navigator's
             // sidebar one (D94), so nothing is asked of it here.
-            (true, false) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread)),
+            (true, false) => {
+                self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread));
+                // A split made for it leaves the list beside the room's
+                // messages where it can (D613); one that was there keeps the
+                // widths it has.
+                if let Some(share) =
+                    share.filter(|_| self.layout.reading_order(Region::Centre).len() > groups)
+                {
+                    self.share_width(from, self.layout.focused_panel(), share, cx);
+                }
+            }
             (false, _) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target)),
         }
         if let Some(model) = self.accounts.get(account) {
@@ -1824,6 +2008,13 @@ impl Workspace {
         if self.threads.list(account, room).is_none() {
             self.ask_thread_list(account, room);
         }
+    }
+
+    /// As [`Self::keep_thread_list`], and again for a list that could not be
+    /// read: the user asked to see it.
+    pub(super) fn refresh_thread_list(&mut self, account: usize, room: RoomKey) {
+        self.threads.drop_refused_list(account, room);
+        self.keep_thread_list(account, room);
     }
 
     /// Asks the account's actor for the room's thread list from its first
@@ -2404,8 +2595,7 @@ impl Workspace {
         room: RoomKey,
         thread: ThreadKey,
     ) -> Option<String> {
-        let (root, _) = self.threads.info(account, room, thread)?;
-        let (_, text) = root.as_ref()?;
+        let (_, text) = self.threads.root(account, room, thread)?;
         text.lines()
             .find(|line| !line.trim().is_empty())
             .map(str::to_owned)
@@ -2456,8 +2646,8 @@ impl Workspace {
 
     /// Draws row `ix` of the thread's mirror in thread panel `panel`: a
     /// module's row by its renderer, a message or an undecryptable row with
-    /// its sender, the shared-key badge and its send state, and any other
-    /// row as an item without height.
+    /// its sender, the shared-key badge and its send state, the rule over a
+    /// day's first, and any other row as an item without height.
     pub(super) fn render_thread_row(
         &self,
         panel: PanelId,
@@ -2475,6 +2665,9 @@ impl Workspace {
         let Some(r) = rows.get(ix) else {
             return empty();
         };
+        if let RowContent::Virtual(day @ Divider::Day(_)) = r.content {
+            return self.render_divider_row(day);
+        }
         let Some(at) = places.get(ix).copied().flatten() else {
             return empty();
         };
@@ -2668,51 +2861,61 @@ impl Workspace {
                     paste: self.paste_question(Reader::Tree, panel),
                 })
             }
-            PanelKind::ThreadList(account, room) => {
-                let model = self.accounts.get(account)?;
-                let list = self.threads.list(account, room);
-                let ui = self.threads.panels.get(&panel.raw());
-                let room_badge = list.map(ListData::room_badge);
-                let selected = ui.and_then(|u| u.thread);
-                let entries = self
-                    .shown_entries(panel.raw(), account, room)
-                    .into_iter()
-                    .map(|e| {
-                        let badge = thread_rules::thread_badge(e.info.facts());
-                        ThreadEntrySnap {
-                            thread: e.thread.0,
-                            root_sender: super::people::label_of(&e.root),
-                            root_text: e.root_body.clone(),
-                            replies: e.replies,
-                            mark: mark_name(badge.mark),
-                            count: badge.count,
-                            mentions: badge.mentions,
-                            subscription: subscription_name(e.info.subscription),
-                            participated: e.info.participated,
-                            mentioned: e.info.mentioned,
-                            selected: selected == Some(e.thread),
-                        }
-                    })
-                    .collect();
-                Some(ModelSnap::ThreadList {
-                    account: account + 1,
-                    account_label: model.label.clone(),
-                    room: room.0,
-                    room_name: model.room_name(room),
-                    filter: match ui.map_or(ThreadFilter::All, |u| u.filter) {
-                        ThreadFilter::All => "all",
-                        ThreadFilter::Mine => "mine",
-                    },
-                    paging: list.map_or("loading", paging_name),
-                    entries,
-                    selected: selected.map(|k| k.0),
-                    room_unread: room_badge.is_some_and(|b| b.unread),
-                    room_count: room_badge.map_or(0, |b| b.count),
-                    room_mentions: room_badge.map_or(0, |b| b.mentions),
-                })
-            }
+            PanelKind::ThreadList(account, room) => self.thread_list_model(panel, account, room),
             _ => None,
         }
+    }
+
+    /// The view model of the thread list `panel` shows, its own or at a
+    /// timeline's side.
+    pub(super) fn thread_list_model(
+        &self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+    ) -> Option<ModelSnap> {
+        let model = self.accounts.get(account)?;
+        let list = self.threads.list(account, room);
+        let ui = self.threads.panels.get(&panel.raw());
+        let room_badge = list.map(ListData::room_badge);
+        let selected = ui.and_then(|u| u.thread);
+        let entries = self
+            .shown_entries(panel.raw(), account, room)
+            .into_iter()
+            .map(|e| {
+                let badge = thread_rules::thread_badge(e.info.facts());
+                ThreadEntrySnap {
+                    thread: e.thread.0,
+                    root_sender: super::people::label_of(&e.root),
+                    root_text: e.root_body.clone(),
+                    replies: e.replies,
+                    mark: mark_name(badge.mark),
+                    count: badge.count,
+                    mentions: badge.mentions,
+                    subscription: subscription_name(e.info.subscription),
+                    participated: e.info.participated,
+                    mentioned: e.info.mentioned,
+                    selected: selected == Some(e.thread),
+                    open: self.thread_is_open(account, room, e.thread),
+                }
+            })
+            .collect();
+        Some(ModelSnap::ThreadList {
+            account: account + 1,
+            account_label: model.label.clone(),
+            room: room.0,
+            room_name: model.room_name(room),
+            filter: match ui.map_or(ThreadFilter::All, |u| u.filter) {
+                ThreadFilter::All => "all",
+                ThreadFilter::Mine => "mine",
+            },
+            paging: list.map_or("loading", paging_name),
+            entries,
+            selected: selected.map(|k| k.0),
+            room_unread: room_badge.is_some_and(|b| b.unread),
+            room_count: room_badge.map_or(0, |b| b.count),
+            room_mentions: room_badge.map_or(0, |b| b.mentions),
+        })
     }
 }
 

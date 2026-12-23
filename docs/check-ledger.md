@@ -5717,6 +5717,23 @@ Backfilled on 2026-12-19 (issue 2).
   shown.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, a vendored crate built with all its features, slip
+
+- **Check**: `check.yml` on the branch (run 51347184230), before any
+  landing.
+- **Change under test**: the page encryption of matrix-sdk's databases
+  (D630), whose `libsqlite3-sys` refused upstream's features that it
+  does not have in its build script.
+- **What failed**: clippy, which builds the workspace's crates with
+  every feature they name. The format check failed as well, on the
+  layout of `kyubi-core::database`: `verusfmt` had not been run on it.
+- **Cause**: the vendored crate is a member of the workspace, and had
+  been built only as a dependency.
+- **Bug**: none.
+- **Follow-up**: its manifest names only the features it has, so that
+  Cargo refuses the others.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, four slips in custom emoji and stickers, slip
 
 - **Check**: `check.yml`'s clippy, run 51322252189, and the workspace's
@@ -5786,6 +5803,31 @@ Backfilled on 2026-12-19 (issue 2).
   had stopped at "Duplicate a11y node id".
 - **Cause**: a new button in the header shared its ID with the question.
 - **Bug**: B494.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_thread_from_a_zoomed_room_halves_it` finds no fix, slip
+
+- **Check**: `kyubi-ui`'s new view test, on its first runs.
+- **Change under test**: the fix of B613.
+- **What failed**: the thread still got 209 of 495 px.
+- **Cause**: the edit that added the fix had matched nothing and said
+  nothing, so the code was as before.
+- **Bug**: none beyond B613.
+- **Follow-up**: the fix is in; edits made by a script assert that they
+  found their place.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy and rustdoc of the emoji faces, slip
+
+- **Check**: `check.yml` on the feature's branch, two pushes in a row.
+- **Change under test**: emoji in input fields and their edges (D640,
+  D641), not landed.
+- **What failed**: clippy, on four lints in `emoji/faces_tests.rs`; then
+  rustdoc, on a public module's link to a private item.
+- **Cause**: `cargo check` had run before the push, and neither of the
+  two.
+- **Bug**: none.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 

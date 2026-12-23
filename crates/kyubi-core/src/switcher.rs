@@ -9,16 +9,17 @@
 //! points (EX-3) and calls [`switcher_order`] with the query and with the
 //! places focused in this window, which it reads from the layout's jump list
 //! ([`Layout::visited`](crate::layout::Layout::visited), LT-58). The answer
-//! holds indices into the places, the first to show first. Which text a query
-//! finds, and how well, is component 15's: KT-9 and KT-11, the rule of
-//! [`rank`](crate::keys::rank).
+//! holds indices into the places, the first to show first. Which place a query
+//! finds, and how well, is component 15's: KT-23 to KT-27, the rule of
+//! [`rank_named`](crate::keys::rank_named) for a name and what else finds it.
 //!
 //! Names and words are a user's text: nothing here is written to a log.
-use crate::keys::best_total;
+use crate::keys::{Leads, fit_of, sorted_positions};
 #[cfg(verus_only)]
 use crate::keys::{
-    is_subsequence, lemma_kt9_empty_query_matches_every_entry, lemma_strictly_ordered_lists_agree,
-    score,
+    lemma_kt23_nothing_typed_fits_every_entry, lemma_step_by, lemma_steps_in_other_words,
+    lemma_strictly_ordered_lists_agree, spec_apart, spec_reaches, spec_sorted, spec_spelled,
+    spec_spread, spec_step, step_by,
 };
 use vstd::prelude::*;
 use vstd::slice::slice_subrange;
@@ -48,15 +49,24 @@ pub closed spec fn spec_matched(query: Seq<u32>) -> Seq<u32> {
     }
 }
 
+/// QS-2. The step in which what is matched finds a place, by its name and by
+/// its words as what else finds it (KT-27): 1 to 12, or 13 for not at all.
+pub closed spec fn spec_found_step(query: Seq<u32>, place: Place) -> int {
+    spec_step(spec_matched(query), place.name@, place.words@)
+}
+
 /// QS-2. Whether the place `i` is listed: the query admits its kind, and what
-/// is matched is a subsequence of its name or of its words.
+/// is matched finds it in one of the first ten steps, or loosely, in one of
+/// the last two, while it finds no place that is admitted in the first ten.
 pub closed spec fn spec_listed(query: Seq<u32>, places: Seq<Place>, i: usize) -> bool {
     &&& i < places.len()
     &&& spec_admits(query, places[i as int].kind)
-    &&& is_subsequence(spec_matched(query), places[i as int].name@) || is_subsequence(
-        spec_matched(query),
-        places[i as int].words@,
-    )
+    &&& {
+        ||| spec_found_step(query, places[i as int]) <= 10
+        ||| spec_found_step(query, places[i as int]) <= 12 && forall|j: int|
+            0 <= j < places.len() && spec_admits(query, (#[trigger] places[j]).kind)
+                ==> spec_found_step(query, places[j]) > 10
+    }
 }
 
 /// QS-3. Whether a place that was focused may stand in front: it is one of
@@ -148,21 +158,16 @@ pub closed spec fn spec_base_before(
     }
 }
 
-/// QS-5. How well what is matched finds a place: by the score of its name
-/// (KT-11) where that has it, and by the score of its words otherwise.
-pub closed spec fn spec_found_score(query: Seq<u32>, place: Place) -> int {
-    if is_subsequence(spec_matched(query), place.name@) {
-        score(spec_matched(query), place.name@)
-    } else {
-        score(spec_matched(query), place.words@)
-    }
+/// QS-5. How far the letters that find a place stand apart (KT-26): 0 where
+/// they are not scattered.
+pub closed spec fn spec_found_spread(query: Seq<u32>, place: Place) -> int {
+    spec_spread(spec_matched(query), place.name@, place.words@)
 }
 
-/// QS-5 and QS-6. Whether place `i` stands before place `j`. With nothing to
-/// match, by the base order. Otherwise a place found by its name stands before
-/// one found by its words alone; of two found the same way the one with the
-/// higher score stands first; and of two with one score the base order
-/// decides.
+/// QS-5 and QS-6. Whether place `i` stands before place `j`: it is found in a
+/// better step, or in the same one by letters closer together, or as well and
+/// it stands first in the base order. Nothing to match finds every place in
+/// the first step, so then the base order alone decides.
 pub closed spec fn spec_stands_before(
     query: Seq<u32>,
     places: Seq<Place>,
@@ -171,17 +176,14 @@ pub closed spec fn spec_stands_before(
     i: usize,
     j: usize,
 ) -> bool {
-    let matched = spec_matched(query);
-    let named_i = is_subsequence(matched, places[i as int].name@);
-    let named_j = is_subsequence(matched, places[j as int].name@);
-    let score_i = spec_found_score(query, places[i as int]);
-    let score_j = spec_found_score(query, places[j as int]);
-    if matched.len() == 0 {
-        spec_base_before(query, places, been, here, i, j)
-    } else if named_i != named_j {
-        named_i
-    } else if score_i != score_j {
-        score_i > score_j
+    let step_i = spec_found_step(query, places[i as int]);
+    let step_j = spec_found_step(query, places[j as int]);
+    let spread_i = spec_found_spread(query, places[i as int]);
+    let spread_j = spec_found_spread(query, places[j as int]);
+    if step_i != step_j {
+        step_i < step_j
+    } else if spread_i != spread_j {
+        spread_i < spread_j
     } else {
         spec_base_before(query, places, been, here, i, j)
     }
@@ -222,15 +224,37 @@ pub open spec fn spec_others_since(
     been.skip(k + 1).filter(|i: usize| i < places.len() && here != Some(i)).to_set().len()
 }
 
+/// QS-1 and QS-2, in other words than `spec_listed`: whether the place `i` is
+/// listed for what is `typed` after the sigil, among the places of the kinds
+/// that are `admitted`.
+pub open spec fn spec_finds_among(
+    typed: Seq<u32>,
+    places: Seq<Place>,
+    admitted: spec_fn(PlaceKind) -> bool,
+    i: int,
+) -> bool {
+    &&& admitted(places[i].kind)
+    &&& {
+        ||| spec_reaches(typed, places[i].name@, places[i].words@, 10)
+        ||| spec_reaches(typed, places[i].name@, places[i].words@, 12) && forall|j: int|
+            0 <= j < places.len() && admitted((#[trigger] places[j]).kind) ==> !spec_reaches(
+                typed,
+                places[j].name@,
+                places[j].words@,
+                10,
+            )
+    }
+}
+
 /// What decides where a listed place stands, read once a place.
 #[derive(Clone, Copy)]
 struct Stand {
     /// The place's index.
     place: usize,
-    /// Whether what is matched is in its name.
-    named: bool,
-    /// The score it is found by.
-    total: u128,
+    /// The step it is found in.
+    step: u8,
+    /// How far the letters that find it stand apart.
+    spread: usize,
     /// Its part of the base order.
     part: u8,
     /// Its place within that part.
@@ -262,10 +286,38 @@ spec fn spec_is_stand(
 ) -> bool {
     let place = places[stand.place as int];
     &&& spec_listed(query, places, stand.place)
-    &&& stand.named == is_subsequence(spec_matched(query), place.name@)
-    &&& stand.total == spec_found_score(query, place)
+    &&& stand.step == spec_found_step(query, place)
+    &&& stand.spread == spec_found_spread(query, place)
     &&& stand.part == spec_part(query, places, been, here, stand.place)
     &&& stand.within == spec_within(query, places, been, here, stand.place)
+}
+
+/// How each of the first `upto` places is found: none where the query does not
+/// admit it or finds nothing in it, and otherwise the step and the spread.
+spec fn spec_all_fits(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    fits: Seq<Option<(u8, usize)>>,
+    upto: int,
+) -> bool {
+    &&& fits.len() == upto
+    &&& forall|i: int|
+        0 <= i < upto ==> match #[trigger] fits[i] {
+            Some((step, spread)) => spec_admits(query, places[i].kind) && step == spec_found_step(
+                query,
+                places[i],
+            ) && step <= 12 && spread == spec_found_spread(query, places[i]),
+            None => !spec_admits(query, places[i].kind) || spec_found_step(query, places[i]) > 12,
+        }
+}
+
+/// Whether some place that is admitted is found in one of the first ten steps.
+spec fn spec_some_close(query: Seq<u32>, places: Seq<Place>) -> bool {
+    exists|j: int|
+        0 <= j < places.len() && spec_admits(query, (#[trigger] places[j]).kind) && spec_found_step(
+            query,
+            places[j],
+        ) <= 10
 }
 
 /// Whether `stands` holds the stands of the listed places among the first
@@ -293,56 +345,35 @@ spec fn spec_stands(
             0 <= k < stands.len() && (#[trigger] stands[k]).place == i
 }
 
-/// Whether the place of `a` stands before that of `b`, by their stands.
-spec fn spec_leads(a: Stand, b: Stand) -> bool {
-    if a.named != b.named {
-        a.named
-    } else if a.total != b.total {
-        a.total > b.total
-    } else if a.part != b.part {
-        a.part < b.part
-    } else {
-        a.within < b.within
+impl Leads for Stand {
+    /// Whether the place of this stand stands before that of the other, by
+    /// their stands.
+    closed spec fn spec_leads(self, other: Self) -> bool {
+        if self.step != other.step {
+            self.step < other.step
+        } else if self.spread != other.spread {
+            self.spread < other.spread
+        } else if self.part != other.part {
+            self.part < other.part
+        } else {
+            self.within < other.within
+        }
     }
-}
 
-/// Whether of every two stands one leads.
-spec fn spec_apart(stands: Seq<Stand>) -> bool {
-    forall|p: int, q: int|
-        0 <= p < q < stands.len() ==> spec_leads(#[trigger] stands[p], #[trigger] stands[q])
-            || spec_leads(stands[q], stands[p])
-}
+    proof fn lemma_leads_on(one: Self, two: Self, three: Self) {
+    }
 
-/// Each position leads those after it.
-spec fn spec_in_order(stands: Seq<Stand>, list: Seq<usize>) -> bool {
-    forall|j: int, k: int|
-        0 <= j < k < list.len() ==> spec_leads(
-            stands[#[trigger] list[j] as int],
-            stands[#[trigger] list[k] as int],
-        )
-}
-
-/// Each position of `first` leads every position of `list` from `from` on.
-spec fn spec_before_rest(
-    stands: Seq<Stand>,
-    first: Seq<usize>,
-    list: Seq<usize>,
-    from: int,
-) -> bool {
-    forall|j: int, k: int|
-        0 <= j < first.len() && from <= k < list.len() ==> spec_leads(
-            stands[#[trigger] first[j] as int],
-            stands[#[trigger] list[k] as int],
-        )
-}
-
-/// `list` holds the positions from `from` up to `to`, each once and no other,
-/// in order.
-spec fn spec_sorted(stands: Seq<Stand>, from: int, to: int, list: Seq<usize>) -> bool {
-    &&& list.len() == to - from
-    &&& forall|k: int| 0 <= k < list.len() ==> from <= (#[trigger] list[k]) < to
-    &&& forall|p: usize| from <= p < to ==> #[trigger] list.contains(p)
-    &&& spec_in_order(stands, list)
+    fn leads(&self, other: &Self) -> (before: bool) {
+        if self.step != other.step {
+            self.step < other.step
+        } else if self.spread != other.spread {
+            self.spread < other.spread
+        } else if self.part != other.part {
+            self.part < other.part
+        } else {
+            self.within < other.within
+        }
+    }
 }
 
 /// QS-4. Whether of two places behind the front `i` stands before `j`.
@@ -392,7 +423,8 @@ pub struct Place {
     /// Its name with the case folded, as code points.
     pub name: Vec<u32>,
     /// Everything that finds it with the case folded, as code points. The
-    /// shell puts the name first in it; nothing here relies on that.
+    /// shell puts a room's alias first in it, then the name and the account's
+    /// label; nothing here relies on that.
     pub words: Vec<u32>,
     /// Whether something unread in it mentions the user.
     pub mentions: bool,
@@ -413,19 +445,18 @@ pub struct Place {
 ///   follows is matched. Any other query admits every place and is matched
 ///   whole.
 /// - QS-2: a place is listed exactly when it is admitted and what is matched
-///   is a subsequence of its name or of its words (KT-9), and it is listed
-///   once.
+///   finds it by its name or its words (KT-27), one found loosely only when no
+///   admitted place is found better (KT-25), and it is listed once.
 /// - QS-3: in front stand the five places focused last, the latest first,
 ///   each once, `here` and what the query does not admit left out of the
 ///   count.
 /// - QS-4: the base order is those, then the places with a mention, then those
 ///   with something unread, then the others, each of the three by index, and
 ///   `here` last. With nothing to match the answer is in this order.
-/// - QS-5: with something to match, places found by their name stand before
-///   those found by their words alone, each part from the highest score
-///   (KT-11) to the lowest, of the name in the first and of the words in the
-///   second.
-/// - QS-6: places with one score stand in the base order.
+/// - QS-5: with something to match, places stand by the twelve steps of KT-27,
+///   the words being what else finds a place, and in the steps of scattered
+///   letters by how close those stand (KT-26).
+/// - QS-6: places found equally well stand in the base order.
 /// - QS-7: the arguments leave one answer.
 /// - QS-8: the function has no precondition and never panics.
 pub fn switcher_order(query: &[u32], places: &[Place], been: &[usize], here: Option<usize>) -> (r:
@@ -437,26 +468,30 @@ pub fn switcher_order(query: &[u32], places: &[Place], been: &[usize], here: Opt
         forall|a: int, b: int| 0 <= a < b < r@.len() ==> #[trigger] r@[a] != #[trigger] r@[b],
         // QS-1 and QS-2. After `#` the rooms that the rest finds,
         query@.len() > 0 && query@[0] == '#' as u32 ==> forall|i: usize|
-            i < places@.len() ==> (#[trigger] r@.contains(i) <==> places@[i as int].kind is Room
-                && (is_subsequence(query@.skip(1), places@[i as int].name@) || is_subsequence(
+            i < places@.len() ==> (#[trigger] r@.contains(i) <==> spec_finds_among(
                 query@.skip(1),
-                places@[i as int].words@,
-            ))),
+                places@,
+                |kind: PlaceKind| kind is Room,
+                i as int,
+            )),
         // after `@` the direct messages that the rest finds,
         query@.len() > 0 && query@[0] == '@' as u32 ==> forall|i: usize|
-            i < places@.len() ==> (#[trigger] r@.contains(i) <==> places@[i as int].kind is Direct
-                && (is_subsequence(query@.skip(1), places@[i as int].name@) || is_subsequence(
+            i < places@.len() ==> (#[trigger] r@.contains(i) <==> spec_finds_among(
                 query@.skip(1),
-                places@[i as int].words@,
-            ))),
+                places@,
+                |kind: PlaceKind| kind is Direct,
+                i as int,
+            )),
         // and otherwise the places that the whole query finds.
         query@.len() == 0 || (query@[0] != '#' as u32 && query@[0] != '@' as u32) ==> forall|
             i: usize,
         |
-            i < places@.len() ==> (#[trigger] r@.contains(i) <==> is_subsequence(
+            i < places@.len() ==> (#[trigger] r@.contains(i) <==> spec_finds_among(
                 query@,
-                places@[i as int].name@,
-            ) || is_subsequence(query@, places@[i as int].words@)),
+                places@,
+                |kind: PlaceKind| true,
+                i as int,
+            )),
         // With nothing typed every place is listed,
         query@.len() == 0 ==> r@.len() == places@.len(),
         // QS-4. the one the focus is in last,
@@ -466,8 +501,8 @@ pub fn switcher_order(query: &[u32], places: &[Place], been: &[usize], here: Opt
         query@.len() == 0 && been@.len() >= 2 && here == Some(been@[been@.len() - 1])
             && been@[been@.len() - 2] != been@[been@.len() - 1] && been@[been@.len() - 2]
             < places@.len() ==> r@[0] == been@[been@.len() - 2],
-        // QS-5. After the sigil, if there is one, a name that has what is typed
-        // comes before one that has not, and each part has falling scores.
+        // QS-5. After the sigil, if there is one, whatever step a place is found
+        // in, those before it are found in it or a better one.
         ({
             let typed = query@.skip(
                 if query@.len() > 0 && (query@[0] == '#' as u32 || query@[0] == '@' as u32) {
@@ -476,26 +511,24 @@ pub fn switcher_order(query: &[u32], places: &[Place], been: &[usize], here: Opt
                     0
                 },
             );
-            typed.len() > 0 ==> forall|a: int, b: int|
-                0 <= a < b < r@.len() ==> {
-                    let one = places@[#[trigger] r@[a] as int];
-                    let other = places@[#[trigger] r@[b] as int];
-                    if is_subsequence(typed, other.name@) {
-                        is_subsequence(typed, one.name@) && score(typed, one.name@) >= score(
-                            typed,
-                            other.name@,
-                        )
-                    } else {
-                        is_subsequence(typed, one.name@) || score(typed, one.words@) >= score(
-                            typed,
-                            other.words@,
-                        )
-                    }
-                }
+            typed.len() > 0 ==> forall|a: int, b: int, step: int|
+                #![trigger r@[a], spec_reaches(typed, places@[r@[b] as int].name@, places@[r@[b] as int].words@, step)]
+                0 <= a < b < r@.len() && spec_reaches(
+                    typed,
+                    places@[r@[b] as int].name@,
+                    places@[r@[b] as int].words@,
+                    step,
+                ) ==> spec_reaches(
+                    typed,
+                    places@[r@[a] as int].name@,
+                    places@[r@[a] as int].words@,
+                    step,
+                )
         }),
 {
     let front = front_places(query, places, been, here);
     let matched = what_is_matched(query);
+    let (fits, some_close) = found_places(query, matched, places);
     let mut stands: Vec<Stand> = Vec::new();
     let mut i: usize = 0;
     proof {
@@ -507,19 +540,18 @@ pub fn switcher_order(query: &[u32], places: &[Place], been: &[usize], here: Opt
             matched@ == spec_matched(query@),
             front@ == spec_front(query@, places@, been@, here),
             front@.no_duplicates(),
+            spec_all_fits(query@, places@, fits@, places@.len() as int),
+            some_close == spec_some_close(query@, places@),
             spec_stands(query@, places@, been@, here, stands@, i as int),
         decreases places@.len() - i,
     {
         let ghost before = stands@;
-        let place = &places[i];
-        let found = if admits(query, place.kind) {
-            found_by(matched, place)
-        } else {
-            None
-        };
-        if let Some((named, total)) = found {
-            let (part, within) = base_place(place, front.as_slice(), here, i);
-            stands.push(Stand { place: i, named, total, part, within });
+        if let Some((step, spread)) = fits[i] {
+            // The loose ones are left out where one is found better (KT-25).
+            if step <= 10 || !some_close {
+                let (part, within) = base_place(&places[i], front.as_slice(), here, i);
+                stands.push(Stand { place: i, step, spread, part, within });
+            }
         }
         proof {
             assert forall|p: usize|
@@ -535,7 +567,7 @@ pub fn switcher_order(query: &[u32], places: &[Place], been: &[usize], here: Opt
         }
         i += 1;
     }
-    let sorted = sorted_stands(stands.as_slice(), 0, stands.len());
+    let sorted = sorted_positions(stands.as_slice(), 0, stands.len());
     let mut order: Vec<usize> = Vec::with_capacity(sorted.len());
     let mut at: usize = 0;
     while at < sorted.len()
@@ -552,6 +584,22 @@ pub fn switcher_order(query: &[u32], places: &[Place], been: &[usize], here: Opt
     proof {
         lemma_sorted_stands_are_the_order(query@, places@, been@, here, stands@, sorted@, order@);
         lemma_an_order_in_literal_terms(query@, places@, been@, here, order@);
+        let admitted = if query@.len() > 0 && query@[0] == 0x23 {
+            |kind: PlaceKind| kind is Room
+        } else if query@.len() > 0 && query@[0] == 0x40 {
+            |kind: PlaceKind| kind is Direct
+        } else {
+            |kind: PlaceKind| true
+        };
+        lemma_an_order_in_other_words(
+            query@,
+            spec_matched(query@),
+            admitted,
+            places@,
+            been@,
+            here,
+            order@,
+        );
     }
     order
 }
@@ -648,33 +696,60 @@ fn front_places(query: &[u32], places: &[Place], been: &[usize], here: Option<us
     front
 }
 
-/// How a place is found, if it is: whether by its name, and the score (QS-2
-/// and QS-5). The words are read only where the name has not what is matched.
-fn found_by(matched: &[u32], place: &Place) -> (r: Option<(bool, u128)>)
+/// How each place is found that the query admits, and whether one is found in
+/// one of the first ten steps, so that the loose ones are left out (QS-2).
+fn found_places(query: &[u32], matched: &[u32], places: &[Place]) -> (r: (
+    Vec<Option<(u8, usize)>>,
+    bool,
+))
+    requires
+        matched@ == spec_matched(query@),
     ensures
-        r is None <==> !is_subsequence(matched@, place.name@) && !is_subsequence(
-            matched@,
-            place.words@,
-        ),
-        r matches Some((named, total)) ==> {
-            &&& named == is_subsequence(matched@, place.name@)
-            &&& total == score(
-                matched@,
-                if named {
-                    place.name@
-                } else {
-                    place.words@
-                },
-            )
-        },
+        spec_all_fits(query@, places@, r.0@, places@.len() as int),
+        r.1 == spec_some_close(query@, places@),
 {
-    if let Some(total) = best_total(matched, place.name.as_slice()) {
-        return Some((true, total));
+    let mut fits: Vec<Option<(u8, usize)>> = Vec::with_capacity(places.len());
+    let mut some_close = false;
+    let mut i: usize = 0;
+    while i < places.len()
+        invariant
+            i <= places@.len(),
+            matched@ == spec_matched(query@),
+            spec_all_fits(query@, places@, fits@, i as int),
+            some_close == exists|j: int|
+                0 <= j < i && spec_admits(query@, (#[trigger] places@[j]).kind) && spec_found_step(
+                    query@,
+                    places@[j],
+                ) <= 10,
+        decreases places@.len() - i,
+    {
+        let place = &places[i];
+        let found = if admits(query, place.kind) {
+            found_by(matched, place)
+        } else {
+            None
+        };
+        some_close = some_close || matches!(found, Some((0..=10, _)));
+        fits.push(found);
+        i += 1;
     }
-    if let Some(total) = best_total(matched, place.words.as_slice()) {
-        return Some((false, total));
+    (fits, some_close)
+}
+
+/// How a place is found, if it is: the step, and how far the letters stand
+/// apart (QS-2 and QS-5).
+fn found_by(matched: &[u32], place: &Place) -> (r: Option<(u8, usize)>)
+    ensures
+        r is None <==> spec_step(matched@, place.name@, place.words@) > 12,
+        r matches Some((step, spread)) ==> step == spec_step(matched@, place.name@, place.words@)
+            && spread == spec_spread(matched@, place.name@, place.words@),
+{
+    let fit = fit_of(matched, place.name.as_slice(), place.words.as_slice());
+    if fit.step > 12 {
+        None
+    } else {
+        Some((fit.step, fit.spread))
     }
-    None
 }
 
 /// Where place `i` stands in the base order (QS-4): its part, and its place
@@ -711,133 +786,6 @@ fn base_place(place: &Place, front: &[usize], here: Option<usize>, i: usize) -> 
     } else {
         (3, i)
     }
-}
-
-/// Whether the place of `a` stands before that of `b`.
-fn leads(a: &Stand, b: &Stand) -> (before: bool)
-    ensures
-        before == spec_leads(*a, *b),
-{
-    if a.named != b.named {
-        a.named
-    } else if a.total != b.total {
-        a.total > b.total
-    } else if a.part != b.part {
-        a.part < b.part
-    } else {
-        a.within < b.within
-    }
-}
-
-/// The positions in `stands` from `from` up to `to`, each before those after
-/// it: a merge sort, since a list may hold thousands of places.
-fn sorted_stands(stands: &[Stand], from: usize, to: usize) -> (sorted: Vec<usize>)
-    requires
-        from <= to <= stands@.len(),
-        spec_apart(stands@),
-    ensures
-        spec_sorted(stands@, from as int, to as int, sorted@),
-    decreases to - from,
-{
-    let count = to - from;
-    if count < 2 {
-        let mut sorted: Vec<usize> = Vec::new();
-        if count == 1 {
-            sorted.push(from);
-        }
-        proof {
-            if count == 1 {
-                assert(sorted@[0] == from);
-            }
-        }
-        return sorted;
-    }
-    let middle = from + count / 2;
-    let left = sorted_stands(stands, from, middle);
-    let right = sorted_stands(stands, middle, to);
-    merged(
-        stands,
-        left.as_slice(),
-        right.as_slice(),
-        Ghost(from as int),
-        Ghost(middle as int),
-        Ghost(to as int),
-    )
-}
-
-/// Two sorted lists of positions in one sorted list: the one of the two first
-/// positions that leads, over and over. `left` holds the positions from
-/// `from` up to `middle`, and `right` those from there up to `to`.
-fn merged(
-    stands: &[Stand],
-    left: &[usize],
-    right: &[usize],
-    Ghost(from): Ghost<int>,
-    Ghost(middle): Ghost<int>,
-    Ghost(to): Ghost<int>,
-) -> (sorted: Vec<usize>)
-    requires
-        0 <= from <= middle <= to <= stands@.len(),
-        to <= usize::MAX,
-        spec_apart(stands@),
-        spec_sorted(stands@, from, middle, left@),
-        spec_sorted(stands@, middle, to, right@),
-    ensures
-        spec_sorted(stands@, from, to, sorted@),
-{
-    let mut sorted: Vec<usize> = Vec::with_capacity(left.len() + right.len());
-    let mut i: usize = 0;
-    let mut j: usize = 0;
-    while i < left.len() || j < right.len()
-        invariant
-            0 <= from <= middle <= to <= stands@.len(),
-            spec_apart(stands@),
-            spec_sorted(stands@, from, middle, left@),
-            spec_sorted(stands@, middle, to, right@),
-            i <= left@.len(),
-            j <= right@.len(),
-            sorted@.len() == i + j,
-            forall|k: int| 0 <= k < sorted@.len() ==> from <= (#[trigger] sorted@[k]) < to,
-            forall|k: int| 0 <= k < i ==> sorted@.contains(#[trigger] left@[k]),
-            forall|k: int| 0 <= k < j ==> sorted@.contains(#[trigger] right@[k]),
-            spec_in_order(stands@, sorted@),
-            spec_before_rest(stands@, sorted@, left@, i as int),
-            spec_before_rest(stands@, sorted@, right@, j as int),
-        decreases left@.len() - i + right@.len() - j,
-    {
-        let from_right = if i == left.len() {
-            true
-        } else if j == right.len() {
-            false
-        } else {
-            leads(&stands[right[j]], &stands[left[i]])
-        };
-        if from_right {
-            proof {
-                lemma_take(stands@, sorted@, right@, j as int, left@, i as int);
-            }
-            sorted.push(right[j]);
-            j += 1;
-        } else {
-            proof {
-                lemma_take(stands@, sorted@, left@, i as int, right@, j as int);
-            }
-            sorted.push(left[i]);
-            i += 1;
-        }
-    }
-    proof {
-        assert forall|p: usize| from <= p < to implies #[trigger] sorted@.contains(p) by {
-            if p < middle {
-                assert(left@.contains(p));
-                let k = choose|k: int| 0 <= k < left@.len() && left@[k] == p;
-            } else {
-                assert(right@.contains(p));
-                let k = choose|k: int| 0 <= k < right@.len() && right@[k] == p;
-            }
-        }
-    }
-    sorted
 }
 
 /// What reading the places focused gives: `found` first and then more, never
@@ -911,16 +859,152 @@ proof fn lemma_front_after_by_kinds(
     }
 }
 
-/// An empty text is found in every place, by its name, with the score 0.
+/// An empty text finds every place in the first step.
 proof fn lemma_nothing_to_match(query: Seq<u32>, place: Place)
     requires
         spec_matched(query).len() == 0,
     ensures
-        is_subsequence(spec_matched(query), place.name@),
-        spec_found_score(query, place) == 0,
+        spec_found_step(query, place) == 1,
+        spec_found_spread(query, place) == 0,
 {
     assert(spec_matched(query) =~= Seq::empty());
-    lemma_kt9_empty_query_matches_every_entry(place.name@);
+    lemma_kt23_nothing_typed_fits_every_entry(place.name@, place.words@);
+}
+
+/// An empty text finds all of the places so.
+proof fn lemma_nothing_finds_all(query: Seq<u32>, places: Seq<Place>)
+    requires
+        spec_matched(query).len() == 0,
+    ensures
+        forall|i: int|
+            0 <= i < places.len() ==> spec_found_step(query, #[trigger] places[i]) == 1
+                && spec_found_spread(query, places[i]) == 0,
+{
+    assert forall|i: int| 0 <= i < places.len() implies spec_found_step(query, #[trigger] places[i])
+        == 1 && spec_found_spread(query, places[i]) == 0 by {
+        lemma_nothing_to_match(query, places[i]);
+    }
+}
+
+/// With nothing to match the base order alone decides.
+proof fn lemma_nothing_leaves_the_base_order(
+    query: Seq<u32>,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    order: Seq<usize>,
+)
+    requires
+        spec_matched(query).len() == 0,
+        spec_order(query, places, been, here, order),
+    ensures
+        forall|a: int| 0 <= a < order.len() ==> (#[trigger] order[a]) < places.len(),
+        forall|a: int, b: int|
+            0 <= a < b < order.len() ==> spec_base_before(
+                query,
+                places,
+                been,
+                here,
+                #[trigger] order[a],
+                #[trigger] order[b],
+            ),
+{
+    assert forall|a: int| 0 <= a < order.len() implies (#[trigger] order[a]) < places.len() by {
+        assert(order.contains(order[a]));
+    }
+    assert forall|a: int, b: int| 0 <= a < b < order.len() implies spec_base_before(
+        query,
+        places,
+        been,
+        here,
+        #[trigger] order[a],
+        #[trigger] order[b],
+    ) by {
+        lemma_nothing_to_match(query, places[order[a] as int]);
+        lemma_nothing_to_match(query, places[order[b] as int]);
+        assert(spec_stands_before(query, places, been, here, order[a], order[b]));
+    }
+}
+
+/// QS-1, QS-2 and QS-5 in the words of [`switcher_order`]'s clauses: `typed` is
+/// what is matched, and `admitted` says which kinds the query admits.
+proof fn lemma_an_order_in_other_words(
+    query: Seq<u32>,
+    typed: Seq<u32>,
+    admitted: spec_fn(PlaceKind) -> bool,
+    places: Seq<Place>,
+    been: Seq<usize>,
+    here: Option<usize>,
+    order: Seq<usize>,
+)
+    requires
+        spec_order(query, places, been, here, order),
+        typed == spec_matched(query),
+        forall|kind: PlaceKind| #[trigger] admitted(kind) == spec_admits(query, kind),
+    ensures
+        forall|i: usize|
+            i < places.len() ==> (#[trigger] order.contains(i) <==> spec_finds_among(
+                typed,
+                places,
+                admitted,
+                i as int,
+            )),
+        typed.len() > 0 ==> forall|a: int, b: int, step: int|
+            #![trigger order[a], spec_reaches(typed, places[order[b] as int].name@, places[order[b] as int].words@, step)]
+            0 <= a < b < order.len() && spec_reaches(
+                typed,
+                places[order[b] as int].name@,
+                places[order[b] as int].words@,
+                step,
+            ) ==> spec_reaches(
+                typed,
+                places[order[a] as int].name@,
+                places[order[a] as int].words@,
+                step,
+            ),
+{
+    hide(spec_reaches);
+    assert forall|j: int| 0 <= j < places.len() implies (spec_reaches(
+        typed,
+        (#[trigger] places[j]).name@,
+        places[j].words@,
+        10,
+    ) <==> spec_found_step(query, places[j]) <= 10) by {
+        lemma_steps_in_other_words(typed, places[j].name@, places[j].words@, 10);
+    }
+    assert forall|i: usize| i < places.len() implies (#[trigger] order.contains(i)
+        <==> spec_finds_among(typed, places, admitted, i as int)) by {
+        lemma_steps_in_other_words(typed, places[i as int].name@, places[i as int].words@, 12);
+        assert(admitted(places[i as int].kind) == spec_admits(query, places[i as int].kind));
+        if forall|j: int|
+            0 <= j < places.len() && spec_admits(query, (#[trigger] places[j]).kind)
+                ==> spec_found_step(query, places[j]) > 10 {
+        } else {
+            let j = choose|j: int|
+                0 <= j < places.len() && spec_admits(query, (#[trigger] places[j]).kind)
+                    && spec_found_step(query, places[j]) <= 10;
+            assert(admitted(places[j].kind));
+        }
+    }
+    assert forall|a: int, b: int, step: int|
+        #![trigger order[a], spec_reaches(typed, places[order[b] as int].name@, places[order[b] as int].words@, step)]
+        typed.len() > 0 && 0 <= a < b < order.len() && spec_reaches(
+            typed,
+            places[order[b] as int].name@,
+            places[order[b] as int].words@,
+            step,
+        ) implies spec_reaches(
+        typed,
+        places[order[a] as int].name@,
+        places[order[a] as int].words@,
+        step,
+    ) by {
+        let one = places[order[a] as int];
+        let other = places[order[b] as int];
+        lemma_steps_in_other_words(typed, one.name@, one.words@, step);
+        lemma_steps_in_other_words(typed, other.name@, other.words@, step);
+        assert(spec_stands_before(query, places, been, here, order[a], order[b]));
+    }
 }
 
 /// Which of two stands leads is which of their places stands first (QS-4 to
@@ -937,7 +1021,7 @@ proof fn lemma_leads_is_stands_before(
         spec_is_stand(query, places, been, here, a),
         spec_is_stand(query, places, been, here, b),
     ensures
-        spec_leads(a, b) == spec_stands_before(query, places, been, here, a.place, b.place),
+        a.spec_leads(b) == spec_stands_before(query, places, been, here, a.place, b.place),
 {
     if spec_matched(query).len() == 0 {
         lemma_nothing_to_match(query, places[a.place as int]);
@@ -1025,8 +1109,9 @@ proof fn lemma_an_order_in_literal_terms(
         assert(order.contains(order[a]));
     }
     if query.len() == 0 {
+        lemma_nothing_finds_all(query, places);
         assert forall|i: usize| i < places.len() implies order.contains(i) by {
-            lemma_nothing_to_match(query, places[i as int]);
+            assert(spec_found_step(query, places[i as int]) == 1);
         }
         lemma_as_many_as_below(order, places.len());
         if let Some(h) = here {
@@ -1130,6 +1215,7 @@ proof fn lemma_the_first_of_the_front(
         lemma_the_first_of_the_front(query, places, been, here, order, k);
         let next = front[k];
         lemma_nothing_to_match(query, places[next as int]);
+        lemma_nothing_leaves_the_base_order(query, places, been, here, order);
         assert(order.contains(next));
         let a = choose|a: int| 0 <= a < order.len() && order[a] == next;
         if a > k {
@@ -1256,9 +1342,10 @@ proof fn lemma_an_order_of_literals(
         spec_order(query, places, been, here, order),
 {
     lemma_front_after(query, places, been, here, Seq::empty());
+    lemma_nothing_finds_all(query, places);
     assert forall|i: usize| #[trigger] order.contains(i) <==> spec_listed(query, places, i) by {
         if i < places.len() {
-            lemma_nothing_to_match(query, places[i as int]);
+            assert(spec_found_step(query, places[i as int]) == 1);
         }
     }
     assert forall|k: int| front.len() <= k < order.len() implies !front.contains(
@@ -1268,6 +1355,17 @@ proof fn lemma_an_order_of_literals(
             let l = choose|l: int| 0 <= l < front.len() && front[l] == order[k];
             assert(order[l] == order[k]);
         }
+    }
+    assert forall|a: int, b: int| 0 <= a < b < order.len() implies spec_stands_before(
+        query,
+        places,
+        been,
+        here,
+        #[trigger] order[a],
+        #[trigger] order[b],
+    ) by {
+        assert(order.contains(order[a]) && order.contains(order[b]));
+        assert(spec_base_before(query, places, been, here, order[a], order[b]));
     }
 }
 
@@ -1294,43 +1392,6 @@ proof fn lemma_index_of(list: Seq<usize>, k: int)
         list.contains(list[k]),
         list.index_of(list[k]) == k,
 {
-}
-
-/// A merge keeps its order when it takes the first position left of one list,
-/// which leads the first left of the other.
-proof fn lemma_take(
-    stands: Seq<Stand>,
-    sorted: Seq<usize>,
-    taken: Seq<usize>,
-    at: int,
-    other: Seq<usize>,
-    other_at: int,
-)
-    requires
-        0 <= at < taken.len(),
-        0 <= other_at <= other.len(),
-        spec_in_order(stands, sorted),
-        spec_in_order(stands, taken),
-        spec_in_order(stands, other),
-        spec_before_rest(stands, sorted, taken, at),
-        spec_before_rest(stands, sorted, other, other_at),
-        other_at < other.len() ==> spec_leads(
-            stands[taken[at] as int],
-            stands[other[other_at] as int],
-        ),
-    ensures
-        spec_in_order(stands, sorted.push(taken[at])),
-        spec_before_rest(stands, sorted.push(taken[at]), taken, at + 1),
-        spec_before_rest(stands, sorted.push(taken[at]), other, other_at),
-        sorted.push(taken[at]).contains(taken[at]),
-        forall|p: usize| #[trigger] sorted.contains(p) ==> sorted.push(taken[at]).contains(p),
-{
-    let longer = sorted.push(taken[at]);
-    assert(longer[sorted.len() as int] == taken[at]);
-    assert forall|p: usize| #[trigger] sorted.contains(p) implies longer.contains(p) by {
-        let k = choose|k: int| 0 <= k < sorted.len() && sorted[k] == p;
-        assert(longer[k] == p);
-    }
 }
 
 /// QS-3. The place whose last visit is `k` stands, with nothing typed, behind
@@ -1393,6 +1454,7 @@ pub proof fn lemma_qs4_the_rest_stand_by_what_waits_in_them(
     let front = spec_front(nothing, places, been, here);
     lemma_front_after(nothing, places, been, here, Seq::empty());
     lemma_the_front_stands_first(nothing, places, been, here, order);
+    lemma_nothing_leaves_the_base_order(nothing, places, been, here, order);
     if spec_others_since(places, been, here, -1) < 5 {
         let _ = lemma_found_since(places, been, here, -1);
     }
@@ -1493,32 +1555,90 @@ pub proof fn lemma_qs1_what_is_matched_in_values()
 {
 }
 
-/// QS-5 and QS-6 in values: `ab` typed over six places, with the scores that
-/// KT-11 gives these texts. Places 1 ("cab", 4), 2 ("dab", 4) and 3 ("ab", 7)
-/// have it in their names, 0 ("x", words "x ab", 4), 4 ("z", words "z a b",
-/// 2) and 5 ("y", words "y ab", 4) in their words alone. 2 was focused before,
-/// 4 and 5 have a mention, and the focus is in 3. By score 3 is first though
-/// the focus is in it, 2 comes before 1 for its visit, 5 before 0 for its
-/// mention, and 4 is last though it has one too.
+/// QS-2, QS-5 and QS-6 in values: `ab` typed over eight places, each with its
+/// name and its words. 3 "ab" is it; 1 "cab" and 2 "dab" have it inside their
+/// names; 0 "x" and 5 "y" have it as a later word of their words, "x ab" and "y
+/// ab"; 4 "z" has its letters over three code points of "z a b"; and 6 "a big
+/// bus" over three of its name. 7 "a long bus" has them over eight, which is
+/// loose, and is left out. 2 was focused before, 4, 5 and 7 have a mention, and
+/// the focus is in 3. So 3 is first though the focus is in it, 2 comes before 1
+/// for its visit, 5 before 0 for its mention, and 6 before 4, by its name,
+/// though 4 has a mention.
 pub proof fn lemma_qs5_typing_in_values(query: Seq<u32>, places: Seq<Place>)
     requires
-        query == seq![0x61u32, 0x62],
-        places.len() == 6,
+        query == spec_spelled("ab"),
+        places.len() == 8,
         forall|i: int|
-            0 <= i < 6 ==> ((#[trigger] places[i]).mentions <==> i == 4 || i == 5)
+            0 <= i < 8 ==> ((#[trigger] places[i]).mentions <==> i == 4 || i == 5 || i == 7)
                 && !places[i].unread,
-        forall|i: int|
-            0 <= i < 6 ==> (is_subsequence(query, (#[trigger] places[i]).name@) <==> i == 1 || i
-                == 2 || i == 3) && is_subsequence(query, places[i].words@),
-        score(query, places[1].name@) == 4,
-        score(query, places[2].name@) == 4,
-        score(query, places[3].name@) == 7,
-        score(query, places[0].words@) == 4,
-        score(query, places[4].words@) == 2,
-        score(query, places[5].words@) == 4,
+        places[0].name@ == spec_spelled("x") && places[0].words@ == spec_spelled("x ab"),
+        places[1].name@ == spec_spelled("cab") && places[1].words@ == spec_spelled("cab"),
+        places[2].name@ == spec_spelled("dab") && places[2].words@ == spec_spelled("dab"),
+        places[3].name@ == spec_spelled("ab") && places[3].words@ == spec_spelled("ab"),
+        places[4].name@ == spec_spelled("z") && places[4].words@ == spec_spelled("z a b"),
+        places[5].name@ == spec_spelled("y") && places[5].words@ == spec_spelled("y ab"),
+        places[6].name@ == spec_spelled("a big bus") && places[6].words@ == spec_spelled(
+            "a big bus",
+        ),
+        places[7].name@ == spec_spelled("a long bus") && places[7].words@ == spec_spelled(
+            "a long bus",
+        ),
     ensures
-        spec_order(query, places, seq![2usize], Some(3usize), seq![3usize, 2, 1, 5, 0, 4]),
+        spec_order(query, places, seq![2usize], Some(3usize), seq![3usize, 2, 1, 5, 0, 6, 4]),
 {
+    reveal_strlit("ab");
+    reveal_strlit("x");
+    reveal_strlit("x ab");
+    reveal_strlit("cab");
+    reveal_strlit("dab");
+    reveal_strlit("z");
+    reveal_strlit("z a b");
+    reveal_strlit("y");
+    reveal_strlit("y ab");
+    reveal_strlit("a big bus");
+    reveal_strlit("a long bus");
+    assert(spec_spelled("ab") =~= seq![97u32, 98]);
+    assert(spec_spelled("x") =~= seq![120u32]);
+    assert(spec_spelled("x ab") =~= seq![120u32, 32, 97, 98]);
+    assert(spec_spelled("cab") =~= seq![99u32, 97, 98]);
+    assert(spec_spelled("dab") =~= seq![100u32, 97, 98]);
+    assert(spec_spelled("z") =~= seq![122u32]);
+    assert(spec_spelled("z a b") =~= seq![122u32, 32, 97, 32, 98]);
+    assert(spec_spelled("y") =~= seq![121u32]);
+    assert(spec_spelled("y ab") =~= seq![121u32, 32, 97, 98]);
+    assert(spec_spelled("a big bus") =~= seq![97u32, 32, 98, 105, 103, 32, 98, 117, 115]);
+    assert(spec_spelled("a long bus") =~= seq![97u32, 32, 108, 111, 110, 103, 32, 98, 117, 115]);
+    assert(spec_matched(query) == query);
+    assert(step_by(seq![97u32, 98], seq![120u32], seq![120u32, 32, 97, 98]) == (7int, 0int))
+        by (compute_only);
+    lemma_step_by(query, places[0].name@, places[0].words@);
+    assert(step_by(seq![97u32, 98], seq![99u32, 97, 98], seq![99u32, 97, 98]) == (6int, 0int))
+        by (compute_only);
+    lemma_step_by(query, places[1].name@, places[1].words@);
+    assert(step_by(seq![97u32, 98], seq![100u32, 97, 98], seq![100u32, 97, 98]) == (6int, 0int))
+        by (compute_only);
+    lemma_step_by(query, places[2].name@, places[2].words@);
+    assert(step_by(seq![97u32, 98], seq![97u32, 98], seq![97u32, 98]) == (1int, 0int))
+        by (compute_only);
+    lemma_step_by(query, places[3].name@, places[3].words@);
+    assert(step_by(seq![97u32, 98], seq![122u32], seq![122u32, 32, 97, 32, 98]) == (10int, 3int))
+        by (compute_only);
+    lemma_step_by(query, places[4].name@, places[4].words@);
+    assert(step_by(seq![97u32, 98], seq![121u32], seq![121u32, 32, 97, 98]) == (7int, 0int))
+        by (compute_only);
+    lemma_step_by(query, places[5].name@, places[5].words@);
+    assert(step_by(
+        seq![97u32, 98],
+        seq![97u32, 32, 98, 105, 103, 32, 98, 117, 115],
+        seq![97u32, 32, 98, 105, 103, 32, 98, 117, 115],
+    ) == (9int, 3int)) by (compute_only);
+    lemma_step_by(query, places[6].name@, places[6].words@);
+    assert(step_by(
+        seq![97u32, 98],
+        seq![97u32, 32, 108, 111, 110, 103, 32, 98, 117, 115],
+        seq![97u32, 32, 108, 111, 110, 103, 32, 98, 117, 115],
+    ) == (11int, 8int)) by (compute_only);
+    lemma_step_by(query, places[7].name@, places[7].words@);
     assert(spec_front(query, places, seq![2usize], Some(3usize)) == seq![2usize]) by {
         reveal_with_fuel(spec_front_after, 2);
     }
@@ -1566,14 +1686,12 @@ pub proof fn lemma_qs6_ties_stand_as_with_nothing_typed(
             };
             let one = places[typed[a] as int];
             let other = places[typed[b] as int];
-            if is_subsequence(rest, other.name@) {
-                score(rest, one.name@) == score(rest, other.name@)
-            } else {
-                !is_subsequence(rest, one.name@) && score(rest, one.words@) == score(
-                    rest,
-                    other.words@,
-                )
-            }
+            &&& spec_step(rest, one.name@, one.words@) == spec_step(rest, other.name@, other.words@)
+            &&& spec_spread(rest, one.name@, one.words@) == spec_spread(
+                rest,
+                other.name@,
+                other.words@,
+            )
         }),
     ensures
         c < d,
@@ -1584,6 +1702,9 @@ pub proof fn lemma_qs6_ties_stand_as_with_nothing_typed(
         Seq::empty()
     };
     lemma_front_after_by_kinds(query, bare_query, places, been, here, Seq::empty());
+    assert(spec_matched(bare_query) =~= Seq::empty());
+    lemma_nothing_leaves_the_base_order(bare_query, places, been, here, bare);
+    assert(spec_stands_before(query, places, been, here, typed[a], typed[b]));
 }
 
 /// QS-7. The arguments leave one answer.
