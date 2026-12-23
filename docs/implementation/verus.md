@@ -74,14 +74,14 @@ and time is never read.
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `database`, `room_sidebar`, `lock`,
-`log_file`, `image_packs`, `command_search`, plus `trusted`. The names
-for components 8 to 18 are **proposed**. A new decision gets its own
-module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it. Kept sends (component
-99) are `send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, completion (component 108) is `completion`'s, and a
-broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s.
+`log_file`, `image_packs`, `command_search`, `account_edit`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s.
 
 Sealed settings (component 129) are `sealed_settings`'s.
 
@@ -238,8 +238,8 @@ From
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
   `CL-` (the command language), `DB-` (encrypted databases), `RB-` (the
   room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-` (image
-  packs), `PA-` (the palette's order). The ranges are in the
-  [summary table](../verification.md#summary).
+  packs), `PA-` (the palette's order), `AE-` (editing an account). The
+  ranges are in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1415,6 +1415,30 @@ the ledger entry is "The command language, verified".
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
 
+### Findings of 2026-12-23, editing an account
+
+Found by the verus-prover's run on AE-1 to AE-13, at the pinned release;
+the ledger entry is "Editing an account, verified".
+
+- **A trigger that stands only inside an `exists` is no term to match.**
+  An `ensures` of the form
+  `forall|i| .. ==> exists|k| listed[k].number == #[trigger] others[i]`
+  failed although the same statement had just been asserted, and
+  `--expand-errors` found every part proved. Once the solver has fixed
+  `i` to refute it, `others[i]` stands only under the inner quantifier,
+  so nothing instantiates the asserted one. Name the `exists` in a
+  private specification function of `others[i]`
+  (`account_edit::spec_listed`).
+- **The same holds of an answer bound by `matches`.**
+  `f(x) matches Ok(devices) && exists|i| #[trigger] devices[i] == ..`
+  needs the answer named in the proof: `let devices = f(x)->Ok_0;` alone
+  was enough (`lemma_ae5_others_keep_the_order`).
+- **An attempt can run on CI without a commit.** The command of
+  `on-ci.yml` may begin by unpacking a compressed patch of the working
+  tree, `echo <base64> | base64 -d | gunzip | git apply`: the branch
+  then holds only the finished proof. A patch of 700 lines is 10 kB, and
+  GitHub takes 65 kB.
+
 ### Findings of 2026-12-23, image packs
 
 Found while image packs (component 118) were proved, at the pinned
@@ -1657,11 +1681,14 @@ that every other statement named. What that means in kyubi:
   95 (joining and leaving a room), 115 (moderation) and 96 (what a
   re-encoded picture is written with) and 102 (wrong-account guards) and
   114 (the command language: CL-8, what is refused before a command
-  acts, CL-18, whom a pattern names, and CL-22, whom a word names) and
-  130 (encrypted databases: DB-1 to DB-6) and 136 (the lock: LK-1) and
-  137 (log files: LE-1 to LE-6). A new component that decides what
-  leaves the machine, what is shown in clear, or what is kept secret
-  joins the list.
+  acts, CL-18, whom a pattern names, and CL-22, whom a word names), 121
+  (editing an account: AE-1 to AE-3, with which policy an account starts
+  again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
+  when a request that cannot be undone is sent and what is said of its
+  end) and 130 (encrypted databases: DB-1 to DB-6) and 136 (the lock:
+  LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
+  what leaves the machine, what is shown in clear, or what is kept
+  secret joins the list.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.

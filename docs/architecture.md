@@ -309,7 +309,7 @@ implementation document.
 | **interface zoom** | The percentage everything in a window is drawn at, `appearance.zoom` (D170). Not a *zoomed* tab group, which fills the window while the others are hidden. |
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
-| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), the machine policy file, and the user's lock file. |
+| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: the user's lock file, the machine policy file, and **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), so no file can loosen a derived value ([Q374](open-questions.md#for-the-user)). |
 | **preset** | A named group of room settings that rooms, spaces and accounts can use (D146, not built). Not the keymap's `keymap.preset`. |
 | **condition block** | A key such as `"[dm]"` or `"[encrypted]"` inside a scope's file, holding overrides that apply where the condition holds. It is the analogue of VS Code's `"[python]"`. |
 | **max scope** | The narrowest scope at which a setting may be set. A value written at a narrower scope is ignored with a diagnostic. |
@@ -4935,7 +4935,7 @@ Reason: the owner's choice. One room and a group of rooms are separate
 jobs: a sealed value keeps the first simple, and a preset does the
 second without a generated group for every customised room.
 
-### D147. What cannot be read of a settings layer counts as its safest value (proposed)
+### D147. What cannot be read of a settings layer counts as its safest value (accepted)
 
 Until 2026-12-22 a settings file that did not parse at the start left
 its scope empty, and a key whose value had the wrong type was dropped,
@@ -4977,6 +4977,10 @@ because the file may have required Tor.
 Reason: the lost value may have been the strict one, and only the user
 can say. Failing towards the safe value is what D6 does for Tor and what
 the screen-capture rule already did for a failed read.
+
+The owner accepted it on 2026-12-23, with that price
+([Q390](open-questions.md#for-the-user), part a, and
+[Q425](open-questions.md#for-the-user)).
 
 ### D150. The settings editor scrolls, searches and gives each setting a widget of its type (accepted; the choices listed as proposed are proposed)
 
@@ -6435,6 +6439,62 @@ Chosen on 2026-12-23. It corrects two sentences of
 Reason: the two sentences were written before the library's source was
 read for the proof. Following them would refuse a broadcast to every
 room with a message on its way.
+
+### D235. A message is forwarded to several rooms by ticking them in the list (proposed)
+
+Built on 2026-12-23. The owner asked for a way to select several rooms
+when forwarding. It adds the case that [D252](#decision-records) lists
+as not built; what D252 says of one room stands.
+
+- **Each room of the list has a tick box.** A click on it, or `tab`,
+  ticks the room; `shift-tab` does so and goes up. With nothing ticked a
+  click or `enter` forwards to one room exactly as before, so the common
+  case costs nothing.
+- **Once a room is ticked, the list only ticks.** A click on a row and
+  `enter` tick or untick it, and the switcher's other keys do the same.
+  Only the button under the list and `secondary-enter`, the key of a
+  broadcast, send. A press meant for one more room must neither send the
+  message to the rest nor drop the ticks.
+- **It is sent as a broadcast** ([D132](#decision-records), D230 to
+  D234), without a second list: the same rooms can receive, the same
+  question comes when several accounts would send or a room asks, one
+  message at a time goes out in each account, and what fails can be sent
+  again. A room that cannot receive the message says why and cannot be
+  ticked. One that is ticked when its account loses its connection keeps
+  the tick, says why, and can be unticked. A room of two accounts is
+  ticked in one of them. Going back from the question opens the list
+  with its ticks.
+- **A text goes out at once,** also with one room ticked, and the window
+  stays where it is. That is the difference from D252, where the
+  composer shows what will be sent: here the list shows the message, the
+  rooms, how many go through which account, and a button that says
+  "Send". No composer and no draft is touched.
+- **What is sent** follows D252: nothing names the room or the sender it
+  came from, nobody is mentioned, and an emote becomes a text. A person
+  the message links to is only a name, as in any message to several
+  rooms (D410); a link to a room stays, since it is often what the
+  message is about. The row is read when the message is sent, and once
+  more after a question: a message deleted or edited meanwhile is
+  refused. A text without formatting goes as it is. One with formatting
+  is written as Markdown and read as such in every room, whatever
+  `composer.markdown` says there: the setting is about what is typed,
+  and no room is opened to read it. A message that no Markdown hides
+  again is refused.
+- **A file is reviewed once,** in the first ticked room that can receive
+  it, which opens for it as in D252. The review names all the rooms and
+  the accounts, and its button sends to them by D232: each account
+  uploads for itself. From that press on nothing in the review changes,
+  and closing it stops the file while no room has it. The first room's
+  settings say how the file is processed, and each room's own whether it
+  may go there.
+- **The module decides.** Where `features.broadcast` is off for the room
+  the message is in, the list has no tick boxes.
+
+Reason: other clients put a tick box in the list they forward from, so a
+newcomer finds it, and every rule that keeps a broadcast from linking
+accounts or reaching a room twice already exists. Opening the
+broadcast's own picker instead would have replaced the list, and its
+order, at the first tick.
 
 ### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
 
@@ -10011,6 +10071,152 @@ Reason: Discord and Cinny users expect both in the emoji picker. One key
 that turns the picker over is one key to learn, and needs no further
 button in a composer that has little room.
 
+### D540. The account manager has a page for each account (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the account manager to edit an
+existing account: remove it from kyubi, switch it to Tor, deactivate it
+on its homeserver, and manage its devices. Removing one was built, but
+only a key opened it.
+
+- **The page** of the selected account stands under the list, with a
+  button and a key for each act: its connection (D541), its devices
+  (D543), its encryption, its profile, and apart from them, last, what
+  ends it here or on the server.
+- **Two acts that sound alike are kept apart** (**proposed**). "Remove
+  from Kyubi" and "Deactivate on the homeserver" stand in different
+  places with a line each that says what happens to the account itself.
+  Only the second is asked for by typing a word (D544).
+- **The account's menu** is one menu, opened by a right click on the
+  rail and on the account in the status bar. It has the everyday acts: a
+  new Tor circuit, change the connection, devices, verification, move,
+  mute, and remove, which opens the question and removes nothing by
+  itself. Deactivation is not in it: it is reached from the account
+  manager alone.
+- **The homeserver is asked only for what the user opened.** Selecting
+  an account sends nothing; its devices are asked for by their own
+  button.
+
+Not built, and listed in [TODO.md](../TODO.md): changing the password,
+and the account's own name and picture.
+
+### D541. Changing an account's connection restarts it in place (accepted; the choices listed as proposed are proposed)
+
+An account's network policy was chosen once, when it was added (D310).
+The user could change it only by removing the account and adding it
+again, as a new device.
+
+- **The order.** The account's actor is stopped and its end waited for.
+  Its runtime ends with it, and with that every connection it had
+  ([D233](#decision-records)). Then the registry is written. Only then
+  is the account started, from the registry's own entry. No moment has
+  both routes, and a crash at any point leaves an account that starts
+  over one of the two.
+- **A write that fails never brings an account back to the open.** If
+  the new policy cannot be written, the account starts again only if the
+  policy it had hides the address too; otherwise it stays stopped and
+  the page says why (AE-3). It stays so for this run, also when it is
+  moved or its profile is connected again, until the user asks for the
+  connection it had. Nothing can hold it stopped past this run, since
+  what could not be written is just that: the page says that the next
+  start of kyubi uses the connection it had. What it starts with is read
+  back from the registry, never assumed. A quit waits for a change under
+  way to be written.
+- **While it is not settled** the browser is not opened for the account,
+  as for one whose connection is not known (LA-11), and
+  `network.require_tor` turned on meanwhile counts for the actor that is
+  about to start.
+- **What is on offer** is what an add would offer for this homeserver
+  (`policy_check`, NP-1 to NP-8), with the same warnings (AA-9). The
+  form says that a homeserver keeps what it has seen: switching to Tor
+  hides the address from now on, and not the connections before it, and
+  the server still knows the account and its device. Leaving Tor is said
+  to show the address to the server for good, beside the button that
+  does it.
+- **In place.** The account keeps its slot in the window, and its tabs
+  stay open. The new actor takes over the old one's table of keys, so
+  that a room, a thread or a person keeps the key the panels know it by.
+  Rows are numbered anew and mapped by event, as when a timeline is
+  built again. Each open panel then asks again. Drafts and the reading
+  position stay. What was asked and not answered is asked again by the
+  user; what waited to be sent goes on from the store (D320).
+- **At once.** The user asked for it, so the restart has no random delay
+  (D134), and a Tor helper that gave up is started again.
+
+Not chosen: closing the account's panels and starting it in a new slot,
+as a move to another profile does (D242). That is right for a move,
+where the panels must not follow. Here it would cost the user every tab
+for a new circuit.
+
+### D542. "New Tor circuit" restarts the account on new SOCKS credentials (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a way to switch an account's circuit,
+as Tor Browser has one for a site.
+
+- **Every account has circuits of its own already**, by its SOCKS
+  credentials (`IsolateSOCKSAuth` for `tor-external`, the helper's slots
+  for `tor`). New circuits come from new credentials. The credentials
+  are part of the HTTP client, which matrix-sdk 0.20.1 does not let us
+  exchange, so the account restarts as in D541 with its policy as it
+  was. Its old connections end before a new one is made, and it never
+  goes around Tor in between.
+- **What it does not do**, which the page and the command's description
+  say: the homeserver still knows the account, and the entry guard stays
+  the same, as Tor intends. Under `tor-external` the user's own Tor may
+  be set not to separate circuits by credentials (`NoIsolateSOCKSAuth`),
+  which kyubi cannot see.
+- **For one account.** No command does it for several at once (D11).
+- It is offered only for an account under a Tor policy (AE-2).
+
+### D543. The account's devices are listed on request, and can be renamed and signed out (accepted; the choices listed as proposed are proposed)
+
+- **The list** is the homeserver's (`GET /devices`), asked for when the
+  user opens it or presses Refresh. It gives each device's name, when it
+  was last seen, and whether the account's identity signed it. The
+  address a device was last seen from, which the server sends too, is
+  shown only on request (**proposed**), since the list may be on a
+  shared screen.
+- **Renaming** any of them goes through what this device's name goes
+  through: the core's `check_typed`, and a warning before a name that
+  tells something of the user is sent.
+- **Signing out** one device or all others. This device is never among
+  them, whatever the list says: where it is not in the list, nothing is
+  sent (AE-4 to AE-6). To sign out this one is to remove the account.
+- **Asked first.** The question says what may be lost: messages whose
+  keys only those devices hold, unless this account's key backup is on,
+  and the way to verify this device, if it is not verified and there is
+  no recovery key (AE-7). An unknown answer counts as the worse one.
+  With the backup on, the question still says that kyubi cannot see
+  whether those devices saved all their keys to it.
+- **The password** is asked for by the server's own challenge, in the
+  field the identity reset has (D390), and is kept nowhere. An answer
+  that does not come is called unknown, never a failure (AE-10).
+- **OAuth accounts** manage their devices on the server's account page.
+  Kyubi shows its address and opens it under the rules of a login page:
+  under Tor it is only shown, to be opened in Tor Browser (AA-7, AA-8).
+
+This is most of "sign out everywhere". That command is then "sign out
+all others", followed by removing the account, two steps the user takes
+one after the other (**proposed**).
+
+### D544. Deactivating an account is asked for by typing, and deletes nothing here (accepted; the choices listed as proposed are proposed)
+
+- **Nothing is sent before the user typed the word** the question names
+  (AE-8). A homeserver may ask for no password, or remember one given a
+  moment ago, so the first request can already be the last.
+- **The question** says that it cannot be undone, that the user ID can
+  never be used again, that the account leaves its rooms, and that
+  messages sent stay with those who have them. A box, off at first, asks
+  the server to hide the messages from people who join later (`erase`).
+- **Three ends**: deactivated, refused, or unknown where no clear answer
+  came. An unknown end is told as such (AE-10).
+- **What is stored here stays** until the user removes the account from
+  kyubi, which the page then offers. Old messages may be all that is
+  left of the account, and the two acts stay two.
+- **OAuth accounts** are deactivated on the server's account page, as in
+  D543.
+- **Only in the account manager** and, while it has the focus, in the
+  palette (D540).
+
 ### D550. The palette finds commands by words, and lists scattered letters only when no word fits (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner said on 2026-12-23 that the palette's search order was broken:
@@ -10791,3 +10997,101 @@ order, in place of the order in which the sets were built.
 
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
+
+### D840. Questions with a clear best answer are decided by recommendation (proposed; the owner may change any of them)
+
+On 2026-12-23 the owner said that there were more open questions than
+they could work through, and asked which ones needed them. Of the 151
+questions without a final answer, 7 are theirs to decide, in five
+decisions, and 8 become settings. For the others the document that
+raised the question, or the way kyubi works today, already pointed to
+one answer.
+
+- **What was decided.** Those answers are written under their questions
+  in [open-questions.md](open-questions.md), each beginning "Decided by
+  recommendation, 2026-12-23, open to change". They were chosen without
+  the owner and are not the owner's word. Code may depend on them as on
+  a proposed record that is built.
+- **What was left out.** An answer that would weaken a rule on privacy
+  or safety, that cannot be undone or that costs money stays with the
+  owner. Where that holds for one part of a question, its paragraph says
+  "Still open for the user".
+- **Changing one.** The owner's word is added under the question as
+  "Answered by the user", with its date, and the code follows it. An
+  answer that turns out to need more than its paragraph gets a record of
+  its own.
+- **Work that waited** for one of these questions no longer does. What
+  had no item yet is in [TODO.md](../TODO.md), under "Work from
+  questions decided by recommendation".
+
+Reason: a question with one good answer costs the owner's attention and
+holds up work, and a choice that can be changed later costs little when
+it turns out wrong.
+
+### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; the choices listed as proposed are proposed)
+
+The owner set these rules on 2026-12-23, when they chose that videos
+play inside kyubi ([Q354](open-questions.md#for-the-user)), for pictures
+as well as for video. They are written out, with what the code does
+today, in
+[privacy-and-security.md](privacy-and-security.md#received-media).
+
+- **All received media is hostile**, whoever sent it.
+- **It is decoded only in a locked-down process**, sandboxed on Windows,
+  Linux and macOS. Where that cannot be had, the file is not decoded
+  (**proposed**).
+- **One process decodes the pictures of one profile, and each video gets
+  a fresh one.** They serve pictures, video, sound and any format added
+  later. Message text stays in the main process.
+- **Decoding runs on the CPU first.** Hardware decoding would let the
+  graphics driver into the sandbox, so it needs its own record, with 4K
+  playback on the CPU measured before it.
+- **No decrypted or decoded byte reaches the disk unencrypted**, unless
+  the user saves or opens the file. A picture handed to the operating
+  system to be shown counts as written (**proposed**).
+- **Only streaming may come before the check of the hash.** A mismatch
+  stops playback with a warning, and nothing of a file that was not
+  checked is kept, saved, opened or forwarded (the last part
+  **proposed**).
+- **The rules are held by proofs where a decision can be made over plain
+  data, and by tests elsewhere**, as the owner asked. The table in
+  privacy-and-security.md says which.
+- **Until the process exists**, the four formats decoded in the main
+  process stay there. No format and no decoder of received media is
+  added outside the process.
+
+This record does not choose the library, how each system locks the
+process down, or whether D52's temporary file for pictures being sent
+goes. The records of that work do.
+
+Reason: decoders are where a crafted file does harm, and one that is
+broken into should find nothing worth taking. A process sees whatever
+else it decodes, hence one for each profile and each video. The cost is
+small: on Linux in a cloud container on 2026-12-23, with a small test
+program and no sandbox, a process started in 12 ms, and handing over a
+640×640 preview took 0.35 ms, a 1080p frame 0.6 ms and a 4K frame (NV12)
+2.3 ms. Windows and macOS were not measured. A decrypted file on disk
+undoes the encryption of the account's stores.
+
+### D842. Dependencies are weighed against a guideline, all the way down (accepted)
+
+The owner's answer to [Q363](open-questions.md#for-the-user) on
+2026-12-23. The guideline is in
+[dependencies.md](dependencies.md#acceptance-rule).
+
+- **It is a guideline.** Downloads, activity, maintainers, audits and
+  unsafe code are evidence. Each dependency is judged on its own merits.
+- **Kyubi does not write its own Matrix library, Matrix cryptography or
+  UI toolkit.** It takes them with the unsafe and C code beneath them,
+  prefers what is audited or widely used, and adds safety on top where
+  it can.
+- **A small crate that is little used, inactive or unaudited is likely
+  better as kyubi's own verified code** (D15).
+- **Every crate beneath a dependency is judged as well**, since an audit
+  of a library does not cover what it pulls in. A crate inside another
+  project's tree is replaced through that project first, and by a patch
+  of kyubi's own only with a record.
+
+Reason: a fixed bar would refuse libraries that kyubi cannot do without,
+matrix-sdk and GPUI among them, and would let through a crate that
+passes by numbers while a fault in it could do harm.

@@ -131,6 +131,10 @@ weekly, arti monthly). Treat recall as stale:
   real-IP leaks over WebRTC/IPv6/DNS/UDP), must pass the third-party
   egress review and join the inventory in
   [docs/privacy-and-security.md](docs/privacy-and-security.md).
+- **Received media is hostile**
+  ([D841](docs/architecture.md#decision-records)). Decode it only in the
+  locked-down process, and write none of it to disk unencrypted unless
+  the user saves or opens the file. New media code tests both.
 - **One network constructor**
   ([architecture](docs/architecture.md#shape-of-the-system)). Only
   `kyubi-net` builds `reqwest::Client`. Only one function in

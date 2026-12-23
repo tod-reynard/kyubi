@@ -29,8 +29,9 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
     BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
-    CompletionSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot,
-    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
+    DeedSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
+    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
     InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
     LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot,
@@ -2195,6 +2196,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: manager.selected.map(|a| format!("acct:{a}")),
             rename: manager.rename.as_ref().map(|r| RenameSnapshot {
                 account: format!("acct:{}", r.account),
+                other_device: r.other_device,
                 stage: r.stage.to_owned(),
                 name_chars: r.name_chars,
                 flagged: r.flagged.map(str::to_owned),
@@ -2221,6 +2223,43 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 problem: a.problem.map(str::to_owned),
                 left: a.left.map(str::to_owned),
             }),
+            connection: manager.connection.as_ref().map(|c| ConnectionSnapshot {
+                account: format!("acct:{}", c.account),
+                now: c.now.to_owned(),
+                connection: c.connection.to_owned(),
+                connections: c.connections.iter().map(|c| (*c).to_owned()).collect(),
+                endpoint_chars: c.endpoint_chars,
+                warnings: c.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                problem: c.problem,
+            }),
+            devices: manager.devices.as_ref().map(|d| DevicesSnapshot {
+                account: format!("acct:{}", d.account),
+                state: d.state.to_owned(),
+                devices: d
+                    .devices
+                    .iter()
+                    .map(|device| DeviceSnapshot {
+                        device: device.device,
+                        this: device.this,
+                        verified: device.verified,
+                        selected: device.selected,
+                    })
+                    .collect(),
+                by_page: d.by_page,
+                addresses: d.addresses,
+                page: d.page.map(str::to_owned),
+            }),
+            deed: manager.deed.as_ref().map(|d| DeedSnapshot {
+                account: format!("acct:{}", d.account),
+                kind: d.kind.to_owned(),
+                devices: d.devices,
+                stage: d.stage.to_owned(),
+                erase: d.erase,
+                warnings: d.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                page: d.page.map(str::to_owned),
+            }),
+            reconnecting: manager.reconnecting,
+            left_stopped: manager.left_stopped,
         },
         ModelSnap::Features { rows } => PanelModel::Features {
             rows: rows

@@ -3987,28 +3987,12 @@ What M6 built is under Done. What is left of the rules in
       device leaves `GET /devices`, no file or directory under the root
       is named after its `acct-id`, it stays in its slot as `removed`,
       and the other account still syncs and sends);
-    - "Sign out everywhere", which removes the account by the same run
-      (accounts-and-crypto.md, Signing out everywhere). Not built:
-      checked 2026-12-13 (M6 task 9B), whether it begins is a decision
-      over plain data that no core function makes. ST-16 lets "Remove
-      account" begin when this is not the account's last device, but
-      signing out everywhere ends every other session first, so with no
-      recovery the keys go however many devices there were: facts read
-      before the other sessions end let it begin unasked, and facts read
-      after them warn when the sessions are already gone. For the
-      verus-specifier: a decision whose inputs are the removal facts,
-      that the run ends every session, recovery's state (`None` when the
-      read failed) and the user's confirmation, which refuses to begin
-      with the keys at stake unless the user confirmed, before any
-      session is ended; and the order of its steps: the other sessions
-      (every device of the account's but this one, read from the device
-      list, and its dehydrated device), then "Remove account"'s steps.
-      The shell needs an actor command that lists the devices and calls
-      `delete_devices` with the password's UIA answer (a change to
-      `actor.rs`), and for an OAuth account the browser hop to the
-      account-management URL, which for a Tor account leaves Tor
-      ([Login without leaving Tor](docs/privacy-and-security.md#login-without-leaving-tor))
-      and must pass the third-party egress review first;
+    - "Sign out everywhere": since 2026-12-23 two steps of the account's
+      page (D543), not one run: sign out all other devices, then remove
+      the account. The removal reads its facts after the other sessions
+      have ended, so with no recovery it warns that this is the last
+      device; the first step's own question warns of the keys before
+      them;
     - the dialog's offer to set up recovery first
       (accounts-and-crypto.md, step 1): built 2026-12-13 (M6 task 9B).
       With the key-loss warning shown, `alt-r`
@@ -5581,6 +5565,45 @@ What M6 built is under Done. What is left of the rules in
       account". Done when it stands in `kyubi-matrix` and passes on the
       proved bodies.
 
+- [ ] Check editing an account, component 121 (AE-1 to AE-13;
+      [verification.md](docs/verification.md#121-editing-an-account),
+      [D540 to D544](docs/architecture.md#decision-records)). Audited
+      (D89), frozen again and proved on 2026-12-23. Left: the owner's
+      reading of the top-level clauses (high-stakes) and the independent
+      mutation pass (D84). Done when both are and the ledger says so.
+
+- [ ] The property test of editing an account
+      ([verification.md](docs/verification.md#121-editing-an-account)),
+      in `kyubi-matrix`, for neither Verus role (D77), written from D540
+      to D544 and
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#editing-an-account)
+      without reading `account_edit`'s specification functions: every
+      restart from every policy, allowed and not, busy and not, followed
+      through a write that succeeds and one that fails, with every
+      policy the registry may then be read to hold, and none; random
+      device lists, with and without the own device, some naming a
+      device twice, against the standard library's `filter`; every value
+      of the three facts behind the warnings; the word in every case,
+      cut, doubled and with every kind of white space, against
+      `trim_matches(' ')`; every stage of a deed under every input,
+      built through a `match` with no wildcard, and random runs against
+      a history the test keeps itself: nothing sent before the
+      agreement, one request at a time, done only on the server's word;
+      and every status with every errcode, with and without a password.
+      Done when the test exists, fails on the frozen spec's stubs and
+      passes on the proved bodies.
+
+- [ ] What the account's page leaves out
+      ([D540](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md, Editing an account](docs/ui-and-keyboard.md#views)).
+      Built 2026-12-23: connection, new Tor circuit, devices,
+      deactivation. Left: changing the account's password, which needs
+      the server's password stage as signing devices out does, and says
+      whether other devices are signed out with it; and the account's
+      own name and picture, which every room of the account sees change.
+      Done when both are on the page with an action, a key and a palette
+      row each, and pass the egress review.
+
 - [ ] Check the command language, component 114, once more
       ([verification.md](docs/verification.md#114-the-command-language),
       D460 to D462). `kyubi-core::command` is proved, and the composers
@@ -6481,8 +6504,33 @@ What M6 built is under Done. What is left of the rules in
       `humantime` (arti). *Intended outcome:* each tracked through its
       parent (an upstream issue, or a parent bump that drops it), and
       `deny.toml` set to `unmaintained = "all"` with a dated `ignore`
-      entry per advisory if Q363 says so. *Done when* each has a
-      recorded route out and the setting is decided.
+      entry per advisory ([Q363](docs/open-questions.md#for-the-user)).
+      *Done when* each has a recorded route out and `just deny` passes
+      with the setting.
+
+- [ ] Judge the crates deep in the tree one by one
+      ([D842](docs/architecture.md#decision-records)). *Problem:* the
+      audit of 2026-12-18 sorted every locked crate by numbers, but the
+      crates in Review that others bring in, about 200, were not judged.
+      *Intended outcome:* first those that read another party's bytes,
+      network data or keys, found by reading who calls them (names that
+      suggest it, not checked: `fdeflate`, `date_header`, `js_int`,
+      `growable-bloom-filter` and `simdutf8` in the root graph,
+      `hostname-validator` in `tor/`). Each gets a verdict with its
+      reason: keep, reach the parent, or replace with verified code.
+      *Done when* a new dated research record holds a verdict for each
+      crate that reads such data, and each replacement or upstream
+      change is an item of its own.
+
+- [ ] Sort the GPUI crates again. *Problem:* the audit of 2026-12-18 saw
+      `gpui-pre` 0.3.14 and `gpui-component` 0.11.0, and kyubi has used
+      `gpui` 0.3.0 and `gpui-component` 1.0.0 since 2026-12-21
+      ([D137](docs/architecture.md#decision-records)).
+      *Intended outcome:* the same signals for GPUI's crates and all
+      they bring along, unsafe and C code included, FreeType on Linux
+      above all. *Done when* a new dated research record holds them and
+      [dependencies.md](docs/dependencies.md#the-audit-of-2026-12-18)
+      names what changed.
 
 - [ ] Commit a cargo-vet store for both workspaces. Neither has a
       `supply-chain/` directory; the audit ran cargo-vet 0.10.3 in a
@@ -9012,12 +9060,13 @@ What is left:
       (2026-12-12; `encryption.send_to` 2026-12-21), so a change made
       while the account runs applies only at its next start, which the
       settings editor says beside them and `encryption.backup_download`
-      since 2026-12-23. What makes it more than a stop and a start: the
-      window's room keys, open timelines, drafts and running flows
-      belong to the old actor, so the new one has to take over its key
-      table and its open panels ask again; the old one's `Stop` is
-      answered first (`StateCell`, above). The design says a change
-      restarts the actor with a rebuilt `Client` from the same store.
+      since 2026-12-23. What made it more than a stop and a start is
+      built since 2026-12-23 for a changed connection (D541):
+      `Manager::restart` hands the key table on, and the window's
+      `take_over` has the account's open tabs ask again. Left: the
+      core's `may_restart` allows a restart for a connection or a new
+      circuit alone, so a changed setting needs a reason of its own
+      there, and `Manager` has to read both settings again at a restart.
       Done when a settings write that changes an account's resolved
       value restarts that account's actor with the new value (and no
       other account's), and a test shows the pool's record of the value
@@ -9450,6 +9499,15 @@ promote its candidate questions to
 [open-questions.md](docs/open-questions.md) and record the user's
 choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
+
+- [ ] Decide what a mention in a message to several rooms does. Q407's
+      answer and [D132](docs/architecture.md#decision-records) keep
+      mentions and `@room` as mentions in every room; D410, proposed
+      later, sends them as names that call nobody, since a link tells
+      the other rooms of a person they may not know. The code follows
+      D410, while the picker still warns that `@room` may notify a room.
+      Done when the owner has chosen, a record says so, and the picker's
+      words and the sends agree, with a test of each.
 
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
@@ -10124,13 +10182,200 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 - [ ] User-visible words for the window's parts
       ([plan](docs/plans/terminology.md),
       [Q346, Q362](docs/open-questions.md#for-the-user)). *Problem:* the
-      glossary's *panel*, *tab group*, *view* and *dock* are not the
-      owner's *tab*, *pane* and *view*. *Intended outcome:* once Q346
-      and Q362 are answered, the glossary changed first where needed,
-      then palette labels, action descriptions, accessible labels and
-      ui-and-keyboard.md in one commit; action names kept. *Done when:*
-      a test lists the palette's labels and none uses a word the answer
-      retired.
+      owner chose "tab group" and "dock" on 2026-12-23, and what sits in
+      a tab group is a "tab" on screen, but no test holds the interface
+      to these words. *Intended outcome:* palette labels, action
+      descriptions, accessible labels and ui-and-keyboard.md follow the
+      plan's option 3 in one commit; the glossary and the action names
+      stay. *Done when:* a test lists the palette's labels and none says
+      "pane", "panel" or "buffer".
+
+- [ ] Received media keeps to the rules of
+      [D841](docs/architecture.md#decision-records). *Problem:* pictures
+      are decoded in kyubi's main process, and nothing checks that no
+      part of them reaches the disk unencrypted. *Outcome:* sandboxed
+      processes, one for the pictures of each profile and a fresh one
+      for each video, landed for pictures first, and the proofs and
+      tests in the table of
+      [privacy-and-security.md](docs/privacy-and-security.md#received-media).
+      *Done when* every row of that table is proved or tested, on
+      Windows, Linux and macOS, and no decoder of received media runs in
+      the main process.
+
+## Work from questions decided by recommendation
+
+What the answers of 2026-12-23 call for and no other item holds
+([D840](docs/architecture.md#decision-records)). Each answer is under
+its question in
+[open-questions.md](docs/open-questions.md#for-the-user), and the owner
+may still change any of them, so read it there before starting. A change
+to a verified rule begins with the verus-specifier.
+
+- [ ] Logs hide more where it is unclear. *Problem:* a known server name
+      stays in a log line before a full stop, as part of a longer name
+      and inside escaped text; a media ID stays in a request path; and
+      an access token is matched as `access_token=` alone. *Outcome:*
+      the redactor does what the answers to Q334 (a) and (d) and to Q369
+      say. *Done when* the three rules are specified and proved, and a
+      test holds an example of each.
+
+- [ ] Unclear cases of the settings take the stricter value. *Problem:*
+      a room whose encryption or kind is not known does not get the
+      block that would tighten a setting, `--set` can loosen a
+      `tighten-only` setting, and a changed media preview setting can
+      have no effect. *Outcome:* the answers to Q332 (a) to (f) and (h),
+      and "Limited by" naming the layers that changed the result (Q368).
+      *Done when* the resolver's part is specified and proved, and a
+      test holds each of the others.
+
+- [ ] The layout's and the navigator's open cases. *Problem:* the key
+      that collapses a tab group does not expand it, a saved layout with
+      a fault in its focus history is refused whole, docks start at
+      their smallest size, and an invited space has no place. *Outcome:*
+      the answers to Q333 (a), (f), (g), (h) and (k) and to Q373 (1).
+      *Done when* the core's parts are specified and proved, and a view
+      test shows the key and the invited space.
+
+- [ ] Previews that show the room without taking the keys. *Problem:* a
+      preview into a collapsed group shows only a tab's name, and one
+      into the navigator's own group covers the navigator and sends the
+      room's read receipts. *Outcome:* the answers to Q633 and Q634.
+      *Done when* the layout's rules are specified and proved, and a
+      view test shows that no receipt leaves for a room that was only
+      previewed.
+
+- [ ] Attachments: what a conversion may change without a word.
+      *Problem:* a file converted to JPEG keeps the name `.png`, an
+      animated AVIF or HEIC goes out as one still, a kept segment may
+      hold any number of bytes, a finding in kyubi's own output can be
+      confirmed and sent, and a stripped MP3 can start with stray bytes.
+      *Outcome:* the answers to Q255, Q335 (c) to (f) and Q387.
+      *Done when* the core's parts are specified and proved, and
+      `kyubi-media` has a test for each.
+
+- [ ] Pictures in the timeline. *Problem:* the account's own picture
+      goes back to waiting for a click once it is sent, and a picture
+      that is not encrypted in an encrypted room looks like any other.
+      *Outcome:* the answers to Q480, which changes PI-8, and Q482.
+      *Done when* a view test shows both.
+
+- [ ] Starting, stopping and trying again. *Problem:* two Tor accounts
+      can start in the same second; an account whose start fails stays
+      stopped for the whole run; a sync that ends by itself is never
+      started again; a server that fails every third request is asked
+      again every second or two; and a send does not wait as long as the
+      server asks. *Outcome:* the answers to Q120, Q227, Q364, Q336 (f)
+      and Q621. *Done when* the rules are specified and proved, and a
+      test on the paused clock shows each.
+
+- [ ] Links and network settings nothing uses yet. *Problem:* a link to
+      an onion host can go to the system's browser, whose resolver then
+      sees the name; nothing says that an endpoint on another machine is
+      reached unencrypted; and an account keeps its isolated slots when
+      its network policy changes. *Outcome:* the answers to Q337, and
+      the question before a link saying that `network.direct.ipv4_only`
+      does not reach the browser (Q386). *Done when* the core's rule
+      reads the host, and tests hold the rest.
+
+- [ ] Removing an account. *Problem:* after a sign-out that worked and a
+      later step that failed, removing the account again fails; the last
+      keys may not have reached the backup; an unverified or abandoned
+      device counts as another device; and the account's log file and
+      the rejected copies of its layout stay. *Outcome:* the answers to
+      Q210, Q336 (h) and (i) and Q389 (b). *Done when* the removal's
+      steps are specified and proved, and a test runs a removal again
+      after each failed step.
+
+- [ ] Verification and room keys. *Problem:* two accounts in different
+      profiles can be cross-signed; an account that has not verified its
+      identity can be; a verification can invite somebody back without
+      asking; "the emoji differ" does not tell the other side; a request
+      between own accounts does not say why it takes only `Cancel`; and
+      a message whose sender the account refuses can still be shown
+      through another account's key. *Outcome:* the answers to Q194 (4),
+      Q259, Q336 (a) to (e), Q377 and Q392. *Done when* the rules are
+      specified and proved, and a test shows what each text says.
+
+- [ ] Failed invitations. *Problem:* one can be tried again and not
+      dropped, a new try shares keys that already went through, and the
+      text gives no cause. *Outcome:* the answer to Q391. *Done when*
+      the core's rule is specified and proved, and a view test shows
+      "drop" and each class of cause.
+
+- [ ] Device names. *Problem:* the warning names one match only, does
+      not know the computer's name without its domain or the server's
+      without its port, does not see the names of the user's other
+      accounts, and is not asked for the name sent at a login.
+      *Outcome:* the answers to Q261 (6), Q340 (f) and Q382. *Done when*
+      the rule is specified and proved, and a login with a stored name
+      that is flagged sends none.
+
+- [ ] Notifications and announcements. *Problem:* an event without text
+      notifies as a name and a colon, and can blank a merged
+      notification; a night's messages notify one by one; "do not
+      disturb" may last longer than an hour when the computer slept; a
+      focused thread announces the room's messages; and a mention in a
+      thread shows nowhere. *Outcome:* the answers to Q338 (a), (c) and
+      (d) and to Q384 (b) and (c). *Done when* the rules are specified
+      and proved, and tests show the merge and the summary.
+
+- [ ] Receipts and typing notices. *Problem:* one move of focus ends one
+      account's typing notice and sends another's receipt within
+      milliseconds, and a receipt can mark a message the window never
+      showed. *Outcome:* the answers to Q383 (a) and (c). *Done when*
+      the permit names a row, and a test shows the wait.
+
+- [ ] Timeline, members and polls. *Problem:* a message's own colour is
+      not checked on the fills it is drawn on; the selection can rest on
+      an edit nobody sees; an invalid last vote leaves the earlier one
+      counting; a space in an address looks like its end; two members
+      without a name look alike; and a poll that only another account's
+      keys open takes no vote. *Outcome:* the answers to Q207, Q339 (d),
+      (e), (g) and (h), Q400 and Q620. *Done when* the core's parts are
+      specified and proved, and a view test shows the rest.
+
+- [ ] Removing a room from a space offers to clear the room's own link
+      to that space (Q146). *Problem:* the link stays and nobody is
+      told. *Done when* the dialog offers it, unticked, only where the
+      account may do it, the permit names the second event, and a test
+      shows both ways.
+
+- [ ] Modules and automation. *Problem:* a module that needs a server
+      capability is on when the capabilities could not be read, an item
+      of a kind no timeline shows is accepted, `wait gone` can hold
+      while the text is on screen, and a session that held a real
+      account counts as a test session again once the account is gone.
+      *Outcome:* the answers to Q340 (a) to (e), Q380 (2) and Q388.
+      *Done when* the rules are specified and proved, and tests hold the
+      two commands.
+
+- [ ] A window that could not be hidden from screen capture (Q390 (b)).
+      *Problem:* the notice goes with the next one, and nothing tries
+      again. *Outcome:* the notice stays until a call succeeds, and
+      kyubi tries again whenever the window is shown or takes focus.
+      *Done when* a test with a failing call shows both.
+
+- [ ] Images load by themselves only for the focused account (Q481).
+      *Problem:* where the panels of two own accounts show one room,
+      both fetch a new image within a second, and a server that has both
+      accounts could link them by it. *Outcome:* without a click, an
+      image is fetched only by the account whose panel has the focus;
+      the other's tile waits until its panel is focused. *Done when* the
+      rule is specified and proved beside `media_loads`, and a test with
+      two accounts in one room sees one request, then the second after
+      the focus moves.
+
+- [ ] Limits of image previews as settings (Q355). Not before 26
+      December 2026. *Problem:* the 8 MiB without a click, the 64 MiB on
+      one and the 60 seconds are fixed, and a large preview over a slow
+      route such as Tor fails each time, on a click too. *Outcome:*
+      settings for the two sizes and the time, with today's sizes as
+      defaults (proposed name of the first:
+      `privacy.media.preview_max_mib`), and a clicked preview gets
+      longer than 60 seconds. *Done when* the core's rules take the
+      sizes as values and are proved for each, and a test over a slow
+      server shows a clicked preview arriving after more than 60
+      seconds.
 
 ## Done
 
@@ -10955,6 +11200,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       pass on the proved body, and all three fail on a body that answers
       only `Nothing`, only `Unknown` or the first of the list. The
       frozen spec had no stub of `held_by`.
+
+- [x] Forward a message to several rooms at once
+      ([D235](docs/architecture.md#decision-records)). Done 2026-12-23:
+      the list a message is forwarded from has a tick box for each room
+      (`tab`, or a click), and sends to the ticked ones by the rules of
+      a broadcast (`kyubi-ui` `workspace/forward.rs`, `broadcast.rs`). A
+      file is reviewed once, for all of them. One room is forwarded to
+      as before. Tested: 10 view tests in
+      `view_tests/forward_several.rs` and the actor's send of a text
+      that says how it is read, in `kyubi-matrix`.
 
 - [x] Forward a message to another room
       ([D252](docs/architecture.md#decision-records)). Done 2026-12-22:

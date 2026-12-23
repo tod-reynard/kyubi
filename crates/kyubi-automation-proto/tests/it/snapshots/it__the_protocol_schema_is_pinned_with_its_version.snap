@@ -2348,6 +2348,52 @@ expression: schema
                   }
                 ],
                 "default": null
+              },
+              "connection": {
+                "description": "The form for another connection, while it is open (protocol\n61).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ConnectionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "devices": {
+                "description": "The list of the account's devices, while it is open (protocol\n61).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DevicesSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "deed": {
+                "description": "The question about signing devices out or deactivating the\naccount, while it is open (protocol 63).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DeedSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "reconnecting": {
+                "description": "Whether the selected account is being reconnected (protocol 63).",
+                "type": "boolean",
+                "default": false
+              },
+              "left_stopped": {
+                "description": "Whether a change of its connection left the selected account\nstopped (protocol 63).",
+                "type": "boolean",
+                "default": false
               }
             },
             "required": [
@@ -4421,6 +4467,11 @@ expression: schema
             "description": "`acct:<n>`: the account whose device it renames.",
             "type": "string"
           },
+          "other_device": {
+            "description": "Whether it is another device than this one (protocol 63).",
+            "type": "boolean",
+            "default": false
+          },
           "stage": {
             "description": "`warning`, `naming`, `flagged` or `sending`.",
             "type": "string"
@@ -4575,6 +4626,184 @@ expression: schema
           "sending",
           "stopping",
           "not_an_answer"
+        ]
+      },
+      "ConnectionSnapshot": {
+        "description": "The account manager's form for another connection, without the address\ntyped (protocol 63).",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`: the account it is about.",
+            "type": "string"
+          },
+          "now": {
+            "description": "The connection the account has: `direct`, `tor`, `tor_external` or\n`proxy`.",
+            "type": "string"
+          },
+          "connection": {
+            "description": "The chosen one.",
+            "type": "string"
+          },
+          "connections": {
+            "description": "Those the account may have.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "endpoint_chars": {
+            "description": "How many characters the address it connects through holds, while its\nfield is shown.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          },
+          "warnings": {
+            "description": "What the form warns of about that address: `resolves_name` and\n`clear_hop`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "problem": {
+            "description": "Whether the last try changed nothing.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account",
+          "now",
+          "connection",
+          "connections",
+          "warnings",
+          "problem"
+        ]
+      },
+      "DevicesSnapshot": {
+        "description": "The account manager's list of an account's devices, without their names,\nIDs and addresses (protocol 63).",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`: the account.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`asking`, `listed` or `failed`.",
+            "type": "string"
+          },
+          "devices": {
+            "description": "The devices, in the order of the list.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DeviceSnapshot"
+            }
+          },
+          "by_page": {
+            "description": "Whether they are signed out on the homeserver's page.",
+            "type": "boolean"
+          },
+          "addresses": {
+            "description": "Whether their addresses are drawn.",
+            "type": "boolean"
+          },
+          "page": {
+            "description": "The homeserver's page, once it was asked for: `asking`, `none`,\n`failed`, `open`, `ask_first`, `show_only` or `refuse`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "account",
+          "state",
+          "devices",
+          "by_page",
+          "addresses"
+        ]
+      },
+      "DeviceSnapshot": {
+        "description": "One of an account's devices (protocol 63).",
+        "type": "object",
+        "properties": {
+          "device": {
+            "description": "Its number, as `account::Devices` takes it.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "this": {
+            "description": "Whether it is the one the app runs as.",
+            "type": "boolean"
+          },
+          "verified": {
+            "description": "Whether the account's identity signed it, where that is known.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "selected": {
+            "description": "Whether it is the selected one.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "device",
+          "this",
+          "selected"
+        ]
+      },
+      "DeedSnapshot": {
+        "description": "The account manager's question about signing devices out or deactivating\nthe account (protocol 63).",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`: the account.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`sign_out` or `deactivate`.",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices are signed out.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "stage": {
+            "description": "`beginning`, `asked`, `sent`, `password`, `wrong_password`,\n`sent_with_password`, `done`, `refused`, `no_way`, `unknown` or\n`cancelled`.",
+            "type": "string"
+          },
+          "erase": {
+            "description": "Whether the homeserver is to hide the account's messages.",
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "What it warns of: `keys` and `identity`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "page": {
+            "description": "The homeserver's page, as in [`DevicesSnapshot`].",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "account",
+          "kind",
+          "devices",
+          "stage",
+          "erase",
+          "warnings"
         ]
       },
       "FlowSnapshot": {

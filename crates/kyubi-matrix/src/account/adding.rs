@@ -1075,6 +1075,8 @@ impl Kept {
             pending,
             state,
             facts_timer: self.facts_timer,
+            // It has its lease already.
+            asked_for: true,
             halt: adding.tor_required.0,
         };
         // Read again: "require Tor" may have come on since the add began.

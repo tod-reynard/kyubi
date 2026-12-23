@@ -129,6 +129,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [115. Moderation](#115-moderation)
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
   - [118. Image packs](#118-image-packs)
+  - [121. Editing an account](#121-editing-an-account)
   - [122. The palette's order](#122-the-palettes-order)
   - [128. The room's sidebar](#128-the-rooms-sidebar)
   - [129. Sealed settings](#129-sealed-settings)
@@ -242,7 +243,8 @@ attempt, successful or not, is recorded in
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
+| 121 | Editing an account | `kyubi-core::account_edit` | AE-1 to AE-13 | An account is restarted only for a change of its connection or, under a Tor policy, for new circuits, and starts again only with the policy the registry was read to hold, if that hides the address or was asked for and written: one that asked for Tor never starts under `direct` or `proxy`; the device it runs on is never signed out with others, also where the list names it twice, and nothing is where that device is not known; nothing is sent to the server before the user agreed, for a deactivation by typing its word; one request is out at a time, a cancel counts only while none is, and a deed ends as done only on the server's word, as unknown where no clear answer came; an account with an OAuth session has no such deed ([D540 to D544](architecture.md#decision-records)); specified 2026-12-23, amended after the audit and proved the same day |
+| 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-23 to KT-26), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23, PA-6 amended and proved again the same day for D551 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -593,6 +595,7 @@ existing one:
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
+| Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 | What a start does with a folder that others can reach; which storage an installation with accounts goes by; whether its keys may move between the keyring and a passphrase, and which are then deleted from the keyring; what becomes of the key file that a move to the keyring leaves; how long the next try of a passphrase waits | [20. Storage decisions](#20-storage-decisions), ST-23 to ST-30 | [D633, D634](architecture.md#decision-records) |
 | Whether kyubi locks, for each thing that can lock it, and how long until a time without input does | [136. The lock](#136-the-lock) | [D636](architecture.md#decision-records) |
@@ -12855,15 +12858,16 @@ Readings chosen on 2026-12-19, when KT-15 and KT-17 were amended:
   list of every probe is below the keymap's length (Not proved, below).
   `longer` is in the order the library gives it; `complete` and
   `extending` are in the keymap's order, each place once.
-- A profile's keymap (`profiles/<name>/keymap.*`, proposed) is passed as
-  `Layer::User`, so a profile's binding over one of the user's file at
-  one depth, with another action, is a clash and a warning, as a
-  module's over a default's is an error, and not an override. The design
-  layers the profile's file after the user's, but its override row names
-  only "a user binding overriding a default", and configuration.md calls
-  the user keymap application-wide while GPUI holds one keymap for every
-  window: [Q366](open-questions.md#for-the-user). The profile layer is
-  not built, so nothing reaches this reading today (KT-5 of the audit of
+- A profile's keymap, which [Q366](open-questions.md#for-the-user) has
+  since dropped, is passed as `Layer::User`, so a profile's binding over
+  one of the user's file at one depth, with another action, is a clash
+  and a warning, as a module's over a default's is an error, and not an
+  override. The design layers the profile's file after the user's, but
+  its override row names only "a user binding overriding a default", and
+  configuration.md calls the user keymap application-wide while GPUI
+  holds one keymap for every window:
+  [Q366](open-questions.md#for-the-user). The profile layer is not
+  built, so nothing reaches this reading today (KT-5 of the audit of
   2026-12-16).
 
 **Chords the operating system reserves** (specified 2026-12-12 by the
@@ -16917,11 +16921,11 @@ when no settings store exists. It applies the answer to the window with
   `sharingType`, is `Unsupported` when it is built.
 - `Failed` is also the outcome where the value in force is the safest
   one standing in for a value that could not be read
-  ([D147](architecture.md#decision-records), proposed). SC-1 answers the
-  same as for the `true` that stands there. The value in force stands in
-  exactly when the layer it came from, the winner of the resolver's own
-  report (SR-8), is one that could not be read. A lost file that a
-  narrower one overrides is no failed read of this setting.
+  ([D147](architecture.md#decision-records)). SC-1 answers the same as
+  for the `true` that stands there. The value in force stands in exactly
+  when the layer it came from, the winner of the resolver's own report
+  (SR-8), is one that could not be read. A lost file that a narrower one
+  overrides is no failed read of this setting.
 - It keeps `first_hidden_shown` for the process, starting at `false`,
   and stores the one answered. The notice speaks of the window, and the
   status line belongs to a profile's workspace: where the first-hidden
@@ -26845,9 +26849,10 @@ pub fn preview_over(fetch: PreviewFetch, clicked: bool, body: u64) -> (over: Pre
 
 **The two limits are proposed values**: 8 MiB without a click (the
 *auto limit*) and 64 MiB on one (the *click limit*). They are the
-subject of [Q355](open-questions.md#for-the-user), which the owner has
-not answered. Another value changes the two constants and the three
-lemmas in values, and no rule.
+subject of [Q355](open-questions.md#for-the-user), decided by
+recommendation on 2026-12-23: they stay, and become the defaults of two
+settings, which is not specified yet. Another value changes the two
+constants and the three lemmas in values, and no rule.
 
 **What the shell supplies**, read in the locked sources on 2026-12-21
 (ruma-events 0.36.0, js_int 0.2.2, matrix-sdk 0.20.1), and in
@@ -33678,6 +33683,332 @@ entries, and an order without ties.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 121. Editing an account
+
+**Purpose.** The account manager's page of an account changes its
+connection, gives it a new Tor circuit, signs its devices out and
+deactivates it ([D540 to D544](architecture.md#decision-records),
+[accounts-and-crypto.md](accounts-and-crypto.md#editing-an-account)).
+Whether the account may be restarted and with which policy it starts
+again, which devices are signed out and what the question warns of, and
+the course of a deed on the server are choices over plain data, so under
+[D15](architecture.md#decision-records) the core makes them:
+`kyubi-core::account_edit`, specified and frozen on 2026-12-23 by the
+verus-specifier (ledger entry "Editing an account, not verified"),
+audited the same day by the verus-auditor, who found nothing wrong and
+four weak places, and amended and frozen again after it (ledger entry
+"Editing an account (amended after the audit), not verified"). All
+functions and all fourteen lemmas are proved (2026-12-23, ledger entry
+"Editing an account, verified"), with nothing of the frozen text
+changed. The owner's reading, the independent mutation pass
+([D84](architecture.md#decision-records)) and the property test are open
+([TODO.md](../TODO.md)). The missing numbers 117 to 120 belong to other
+branches. It is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+*Sketch (as frozen):*
+
+```rust
+pub const DEACTIVATE_WORD: &str = "deactivate";
+pub enum RestartAsk { NewCircuit, Change { to: NetworkPolicy, same_endpoint: bool } }
+pub enum RestartRefusal { Busy, NoTor, Unchanged, NotAllowed }
+pub enum RestartAnswer { Restart { write: bool }, Refused(RestartRefusal) }
+pub enum AfterStop { Start(NetworkPolicy), StayStopped }
+pub struct ListedDevice { pub number: u64, pub own: bool }
+pub enum SignOut { One(u64), Others }
+pub enum NoDevices { OwnMissing, OwnChosen, NoneListed }
+pub struct SignOutWarnings { pub keys: bool, pub identity: bool }
+pub enum Deed { SignOutDevices, Deactivate }
+pub struct Course { /* private: the deed and its stage; no Clone */ }
+pub enum DeedStage { Asked, Sent, Password { wrong: bool }, SentWithPassword, Ended(DeedOutcome) }
+pub enum DeedOutcome { Done, Refused, NoWay, Unknown, Cancelled }
+pub enum DeedInput<'a> { Confirm { typed: &'a str }, PasswordGiven, Cancel, Answer(DeedEnd) }
+pub enum DeedAction { Send(Deed), SendWithPassword(Deed) }
+pub enum ErrorCode { UnknownToken, UserDeactivated, Other }
+pub enum DeedEnd { Done, Wants(Authentication), Error { status: u16, code: ErrorCode }, NoAnswer }
+pub enum Way { Here, Page, NoPage }
+pub fn may_restart(from: NetworkPolicy, ask: RestartAsk, check: PolicyAnswer, busy: bool)
+    -> (r: RestartAnswer);
+pub fn after_stop(ask: RestartAsk, written: bool, holds: Option<NetworkPolicy>)
+    -> (r: AfterStop);
+pub fn devices_to_sign_out(listed: &[ListedDevice], which: SignOut)
+    -> (r: Result<Vec<u64>, NoDevices>);
+pub fn sign_out_warnings(backup_complete: Option<bool>, this_verified: Option<bool>,
+    recovery_key: Option<bool>) -> (r: SignOutWarnings);
+pub fn typed_word(typed: &str) -> (r: bool);
+pub fn begin(deed: Deed, way: Way) -> (r: Option<Course>);
+pub fn step(course: Course, input: DeedInput<'_>) -> (r: (Course, Option<DeedAction>));
+impl Course { pub fn deed(&self) -> (r: Deed); pub fn stage(&self) -> (r: DeedStage); }
+pub fn way(oauth_session: bool, page_known: bool) -> (r: Way);
+```
+
+Each `ensures` ties the result to its specification function
+(`(r.0.spec_stage(), r.1) == spec_step(course.spec_deed(), course.spec_stage(), input)`
+and so on) and says it again in literal clauses. `NetworkPolicy` and
+`PolicyAnswer` are component 13's, `Authentication` component 106's. A
+private function, `after_answer`, reads the end of a call for `step` and
+has a contract of its own.
+
+**The callers** are being written in the same feature:
+`Manager::restart` (`may_restart`, `after_stop`), the account's actor
+(`way`, `begin`, `step`, `devices_to_sign_out`) and the page in
+`kyubi-ui` (`typed_word`, `sign_out_warnings`, `way`, and what the
+course's `stage` and `deed` say).
+
+**What the shell supplies**, and what is assumed of matrix-sdk, read in
+its source at 0.20.1 on 2026-12-23:
+
+- `from` is the policy of the registry's entry. `check` is the whole
+  answer `policy_check` gave for the policy *and endpoint* the account
+  would start with: the ones asked for, or for new circuits those it
+  has. It does not say which it was asked for, so that part is the
+  shell's word; which field of it counts is the core's. `same_endpoint`
+  compares the endpoints as the registry keeps them.
+- `busy` is true from the moment one of these acts was let begin until
+  it ended, a deed from its first request on included.
+- `written` is true only when the registry's write returned success.
+  `holds` is the policy of the account's entry *read back* from the
+  registry after the attempt, also where nothing was to be written;
+  `None` where the registry cannot be read or has no such entry. The
+  account starts from that same entry.
+- **The device numbers** are the shell's own, given to one list. A new
+  list makes new ones, and the question is asked again after it. `own`
+  marks each row whose device ID is the client's; where no row has it,
+  none is marked. A server's list may name a device twice: its rows get
+  one number, or are all marked if they are the own device's. The
+  dehydrated device is listed as any other.
+- `backup_complete`: that the account's key backup is on, that this
+  device holds its key, and that nothing waits to be backed up.
+- **One answer for each request**, also when it could not be sent or the
+  account's actor ends while it is out (`NoAnswer`).
+- **A request leaves once.** `Client::delete_devices` and
+  `Account::deactivate` send with the client's own `RequestConfig`,
+  which by default tries again after a 408, a 429 and most 5xx for up to
+  15 minutes and gives only the last answer (`http_client/native.rs`,
+  `RetryKind`). A first try that acted and was answered with a 504,
+  followed by one answered with a 429, would then be told as refused. So
+  the shell sends ruma's requests itself, with
+  `client.send(request).with_request_config(..)` and retries off
+  (`RequestConfig::disable_retry`), as adding an account does (section
+  98). One repeat is left that this does not turn off: after an
+  `M_UNKNOWN_TOKEN`, `client.send` refreshes the session's token and
+  sends the request again (`client/futures.rs`), and kyubi builds its
+  clients with `handle_refresh_tokens`. It needs a refresh token. The
+  login request for a password or an SSO token does not ask for one, so
+  a session without OAuth has none, the refresh ends as
+  `RefreshTokenRequired` and nothing is repeated. An OAuth session does
+  have one, since its client registers the `refresh_token` grant, but it
+  never sends here (AE-12). Were a server to give one unasked, the
+  repeat would follow only a request whose token it had rejected.
+- **How a call ended.** `Wants` is an error whose `as_uiaa_response` is
+  `Some`: ruma reads a 401 as a challenge exactly when its body has
+  `flows`, so a rejected token, whose body has none, is a Matrix error.
+  What it wants is `identity_reset::authentication(false, flows)`, the
+  flows with their completed stages: `false`, since an approval on the
+  server's page is no way here and must not hide a password that would
+  do. `Error` is an answer with an `errcode`, as section 98 has it for a
+  login. Everything else is `NoAnswer`: no answer, a gateway's page, a
+  success whose body cannot be read, and a token that could not be
+  refreshed.
+- `oauth_session` is whether the client's session is an OAuth one, and
+  `page_known` whether the server's metadata name an account page. What
+  is done with that page's address is `add_account::login_page`'s (AA-7,
+  AA-8).
+
+**Properties.**
+
+- AE-1. A restart is refused exactly when the account is busy, when
+  nothing would change, or when it may not start with the policy and
+  endpoint, as `may_start` of `policy_check`'s answer says; and new
+  circuits also when it has no Tor policy (AE-2). A change to the policy
+  it has changes nothing, unless that is `tor-external` or `proxy` and
+  the endpoint is another one. The registry is to be written exactly for
+  a change. Second statements: the literal clauses of `may_restart` on
+  `Restart`, on `write` and on each refusal; and
+  `lemma_ae3_restarts_in_values`.
+- AE-2. New circuits are for an account under `tor` or `tor-external`
+  alone, and never write. Second statements: the literal clauses on
+  `Restart` and `NoTor`, and the same lemma.
+- AE-3. The account starts with exactly the policy the registry was read
+  to hold after the attempt to write, and only if that hides the
+  address, or if it is the one asked for and the write went through. New
+  circuits ask for no policy, so they start only under a Tor one.
+  Otherwise, and where the entry could not be read, it stays stopped. So
+  an account that asked for a Tor policy, or for new circuits, is never
+  started under `direct` or `proxy`. Second statements: the literal
+  clauses of `after_stop`, on the policy it starts with, on `Proxy` and
+  `Direct`, and on when it stays stopped for each policy the registry
+  may hold; `lemma_ae3_a_restart_never_goes_around_tor`, a relation of
+  the two functions, which also says that new circuits bring the account
+  back with what it had, and a written change with what was asked for;
+  and the cases in values.
+- AE-4. The device the account runs on is never signed out here. A
+  number that any marked row carries is that device's, in every row that
+  has it. Second statements: the literal clause on every number of the
+  answer against every marked row, and `lemma_ae5_devices_in_values`,
+  with a list that names the own device twice and marks one row.
+- AE-5. `One` signs out that device and no other, `Others` the device of
+  every row but the own, in the list's order, each once if the list has
+  each once. Second statements: the literal clauses, which read the
+  lists by positions; the relation `lemma_ae5_others_keep_the_order`;
+  and the values.
+- AE-6. Nothing is signed out when no row is marked as the own
+  (`OwnMissing`), when the own device is the one chosen (`OwnChosen`),
+  or when the chosen one is not listed or there is no other
+  (`NoneListed`), in that order. The answer is then that reason, never
+  an empty list. Second statements: the three literal clauses, and the
+  values.
+- AE-7. The question warns that messages may be lost unless the backup
+  is known to be complete, and that the way to verify this device may go
+  unless it is known to be verified or a recovery key is known to exist.
+  Second statements: the nine literal clauses of `sign_out_warnings`,
+  one for each value.
+- AE-8. A deed begins at its question, with nothing sent. The first
+  request answers only the user's confirmation of the open question, for
+  a deactivation only one with the word typed: `deactivate` in lower
+  case, with nothing but spaces (U+0020) around it. `step` reads the
+  text itself, so no caller can say that it was typed. Over any run of
+  inputs, whatever is sent comes at or after that confirmation. Second
+  statements: the clause of `begin` on the stage; the clause of
+  `typed_word` and the one of `step` on `Send`, which find the word by
+  position where the rule takes the spaces off;
+  `lemma_ae8_the_word_by_example`; and over runs
+  `lemma_ae8_nothing_is_sent_before_the_agreement`.
+- AE-9. Each request answers one move of the user's, and no other leaves
+  while one is out. A cancel ends the deed at the question and at the
+  password; while a request is out it is ignored, since the server may
+  have acted. An answer at a stage that waits for none changes nothing.
+  So a deed that ended as cancelled did nothing on the server. The deed
+  is the course's own and never changes, and every action names it, so
+  what is sent is what was agreed to. Second statements: the literal
+  clauses of `step` on the deed, on the actions, on the stages and on
+  `Cancelled`; `lemma_ae9_the_course_in_values`; and over runs
+  `lemma_ae9_one_request_at_a_time` and
+  `lemma_ae9_a_cancelled_deed_did_nothing`.
+- AE-10. A deed ends as done only when the server's answer to a request
+  of its own says so, and as unknown, refused or without a way exactly
+  when that answer is that. No input after the end changes it. Second
+  statements: the four literal clauses of `step`; and over runs
+  `lemma_ae10_done_only_on_the_servers_word` and
+  `lemma_ae10_the_answer_decides`.
+- AE-11. The answers, as `step` reads them from how the call ended. A
+  success is `Done`. A challenge that the password completes asks for
+  it, and says that the last one was wrong exactly where the request
+  that is out carried one, which the stage says and no caller; any other
+  challenge is `NoWay`. A Matrix error of the class 4xx is `Refused`,
+  but for 408 and for `M_UNKNOWN_TOKEN` and `M_USER_DEACTIVATED`.
+  Everything else is `Unknown`. Second statements: the literal clauses
+  of `step` and of `after_answer` on each stage an answer leads to,
+  which give the statuses as a range where the rule divides;
+  `lemma_ae11_ends_in_values`; and over runs
+  `lemma_ae11_wrong_exactly_when_one_was_sent`.
+- AE-12. Kyubi sends the request itself exactly for an account without
+  an OAuth session. An OAuth one is sent to the account page, or told
+  that none is known. Only `begin` makes a course, and only for the way
+  `Here`, so there is no stage, and with it no action, for the others.
+  Second statements: the three literal clauses of `way` and the one of
+  `begin`; and `lemma_ae12_no_course_for_an_oauth_session`, through
+  both.
+- AE-13. Totality and determinism. None of the functions has a
+  precondition, none panics, and each answer depends on its arguments
+  alone. Carried by the signatures and by the clauses, which leave no
+  answer open.
+
+*Determinacy.* The specifier ran the literal clauses against a model
+written apart in Python (2026-12-23, again after the amendment): for
+every input of `may_restart` and `after_stop`, and of `step` with every
+stage and every end of a call (statuses 0 to 1,000), they leave exactly
+one answer, the specification functions'; for `devices_to_sign_out`,
+over every list of up to four rows of three numbers, marked and not, one
+answer up to the order, which the relation and the specification
+function fix, and up to how often a device listed twice is repeated,
+which the function alone fixes. The lemmas over runs held for every run
+of up to five inputs and 120,000 random ones of up to 25. Each stub
+fails its contract.
+
+**Readings chosen**, where D540 to D544 are silent. Those marked *brief*
+came with the task, from the session that wrote the decisions:
+
+- **The order of refusals** of a restart is `Busy`, then `NoTor` or
+  `Unchanged`, then `NotAllowed`. New circuits are refused as
+  `NotAllowed` too where the account could not start again with the
+  policy it has: it would only be stopped.
+- An endpoint given with `tor` or `direct` is not read: neither has one
+  (NP-3).
+- *Brief.* A write that fails leaves an account under `proxy` stopped,
+  also one that asked for another proxy or for `direct`. D541 lets it go
+  back only to a policy that hides the address, and `proxy` is not
+  anonymous.
+- **`after_stop` believes the registry, not the write.** A write that is
+  said to have failed and whose Tor policy is there all the same starts
+  the account with it; one that is said to have gone through and is not
+  there starts nothing but a Tor policy. It does not ask which policy
+  the account had: what the registry holds decides. That a write failed
+  and that there was none to make are the same to it.
+- **A failed write holds only for this run** (D541). An account that
+  stayed stopped starts at the next start of kyubi with the connection
+  it had, since what could not be written is just that. The page says
+  so.
+- **A restart starts an account by the ordinary start rules** of any
+  account. That its profile is active is not asked here: only accounts
+  of an active profile are in the window (D134).
+- **Leaving Tor is agreed to by the form's button**, which stands beside
+  its warning (D541). No input here says that the user saw it.
+- *Brief.* Signing out answers a reason, not only "nothing", so that the
+  page can tell "refresh the list" from "remove the account instead".
+- A device that the list names twice, and that is not the own, is in the
+  answer of `Others` twice: the request may name a device twice.
+- **The warning about keys goes by this device's backup alone** (AE-7).
+  A complete backup here does not say that the other devices saved their
+  keys to it, which kyubi cannot see; the question says that as well
+  (D543).
+- *Brief.* A cancel while a request is out is ignored, not remembered,
+  unlike in the identity reset: here the answer itself says what
+  happened, and a deed that then wants a password can be cancelled.
+- **The word is judged twice**, by `typed_word` for the button and by
+  `step`. For devices the text is not read. Tabs, line breaks and other
+  white space around the word are not taken off.
+- A challenge after a password is `Password { wrong: true }` also where
+  it brings no error, as when the server lost the session: it did not
+  take the password. A wrong password that a server answers with a plain
+  Matrix error and no `flows` ends the deed as refused, and the user
+  begins again.
+- *Brief.* 429 is a refusal: the server did not take the request up. 408
+  is not, as for a login (AA-3).
+- `M_UNKNOWN_TOKEN` and `M_USER_DEACTIVATED` are `Unknown`, whatever the
+  status: the request's own doing may be why the session or the account
+  is gone. The user is told that no clear answer came, although a
+  deactivation that is answered so has most likely been done.
+- A success (2xx) whose body cannot be read is `Unknown`, not done: it
+  is no answer of the endpoint, and a gateway may have given it.
+- **`way` goes by the session**, not by what a server might take: one
+  that keeps its accounts on a page of its own may refuse the request of
+  a password session as well. After such a refusal the page offers the
+  account page, if one is known.
+- An ended deed takes nothing. Another try is another question.
+
+**Not proved.**
+
+- That the shell gives `begin` what `way` answered for this account,
+  feeds the inputs as they happen, sends once and nothing else, and
+  stops the old connections before it starts the account again (D233).
+- That `policy_check` was asked for the policy and endpoint asked for,
+  that `holds` was read from the registry after the attempt, and that
+  the account starts from that entry.
+- That "refused" means that the server did nothing, and "done" that it
+  did all: they are its words. Some of the devices may be gone after an
+  error halfway.
+- **What follows a deed.** A deactivation that is done offers the
+  removal here without a sign-out
+  (`storage::RemovalKind::ForgetLocally`), and no end of a deed deletes
+  anything on this machine (D544). No action of `step` could.
+- An account that stayed stopped is started by the user, through another
+  change or an ordinary start. `may_restart` refuses the connection the
+  registry has as `Unchanged`, so the page needs a way to start it as it
+  is.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 122. The palette's order
 
 **Purpose.** Typing in the command palette narrows the list of commands.
@@ -34935,6 +35266,7 @@ island lands.
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
+| Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Folders and moves of the keys (ST-23 to ST-30) | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D633 and D634 and the prose of ST-23 to ST-30 without reading `storage`'s specification functions, each list built through a `match` with no wildcard: `mode_others` over all 512 permission modes; `acl_others` over every list of up to two entries; `folder_step` over its 36 inputs, and a start's two looks on real folders of several modes; `key_storage_at_start` with `choose_secret_store` and `passphrase_start` over every start; `key_move_admitted` and `forget_in_keyring` over every input; `old_keys_file_step` over every input with 0, 6, 7, 8 days and the greatest number, and with the functions of a start on a model of a root and of a keyring that keeps, forgets or does not open on some days, day after day from a move on, with accounts added in between and a second move to a passphrase, where no registry is ever set aside, no key is lost that an old file held while the place of the keys lacks it, an account added since the move is open whenever the keyring is and has not forgotten the state key, and once a new `keys.enc` has opened that holds a key for every account no file stays that opens with an earlier passphrase; and `passphrase_wait_secs` from 0 to 20 and at the greatest number, against a written list |
 | The lock | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |

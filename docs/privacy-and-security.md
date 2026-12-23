@@ -94,6 +94,7 @@ convert inputs and carry out the answer.
   - [Pasted images](#pasted-images)
   - [The pre-send review panel](#the-pre-send-review-panel)
   - [Core and shell](#core-and-shell)
+- [Received media](#received-media)
 - [Per-account isolation](#per-account-isolation)
 - [At rest](#at-rest)
   - [Store encryption and the keyring](#store-encryption-and-the-keyring)
@@ -372,8 +373,8 @@ Whonix is detected, `network.require_tor = true` becomes one of the
 the result, so no settings file can turn it off, and the settings UI
 shows it as managed. A settings file that cannot be read when kyubi
 starts counts as holding `true`, since it may have
-([D147](architecture.md#decision-records), proposed): the accounts under
-it stay offline unless they use Tor, until the file is repaired.
+([D147](architecture.md#decision-records)): the accounts under it stay
+offline unless they use Tor, until the file is repaired.
 
 *Built, 2026-12-16; turning it on acts at once since 2026-12-22.* The
 executable resolves the setting, derived value included, for each
@@ -1932,6 +1933,8 @@ is open.
 | 54 | The rooms the account and that person are both in (D441, since 2026-12-22): `GET /_matrix/client/v1/mutual_rooms`, or the path MSC2666 had before Matrix 1.19, at most 20 pages of it within one minute, only where the homeserver offers it, and never for the account's own user | the account's homeserver, which answers from what it holds | TCP | To the homeserver: whom the user looks at, and when | account slot | account slot | proxy | direct | with row 53 | P |
 | 55 | The devices of that person (D441, since 2026-12-22): matrix-sdk 0.20.1's `Encryption::request_user_identity` (`POST /_matrix/client/v3/keys/query`), only for a person whose device list the account does not keep up to date by itself | the account's homeserver, which asks the person's own server when that is another | TCP | To the homeserver and the person's server: that the account wants the person's device keys, as before a message to them | account slot | account slot | proxy | direct | only when the user presses Ask for the devices | P |
 | 56 | The settings of a room or a space ([D471, D472](architecture.md#decision-records), since 2026-12-22): its name, topic, encryption, join rule, history visibility, power levels and server access list (`PUT /_matrix/client/v3/rooms/{roomId}/state/{eventType}`), each written on top of what `GET /state` just gave, and its place in the public list (`PUT /directory/list/room/{roomId}`). While a Manage view is open, the reads of these, and the room's member list (`GET /members`) where the client does not hold it, for the servers of its members. Before a server access list is written the member list is asked for again, in each room of a space it goes to. Part of row 1, listed because others see it and some of it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver: that the account looks at a room's settings. To the room's servers and members: what was changed, by whom and when | account slot | account slot | proxy | direct | the reads when the user opens a Manage view and when the room's settings change while it is open; an edit only when the user saves, or runs `/topic` or `/roomname` (D461, since 2026-12-23), which need no Manage view | P |
+| 57 | The account's own devices ([D543](architecture.md#decision-records), since 2026-12-23): matrix-sdk 0.20.1's `Client::devices` (`GET /_matrix/client/v3/devices`), and for an account logged in by OAuth, when the user asks for the server's account page, the metadata of its authorization server (row 1's), which name the page. The answer holds the address and the time each device was last seen with; it stays in memory, and the window shows an address only on request | the account's homeserver | TCP | To the homeserver: that the user looks at the devices, and when | account slot | account slot | proxy | direct | only by the button that lists them, or Refresh | P |
+| 58 | Signing other devices out and deactivating the account ([D543, D544](architecture.md#decision-records), since 2026-12-23): `POST /_matrix/client/v3/delete_devices` with the device IDs, and `POST /_matrix/client/v3/account/deactivate` with the user's choice whether the server hides the account's messages from people who join later, naming no identity server. Each goes out once, and once more with the account's password for each time the user gives it to the server's challenge. Part of row 1, listed because neither can be taken back. An OAuth account sends neither: its server's page is opened as row 5's is | the account's homeserver, which tells the other servers of the account's rooms | TCP | To the homeserver: which devices are ended, and the password. To the servers of the account's rooms: that the devices, or the account, are gone | account slot | account slot | proxy | direct | after a question; deactivation after a typed word | P |
 
 **Row 43's review (2026-12-03).** Reporting sends new content, the
 reason, but only to the account's own homeserver, so D16 asks for its
@@ -2135,7 +2138,7 @@ it.
 | 10 | `kyubi_matrix::account::links::permalink` (since 2026-12-13: writes a row's `matrix.to` permalink through the core's `of_event` and `format_matrix_to`, from the store alone; it sends nothing, and the UI puts the text on the clipboard only) |
 | 30 | `kyubi_automation::listen` |
 | 40 | `kyubi_matrix::account::login::browser_page` (the one call that registers a client with an authorization server, with `registration`'s metadata) |
-| 41 | `kyubi_matrix::account::login::send`, for a password and for single sign-on (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, after the warning and the core's `check_typed`), on the account's own client |
+| 41 | `kyubi_matrix::account::login::send`, for a password and for single sign-on (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, for this device or another of the account's, after the warning and the core's `check_typed`), on the account's own client |
 | 42 | `kyubi_matrix::account::actor::request_verification` and `request_own_verification`, and `kyubi_matrix::account::actor::serve` for the verification commands on a request another user sent; `kyubi_matrix::account::crypto::watch_flow` and `kyubi_matrix::account::late::watch`, with `kyubi_matrix::account::actor::sync::send_replies` and `kyubi_matrix::account::actor::sync::read_again` (the short syncs) |
 | 43 | `kyubi_matrix::account::reporting::send_in`, on the account's own client |
 | 44 | `kyubi_matrix::account::receipts::command` (the `Receipts` of each account, the only automatic caller of the SDK's receipt and typing calls), on the account's own client, under `ReceiptPermit`; `kyubi_matrix::account::mark_read::run`, for the rooms the user marks read (D431) |
@@ -2152,6 +2155,8 @@ it.
 | 54 | `kyubi_matrix::account::person::mutual`, from the same place and by the same answer, on the account's own client |
 | 55 | `kyubi_matrix::account::person::devices`, from the same place and by the same answer, on the account's own client |
 | 56 | `kyubi_matrix::account::room_admin::run_edits` (the one function that writes a room's settings, under the core's `EditPermit`, `LevelsPermit` or `AclPermit`), and `kyubi_matrix::account::room_admin::read`, which reads a followed room, from the actor's commands of the Manage view, and the edit alone from `/topic` and `/roomname`, on the account's own client |
+| 57 | `kyubi_matrix::account::devices::command`, from the actor's commands about devices, on the account's own client; the server's account page opens in the browser through row 5's `open_in_browser`, from the account manager |
+| 58 | `kyubi_matrix::account::deed::send` (the one function that ends a device other than this one, or the account), when the core's `step` answers with a request to send, on the account's own client with the SDK's retries off |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 | 27 | `kyubi_platform::received::write_received` (since 2026-12-22: writes a saved file and its mark from the internet, D300; kyubi opens no saved file) |
 
@@ -3178,6 +3183,81 @@ processing step on an attached file
 takes the permit by value (`kyubi_matrix::account::attachments::upload`,
 inventory row 46).
 
+## Received media
+
+**Decided** ([D841](architecture.md#decision-records), the owner's rules
+of 2026-12-23). They hold for every picture, video, sound, sticker and
+avatar that arrives, for its preview and for a thumbnail a server made,
+in encrypted rooms and in others.
+
+1. **All of it is hostile, whoever sent it.** The user wants to play a
+   video from somebody they do not trust. A valid hash only says that
+   the file is the one its sender sent, and a sender can put anything in
+   it. So no setting, and no trust in a person or a server, loosens the
+   rules below.
+2. **It is decoded only in the locked-down process**: a process of its
+   own that reaches no network, opens no file, starts no program and
+   holds no key or token. It gets bytes and gives back pixels and sound,
+   and kyubi checks the sizes it names before it uses them. It is
+   sandboxed on Windows, Linux and macOS. The pictures of one profile
+   share a process, and each video gets a fresh one, because a process
+   that is broken into sees whatever else it decodes. Decoding runs on
+   the CPU, which keeps the graphics driver out of the sandbox. Where
+   that process cannot be started or locked down, the file is shown as a
+   file and not decoded.
+3. **No decrypted or decoded byte reaches the disk unencrypted**, unless
+   the user saves the file or opens it in another program. This covers
+   temporary files, caches, a decoder's own scratch files, logs and
+   crash reports. Giving a picture to the operating system so that it
+   can show it, in a notification for example, counts as writing it,
+   since kyubi cannot tell where the system keeps it. A copy to the
+   clipboard is the user's own act.
+4. **The hash comes first, except while streaming.** An encrypted file
+   carries one SHA-256 of its whole ciphertext, and AES-CTR notices no
+   change, so whoever serves the file can alter it without the key. The
+   [Matrix specification](https://github.com/matrix-org/matrix-spec/blob/main/content/client-server-api/modules/end_to_end_encryption.md)
+   says "Clients MUST verify the hash before using the file contents"
+   (read 2026-12-23). Kyubi departs from that for one case, which the
+   owner accepted: a video or sound may play while it downloads. The
+   hash is checked once the whole file is here, the parts that seeking
+   skipped included. A mismatch stops playback, says so and is final:
+   nothing of that file is kept, saved, opened or forwarded. The same
+   goes for a file whose hash has not been checked yet.
+
+What the process cannot promise: a fault in the operating system's own
+isolation, and memory that the system writes to its page file. The
+second is a matter for
+[on-device data security](plans/on-device-data-security.md).
+
+**Today** (read in the source on 2026-12-23, at `f95a3d63`; what D637
+changed is named):
+
+- Rule 3 holds for previews and avatars as far as was read. They are
+  kept in matrix-sdk's media store, which opens with the account's store
+  key, and a plain file is written by "Save as" alone. Two tests hold it
+  ([D637](architecture.md#decision-records)): `media_on_disk.rs` in
+  `kyubi-matrix` receives known pictures and searches the disk for them,
+  and `inventory.rs` in `kyubi-e2e` lists every place that writes a
+  file. The permit of the core is not built yet ([TODO.md](../TODO.md),
+  "On-device data security, what is left").
+- Rule 2 does not hold. JPEG, PNG, GIF and WebP are decoded in kyubi's
+  main process, by the `image` crate's decoders under limits of size and
+  memory (`kyubi-media`, `decode.rs`). Until the locked-down process
+  exists they stay there, and no other format and no other decoder of
+  received media is added outside it.
+- `kyubi-media`'s `ffmpeg.rs` passes a file the user *sends* through a
+  pipe and writes no file ([D637](architecture.md#decision-records)).
+  Nothing in the app runs it, and received media never goes through it.
+
+**How the rules are held.** What can be decided over plain data goes in
+the core and is proved (D15); the rest is tested on every system.
+
+| Rule | Proved in the core | Tested |
+|---|---|---|
+| 2 | a decode is allowed only under a permit, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed |
+| 3 | bytes of received media go to a place on disk only under a permit, given for an encrypted store or for a file the user chose | a picture with known bytes, encrypted and as pixels, is received, shown and closed, and then no file under the data, cache and temporary directories holds them; `clippy.toml` lists the functions that write files, so each place that calls one is named with its reason |
+| 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding need "checked" | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
+
 ## Per-account isolation
 
 R4 runs several accounts at once. Each account has its own instance of
@@ -3381,9 +3461,9 @@ that name accounts, homeservers, rooms or contexts are sealed.
 - The state key is a random 32-byte key in the keyring under service
   `kyubi`, user `app/state-key`, created on first start; under the
   passphrase fallback it is wrapped in `keys.enc` like the account keys.
-- A file that does not open under the key is treated as unreadable: the
-  registry is kept untouched beside a fresh one, and the session layout
-  is handled as a rejected file
+- A registry that does not open under the key stops startup and is left
+  as it is ([Q389](open-questions.md#for-the-user)); a session layout
+  that does not is handled as a rejected file
   ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)).
 - Files the user edits stay plain text with owner-only permissions: the
   application's and the profiles' settings, keymaps and themes. Named
@@ -3849,14 +3929,13 @@ the call stays in `kyubi-ui`, which holds the window.
 *Built on Windows, 2026-12-01 (M4).* `privacy.screen_capture.exclude` is
 registered with `max_scope = "profile"` and the default `cfg!(windows)`.
 Its safe value is `true` (2026-12-22), which stands in for one that
-cannot be read ([D147](architecture.md#decision-records), proposed). The
-workspace resolves it for the window's profile (`Context::Window`,
-`default` until windows choose a profile) when the window opens and
-after every settings write, and `kyubi_ui::capture::apply` sets
-`WDA_EXCLUDEFROMCAPTURE` or `WDA_NONE`. A failed read keeps the window
-hidden and says so in the status line. What a failed read and a missing
-settings store give is a core decision,
-`kyubi_core::capture::capture_exclusion`
+cannot be read ([D147](architecture.md#decision-records)). The workspace
+resolves it for the window's profile (`Context::Window`, `default` until
+windows choose a profile) when the window opens and after every settings
+write, and `kyubi_ui::capture::apply` sets `WDA_EXCLUDEFROMCAPTURE` or
+`WDA_NONE`. A failed read keeps the window hidden and says so in the
+status line. What a failed read and a missing settings store give is a
+core decision, `kyubi_core::capture::capture_exclusion`
 ([SC-1 to SC-4](verification.md#23-screen-capture-exclusion), verified
 2026-12-01). Which notice the status line shows after the call is one
 too, `capture_notices` (SC-5 to SC-8, verified 2026-12-23): a failed

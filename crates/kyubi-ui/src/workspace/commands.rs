@@ -107,6 +107,10 @@ impl Workspace {
                 Listing::Actions => Places::default(),
             },
             accounts,
+            over_tor: (0..self.accounts.len())
+                .filter(|i| self.uses_tor(*i))
+                .map(|i| i + 1)
+                .collect(),
             browsed: self.nav.account + 1,
             account_known: known.is_some(),
             spaces,
@@ -286,9 +290,23 @@ impl Workspace {
             self.manager_selection(panel.raw()).is_some(),
             &[
                 "account_manager::RenameDevice",
-                "account_manager::RemoveAccount",
                 "account_manager::ForgetAccount",
+                "account::Deactivate",
             ],
+        );
+        needs(
+            (0..self.accounts.len()).any(|i| self.reroutes.left_stopped(i)),
+            &["account::ConnectAsBefore"],
+        );
+        let devices = self.device_offers(panel.raw());
+        needs(devices.rename, &["account_devices::Rename"]);
+        needs(devices.sign_out, &["account_devices::SignOut"]);
+        needs(devices.others, &["account_devices::SignOutOthers"]);
+        needs(devices.by_page, &["account_devices::ManageOnPage"]);
+        needs(devices.addresses, &["account_devices::ToggleAddresses"]);
+        needs(
+            devices.page,
+            &["account_devices::OpenPage", "account_devices::CopyPage"],
         );
         let room = self.nav_selected();
         needs(
