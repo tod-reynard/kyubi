@@ -9643,7 +9643,7 @@ through in every pixel of it. That is so in all four fonts.
   | Blobmoji | 21.9 | 0.20 |
 
   DirectWrite itself, on a CI runner the same day, over every seventh
-  glyph: 58 to 66 pixels of an emoji were off by more than 24 before,
+  glyph: 57 to 66 pixels of an emoji were off by more than 24 before,
   and 0.01 to 0.24 are now.
 
   At 3 times, 0.6 to 2.2 pixels stay off. Google's own drawings of 13
