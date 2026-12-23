@@ -2604,7 +2604,19 @@ opposite direction is the exact reverse of the first. The table opens
 sorted by time, oldest first, following the newest record. Only an order
 by time follows it: sorting by another column stops that, and
 `log::ToggleFollow` then goes back to time, oldest first. A selected
-record stays selected when the order changes, and a range ends there.
+record stays selected when the order changes.
+
+Rows are chosen as in a file list
+([D157](architecture.md#decision-records)). A click selects its row
+alone. A click with `secondary` (`ctrl`, or `cmd` on macOS) adds the row
+to the selection or takes it off (`log::MarkRecord`). A click with
+`shift` selects the rows from the one the keys are on to it in place of
+the others, and with `secondary` and `shift` beside them
+(`log::SelectTo`). The keys do the same: `x` marks the row they are on,
+after which they move without changing the selection until `u`. The row
+the keys are on has a bar at its left edge while it may differ from the
+selection. Records keep their selection under another sort; one the
+filter or the ring drops loses it.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -2612,6 +2624,8 @@ record stays selected when the order changes, and a range ends there.
 | `g g`, `home` | select the first row | yes |
 | `shift-g`, `end` | follow the newest record, sorted by time, or stop | yes |
 | `v` | start or end a range (a `shift`-click takes in the rows up to it) | yes |
+| `x` | mark the row, or take its mark off; an open range is kept as marked rows | yes |
+| `u` | take every mark off | yes |
 | `secondary-a` | select every record shown | yes |
 | `s` / `shift-s` | sort by the next column / reverse the sort | yes |
 | `y` (`secondary-c` in `standard`) | copy the selected records as JSON Lines, unredacted | yes |
