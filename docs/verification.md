@@ -243,7 +243,7 @@ attempt, successful or not, is recorded in
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-14 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal, and claims neither where it is not known who made it; a request is listed only for an account that moderation lets answer it, in a room that is not read-only, the newest 500 of a room first, and told of only where the account could also turn it down; the desktop is told at most once a room until the user looks, at most once for each person while no more than 2000 asked, never of what a start finds, and quiet neither tells nor uses that one up; a room's list is read at most once in ten seconds; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified 2026-12-23, not yet proved |
+| 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-14 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal, and claims neither where it is not known who made it; a request is listed only for an account that moderation lets answer it, in a room that is not read-only, the newest 500 of a room first, and told of only where the account could also turn it down; the desktop is told at most once a room until the user looks, at most once for each person while no more than 2000 asked, never of what a start finds, and quiet neither tells nor uses that one up; a room's list is read at most once in ten seconds; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified and proved 2026-12-23, but for one lemma of KN-6, which waits for a lemma in `moderation` |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -33874,7 +33874,11 @@ listed for and when the desktop is told are choices over plain data, so
 under D15 the core makes them: `kyubi-core::knocking`, specified on
 2026-12-23 by the verus-specifier, audited the same day and changed for
 the audit's findings ([D89](architecture.md#decision-records)). The
-bodies are stubs until the verus-prover writes them. It is on the
+bodies are written and proved against the second freeze since the same
+day (ledger entry "Asking to join, partly verified"), and so is every
+lemma but one: `lemma_kn6_a_listed_request_can_be_answered` fails until
+`moderation` says that a refused act stays refused (KN-6 below). It is
+on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule),
 since it decides what is sent to a homeserver.
 
@@ -34034,7 +34038,10 @@ from their author.
   account could only let them in. Second statements: the three clauses
   in numbers (`spec_may_let_in`, `spec_may_turn_down`),
   `lemma_kn6_a_listed_request_can_be_answered`, which ties it to what
-  `act_step` answers, and `lemma_kn6_who_is_told_in_values`.
+  `act_step` answers, and `lemma_kn6_who_is_told_in_values`. The first
+  of the two lemmas is **not proved**: it says that `act_step` refuses
+  an act that `spec_act_refusal` refuses, both are closed in
+  `moderation`, and no lemma there says so. It is proved once one does.
 - KN-7. When the desktop is told. `heard` answers `true` exactly when it
   is neither quiet nor what a start found, nothing was told since the
   user last looked, and somebody asks who was not seen. Second
