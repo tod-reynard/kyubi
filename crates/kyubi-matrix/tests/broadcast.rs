@@ -11,9 +11,10 @@ use std::time::Duration;
 
 use kyubi_core::attachment::{Unstrippable, Upload, UploadDest, attachment_permit};
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_matrix::account::actor::{Halt, Halts};
 use kyubi_matrix::account::attachments::{RoomAttachments, settings};
 use kyubi_matrix::account::broadcast::{
-    BroadcastError, BroadcastOutcome, SEND_WAIT, queue, queue_file, rooms,
+    BroadcastError, BroadcastOutcome, Queued, SEND_WAIT, queue, queue_file, rooms,
 };
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
@@ -26,10 +27,12 @@ use matrix_sdk::ruma::events::room::message::{
 };
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, event_id, mxc_uri, room_id};
+use matrix_sdk::send_queue::RoomSendQueueUpdate;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_test::JoinedRoomBuilder;
 use serde_json::{Value, json};
+use tokio::sync::broadcast::error::RecvError;
 
 /// An account in one unencrypted room.
 struct Account {
@@ -39,6 +42,8 @@ struct Account {
     room: Room,
     acct: AcctId,
     checks: SendChecks,
+    /// Given when the account is told to stop.
+    stop: Halts,
 }
 
 fn here() -> &'static RoomId {
@@ -58,12 +63,19 @@ async fn account() -> Account {
         room,
         acct,
         checks: SendChecks::new(acct, None),
+        stop: Halts::default(),
     }
 }
 
 impl Account {
     /// Sends `text` as a broadcast does, waiting `wait` at most.
     async fn send(&mut self, text: &str, again: bool, wait: Duration) -> BroadcastOutcome {
+        let queued = self.queued(text, again).await?;
+        queued.outcome(wait, &self.stop).await
+    }
+
+    /// Queues `text` as a broadcast does.
+    async fn queued(&mut self, text: &str, again: bool) -> Result<Queued, BroadcastError> {
         let key = self.keys.room(here());
         let permit = self
             .checks
@@ -78,10 +90,7 @@ impl Account {
             .await
             .expect("a permit");
         let message = RoomMessageEventContentWithoutRelation::text_plain(text);
-        queue(permit, &self.room, message, again)
-            .await?
-            .outcome(wait)
-            .await
+        queue(permit, &self.room, message, again).await
     }
 
     /// Sends a small text file as a broadcast does.
@@ -114,7 +123,7 @@ impl Account {
             .expect("a permit");
         queue_file(send, &self.room, file, &item, again)
             .await?
-            .outcome(wait)
+            .outcome(wait, &self.stop)
             .await
     }
 
@@ -350,7 +359,7 @@ async fn a_room_held_up_by_an_earlier_message_is_refused() {
     a.ordinary("too large").await;
     while !matches!(
         updates.recv().await.expect("an update"),
-        matrix_sdk::send_queue::RoomSendQueueUpdate::SendError { .. }
+        RoomSendQueueUpdate::SendError { .. }
     ) {}
     for again in [false, true] {
         let refused = a.send("hello", again, SEND_WAIT).await;
@@ -389,6 +398,79 @@ async fn a_send_without_an_answer_ends() {
         .await;
     let ended = a.send("hello", false, Duration::ZERO).await;
     assert!(matches!(ended, Err(BroadcastError::NoAnswer)), "{ended:?}");
+}
+
+/// An account told to stop, by its own handle or with others, leaves the
+/// message in its room's queue for the next start, and says that it may
+/// still go (D232). That the queue is switched off then is no failure.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopping_account_leaves_the_message_in_its_queue() {
+    for shared in [false, true] {
+        stopped_with_a_message(shared).await;
+    }
+}
+
+async fn stopped_with_a_message(shared: bool) {
+    let mut a = account().await;
+    let stop = Halt::default();
+    if shared {
+        a.stop.shared = Some(stop.clone());
+    } else {
+        a.stop.own = stop.clone();
+    }
+    a.server
+        .mock_room_send()
+        .with_delay(Duration::from_secs(60))
+        .ok(event_id!("$late:hs.test"))
+        .mount()
+        .await;
+    let room = a.room.clone();
+    let stopping = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        stop.give();
+        room.send_queue().set_enabled(false);
+    };
+    let (ended, ()) = tokio::join!(a.send("hello", false, SEND_WAIT), stopping);
+    assert!(
+        matches!(ended, Err(BroadcastError::StillQueued)),
+        "{ended:?}"
+    );
+    assert_eq!(a.waiting().await, 1, "the next start sends it");
+    assert!(!room.send_queue().is_enabled(), "nothing starts the queue");
+}
+
+/// The reports that are left after some were missed are read before the
+/// queue is looked at: here they hold the message's own failure, which a
+/// look at the stopped queue would take for another's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_after_missed_reports_is_the_messages_own() {
+    let mut a = account().await;
+    a.server
+        .mock_room_send()
+        .with_delay(Duration::from_millis(500))
+        .respond_with_code_and_json(
+            429,
+            json!({ "errcode": "M_LIMIT_EXCEEDED", "error": "slow", "retry_after_ms": 10 }),
+        )
+        .mount()
+        .await;
+    let (_waiting, mut updates) = a.room.send_queue().subscribe().await.expect("the queue");
+    let queued = a.queued("hello", false).await.expect("queued");
+    for n in 0..40 {
+        a.ordinary(&format!("later {n}")).await;
+    }
+    loop {
+        match updates.recv().await {
+            Ok(RoomSendQueueUpdate::SendError { .. }) => break,
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => panic!("the queue is gone"),
+        }
+    }
+    assert!(!a.room.send_queue().is_enabled());
+    let failed = queued.outcome(SEND_WAIT, &a.stop).await;
+    assert!(matches!(failed, Err(BroadcastError::NotSent)), "{failed:?}");
+    assert!(a.room.send_queue().is_enabled(), "the others go on");
+    assert_eq!(a.waiting().await, 40);
 }
 
 /// Outcomes stay right when so many reports come at once that the queue's

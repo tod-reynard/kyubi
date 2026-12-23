@@ -3840,6 +3840,35 @@ found is answered under I or V, which would have come before it.
   on a runtime of its own, which ends before the login does
   ([D233](architecture.md#decision-records)).
 
+### B186. 2026-12-23, a stopping account may start a send queue again
+
+- **Found by**: the `verus-auditor`, on the spec of component 91; the
+  task that follows the queues was found by then reading the actor.
+- **Where**: `kyubi-matrix::account::actor`, unverified shell.
+- **What goes wrong**: an account that stops switched its send queues
+  off while the waits for a broadcast's messages and the task that
+  follows the queues still ran. A send that failed in that moment was
+  taken out of its queue, against
+  [D232](architecture.md#decision-records), and its queue started again,
+  so the next message in it could go out from an account told to stop.
+  Found by reading; not reproduced, since the moment is a few
+  milliseconds long.
+- **Since**: the broadcast's text part, and for the task that follows
+  the queues since D250.
+- **Would have caught it first**: the end-to-end run that turns settings
+  of the network route on at random while accounts log in and send
+  ([N](#checks-the-entries-call-for)), as for B184, judged by "no
+  request begins after the stop". It does not exist.
+- **Regression test**:
+  `actor_timelines::a_stopped_account_keeps_a_broadcasts_message` in
+  `kyubi-matrix`, for the message and the stopped queue, and
+  `a_stop_while_a_message_is_taken_out_starts_no_queue` for the moment
+  itself.
+- **Fixed by**: the commit that adds this line: the waits ask whether
+  their account stops before they act on a report and before they start
+  a queue, and the task that follows the queues ends before they are
+  switched off.
+
 ### B230. 2026-12-22, a confirmation given before the findings are known counts
 
 - **Found by**: the audit of the core's specs of 2026-12-16

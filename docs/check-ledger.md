@@ -5628,3 +5628,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the name stands there without a link.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `a_stopped_account_keeps_a_broadcasts_message` under load, wrong check
+
+- **Check**: `kyubi-matrix`'s integration tests, repeated eight times
+  beside the full suites before a landing; three of the runs failed.
+- **Change under test**: component 91's shell (B186), which added the
+  test.
+- **What failed**: "the actor runs", while the test waited for the
+  answer to its stop.
+- **Cause**: the test read the account's events meanwhile, and an actor
+  that ends closes them a moment before its stop is answered (D233).
+- **Bug**: none.
+- **Follow-up**: the test waits for the answer alone, as the other tests
+  stop an account.
+- **Model**: `claude-opus-5-6`, in Claude Code.

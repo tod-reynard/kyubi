@@ -16,7 +16,9 @@ use kyubi_core::egress::NetworkPolicy as CorePolicy;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle as _, Command, Events};
 use kyubi_matrix::account::adding::Started;
 use kyubi_matrix::account::attachments::{Reviewed, ReviewedFile, RoomAttachments, settings};
-use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastOutcome, BroadcastSend};
+use kyubi_matrix::account::broadcast::{
+    BroadcastCommand, BroadcastError, BroadcastOutcome, BroadcastSend,
+};
 use kyubi_matrix::account::manager::{Manager, PasswordLogin, RestoreInputs};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::send_as::SendAs;
@@ -301,7 +303,10 @@ fn requiring_tor_cuts_an_upload_under_way() {
             ..
         } = on;
         let told = step("the send ends", sent).await;
-        assert!(!matches!(told, Ok(Ok(()))), "it is not said to be sent");
+        assert!(
+            matches!(told, Ok(Err(BroadcastError::StillQueued))),
+            "{told:?}"
+        );
         assert_eq!(seen.uploads.load(Ordering::SeqCst), 1);
         drop((started, first));
 

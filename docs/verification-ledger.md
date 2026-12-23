@@ -54262,3 +54262,103 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   values need the first message of a `seq!` named for the `exists` of
   `spec_holds_own`. verusfmt was not at hand, so the file's layout
   inside `verus!` is by hand.
+
+### 2026-12-23, A broadcast's message in the send queue, verified
+
+- **Component and properties**:
+  [91. A broadcast's message in the send queue](verification.md#91-a-broadcasts-message-in-the-send-queue),
+  BQ-1 to BQ-8, in `kyubi-core::broadcast_queue`, against the spec
+  frozen in `73ca95ee2`. Proved: the whole contracts of `admit`, `hear`,
+  `look`, `Unsent::settle` and `Removed::why`, and the seven lemmas. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent in the
+    Claude Code harness in a cloud container, at a reasoning-effort
+    setting of 8; the agent definition names Opus 5.5 at `high`. No
+    switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: `broadcast_queue.rs` grows from 729 to 870 lines, and from
+  447 to 575 without blank and comment lines. By `git diff`, 139 such
+  lines are added; 8 are verusfmt's layout of two frozen clauses. The
+  other 131, counted by hand: 63 exec (the four bodies, and `walk` with
+  the struct it returns) and 68 proof (the contract, invariant and
+  `decreases` of `walk`, one `use_type_invariant`, a private
+  specification function, two private lemmas, and the bodies of five of
+  the seven lemmas). Ratio of proof to exec about 1.1 to 1.
+
+- **Effort**: one session of about an hour, most of it waiting for CI,
+  where all of Verus ran. Four runs of the module through `on-ci.yml`:
+  1. 51281566991: 22 verified, 1 error. `lemma_bq6_sends_in_values`
+     lacked the end of a run of one failure whose message was taken out:
+     one call of `lemma_end_of_one` was missing. Everything else went
+     through at this first run.
+  2. 51282124678: 23 verified, 0 errors. The job itself failed after
+     Verus, because it denies build warnings and Verus's build of the
+     crate has many (`CARGO_BUILD_WARNINGS=warn` in `just verify`), so
+     the trimming that was to follow did not run.
+  3. 51282665976: the same text, 23 verified, 0 errors, 212 ms in the
+     solver and 1.14 million rlimit units; then each of the 34 hints
+     taken out in turn, leaving out what the module verified without.
+     Eleven assertions went: both of BQ-1's lemma, six of the seven of
+     BQ-3's and three of BQ-6's. The other 23 are needed.
+  4. 51288613449: the final text, 23 verified, 0 errors, 313 ms in the
+     solver and 1.18 million rlimit units.
+
+  The gate of the whole crate, `check-verus` 51288625245 on the final
+  text:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  7,261 verified, 0 errors, with the erasure build; 51282126714 gave the
+  same count before the trimming. `scripts/verus-api-check.py`: 0
+  findings. `check` 51288615509 passed lint, with verusfmt 0.7.4, and
+  clippy; the one before the layout was mended, 51281568918, had failed
+  on verusfmt alone.
+
+- **Exec bugs a failed proof exposed**: none. The one failed run lacked
+  a hint.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing. The test is described in the row "A
+  broadcast's message in the send queue" of verification.md's
+  *Property tests in the shell*, and is an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+
+- **Human help**: none. The specifier's entry named the walk, the
+  `use_type_invariant`, the induction over `more` and the witnesses; the
+  proof follows it.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit is in the entry above. The prover changed
+  no specification function, `requires`, `ensures` or public signature,
+  apart from the layout of two clauses, which verusfmt asked for, and
+  the `decreases` that the induction of BQ-6's lemma needs. No statement
+  was found false or unprovable, and no slip or misreading was noticed
+  that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell reads
+  for the arguments and does with the answers, as section 91's
+  *Not proved* says. No caller exists yet.
+
+- **Notes**: the plan of the proof. `walk` passes over the queue once
+  and carries the three quantified facts over the places before `at`;
+  `admit` and `look` are then case splits, as `hear` and `settle` are.
+  BQ-6's lemma is an induction over `more` without its last. The lemmas
+  over runs in values rest on two private ones, the end of a send that
+  met one thing and of one that met two, stated through `spec_gives`,
+  the end a single step gives.
