@@ -701,6 +701,9 @@ pub struct Workspace {
     /// The account manager panels' forms for a new account
     /// (`add_account.rs`).
     adding: add_account::AddForms,
+    /// How kyubi's own Tor is said to do, for a view test.
+    #[cfg(test)]
+    tor_for_tests: Option<kyubi_matrix::account::tor_service::TorStatus>,
     /// The account manager panels' removal dialogs and the removal run
     /// (`removal.rs`).
     removal: removal::RemovalUi,
@@ -931,6 +934,8 @@ impl Workspace {
             review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
             adding: add_account::AddForms::default(),
+            #[cfg(test)]
+            tor_for_tests: None,
             removal: removal::RemovalUi::default(),
             reroutes: reroute::Reroutes::default(),
             account_page: account_page::PageUi::default(),
@@ -3668,7 +3673,7 @@ impl Workspace {
             .when(!asks, |d| d.child(add))
             .children(
                 (!asks && !devices)
-                    .then(|| self.render_account_page(p))
+                    .then(|| self.render_account_page(p, cx))
                     .flatten(),
             )
             .children(devices.then(|| self.render_devices(p, cx)).flatten())
