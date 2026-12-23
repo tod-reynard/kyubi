@@ -113,6 +113,16 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["account_manager::SelectNext", "account_manager::SelectPrev"],
     ),
     (
+        "account_devices::Select",
+        "absolute select",
+        &["account_devices::SelectNext", "account_devices::SelectPrev"],
+    ),
+    (
+        "account_connection::UseConnection",
+        "a click on one of the form's connections",
+        &["account_connection::NextConnection"],
+    ),
+    (
         "members::Select",
         "absolute select",
         &["members::SelectNext", "members::SelectPrev"],

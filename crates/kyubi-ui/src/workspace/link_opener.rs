@@ -266,8 +266,19 @@ impl Workspace {
     /// policy it was started under, and the resolved `network.require_tor`
     /// for it. Where the setting cannot be read, or there is no settings
     /// store, the policy is not known, which the core answers as the
-    /// strictest one (LA-11).
+    /// strictest one (LA-11). It is not known either while the account is
+    /// on its way to another connection or did not get it: the user may
+    /// have chosen one the browser does not go through (D541).
     pub(super) fn panel_policy(&self, account: usize, cx: &App) -> PanelPolicy {
+        if self.reroutes.unsettled(account) {
+            return PanelPolicy::Unknown;
+        }
+        self.policy_it_has(account, cx)
+    }
+
+    /// The same of the connection account `account` has, whatever it is to
+    /// get.
+    pub(super) fn policy_it_has(&self, account: usize, cx: &App) -> PanelPolicy {
         let Some(model) = self.accounts.get(account) else {
             return PanelPolicy::Unknown;
         };

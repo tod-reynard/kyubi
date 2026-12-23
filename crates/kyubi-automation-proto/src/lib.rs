@@ -1168,6 +1168,25 @@ pub enum PanelModel {
         /// The form for a new account, while it is open (protocol 25).
         #[serde(default)]
         add: Option<AddAccountSnapshot>,
+        /// The form for another connection, while it is open (protocol
+        /// 61).
+        #[serde(default)]
+        connection: Option<ConnectionSnapshot>,
+        /// The list of the account's devices, while it is open (protocol
+        /// 61).
+        #[serde(default)]
+        devices: Option<DevicesSnapshot>,
+        /// The question about signing devices out or deactivating the
+        /// account, while it is open (protocol 63).
+        #[serde(default)]
+        deed: Option<DeedSnapshot>,
+        /// Whether the selected account is being reconnected (protocol 63).
+        #[serde(default)]
+        reconnecting: bool,
+        /// Whether a change of its connection left the selected account
+        /// stopped (protocol 63).
+        #[serde(default)]
+        left_stopped: bool,
     },
     /// An account's verification panel: its verifications, each with the
     /// emoji to compare and the actions the app offers at its step, and the
@@ -1570,11 +1589,91 @@ pub struct CreateJoinSnapshot {
     pub problem: Option<String>,
 }
 
+/// The account manager's form for another connection, without the address
+/// typed (protocol 63).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ConnectionSnapshot {
+    /// `acct:<n>`: the account it is about.
+    pub account: String,
+    /// The connection the account has: `direct`, `tor`, `tor_external` or
+    /// `proxy`.
+    pub now: String,
+    /// The chosen one.
+    pub connection: String,
+    /// Those the account may have.
+    pub connections: Vec<String>,
+    /// How many characters the address it connects through holds, while its
+    /// field is shown.
+    pub endpoint_chars: Option<usize>,
+    /// What the form warns of about that address: `resolves_name` and
+    /// `clear_hop`.
+    pub warnings: Vec<String>,
+    /// Whether the last try changed nothing.
+    pub problem: bool,
+}
+
+/// The account manager's list of an account's devices, without their names,
+/// IDs and addresses (protocol 63).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DevicesSnapshot {
+    /// `acct:<n>`: the account.
+    pub account: String,
+    /// `asking`, `listed` or `failed`.
+    pub state: String,
+    /// The devices, in the order of the list.
+    pub devices: Vec<DeviceSnapshot>,
+    /// Whether they are signed out on the homeserver's page.
+    pub by_page: bool,
+    /// Whether their addresses are drawn.
+    pub addresses: bool,
+    /// The homeserver's page, once it was asked for: `asking`, `none`,
+    /// `failed`, `open`, `ask_first`, `show_only` or `refuse`.
+    pub page: Option<String>,
+}
+
+/// One of an account's devices (protocol 63).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DeviceSnapshot {
+    /// Its number, as `account::Devices` takes it.
+    pub device: u64,
+    /// Whether it is the one the app runs as.
+    pub this: bool,
+    /// Whether the account's identity signed it, where that is known.
+    pub verified: Option<bool>,
+    /// Whether it is the selected one.
+    pub selected: bool,
+}
+
+/// The account manager's question about signing devices out or deactivating
+/// the account (protocol 63).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DeedSnapshot {
+    /// `acct:<n>`: the account.
+    pub account: String,
+    /// `sign_out` or `deactivate`.
+    pub kind: String,
+    /// How many devices are signed out.
+    pub devices: usize,
+    /// `beginning`, `asked`, `sent`, `password`, `wrong_password`,
+    /// `sent_with_password`, `done`, `refused`, `no_way`, `unknown` or
+    /// `cancelled`.
+    pub stage: String,
+    /// Whether the homeserver is to hide the account's messages.
+    pub erase: bool,
+    /// What it warns of: `keys` and `identity`.
+    pub warnings: Vec<String>,
+    /// The homeserver's page, as in [`DevicesSnapshot`].
+    pub page: Option<String>,
+}
+
 /// The account manager's device-rename dialog, without the name.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RenameSnapshot {
     /// `acct:<n>`: the account whose device it renames.
     pub account: String,
+    /// Whether it is another device than this one (protocol 63).
+    #[serde(default)]
+    pub other_device: bool,
     /// `warning`, `naming`, `flagged` or `sending`.
     pub stage: String,
     /// How many characters the name field holds.

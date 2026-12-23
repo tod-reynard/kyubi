@@ -83,6 +83,7 @@ const IN_MANAGE: &str = "Manage";
 const NOT_JOINED: &str = "Invitation || Navigator";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
+const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 const IN_SEARCH: &str = "MessageSearch";
@@ -995,6 +996,17 @@ pub(crate) const ROWS: &[Row] = &[
         "navigator::LeaveFilter",
         "Keep the filter and go back to the rooms",
     ),
+    // One account, from anywhere.
+    each(ACCOUNTS, ANYWHERE, "account::NewTorCircuit", new_circuits),
+    each(ACCOUNTS, ANYWHERE, "account::Connection", connections),
+    each(ACCOUNTS, ANYWHERE, "account::Devices", devices),
+    each(ACCOUNTS, ANYWHERE, "account::Remove", removals),
+    one(
+        ACCOUNTS,
+        ANYWHERE,
+        "account::ConnectAsBefore",
+        "Connect the account as before",
+    ),
     // The account manager.
     one(
         ACCOUNTS,
@@ -1005,15 +1017,68 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         ACCOUNTS,
         IN_ACCOUNTS,
-        "account_manager::RemoveAccount",
-        "Remove the selected account",
-        "log out sign out",
+        "account::Deactivate",
+        "Deactivate the selected account on its homeserver, for good",
+        "delete close",
+    ),
+    // The devices of an account.
+    found_by(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::Rename",
+        "Rename the selected device",
+        "session",
+    ),
+    found_by(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::SignOut",
+        "Sign out the selected device",
+        "log out session remove",
+    ),
+    found_by(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::SignOutOthers",
+        "Sign out all other devices",
+        "log out sessions everywhere remove",
+    ),
+    found_by(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::ManageOnPage",
+        "Sign out devices on the homeserver's page",
+        "log out session remove",
+    ),
+    one(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::Refresh",
+        "Ask for the devices again",
+    ),
+    one(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::ToggleAddresses",
+        "Show or hide the devices' IP addresses",
+    ),
+    one(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::OpenPage",
+        "Open the homeserver's page in the browser",
+    ),
+    one(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::CopyPage",
+        "Copy the link to the homeserver's page",
     ),
     one(
         ACCOUNTS,
         IN_ACCOUNTS,
         "account_manager::ForgetAccount",
-        "Forget the selected account without signing out",
+        "Remove the selected account without signing out",
     ),
     // The verification panel.
     one(
@@ -1612,24 +1677,78 @@ fn browse_accounts(offer: &Offer) -> Vec<Filled> {
         .collect()
 }
 
-/// One entry where the account is plain, else one for each account.
-fn verify(offer: &Offer) -> Vec<Filled> {
-    use crate::workspace::verification_actions::Open;
+/// One entry, `title`, where the account is plain, else `verb` with its name
+/// for each account.
+fn for_accounts<A: Action>(
+    offer: &Offer,
+    title: &str,
+    verb: &str,
+    action: impl Fn(Option<usize>) -> A,
+) -> Vec<Filled> {
     if offer.account_known || offer.accounts.len() == 1 {
-        let title = "Verify devices or set up recovery";
-        return vec![filled(Open::default(), title)];
+        return vec![filled(action(None), title)];
     }
     let accounts = offer.accounts.iter();
     accounts
+        .map(|(account, name)| naming(action(Some(*account)), verb, name))
+        .collect()
+}
+
+fn verify(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::verification_actions::Open;
+    for_accounts(
+        offer,
+        "Verify devices or set up recovery",
+        "Verify devices or set up recovery of",
+        |account| Open { account },
+    )
+}
+
+/// For each account that uses Tor, by its name: which of them reconnects is
+/// to be plain.
+fn new_circuits(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::NewTorCircuit;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.over_tor.contains(account))
         .map(|(account, name)| {
             let account = Some(*account);
-            naming(
-                Open { account },
-                "Verify devices or set up recovery of",
-                name,
-            )
+            naming(NewTorCircuit { account }, "New Tor circuit for", name)
         })
         .collect()
+}
+
+fn connections(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Connection;
+    for_accounts(
+        offer,
+        "Change the account's connection (Tor, proxy, direct)",
+        "Change the connection (Tor, proxy, direct) of",
+        |account| Connection { account },
+    )
+}
+
+fn devices(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Devices;
+    for_accounts(
+        offer,
+        "Manage the account's devices",
+        "Manage the devices of",
+        |account| Devices {
+            account,
+            device: None,
+        },
+    )
+}
+
+fn removals(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Remove;
+    for_accounts(
+        offer,
+        "Sign out the account and remove it from Kyubi",
+        "Remove from Kyubi and sign out",
+        |account| Remove { account },
+    )
 }
 
 fn show_spaces(offer: &Offer) -> Vec<Filled> {

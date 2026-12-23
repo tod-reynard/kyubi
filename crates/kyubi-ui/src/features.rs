@@ -263,6 +263,9 @@ struct AccountGate {
     services: BTreeMap<(&'static str, &'static str), &'static str>,
     /// Whether `on_ready` has run.
     ready: bool,
+    /// Whether the account has an actor that was told none of the
+    /// resolutions held here: the next ones are to it as the first.
+    restarted: bool,
 }
 
 impl AccountGate {
@@ -402,6 +405,37 @@ impl FeatureState {
             policy,
             capabilities,
         });
+    }
+
+    /// Account `index` goes on in place with another actor (D541), which
+    /// was asked for nothing yet: it is asked for the server's facts, and
+    /// told of every module that is on once they are here. What was resolved
+    /// stands until then, so that no panel closes for it.
+    pub fn account_again(
+        &mut self,
+        index: usize,
+        handle: &Arc<dyn AccountHandle>,
+        policy: NetworkPolicy,
+        cx: &App,
+    ) {
+        let gate = self.gate(index);
+        gate.server = None;
+        gate.watched.clear();
+        gate.services.clear();
+        gate.ready = false;
+        gate.restarted = true;
+        let capabilities = modules(cx).map_or_else(Vec::new, |m| m.capability_keys());
+        let _sent = handle.command(Command::RefreshServerFacts {
+            policy,
+            capabilities,
+        });
+    }
+
+    /// The rooms whose timeline account `index` was asked to open.
+    pub fn opened(&self, index: usize) -> Vec<RoomKey> {
+        self.accounts
+            .get(index)
+            .map_or_else(Vec::new, |gate| gate.claims.keys().copied().collect())
     }
 
     /// Opens `room`'s timeline through account `index`: asks its actor to
@@ -812,7 +846,13 @@ impl FeatureState {
         };
         let flags = flags_for(acct, &modules, cx);
         let now = modules.resolve(&mut |m: &ModuleEntry| flag_of(&flags, m), &server, None);
-        let before = std::mem::replace(&mut self.gate(index).account, now.clone());
+        let gate = self.gate(index);
+        let held = std::mem::replace(&mut gate.account, now.clone());
+        let before = if std::mem::take(&mut gate.restarted) {
+            Vec::new()
+        } else {
+            held
+        };
         for (id, resolution) in &now {
             let Some(entry) = modules.get(id.as_str()) else {
                 continue;

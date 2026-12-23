@@ -39,8 +39,13 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::device::{
     Avoided, RenameCommand, RenameError, offered_name, rename_reply,
 };
+use kyubi_matrix::account::devices::DeviceKey;
 
 use super::add_account::AddSnap;
+use super::connection_form::ConnectionSnap;
+use super::deed_dialog::DeedSnap;
+use super::devices_sheet::DevicesSnap;
+use super::devices_sheet::device_name;
 use super::questions::Answer;
 use super::removal::RemovalSnap;
 use super::staged::InPlace as _;
@@ -148,6 +153,8 @@ impl Stage {
 struct RenameDialog {
     /// The account, by its index in the window's accounts.
     account: usize,
+    /// Another device than this one, chosen in the account's list.
+    device: Option<DeviceKey>,
     stage: Stage,
     /// The number of the rename it asked for last ([`ManagerUi::asked`]),
     /// 0 before the first.
@@ -208,6 +215,17 @@ pub struct ManagerSnap {
     pub removal: Option<RemovalSnap>,
     /// The form for a new account, while it is open.
     pub add: Option<AddSnap>,
+    /// The form for another connection, while it is open.
+    pub connection: Option<ConnectionSnap>,
+    /// The list of the account's devices, while it is open.
+    pub devices: Option<DevicesSnap>,
+    /// The question about signing devices out or deactivating the account,
+    /// while it is open.
+    pub deed: Option<DeedSnap>,
+    /// Whether the selected account is being reconnected.
+    pub reconnecting: bool,
+    /// Whether a change of its connection left it stopped.
+    pub left_stopped: bool,
 }
 
 /// An open rename dialog, without its text.
@@ -215,6 +233,8 @@ pub struct ManagerSnap {
 pub struct RenameSnap {
     /// The account it renames the device of, by its position from 1.
     pub account: usize,
+    /// Whether it is another device than this one.
+    pub other_device: bool,
     /// `warning`, `naming`, `flagged` or `sending`.
     pub stage: &'static str,
     /// How many characters the field holds.
@@ -273,7 +293,11 @@ impl Workspace {
             other => other,
         };
         let to = move_in(at, live.len(), step).and_then(|place| live.get(place).copied());
-        self.manager.select(panel, to);
+        if let Some(to) = to {
+            self.select_in_manager(panel, to);
+        } else {
+            self.manager.select(panel, None);
+        }
         self.data_revision += 1;
         cx.notify();
     }
@@ -294,10 +318,13 @@ impl Workspace {
         })
     }
 
-    /// Selects account `index`, just added from account manager `panel`,
-    /// there.
+    /// Selects account `index` in account manager `panel`. The devices
+    /// listed there go, if they are another account's.
     pub(super) fn select_in_manager(&mut self, panel: u64, index: usize) {
         self.manager.select(panel, Some(index));
+        self.account_page
+            .devices
+            .retain(|at, sheet| *at != panel || sheet.account == index);
     }
 
     /// Account `index` was removed: no account manager selects it, and its
@@ -308,6 +335,7 @@ impl Workspace {
             selection.take_if(|i| *i == index);
         }
         self.manager.dialogs.retain(|_, d| d.account != index);
+        self.account_page.forget_account(index);
     }
 
     /// `account_manager::RenameDevice`: opens the rename dialog for the
@@ -317,25 +345,32 @@ impl Workspace {
         let Some(panel) = self.focused_manager() else {
             return;
         };
-        if self.removing(panel) {
-            return;
-        }
         let Some(account) = self.manager_selection(panel) else {
             self.status = Some("Refused: select an account first (j, k)".into());
             cx.notify();
             return;
         };
+        self.open_rename_of(panel, account, None);
+        cx.notify();
+    }
+
+    /// Opens panel `panel`'s rename dialog for a device of `account`, this
+    /// one without `device`, unless something else is asked there.
+    pub(super) fn open_rename_of(&mut self, panel: u64, account: usize, device: Option<DeviceKey>) {
+        if self.manager_asks(panel) {
+            return;
+        }
         self.manager
             .dialogs
             .entry(panel)
             .or_insert_with(|| RenameDialog {
                 account,
+                device,
                 stage: Stage::Warning,
                 asked: 0,
                 name: None,
             });
         self.data_revision += 1;
-        cx.notify();
     }
 
     /// Carries out one of the dialog's actions on the focused panel's
@@ -429,8 +464,10 @@ impl Workspace {
             cx.notify();
             return;
         };
+        let device = self.manager.dialogs.get(&panel).and_then(|d| d.device);
         let (done, answer) = rename_reply();
         let command = Command::RenameDevice(RenameCommand {
+            device,
             name: name.clone(),
             confirmed,
             done,
@@ -481,6 +518,8 @@ impl Workspace {
                     self.sync_focus_from(panel, window, cx);
                 }
                 self.notice = Some("Device renamed".into());
+                // Its list, where one is open, has the name it had.
+                self.ask_devices(panel, window, cx);
             }
             Err(RenameError::Flagged(holds)) => {
                 if let Some(dialog) = dialog {
@@ -517,36 +556,13 @@ impl Workspace {
     pub(super) fn keep_manager(&mut self, live: &[u64]) {
         self.manager.selected.retain(|raw, _| live.contains(raw));
         self.manager.dialogs.retain(|raw, _| live.contains(raw));
+        self.account_page.keep(live);
         for panel in self.layout.panels() {
             if self.panel_kind(panel) == PanelKind::View(ViewKind::AccountManager) {
                 let last = self.manager.last;
                 self.manager.selected.entry(panel.raw()).or_insert(last);
             }
         }
-    }
-
-    /// What can be done with account manager `p`'s selected account.
-    pub(super) fn account_buttons(&self, p: u64) -> Option<AnyElement> {
-        self.manager_selection(p)?;
-        let buttons = vec![
-            Answer::plain(
-                "rename",
-                "Rename this device".to_owned(),
-                manager_actions::RenameDevice,
-            ),
-            Answer::plain(
-                "remove",
-                "Sign out and remove".to_owned(),
-                manager_actions::RemoveAccount,
-            ),
-            Answer::plain(
-                "forget",
-                "Forget on this computer".to_owned(),
-                manager_actions::ForgetAccount,
-            ),
-        ];
-        let id = format!("kyubi.panel.account_manager.{p}.account");
-        Some(self.answers(p, &id, buttons, &[]).into_any_element())
     }
 
     /// The panel's rename dialog, while it is open.
@@ -556,11 +572,16 @@ impl Workspace {
         let dialog = self.manager.dialogs.get(&p)?;
         let t = &self.tokens;
         let account = self.accounts.get(dialog.account);
+        let sheet = self.account_page.devices.get(&p);
+        let which = match dialog.device {
+            Some(key) => sheet
+                .and_then(|sheet| sheet.device_of(key))
+                .map_or_else(|| "another device".to_owned(), device_name),
+            None => "this device".to_owned(),
+        };
         let title = Text::new(|reader| {
-            format!(
-                "Rename this device of {}",
-                account.map_or("", |a| a.name(reader))
-            )
+            let name = account.map_or("", |a| a.name(reader));
+            format!("Rename {which} of {name}")
         });
         let base = format!("kyubi.panel.account_manager.{p}.rename");
         let flagged = match &dialog.stage {
@@ -635,6 +656,7 @@ impl Workspace {
     pub(super) fn manager_snap(&self, p: u64, cx: &gpui::App) -> ManagerSnap {
         let rename = self.manager.dialogs.get(&p).map(|dialog| RenameSnap {
             account: dialog.account + 1,
+            other_device: dialog.device.is_some(),
             stage: dialog.stage.name(),
             name_chars: dialog
                 .name
@@ -645,11 +667,17 @@ impl Workspace {
                 _ => None,
             },
         });
+        let selected = self.manager_selection(p);
         ManagerSnap {
-            selected: self.manager_selection(p).map(|i| i + 1),
+            selected: selected.map(|i| i + 1),
             rename,
             removal: self.removal_snap(p),
             add: self.add_snap(p, cx),
+            connection: self.connection_snap(p, cx),
+            devices: self.devices_snap(p, cx),
+            deed: self.deed_snap(p, cx),
+            reconnecting: selected.is_some_and(|i| self.reroutes.runs(i)),
+            left_stopped: selected.is_some_and(|i| self.reroutes.left_stopped(i)),
         }
     }
 }

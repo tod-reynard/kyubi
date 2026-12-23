@@ -87,7 +87,7 @@ impl Workspace {
     /// Stops every running account `network.require_tor` refuses now, and
     /// every login under way that it refuses. An account whose setting
     /// cannot be read goes on: the last answer stands (D322).
-    fn stop_accounts_without_tor(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn stop_accounts_without_tor(&mut self, cx: &mut Context<'_, Self>) {
         if let Some(manager) = cx.try_global::<AccountsGlobal>() {
             let mut profiles: Vec<&str> = self
                 .accounts
@@ -107,10 +107,19 @@ impl Workspace {
             let PanelPolicy::Known {
                 policy,
                 require_tor,
-            } = self.panel_policy(index, cx)
+            } = self.policy_it_has(index, cx)
             else {
                 continue;
             };
+            // The one that is about to start in its place was given the
+            // settings as they were.
+            if require_tor
+                && self.reroutes.runs(index)
+                && let (Some(manager), Some(model)) =
+                    (cx.try_global::<AccountsGlobal>(), self.accounts.get(index))
+            {
+                manager.0.require_tor_of(model.acct);
+            }
             if may_stay_connected(policy, require_tor) {
                 continue;
             }

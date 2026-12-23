@@ -104,17 +104,18 @@ impl TorService {
     }
 
     /// The slots and gate of one account, and with them the helper, which
-    /// starts now if it does not run. `for_login` says that the user has
-    /// just asked for this login, so its gate opens without a random delay.
+    /// starts now if it does not run. `asked_for` says that the user has
+    /// just asked for this login or this restart, so the gate opens without
+    /// a random delay.
     ///
     /// # Errors
     ///
     /// [`RandomError`] when the operating system's random source fails.
-    pub fn lease(&self, for_login: bool) -> Result<AccountTor, RandomError> {
+    pub fn lease(&self, asked_for: bool) -> Result<AccountTor, RandomError> {
         let hold = self.hold();
         let supervisor = self.supervisor();
-        let lease = if for_login {
-            // A login the user asked for tries again after the supervisor
+        let lease = if asked_for {
+            // A start the user asked for tries again after the supervisor
             // gave up; an account that only starts does not.
             if matches!(supervisor.status(), TorStatus::GaveUp { .. }) {
                 supervisor.user_restart();

@@ -50,7 +50,7 @@
 //! server (inventory row 10).
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
@@ -226,9 +226,12 @@ pub fn link_reply() -> (oneshot::Sender<LinkOutcome>, oneshot::Receiver<LinkOutc
 }
 
 /// The events links named that the room's live timeline had not loaded,
-/// by the number the event panel asks for them with.
+/// by the number the event panel asks for them with. Clones share them.
+#[derive(Clone, Default)]
+pub(super) struct Links(Arc<Mutex<LinksInner>>);
+
 #[derive(Default)]
-pub(super) struct Links {
+struct LinksInner {
     events: HashMap<u64, (RoomKey, OwnedEventId)>,
     next: u64,
 }
@@ -236,21 +239,25 @@ pub(super) struct Links {
 impl Links {
     /// The number of `event` in `room`, made on first sight.
     pub(super) fn number(&mut self, room: RoomKey, event: OwnedEventId) -> u64 {
-        if let Some((key, _)) = self
+        let mut links = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((key, _)) = links
             .events
             .iter()
             .find(|(_, (r, e))| *r == room && *e == event)
         {
             return *key;
         }
-        self.next += 1;
-        self.events.insert(self.next, (room, event));
-        self.next
+        links.next += 1;
+        let key = links.next;
+        links.events.insert(key, (room, event));
+        key
     }
 
     /// The event number `key` names, if it was made here for `room`.
     pub(crate) fn event(&self, key: u64, room: RoomKey) -> Option<OwnedEventId> {
-        self.events
+        let links = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        links
+            .events
             .get(&key)
             .filter(|(r, _)| *r == room)
             .map(|(_, e)| e.clone())

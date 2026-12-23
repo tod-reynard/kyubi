@@ -13,6 +13,7 @@ use kyubi_core::network::{PolicySet, UrlParts, env_in_force, policy_check};
 
 use super::manager::Manager;
 use super::{first_contact, url_parts};
+use crate::storage::AcctId;
 
 /// The connections a new account may have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +63,14 @@ impl Manager {
             allowed: answer.allowed,
             preselected: answer.preselection,
         }
+    }
+
+    /// What account `acct` may change its connection to, as [`Self::offer`]
+    /// says for its homeserver; none where the registry cannot be read.
+    #[must_use]
+    pub fn offer_to(&self, acct: AcctId, default: NetworkPolicy) -> Option<Offer> {
+        let entry = self.entry(acct)?;
+        Some(self.offer(&entry.profile, &entry.homeserver, default))
     }
 
     /// The address the form fills in for the user's own Tor

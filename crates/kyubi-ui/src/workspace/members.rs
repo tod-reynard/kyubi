@@ -776,6 +776,21 @@ impl Workspace {
         }
     }
 
+    /// Has account `account`'s actor, which is another than before, follow
+    /// the members shown of it.
+    pub(super) fn members_again(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        let rooms: Vec<RoomKey> = self
+            .members
+            .lists
+            .keys()
+            .filter(|(of, _)| *of == account)
+            .map(|(_, room)| *room)
+            .collect();
+        for room in rooms {
+            self.ask_members(account, room, MembersCommand::Open { room }, cx);
+        }
+    }
+
     /// Asks the account's actor, and no other (D11), to read the room's
     /// members: to follow them (`Open`), or to read them again (`Refresh`).
     fn ask_members(

@@ -2590,6 +2590,7 @@ async fn rename_device(
     kyubi
         .ask(|done| {
             Command::RenameDevice(kyubi_matrix::account::device::RenameCommand {
+                device: None,
                 name: name.to_owned(),
                 confirmed,
                 done,

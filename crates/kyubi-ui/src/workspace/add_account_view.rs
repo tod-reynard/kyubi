@@ -15,7 +15,7 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use gpui_base::input::{Input, InputState};
-use kyubi_core::add_account::{HeldAs, PageStep};
+use kyubi_core::add_account::{HeldAs, HopWarnings, PageStep};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::advice::Offer;
 use kyubi_matrix::account::manager::AddFailure;
@@ -32,7 +32,7 @@ use crate::a11y::Pressable as _;
 use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// A connection's name on its button.
-fn connection_label(policy: NetworkPolicy) -> &'static str {
+pub(super) fn connection_label(policy: NetworkPolicy) -> &'static str {
     match policy {
         NetworkPolicy::Direct => "Direct",
         NetworkPolicy::Tor => "Tor",
@@ -42,7 +42,7 @@ fn connection_label(policy: NetworkPolicy) -> &'static str {
 }
 
 /// How the account will reach its server, said before anything is sent.
-fn route(policy: NetworkPolicy) -> &'static str {
+pub(super) fn route(policy: NetworkPolicy) -> &'static str {
     match policy {
         NetworkPolicy::Direct => {
             "The servers this account contacts see this computer's IP address."
@@ -85,6 +85,38 @@ fn page_words(step: PageStep) -> &'static str {
              login shares nothing with your other accounts."
         }
         PageStep::Refuse => "The server gave no web page to log in on. Cancel the login.",
+    }
+}
+
+/// What a form warns of about the address the account connects through, each
+/// with its name in the accessible tree.
+pub(super) fn hop_notes(
+    warned: Option<HopWarnings>,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    [
+        (
+            warned.is_some_and(|w| w.resolves_name),
+            "resolves_name",
+            "This computer looks that name up outside the connection, so its DNS server learns \
+             it. An IP address avoids that.",
+        ),
+        (
+            warned.is_some_and(|w| w.clear_hop),
+            "clear_hop",
+            "The way to that address is not encrypted: the networks in between can see which \
+             homeserver you use.",
+        ),
+    ]
+    .into_iter()
+    .filter(|(warned, ..)| *warned)
+    .map(|(_, name, text)| (name, text))
+}
+
+/// The label of the address `policy` connects through.
+pub(super) const fn endpoint_label(policy: NetworkPolicy) -> &'static str {
+    match policy {
+        NetworkPolicy::Proxy => "Address of the proxy",
+        _ => "Address of your Tor",
     }
 }
 
@@ -226,7 +258,7 @@ impl Workspace {
     }
 
     /// A line of the form that says something, under `accessibility_id`.
-    fn form_note(
+    pub(super) fn form_note(
         &self,
         id: String,
         accessibility_id: String,
@@ -313,25 +345,9 @@ impl Workspace {
             Some(HeldAs::NotHeld) | None => None,
         }
         .map(|text| note("signed_in", Role::Note, text.into()));
-        let warned = Self::endpoint_warnings(form, policy, cx);
-        let warnings: Vec<AnyElement> = [
-            (
-                warned.is_some_and(|w| w.resolves_name),
-                "resolves_name",
-                "This computer looks that name up outside the connection, so its DNS server \
-                 learns it. An IP address avoids that.",
-            ),
-            (
-                warned.is_some_and(|w| w.clear_hop),
-                "clear_hop",
-                "The way to that address is not encrypted: the networks in between can see which \
-                 homeserver you use.",
-            ),
-        ]
-        .into_iter()
-        .filter(|(warned, ..)| *warned)
-        .map(|(_, name, text)| note(name, Role::Alert, text.into()))
-        .collect();
+        let warnings: Vec<AnyElement> = hop_notes(Self::endpoint_warnings(form, policy, cx))
+            .map(|(name, text)| note(name, Role::Alert, text.into()))
+            .collect();
         // A login outlives its form: one whose form was closed, or another
         // panel's, is told here, so nobody sends it twice.
         let other = (self.pending_logins > usize::from(sending.is_some())).then(|| {
@@ -359,15 +375,21 @@ impl Workspace {
                 d.child(self.homeserver_toggle(p, base, form.homeserver.is_some()))
             })
             .child(self.add_field("Password", "AddAccountPassword", &form.password))
-            .child(self.connection_row(p, base, offer, policy))
-            .children(form.endpoint(policy).map(|f| {
-                let label = if policy == NetworkPolicy::Proxy {
-                    "Address of the proxy"
-                } else {
-                    "Address of your Tor"
-                };
-                self.add_field(label, "AddAccountPassword", f)
-            }))
+            .child(self.connection_row(
+                p,
+                base,
+                (offer, policy),
+                |policy| {
+                    Box::new(actions::UseConnection {
+                        connection: connection_arg(policy),
+                    })
+                },
+                || Box::new(actions::NextConnection),
+            ))
+            .children(
+                form.endpoint(policy)
+                    .map(|f| self.add_field(endpoint_label(policy), "AddAccountPassword", f)),
+            )
             .child(route)
             .children(warnings)
             .children(other)
@@ -409,8 +431,16 @@ impl Workspace {
         )
     }
 
-    /// The connections the account may have, as buttons.
-    fn connection_row(&self, p: u64, base: &str, offer: Offer, chosen: NetworkPolicy) -> gpui::Div {
+    /// The connections the account may have, as buttons that do `pick`;
+    /// `next` is the action whose key goes through them.
+    pub(super) fn connection_row(
+        &self,
+        p: u64,
+        base: &str,
+        (offer, chosen): (Offer, NetworkPolicy),
+        pick: fn(NetworkPolicy) -> Box<dyn Action>,
+        next: fn() -> Box<dyn Action>,
+    ) -> gpui::Div {
         let t = &self.tokens;
         let label = "Connection";
         let choices = CONNECTIONS
@@ -419,21 +449,19 @@ impl Workspace {
             .map(|policy| {
                 let name = connection_name(policy);
                 let text = connection_label(policy);
-                let action = actions::UseConnection {
-                    connection: connection_arg(policy),
-                };
-                let tip =
-                    self.key_tip_for(Words::OnButton("Next connection".into()), Some(p), |_| {
-                        vec![Box::new(actions::NextConnection) as Box<dyn Action>]
-                    });
+                let tip = self.key_tip_for(
+                    Words::OnButton("Next connection".into()),
+                    Some(p),
+                    move |_| vec![next()],
+                );
                 div()
-                    .id(SharedString::from(format!("add-connection-{p}-{name}")))
+                    .id(SharedString::from(format!("{base}-connection-{name}")))
                     .role(Role::RadioButton)
                     .aria_label(text)
                     .aria_toggled((policy == chosen).into())
                     .pressable(
                         format!("{base}.connection.{name}"),
-                        click_all(p, vec![Box::new(action)]),
+                        click_all(p, vec![pick(policy)]),
                     )
                     .tooltip(tip)
                     .cursor_pointer()
@@ -465,7 +493,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .id(SharedString::from(format!("add-connections-{p}")))
+                    .id(SharedString::from(format!("{base}-connections")))
                     .role(Role::RadioGroup)
                     .aria_label(label)
                     .accessibility_id(format!("{base}.connection"))
@@ -478,7 +506,7 @@ impl Workspace {
     }
 
     /// The row the form's buttons stand in.
-    fn button_row() -> gpui::Div {
+    pub(super) fn button_row() -> gpui::Div {
         div()
             .flex()
             .flex_row()
