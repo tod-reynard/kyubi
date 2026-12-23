@@ -5951,3 +5951,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy on the navigator's view tests, slip
+
+- **Check**: clippy with warnings denied, in `check.yml` on the branch.
+- **Change under test**: the navigator's selection that follows its room
+  (D791).
+- **What failed**: six `unused_qualifications`: the tests began to
+  import `px`, and older ones beside them still wrote `gpui::px`.
+- **Cause**: clippy had run on the crate before the last test came in.
+- **Bug**: none.
+- **Follow-up**: none.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -1274,7 +1274,7 @@ fn the_members_stand_over_the_messages_of_a_narrow_panel(cx: &mut TestAppContext
     });
     let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
     let places = |cx: &mut VisualTestContext, width: f32| {
-        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(700.)));
+        cx.simulate_resize(gpui::size(px(width), px(700.)));
         cx.run_until_parked();
         let mut at = |name: String| cx.debug_bounds(name.leak());
         (
@@ -1301,7 +1301,7 @@ fn the_members_stand_over_the_messages_of_a_narrow_panel(cx: &mut TestAppContext
 fn the_shown_tab_is_in_view(cx: &mut TestAppContext) {
     let (handle, _) = hearing();
     let (workspace, cx) = browsing(cx, handle);
-    cx.simulate_resize(gpui::size(gpui::px(500.), gpui::px(700.)));
+    cx.simulate_resize(gpui::size(px(500.), px(700.)));
     // Without a frame asked for here: the bar asks for its own.
     let in_view = |cx: &mut VisualTestContext, when: &str| {
         cx.run_until_parked();
@@ -1345,7 +1345,7 @@ fn the_shown_tab_is_in_view(cx: &mut TestAppContext) {
     });
     let long = in_view(cx, "renamed");
     assert!(long.size.width > short.size.width);
-    cx.simulate_resize(gpui::size(gpui::px(420.), gpui::px(700.)));
+    cx.simulate_resize(gpui::size(px(420.), px(700.)));
     in_view(cx, "narrower");
 }
 
