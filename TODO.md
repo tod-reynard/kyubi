@@ -1519,6 +1519,34 @@ What M6 built is under Done. What is left of the rules in
       setting. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
 
+- [ ] Message search, component 103 (MS-1 to MS-11;
+      [verification.md §103](docs/verification.md#103-message-search),
+      [D360, D361](docs/architecture.md#decision-records)): the spec of
+      `kyubi-core::message_search` (`message_found`, `hit_put`,
+      `text_spans`, `excerpt`, `standing_edit` and `loads_on`) was
+      frozen on 2026-12-22 (ledger entry "Message search"), with stubs
+      that find nothing. The verus-auditor audited it that day
+      ([D89](docs/architecture.md#decision-records)), and MS-10 was
+      amended: a search loads on by what a page brought, by no time a
+      sender states, and stops at a page that failed. The shell's caller
+      is `kyubi-matrix`'s `account/search.rs`. Left: the proof by the
+      verus-prover, the `Debug` impls of `Hit`, `Span` and `EditSeen` in
+      `fmt.rs` ([D30](docs/architecture.md#decision-records)), and the
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the gate
+      passes with the six bodies and every lemma proved, and the
+      mutation pass has run with each survivor fixed or explained.
+
+- [ ] The message search's property test (MS-1 to MS-10;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-matrix`, written from D360
+      and D361 without reading `message_search`'s specification
+      functions, as the row "Message search" of verification.md's
+      *Property tests in the shell* describes it, the shell's three
+      obligations on white space, joined parts and places included. Done
+      when the test exists, fails on the frozen spec's stubs and passes
+      on the proved bodies.
+
 - [ ] Docks and the centre's edits, component 61 (DK-1 to DK-5;
       [verification.md §61](docs/verification.md#61-docks-and-the-centres-edits),
       [D160](docs/architecture.md#decision-records)): the independent

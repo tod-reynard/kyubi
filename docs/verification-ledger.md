@@ -46615,3 +46615,181 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   answering `Full` always, which the contracts allow, put on top of
   those, fails 19 of the 20. The mutants listed above are still to be
   run.
+
+### 2026-12-22, Message search, not verified
+
+- **Component and properties**:
+  [103. Message search](verification.md#103-message-search), a new
+  component, MS-1 to MS-11, in a new module,
+  `kyubi-core::message_search` (`message_found`, `hit_put`,
+  `text_spans`, `excerpt`, `standing_edit` and `loads_on`, with `Hit`,
+  `Span` and `EditSeen`). Specified and frozen; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that wrote D360 and
+  D361 and writes the shell's side (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8, not the definition's.
+  No switch of model; no subagent was started. The amendment of MS-10
+  after the audit was the same model, role and setting.
+
+- **Size**: `message_search.rs` 826 lines as amended (831 as first
+  frozen), 533 of them neither blank nor comment: 26 specification
+  functions (seven of them only name the examples' texts, spans, hits
+  and edits), eleven lemmas with empty bodies, and six exec functions,
+  their stubs one to three lines.
+
+- **Effort**: one session, the wall-clock time not measured. Verus ran
+  on CI, on drafts pushed to a branch of their own: run 51107047310, the
+  module alone, well formed on its first run, 6 verified and 16 errors;
+  run 51108149308, the frozen text and the whole crate through
+  `just verus`, 5,518 verified and 16 errors, the module's own. Every
+  error is a postcondition, in the six stubs and in ten of the eleven
+  lemmas; `lemma_ms8_parts_in_values` verified with its empty body, its
+  statements being values. verusfmt 0.7.4 ran there too and its layout
+  was taken. The plain build, clippy, rustdoc and
+  `scripts/verus-api-check.py` (0 findings) ran in the container. A
+  script outside the tree held the statements to a model written apart
+  in Python with `split`, `in` and `startswith`: every value of the
+  lemmas for MS-3, MS-4, MS-6, MS-7, MS-8 and MS-9; MS-8's literal
+  clauses over every text to 13, width to 14 and span to 16, one answer
+  each; MS-5's over every list of up to four hits of three times and
+  every limit to 6; MS-9's over every list of up to four edits; MS-10's
+  over every input of three times, and as amended over its three
+  booleans with `left` from 0 to 3; and the lemmas on a cut query over
+  small queries with filters. MS-5's values were read by eye. It is not
+  the second check: its author wrote the specification. The amendment
+  had no verusfmt at hand; its layout was written by hand, and Verus ran
+  on it through check-verus on the push of its commit.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  MS-1: the clause for a query without a word, and
+  `lemma_ms1_a_cut_query_finds_what_both_parts_find`. MS-2: the same
+  lemma, for the space and the tab, and `lemma_ms4_words_in_values`.
+  MS-3: the clause for one filter, and `lemma_ms3_filters_in_values`.
+  MS-4: the clause for one other word, and `lemma_ms4_words_in_values`.
+  MS-5: the five literal clauses of `hit_put`,
+  `lemma_ms5_a_cut_list_keeps_what_the_whole_would` and
+  `lemma_ms5_lists_in_values`. MS-6: the clauses for no word, one filter
+  and one other word,
+  `lemma_ms6_a_cut_query_highlights_what_either_part_does`,
+  `lemma_ms6_what_is_found_by_its_text_is_highlighted` and
+  `lemma_ms7_spans_in_values`. MS-7: the two clauses on the shape,
+  `lemma_ms7_the_spans_are_the_only_ones` and the same values. MS-8: the
+  six literal clauses of `excerpt`, and `lemma_ms8_parts_in_values`.
+  MS-9: the four literal clauses, and `lemma_ms9_edits_in_values`.
+  MS-10: the five literal clauses. MS-11: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, each applied to the specification function
+  and the body together: (1) MS-1, a query without a word finds every
+  message, as component 55 has it: the clause for such a query and the
+  values `""` and a space with tabs; (2) MS-1, one word that finds the
+  message is enough: the lemma on a cut, and `cat dog`; (3) MS-2, only a
+  space parts words: the lemma for the tab, and `cat` with two tabs; (4)
+  MS-2, a line feed or a no-break space parts words too: their values;
+  (5) MS-3, only `from:` is a filter: the clause for one filter, and
+  `has:image`; (6) MS-3, `from:` alone asks nothing or is looked for in
+  the text: the same clause, and `from:`; (7) MS-3, a filter found
+  anywhere in a mark: the same clause, and `xhas:i`; (8) MS-3, the mark
+  compared with the part of the word after the colon: the same clause,
+  and the mark `image`; (9) MS-3, a filter that also finds by the text:
+  the same clause, and `from:x`; (10) MS-3, any word with a colon is a
+  filter: the clause for one other word, and `https://x`; (11) MS-4, a
+  word found only at the start of a word of the text: the same clause,
+  and `lac`; (12) MS-5, a hit of the same time put before the older one:
+  the clause on a hit no newer than the last, and the values with equal
+  times; (13) MS-5, the oldest first: the clause on every place of an
+  ordered list; (14) MS-5, the limit counted without the new hit, so the
+  list grows to `limit + 1`: the clause on the length; (15) MS-5, the
+  place searched from the front, before the first older hit: the clause
+  on a hit no newer than the last, and the list 3, 8, 5; (16) MS-6, the
+  occurrences of a word counted without overlap: the clause for one
+  other word, and `aa` in `aaab`; (17) MS-6, a filter highlighted where
+  the text holds it: the clause for one filter, and `has:`; (18) MS-7,
+  spans that touch left apart: the literal clause, and `ab cd` in
+  `abcd`; (19) MS-8, half the width before the span: the two clauses on
+  the quarter, and 45; (20) MS-8, the quarter rounded up: the same, and
+  the widths 7 and 3; (21) MS-8, a part shorter than the width at the
+  text's end: the clause on the length; (22) MS-8, no clamp at the
+  text's end, so that a part stands past it: the same clause; (23) MS-9,
+  of equal times the first listed: the clause on a later place, and the
+  values; (24) MS-9, the last listed valid edit whatever its time (what
+  matrix-sdk-ui does): the clause on times, and the values; (25) MS-9,
+  the latest edit, and none when that one is not valid: the clause on
+  none, and the values; (26) MS-10, a page that failed counts as one
+  that brought nothing, and is asked for again: the third clause; (27)
+  MS-10, what a page brought does not end the loading, which goes on to
+  the start or the last page: the first clause; (28) MS-10, no page left
+  means no limit: the fourth clause. Slips, the body alone: (29) the
+  last word of a query not looked at when nothing follows it; (30) the
+  last place of the text not tried; (31) `hit_put` that returns early on
+  a list exactly one short of full; (32) one that returns early on a
+  full list without cutting a longer one; (33) one that compares the
+  last hit's `message` for its `time`; (34) `text_spans` that forgets
+  the last span at the text's end; (35) `first.end` read for
+  `first.start`; (36) `width / 4` subtracted without a check, for a span
+  near the text's start; (37) `>=` for `>` in `standing_edit`; (38) a
+  valid edit of time 0 taken for none; (39) `left > 1` for `left >= 1`
+  in `loads_on`, so that the last page is never asked for: the fifth
+  clause.
+
+- **Second check**: missing. The row "Message search" of
+  verification.md's *Property tests in the shell* describes the test;
+  the `TODO.md` item is "The message search's property test", for
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. vstd has specifications for
+  `Vec::insert`, `Vec::push`, `Vec::truncate` and slices at the pinned
+  release, which the bodies need.
+
+- **Spec review**: checked by the specifier against D360, D361 and the
+  brief of the session that wrote them, with each wrong rule of
+  *Mutants* traced to the clause that rejects it, and by the script
+  above. matrix-sdk 0.20.1's `find_event_relations` and matrix-sdk-ui
+  0.20.1's `resolve_edits` were read for the order of a message's edits;
+  that the timeline takes the last in place and not the latest by time
+  is recorded among section 103's readings, for the shell's author. The
+  caller was being written at the same time and was not read. The
+  verus-auditor (Claude Fable 5.2) audited the freeze, `69aad7c4`, the
+  same day (D89); its findings came to the specifier through the
+  launching session, which asked for these answers. `loads_on` had to be
+  settled before the proof: it compared times that senders choose, so
+  that pages of new messages with late times would have loaded on for as
+  long as `left` allowed, and it had no input for a page that failed.
+  The specification was changed: MS-10 now goes by whether a page
+  brought a searchable message the search did not hold, and by whether
+  the last page failed, and the shell, not the core, tells which
+  messages are new. No other `ensures` changed. Finding 3: the comment
+  on `EditSeen::valid` now asks that `m.new_content` parse as a message
+  too. Findings 4 and 5: section 103 names what the shell owes on white
+  space, joined parts and mapped places, and the property test's row
+  checks it. Finding 6: the shell lists edits sorted by event ID, so
+  that equal times go as Matrix has it. Not on the high-stakes list: it
+  decides which of the messages an account already holds are shown to
+  its own user, and `loads_on` how often a request the user asked for is
+  made, not what else leaves the machine. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  and what section 103 lists under "Not proved".
+
+- **Notes**: for the prover. The words of a query are walked as
+  `settings_search`'s `lists` walks them, and its `lemma_cut` and the
+  lemmas on values written out carry over; a filter here takes four or
+  five code points to tell, not one. `spec_place` looks from the list's
+  end, so `hit_put` reads one hit when a full list's last is not older.
+  `Vec::truncate`, which vstd specifies, cuts a list longer than the
+  limit. `Debug` for the three types is not written: `fmt.rs` was
+  outside this task's files (D30).

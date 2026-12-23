@@ -142,6 +142,8 @@ pub mod members;
 
 pub mod membership;
 
+pub mod message_search;
+
 pub mod navigator;
 
 pub mod network;
