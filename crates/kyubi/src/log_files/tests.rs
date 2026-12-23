@@ -31,11 +31,9 @@ impl Root {
 
     fn state_key(&self) -> StateKey {
         let store = FileStore::at(&self.dir.join("data").join("fixture-secrets"));
-        assert!(
-            store
-                .get(kyubi_matrix::storage::SecretName::StateKey)
-                .is_ok()
-        );
+        let _none = store
+            .get(kyubi_matrix::storage::SecretName::StateKey)
+            .expect("the store is read");
         StateKey::create(&store).expect("a state key")
     }
 

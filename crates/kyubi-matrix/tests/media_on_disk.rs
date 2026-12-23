@@ -89,13 +89,17 @@ impl Pieces {
     fn of_pixels(&mut self, what: &str, rgba: &[u8]) {
         self.of(what, rgba);
         let swapped: Vec<u8> = rgba
-            .chunks_exact(4)
-            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b, a]| [b, g, r, a])
             .collect();
         self.of(what, &swapped);
         let without: Vec<u8> = rgba
-            .chunks_exact(4)
-            .flat_map(|p| [p[0], p[1], p[2]])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b, _]| [r, g, b])
             .collect();
         self.of(what, &without);
     }
@@ -203,13 +207,14 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         room,
         clicked: true,
     }]);
-    let Some(AccountEvent::Preview {
-        answer: PreviewAnswer::Loaded(shown),
-        ..
-    }) = in_time(sent.recv()).await
-    else {
-        panic!("the preview is shown");
-    };
+    let shown = match in_time(sent.recv()).await {
+        Some(AccountEvent::Preview {
+            answer: PreviewAnswer::Loaded(shown),
+            ..
+        }) => Some(shown),
+        _ => None,
+    }
+    .expect("the preview is shown");
     pixels.push(shown.rgba.clone());
 
     let mut downloads = Downloads::new(
@@ -227,9 +232,11 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
     });
     let (done, answer) = oneshot::channel();
     downloads.view(file, room, done);
-    let Ok(PreviewAnswer::Loaded(viewed)) = in_time(answer).await else {
-        panic!("the viewer shows it");
-    };
+    let viewed = match in_time(answer).await {
+        Ok(PreviewAnswer::Loaded(viewed)) => Some(viewed),
+        _ => None,
+    }
+    .expect("the viewer shows it");
     pixels.push(viewed.rgba.clone());
     let (done, answer) = oneshot::channel();
     downloads.fetch(file, room, done);
@@ -244,9 +251,11 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
             avatar: keys.avatar(uri),
             room: Some(room),
         }]);
-        let Some(AccountEvent::Avatar { image, .. }) = in_time(sent.recv()).await else {
-            panic!("the avatar is shown");
-        };
+        let image = match in_time(sent.recv()).await {
+            Some(AccountEvent::Avatar { image, .. }) => Some(image),
+            _ => None,
+        }
+        .expect("the avatar is shown");
         let decoded = image::load_from_memory(&image.0).expect("a PNG kyubi wrote");
         pixels.push(decoded.into_rgba8().into_raw());
         pixels.push(image.0.to_vec());

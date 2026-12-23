@@ -218,20 +218,29 @@ impl SecretStore for Keyring {
     }
 
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
-        let kept = self.0.lock().expect("the lock");
+        let kept = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let found = kept.iter().find(|(kept, _)| *kept == name);
         Ok(found.map(|(_, value)| Zeroizing::new(value.clone())))
     }
 
     fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
         self.delete(name)?;
-        let mut kept = self.0.lock().expect("the lock");
+        let mut kept = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         kept.push((name, value.to_vec()));
         Ok(())
     }
 
     fn delete(&self, name: SecretName) -> Result<(), StoreError> {
-        let mut kept = self.0.lock().expect("the lock");
+        let mut kept = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         kept.retain(|(kept, _)| *kept != name);
         Ok(())
     }
