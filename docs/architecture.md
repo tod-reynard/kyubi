@@ -8892,8 +8892,9 @@ built; the sections are dropped.
   other conditions, with `!`, `&&`, `||` and parentheses. The answer is
   put in when the file is read, so it is the same at every depth of the
   focus; GPUI would find it only on an element that carries it. `=` and
-  `==` mean the same. A system next to `>` is refused, on every system,
-  since it is no place to be inside of.
+  `==` mean the same. A side of `>` that comes to the system alone on
+  some system is refused on all of them, since it is no place to be
+  inside of.
 - **`secondary-`** is Command on macOS and Ctrl elsewhere, as in the
   built-in presets, so most entries need no condition.
 - **Every entry is checked on every system,** also one for another

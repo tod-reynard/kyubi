@@ -1351,8 +1351,9 @@ no schema.
   skip a layer. Where that predicate accepts only the empty value
   ([`nonempty_scopes`](#setting-metadata)), the property is present with
   `maxItems: 0`.
-- Condition blocks are `patternProperties` matching `^(\[[a-z_]+\])+$`,
-  whose sub-schema holds only room-settable settings.
+- Condition blocks are `patternProperties` with two patterns. A block
+  that asks for the system alone holds what its section's plain values
+  may; every other block holds only room-settable settings.
 - Each setting appears twice, as a flat dotted property
   (`"privacy.receipts.public"`) and inside nested objects, so completion
   works in either style.

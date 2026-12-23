@@ -4263,9 +4263,11 @@ when = "Timeline"
   ([verification.md §120](verification.md#120-the-operating-system-in-when)):
   the rest of the condition is what GPUI is given, and an entry that can
   only hold on another system is checked and not bound. `os != macos`
-  and `!(os=macos)` work. The system may stand anywhere but as a whole
-  side of `>`; `(Timeline && os=macos) > Input` is right, and
-  `os=macos > Input` is an error on every system.
+  and `!(os=macos)` work. The system may stand on a side of `>` only
+  where some other condition is left there on every system on which the
+  side can hold: `(Timeline && os=macos) > Input` is right, while
+  `os=macos > Input` and `(Timeline || os=macos) > Input` are errors on
+  every system.
 - **Which entry wins.** GPUI prefers the binding whose context is
   deepest at the focus, then the later one. The layers are the component
   library's bindings, the preset, the modules' fragments and the user
