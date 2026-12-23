@@ -82,7 +82,8 @@ Message edits and forwarding (component 93) are `message_edit`'s,
 completion (component 108) is `completion`'s, and a broadcast's message
 in its room's send queue (component 91) is `broadcast_queue`'s.
 
-Sealed settings (component 129) are `sealed_settings`'s.
+Sealed settings (component 129) are `sealed_settings`'s. Key badges
+(component 154) are in `keys`, in its `badges` module.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -248,6 +249,7 @@ From
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **`KB-`** is the prefix of key badges (component 154).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **A new property** goes into its component's section of
