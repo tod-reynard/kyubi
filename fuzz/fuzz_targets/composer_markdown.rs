@@ -10,12 +10,15 @@
 //! formatting goes out as typed, that a formatted one is within the size
 //! limit and says so in `body` when it hides something, and that every
 //! coloured stretch is whole characters of the draft. Then the same draft
-//! with its words behind `@` and `#` as mentions, with and without Markdown.
+//! with its words behind `@` and `#` as mentions, with and without Markdown,
+//! and hidden whole, as `/spoiler` sends it.
 
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 
+#[path = "../../crates/kyubi-matrix/src/html.rs"]
+mod html;
 #[path = "../../crates/kyubi-matrix/src/markdown.rs"]
 mod markdown;
 
@@ -45,6 +48,17 @@ fuzz_target!(|data: &[u8]| {
     for (range, _) in markdown::marks_with(draft, &named) {
         assert!(draft.get(range).is_some_and(|text| !text.is_empty()));
     }
+
+    // Hidden whole, with its first word as the reason: what plain clients
+    // show is what they would of any other text.
+    let reason = draft.split_whitespace().next().unwrap_or_default();
+    if let Ok(message) = markdown::hidden_with(draft, &named, reason) {
+        let html = message.html.expect("a spoiler is formatted");
+        assert!(html.contains("<span data-mx-spoiler"), "nothing is hidden");
+        assert!(html.len() + message.body.len() <= markdown::MAX_FORMATTED);
+        let other = markdown::hidden_with("text", &[], reason).expect("a short one");
+        assert_eq!(message.body, other.body, "the body tells of the text");
+    }
 });
 
 /// What holds of every message made from `draft`.
@@ -53,6 +67,8 @@ fn check(draft: &str, message: &Outgoing) {
         None => assert_eq!(message.body, draft, "a plain message is the draft"),
         Some(html) => {
             assert!(html.len() + message.body.len() <= markdown::MAX_FORMATTED);
+            // The message search reads it back.
+            let _ = markdown::without_spoilers(html);
             // A mention's stand-in is for the parser alone.
             let stand_in = |c: &char| ('\u{F0000}'..='\u{FFFFD}').contains(c);
             if !draft.contains(|c| stand_in(&c)) {

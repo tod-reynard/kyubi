@@ -759,8 +759,9 @@ fn thread_root(event: &Raw<AnySyncTimelineEvent>) -> Option<OwnedEventId> {
 /// a text, notice or emote's, and a media message's caption (audio, file,
 /// image, video), whose `body` is the caption a notification shows: what
 /// `rows::html_body` and `rows::caption_html` read of a row together. The
-/// window reads it only for a spoiler.
-fn html_body(msgtype: &MessageType) -> Option<String> {
+/// window reads it only for a spoiler. The key pool reads it too, of what
+/// another account decrypted (`PooledContent::of`).
+pub(crate) fn html_body(msgtype: &MessageType) -> Option<String> {
     let formatted = match msgtype {
         MessageType::Text(content) => content.formatted.as_ref(),
         MessageType::Notice(content) => content.formatted.as_ref(),

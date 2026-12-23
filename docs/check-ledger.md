@@ -5391,3 +5391,160 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test expects the room's draft now.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the relay test of a cut upload on Windows, test
+
+- **Check**: `kyubi-matrix`'s tests on Windows, through `on-ci.yml`.
+- **Change under test**: an account's own tokio runtime (D233).
+- **What failed**: `require_tor::requiring_tor_cuts_an_upload_under_way`
+  found the whole file read by the relay.
+- **Cause**: Windows takes a write of any size whole and goes on sending
+  it after the connection is closed (16 MiB at once, measured with a
+  socket nobody reads), and over plain HTTP the SDK writes a file in one
+  piece. A first guess, that the relay read too fast, was wrong: with a
+  paced relay the test failed again.
+- **Bug**: none for a real account, whose TLS hands over 64 KiB at a
+  time at most.
+- **Follow-up**: on Windows the test checks that every connection closes
+  and that the file is not said to be sent.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `every_lint_exception_is_a_sanctioned_site`, slip
+
+- **Check**: the `inventory` test, in the `lint` job of `check.yml`.
+- **Change under test**: a test's relay, which connects to the mock
+  homeserver (D233).
+- **What failed**: its `relayed` was no sanctioned site.
+- **Cause**: the site was added to the list of constructors and not to
+  the list of exceptions.
+- **Bug**: none.
+- **Follow-up**: both lists and
+  [rust.md](implementation/rust.md#sanctioned-sites) name it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `notify::facts::one_profile_names_an_event_once_for_every_account` and `threads::a_thread_reopened_after_a_synced_reply_names_its_root_again`, flake
+
+- **Check**: integration tests of `kyubi-matrix`, in a cloud container
+  beside other test programs.
+- **Change under test**: merges of features that wait to land, none of
+  which touches either test.
+- **What failed**: each never ended once in a run of the whole suite.
+  The first also did in 2 of 72 runs by itself beside two other test
+  programs, though it began a new poll before its servers were dropped;
+  112 later runs under load all ended, so no stack was taken.
+- **Cause**: not seen in a hung run. Taken to be the one above of
+  `wiremock` 0.6.5 waiting for its locks with `block_on` in a poll that
+  has used tokio's budget up: `MatrixMockServer::sync_room` drops a
+  scoped mock in the middle of both tests, where a new poll at the end
+  does not help.
+- **Bug**: none.
+- **Follow-up**: both run unconstrained, as the tests of pins do. The
+  TODO item on mock servers dropped by themselves holds the rest.
+- **Model**: not looked up; the first came with b2d85970 or before it.
+
+### 2026-12-23, `e2ee::sign_out_ends_the_device_on_the_server_and_stop_ends_the_actor`, flake
+
+- **Check**: end-to-end test (T1a), run in a cloud container.
+- **Change under test**: editing messages (D250), fitted to read-only
+  rooms, neither of which touches the end of an actor.
+- **What failed**: "the stopped actor takes no command": it took one, in
+  1 of 9 runs.
+- **Cause**: the actor answered `Stop` and closed its command channel
+  after that, so a caller that was quick enough found it open. Nothing
+  read the command.
+- **Bug**: none a user could meet: the account's model is gone by then.
+- **Follow-up**: ending every connection of a stopped account (D233)
+  closes the channel before the answer.
+- **Model**: not looked up.
+
+### 2026-12-23, `cargo check` of the fuzz target `composer_markdown`
+
+- **Check**: type check of the `fuzz/` workspace, run by hand.
+- **Change under test**: hiding spoilers in the message search (B442).
+- **What failed**: `markdown.rs` now calls the crate's `html` module,
+  and the target includes that file alone, where there is no such
+  module. `check.yml` does not build `fuzz/`, so the landing's own fuzz
+  run would have been the first to fail.
+- **Cause**: the change.
+- **Bug**: none.
+- **Follow-up**: the target includes the parser too, and reads back the
+  HTML it made as the search does.
+- **Model**: Claude Opus 5.6.
+
+### 2026-12-23, `account::search::tests::a_result_never_gives_a_spoiler` and `outage::a_stop_ends_an_account_in_the_middle_of_a_request`
+
+- **Check**: tests of `kyubi-matrix` and `kyubi-e2e`, in a cloud
+  container, on the features that wait for one landing put together.
+- **Change under test**: hiding spoilers in the message search (B442),
+  with the slash commands and the encryption work.
+- **What failed**: the first expected "[Spoiler]" where the slash
+  commands' plain text names a spoiler's reason too, "[Spoiler for
+  film]". The second counted one more sync after a stop, 48 for 47.
+- **Cause**: of the first, both features change what `plain_text` says
+  and neither knew of the other. Of the second, not seen again in 12
+  runs by itself; taken to be a request already under way on a loaded
+  machine, which the test counts from the moment `Stop` is answered.
+- **Bug**: none.
+- **Follow-up**: the search's test takes a spoiler without a reason.
+  Ending every connection of a stopped account (D233) is to settle the
+  second.
+- **Model**: Claude Opus 5.6.
+
+### 2026-12-23, `message_edits::drafts_given_before_a_stop_are_written`, bug
+
+- **Check**: `test (windows-2025)`, in the landing run of a change to
+  how docks are drawn, which does not reach the test.
+- **Change under test**: none; drafts (D412) were on master.
+- **What failed**: of two drafts given just before a stop, the first got
+  no answer: `[Err(Closed), Ok(true)]`.
+- **Cause**: the stop came while the first was being carried out, which
+  happens on a slow machine only.
+- **Bug**: B490.
+- **Follow-up**: a unit test drops the write at each point where it
+  waits, so it does not depend on the machine's speed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`, bug
+
+- **Check**: the `gui` tier in CI's `gui-windows`, on a landing (run
+  51268412995); `gui-linux`, on a wider screen, passed.
+- **Change under test**: the composer's emoji button (D411).
+- **What failed**: "the composer is labelled": hint mode had no label
+  for the composer of a narrow panel.
+- **Cause**: the text field had no width left. Read from the code and
+  measured in a view test, not on the runner.
+- **Bug**: B359.
+- **Follow-up**: a view test draws the composer at every width from 200
+  pixels up, so that the next button is caught before a landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the composer's fuzz target after `/spoiler`, slip
+
+- **Check**: `check.yml` on the branch (run 51273976818), before any
+  landing.
+- **Change under test**: the slash commands (D461), whose `/spoiler`
+  added `hidden_with` to `kyubi-matrix`'s `markdown.rs`.
+- **What failed**: `fuzz/` compiles that file by itself with warnings
+  denied, and nothing there called the new function.
+- **Cause**: `fuzz/` is a workspace of its own, which clippy over the
+  root workspace does not see, as with the session file above.
+- **Bug**: none.
+- **Follow-up**: `composer_markdown` runs `hidden_with` too, and asserts
+  that what plain clients show tells nothing of the hidden text. The
+  same claims held for 20,000 random drafts in a property test run once.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `a_result_never_gives_a_spoiler` beside `/spoiler`, slip
+
+- **Check**: `kyubi-matrix`'s unit tests on a trial merge of the slash
+  commands with a feature that also waited to land, before either did.
+- **Change under test**: `/spoiler --reason` (D461), which had the plain
+  text of every spoiler name its reason.
+- **What failed**: search, which masks received messages with the same
+  function, gave "[Spoiler for film]" where its test wants "[Spoiler]".
+- **Cause**: one function served the message being sent and, on the
+  other branch, those received. The two merged without a conflict.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: `hidden_with` alone writes the reason, into the message
+  it makes.
+- **Model**: `claude-opus-5-6`, in Claude Code.

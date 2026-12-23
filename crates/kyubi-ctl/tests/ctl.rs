@@ -181,6 +181,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             deletion: None,
             unsent: None,
             completion: None,
+            command: None,
+            rooms: None,
             emoji_picker: None,
             confirm: None,
             send_as: dialog.then(|| SendAsSnapshot {

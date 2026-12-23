@@ -6093,6 +6093,182 @@ impl fmt::Debug for crate::copied::Piece {
     }
 }
 
+// The command language (CL-1 to CL-22). A table is the command's own; an
+// offset into the draft, a place in the table or in the mentions and a name of
+// a mistake say nothing of the text.
+debug_variants!(crate::command::Takes { Nothing, One, Many });
+debug_variants!(crate::command::Target {
+    User,
+    Room,
+    Pattern,
+    Bare
+});
+
+impl fmt::Debug for crate::command::Flag<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Flag")
+            .field("long", &String::from_utf8_lossy(self.long))
+            .field("short", &self.short.map(char::from))
+            .field("takes", &self.takes)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::command::Arguments {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::People { least, most } => f
+                .debug_struct("People")
+                .field("least", least)
+                .field("most", most)
+                .finish(),
+            Self::Rooms { least, most } => f
+                .debug_struct("Rooms")
+                .field("least", least)
+                .field("most", most)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::command::Follows {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Message { needed } => f.debug_struct("Message").field("needed", needed).finish(),
+            Self::Reason { needed, flag } => f
+                .debug_struct("Reason")
+                .field("needed", needed)
+                .field("flag", flag)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::command::Table<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Table")
+            .field("flags", &self.flags)
+            .field("arguments", &self.arguments)
+            .field("follows", &self.follows)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::command::Holds {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text => f.write_str("Text"),
+            Self::Mention(place) => f.debug_tuple("Mention").field(place).finish(),
+            Self::Mixed => f.write_str("Mixed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::command::Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Span")
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .field("holds", &self.holds)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::command::Given {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Given")
+            .field("flag", &self.flag)
+            .field("value", &self.value)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::command::Reading {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reading")
+            .field("flags", &self.flags)
+            .field("args", &self.args)
+            .field("rest", &self.rest)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::command::MistakeKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (name, flag) = match self {
+            Self::UnknownFlag => ("UnknownFlag", None),
+            Self::AmbiguousFlag => ("AmbiguousFlag", None),
+            Self::MissingValue { flag } => ("MissingValue", Some(flag)),
+            Self::UnwantedValue { flag } => ("UnwantedValue", Some(flag)),
+            Self::RepeatedFlag { flag } => ("RepeatedFlag", Some(flag)),
+            Self::DashValue { flag } => ("DashValue", Some(flag)),
+            Self::UnclosedQuote { flag } => ("UnclosedQuote", Some(flag)),
+            Self::TextBehindQuote { flag } => ("TextBehindQuote", Some(flag)),
+            Self::FlagInReason => ("FlagInReason", None),
+            Self::ReasonTwice { flag } => ("ReasonTwice", Some(flag)),
+            Self::TooMany => ("TooMany", None),
+            Self::NoPlace => ("NoPlace", None),
+            Self::MissingArguments => ("MissingArguments", None),
+            Self::MissingMessage => ("MissingMessage", None),
+            Self::MissingReason => ("MissingReason", None),
+            Self::Malformed => ("Malformed", None),
+        };
+        match flag {
+            Some(flag) => f.debug_struct(name).field("flag", flag).finish(),
+            None => f.write_str(name),
+        }
+    }
+}
+
+impl fmt::Debug for crate::command::Mistake {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Mistake")
+            .field("kind", &self.kind)
+            .field("span", &self.span)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::command::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Flag { start } => f.debug_struct("Flag").field("start", start).finish(),
+            Self::Value { flag, start } => f
+                .debug_struct("Value")
+                .field("flag", flag)
+                .field("start", start)
+                .finish(),
+            Self::Argument { start } => f.debug_struct("Argument").field("start", start).finish(),
+            Self::Between { argument } => f
+                .debug_struct("Between")
+                .field("argument", argument)
+                .finish(),
+            Self::Rest { start } => f.debug_struct("Rest").field("start", start).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::command::Spot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Spot")
+            .field("place", &self.place)
+            .field("open", &self.open)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::command::Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Name")
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .finish()
+    }
+}
+
 // The person panel's decisions (PV-1 to PV-17): flags and names, which say
 // nothing of who the person is.
 impl fmt::Debug for crate::person::Cause {

@@ -72,11 +72,11 @@ and time is never read.
 `room_order`, `readers`, `broadcast`, `readers`, `copied`,
 `identity_reset`, `status_bar`, `message_search`, `person`, `quiet`,
 `membership`, `switcher`, `space_order`, `moderation`, `profiles`,
-`saved_layouts`, `wrong_account`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
+`saved_layouts`, `wrong_account`, `command`, plus `trusted`. The names
+for components 8 to 18 are **proposed**. A new decision gets its own
+module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it. Kept sends (component
+99) are `send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, and completion (component 108) is `completion`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
@@ -229,8 +229,8 @@ From
   `PF-` (profiles), `RF-` (received files), `WR-` (what a re-encoded
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
-  (wrong-account guards). The ranges are in the
-  [summary table](../verification.md#summary).
+  (wrong-account guards), `CL-` (the command language). The ranges are
+  in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1330,6 +1330,33 @@ the ledger entry is "Adding an account, verified".
   into facts about the host's own bytes once, and every other proof
   about a host starts from those.
 
+Found by the verus-prover's run on CL-1 to CL-22, at the pinned release;
+the ledger entry is "The command language, verified".
+
+- **`on-ci.yml` checks one module in under two minutes.** The run writes
+  a crate root that declares only the modules this one reaches into the
+  checkout, and calls `verus` on it as for AA-1 to AA-10 above. Verus
+  took 23 s for the 354 proofs of `command` and its child modules, the
+  rest is the setup.
+- **A trim and a small crate root both hide a lemma near its limit.** A
+  hint can go and the lemma still verify at nine tenths of its rlimit,
+  and the same lemma takes more units, or fewer, from the whole crate's
+  root. `lemma_dashes_end` passed at 27 of 30 million units from the
+  small root and ran out in the gate. After a trim, read the units
+  (`--output-json --time-expanded`) from `lib.rs` too, and split what
+  stands above a third of the limit.
+- **A text cut at the caret: compare steps, not texts.** CL-14 compares
+  reading a draft with reading the draft cut at the caret. A private
+  specification function, `spec_same_step`, says that both readers take
+  the same step at a word; it is proved once for each kind of word, and
+  one induction over the words is left (`command/cut.rs`,
+  `command/caret.rs`).
+- **To show a frozen lemma false, prove `false` from it.** A lemma that
+  `ensures false`, builds the counterexample's table, asserts the
+  premises and calls the frozen one verifies by itself, whether or not
+  the frozen one does. It is the evidence to send to the specifier, and
+  is not committed.
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
@@ -1550,7 +1577,9 @@ that every other statement named. What that means in kyubi:
   AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the
   login page and a proxy's address, and AA-11, when OAuth may be used),
   95 (joining and leaving a room), 115 (moderation) and 96 (what a
-  re-encoded picture is written with) and 102 (wrong-account guards). A
+  re-encoded picture is written with) and 102 (wrong-account guards) and
+  114 (the command language: CL-8, what is refused before a command
+  acts, CL-18, whom a pattern names, and CL-22, whom a word names). A
   new component that decides what leaves the machine, what is shown in
   clear, or what is kept secret joins the list.
 

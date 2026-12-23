@@ -13,12 +13,13 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+    RoomKey, RowContent, RowKey, RowPool, RowSource, SendState, Shield, TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
-use super::super::rich_rows::actions::{ToggleDetails, ToggleSpoilers};
+use super::super::rich_rows::POOLED_LINK;
+use super::super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::workspace;
 use crate::snapshot::{ModelSnap, RichSnap};
 
@@ -74,6 +75,7 @@ pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> Timeli
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
         })),
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,
@@ -308,6 +310,55 @@ fn a_spoiler_stays_hidden_while_its_body_is_read(cx: &mut TestAppContext) {
         texts(&workspace, cx, panel, 6).0.map(|t| t.len()),
         Some(70_000)
     );
+}
+
+/// A message another account of the profile decrypted for this one keeps
+/// its spoiler hidden like any other, and is drawn with its formatting.
+#[gpui::test]
+fn a_pooled_message_hides_its_spoiler(cx: &mut TestAppContext) {
+    let mut pooled = html_row(5, "the end: secret more", "");
+    pooled.source = None;
+    pooled.pooled_html = Some(Arc::from(
+        "<p>the <b>end</b>: <span data-mx-spoiler=\"\">secret</span> \
+         <a href=\"https://example.org\">more</a></p>",
+    ));
+    pooled.pool = Some(RowPool::Shown {
+        by: AcctId::new_random(),
+        room: RoomKey(1),
+        shield: Shield::None,
+    });
+    let (workspace, cx, panel) = shown_with(cx, quiet(), vec![pooled], 5);
+    draw(cx);
+    let pending = Some("Message with a spoiler".to_owned());
+    assert_eq!(texts(&workspace, cx, panel, 5), (pending.clone(), pending));
+    cx.run_until_parked();
+    let masked = Some("the end: (spoiler) more".to_owned());
+    assert_eq!(texts(&workspace, cx, panel, 5), (masked.clone(), masked));
+    cx.dispatch_action(ToggleSpoilers::default());
+    let revealed = Some("the end: secret more".to_owned());
+    assert_eq!(
+        texts(&workspace, cx, panel, 5),
+        (revealed.clone(), revealed)
+    );
+    // Its links stay shut: this account could not read them itself.
+    cx.dispatch_action(OpenLink::default());
+    assert_eq!(status(&workspace, cx).as_deref(), Some(POOLED_LINK));
+    // Once the pool's text is taken back, the window keeps none of it.
+    let held = workspace.update(cx, |ws, cx| {
+        let rows = ws.accounts[0]
+            .timelines
+            .get_mut(&RoomKey(1))
+            .expect("the rows");
+        let mut row = rows.get(0).cloned().expect("the row");
+        let held = Arc::downgrade(&row.pooled_html.take().expect("its text"));
+        row.pool = None;
+        row.content = RowContent::Undecryptable;
+        rows.set(0, row);
+        cx.notify();
+        held
+    });
+    draw(cx);
+    assert!(held.upgrade().is_none(), "the parse cache let go of it");
 }
 
 /// What the snapshot says of each `details` of row `key`.

@@ -49700,6 +49700,426 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what the server offers and what the user was
   told, which the shell supplies.
 
+### 2026-12-22, The command language, verified
+
+- **Component and properties**:
+  [114. The command language](verification.md#114-the-command-language),
+  a new component, CL-1 to CL-22, in a new module, `kyubi-core::command`
+  (`read`, `unquote`, `place_at`, `behind_space`, `near`,
+  `matches_pattern`, `names_everybody` and `target`). CL-19, when a
+  command asks, and its function `step` were retired by the audit.
+  Specified, audited, amended and frozen again; proved on 2026-12-23,
+  the eight functions and all 80 lemmas. One of them,
+  `lemma_cl8_no_other_dash_or_space_hides_a_flag` (CL-8), was false as
+  frozen and was given one more precondition the same day
+  (*Spec review*, "What the proof found").
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D460 to D462
+  (Claude Code harness). The agent definition names Opus 5.5 at `high`;
+  the session ran as Opus 5.6 and is not shown its effort setting. The
+  amendment after the audit: a second verus-specifier,
+  `claude-opus-5-6`, by its own system prompt, its effort not shown
+  either. The proof: the verus-prover, `claude-opus-5-6`, by its own
+  system prompt, where the agent definition names Opus 5.5 at `high`;
+  its effort not shown. Escalated to the specifier: once, the false
+  lemma, answered on 2026-12-23 by a third verus-specifier,
+  `claude-opus-5-6`, by its own system prompt, its effort not shown,
+  with the coordinating session's choice between the two answers the
+  prover had named. That specifier, not the prover, also closed the
+  amended lemma: it took a test of the new precondition out of the body,
+  where the prover had left the call to `lemma_nothing_hides` behind
+  that test. The audit: Fable 5.2 at `high`, as
+  `.claude/agents/verus-auditor.md` names it. No switch of model; no
+  subagent was started by any of the four.
+
+- **Size**: command.rs is 4,325 lines at the second freeze, with
+  comments and blank lines, and 3,190 without: 90 specification
+  functions, 80 lemmas with empty bodies (55 of them values) and eight
+  stubs. `fmt.rs` gained the `Debug` impls of its types, by hand as for
+  the other modules. As proved, command.rs and the ten files of
+  `command/` are 12,254 lines, 10,537 without comments and blank lines:
+  138 specification functions, 219 proof functions, 80 of them the
+  frozen lemmas, and 59 functions that run. command.rs alone is 7,410
+  lines, much of its growth being verusfmt's line breaks in the lemmas
+  in values. `composer.rs` lends `mentions_ok` and gained one lemma,
+  `lemma_sl3_where_a_name_ends`; no specification there changed.
+
+- **Effort**: two sessions of a specifier, with no proof attempt. Verus
+  ran on CI only. The first freeze (119dee84): run 51180513768 found a
+  type error (an offset taken for a `nat`), and runs 51181859067 and
+  51181861522 found the specification well formed. The amended text was
+  sent to CI before it was committed: run 51202835816, of the module
+  alone, found it well formed and proved 158 proofs added for that run,
+  each a value `by (compute_only)`: all 108 values of `read`, 32 of the
+  36 of `place_at` (the other four are stopped by `spec_stands`, which
+  has a quantifier), and all of CL-15 and CL-17. A control with a wrong
+  value was rejected in run 51198297485. Runs of the stubs 51207604518
+  and 51210064260 showed which lemmas in values were still too long for
+  the resource limit, and these were split. The values of CL-12, CL-16,
+  CL-18 and CL-22 were not asked of Verus: those of CL-12 and CL-18 were
+  evaluated in the Python copy, those of CL-16 in the one of the first
+  freeze, and those of CL-22 only read against ID-1 and ID-2. After the
+  last of these runs one lemma was split once more, by hand. The proof:
+  one session of a prover, no person's help. Its runs, each of the
+  module and its child modules alone unless said, by their cause: one
+  type error in a body, a match guard behind two patterns (51218632669);
+  the bodies without proofs, 155 verified and 51 errors, all 158 values
+  computed among the former (51220140505); the word and reader lemmas,
+  41 and 1, a missing lemma on where the rest starts (51220913271); 174
+  and 44, proofs not written yet (51221210875); 244 and 26, every
+  function that runs proved but for two callees' preconditions, the
+  slices' lengths not stated (51222056184); 266 and 11, proofs not
+  written yet (51222712135); two type errors, a `nat` for an `int` and a
+  private specification function in a public contract (51223521672,
+  51224113319); 349 and 4, two recursions whose measure could pass the
+  text's end and two assertions (51225423096); 353 and 1, the false
+  lemma, with `false` proved from it beside it (51227143423). Then a
+  scripted trim, 26 minutes on the runner, took out 316 of the 932 hints
+  it tried (51227865721), empty branches and 15 lemmas no longer used
+  went by hand, and the module stood at 337 and 1 (51233494552). The
+  gate over the whole crate, on 0a1adf97 (`check-verus`, run
+  51235189892, `--no-cheating`), read 6273 verified and 2 errors: the
+  false lemma, and `lemma_dashes_end` out of its resource limit. It had
+  passed with 27 of the 30 million units from the small crate root the
+  other runs used, after the trim had taken five of its hints. That
+  lemma and `lemma_spot_says`, at 22 million, were each split in two;
+  the costliest now takes 8.8 million, from either root (51238607271:
+  339 and 1; one try before it, 51238318361, named lemmas no longer
+  there). The gate on f326d2ca (run 51239574207) read 6276 verified and
+  1 error, the false lemma. No function has a raised resource limit. The
+  amendment: one session of a specifier and one run of the module
+  (51243088145), with three lemmas beside it that are not kept. The
+  amended lemma verified at the first try; so did a lemma that its
+  preconditions hold together where `read` gives an answer (one flag
+  `n`, people, and the text `@a`, a vertical tab, `-n`), and one that
+  the new precondition leaves out the table of the counterexample.
+  `false` from the lemma's preconditions was rejected, as it should be:
+  612 verified and that 1 error. The gate on the amendment, 08b8d498
+  (`check-verus`, run 51243786568), read 6277 verified and 0 errors.
+  Left out are the runs that only formatted, and one that was cancelled
+  for a newer one.
+
+- **Exec bugs a failed proof exposed**: none. The bodies were compared,
+  before any proof, with the specification functions written over
+  naively in Rust, on 3 million random drafts at every caret, and
+  agreed; that script is not kept.
+
+- **Second statements**: named under each property in verification.md.
+  Lemmas in values end in `_in_values` and are named here without that.
+  CL-1: `lemma_cl1_words`, `lemma_cl1_mentions`,
+  `lemma_cl1_every_word_moves_on` and the clauses on a word's ends in
+  `lemma_cl6_the_arguments_in_plain_terms`. CL-2:
+  `lemma_cl2_what_a_long_name_finds`, `lemma_cl2_whole_and_cut_names`,
+  `lemma_cl2_wrong_names` and `lemma_cl2_mentions_are_no_names`. CL-3:
+  `lemma_cl3_letters_together_are_letters_apart`,
+  `lemma_cl3_letters_together`, `lemma_cl3_letters_no_flag_has` and
+  `lemma_cl3_what_is_no_flag`. CL-4:
+  `lemma_cl4_four_ways_to_give_a_value`, `lemma_cl4_places_of_a_value`,
+  `lemma_cl4_no_value` and `lemma_cl4_mentions`. CL-5:
+  `lemma_cl12_any_text_can_be_a_value`, `lemma_cl5_marks`,
+  `lemma_cl5_marks_as_text` and `lemma_cl5_broken_marks`. CL-6:
+  `lemma_cl6_the_arguments_in_plain_terms`,
+  `lemma_cl6_two_dashes_end_flags_and_arguments`, `lemma_cl6_arguments`,
+  `lemma_cl6_too_many` and `lemma_cl6_two_dashes`. CL-7:
+  `lemma_cl7_the_rest_in_plain_terms`,
+  `lemma_cl7_a_message_alone_is_taken_as_it_is`, `lemma_cl7_messages`,
+  `lemma_cl7_messages_alone`, `lemma_cl7_reasons` and
+  `lemma_cl7_reasons_not_looked_at`. CL-8: `lemma_cl8_no_flag_is_lost`,
+  `lemma_cl8_no_other_dash_or_space_hides_a_flag`,
+  `lemma_cl8_the_flags_in_plain_terms`, and in values
+  `lemma_cl8_values_that_look_like_flags`,
+  `lemma_cl8_values_with_a_dash`, `lemma_cl8_values_with_other_dashes`,
+  `lemma_cl8_flags_in_a_reason`, `lemma_cl8_quotations_in_a_reason`,
+  `lemma_cl8_other_dashes_in_a_reason`,
+  `lemma_cl8_two_other_dashes_in_a_reason`,
+  `lemma_cl8_other_spaces_in_a_reason`, `lemma_cl8_given_twice`,
+  `lemma_cl8_a_reason_twice` and `lemma_cl8_a_flag_beside_a_reason`.
+  CL-9: `lemma_cl9_what_a_mistake_says` and
+  `lemma_cl9_the_first_mistake`. CL-10: `lemma_cl10_what_a_span_holds`
+  and `lemma_cl10_no_character_is_cut`. CL-11: the literal clause of
+  `read`, and `lemma_cl11_only_over_a_mention_list`. CL-12: the literal
+  clause of `unquote`, `lemma_cl12_any_text_can_be_a_value` and
+  `lemma_cl12_unquoted`. CL-13: the literal clauses of `place_at`,
+  `lemma_cl13_which_flags_are_offered` and the ten lemmas in values.
+  CL-14: `lemma_cl14_completion_says_what_the_cut_draft_says` and
+  `lemma_cl14_what_runs_is_what_completed`. CL-15: the literal clause,
+  `lemma_cl15_the_name_a_command_would_have`, `lemma_cl15_names` and
+  `lemma_cl15_no_names`. CL-16: `lemma_cl16_every_slip_is_near`,
+  `lemma_cl16_near_is_mutual` and `lemma_cl16`. CL-17:
+  `lemma_cl17_without_a_star`, `lemma_cl17_around_a_star`,
+  `lemma_cl17_servers` and `lemma_cl17_bytes`. CL-18: the clause in two
+  IDs, `lemma_cl18_everybody` and `lemma_cl18_some`. CL-20: the
+  signatures. CL-21: the literal clauses of `read`,
+  `lemma_cl21_what_is_missing_counts_last`, `lemma_cl21_arguments` and
+  `lemma_cl21_messages_and_reasons`. CL-22: the literal clauses of
+  `target`, `lemma_cl22_people` and `lemma_cl22_rooms`.
+
+- **Mutants**: planned, not run by the prover (D84); none run but the
+  stubs. The lemma of (43) and (44) is the amended one. Misreadings,
+  applied to the specification function and the body together: (1) CL-1,
+  white space in a mention parts words: the values with a mention, and
+  the clause on white space in `lemma_cl6_the_arguments_in_plain_terms`,
+  which then has no word with any; (2) CL-1, a mention's end ends the
+  word: the values of a mention with a comma and with `@c` behind it;
+  (3) CL-2, the first name that begins so counts: the value of `--re`,
+  and `lemma_cl2_what_a_long_name_finds`; (4) CL-2, a whole name that
+  begins another is ambiguous: `lemma_cl2_what_a_long_name_finds`; (5)
+  CL-2, `--=a` names the only flag: the clause on an empty name in that
+  lemma, and the value; (6) CL-3, the letters behind one that takes a
+  value are flags too: the values of `-nrab`, and
+  `lemma_cl4_four_ways_to_give_a_value`; (7) CL-3, `-` before anything
+  is a flag: the values of `-n -5` and `-n - a`; (8) CL-4, a missing
+  value is empty: the values of `--in` with nothing behind it, and
+  `lemma_cl9_what_a_mistake_says`; (9) CL-4, `=` counts as part of an
+  unwanted value's flag: the value of `--dry-run=a`; (10) CL-5, an
+  apostrophe in a word starts a quotation: the value of `-rdon't`; (11)
+  CL-5, a backslash escapes nothing:
+  `lemma_cl12_any_text_can_be_a_value`, and the value of the escaped
+  mark; (12) CL-5, text behind a closing mark goes on with the value:
+  the value of `-r"a"b`; (13) CL-5, a mark in a mention closes the
+  quotation: the value with the mention `@o'b`; (14) CL-6, `--` ends the
+  flags alone: the value of `-- @a @b x`, and
+  `lemma_cl6_two_dashes_end_flags_and_arguments`; (15) CL-6, one
+  argument too many starts the message without `--`: the value of
+  `@a @b`; (16) CL-7, the message starts behind the last argument's
+  space, white space included: `lemma_cl7_the_rest_in_plain_terms`; (17)
+  CL-7, flags are read in a message too: the value of `a --x "b`; (18)
+  CL-8, a value in its own word may start with `-`, as in `getopt_long`:
+  `lemma_cl8_the_flags_in_plain_terms`, `lemma_cl8_no_flag_is_lost` and
+  the value of `--reason --dry-run`; (19) CL-8, a flag in a reason is
+  text: `lemma_cl8_no_flag_is_lost`, and the value of `@a b --dry-run`;
+  (20) CL-8, only flags of the table are refused in a reason: the values
+  of `@a b --`; (21) CL-8, the last of two values counts:
+  `lemma_cl8_the_flags_in_plain_terms`, and the value of `-ra -rb`; (22)
+  CL-8, an open mark shields the rest of the reason, and so does a
+  quotation with text right behind it:
+  `lemma_cl8_quotations_in_a_reason_in_values`, by the values of
+  `@a 'b -n` and `@a "b -n"c`; (23) CL-9, the last mistake counts:
+  `lemma_cl9_the_first_mistake_in_values`; (24) CL-10, a word that
+  starts with a mention is that mention: `lemma_cl10_what_a_span_holds`;
+  (25) CL-10, an unknown letter is one byte:
+  `lemma_cl10_no_character_is_cut`, and the value of `-né`; (26) CL-11,
+  the mention list not looked at: `lemma_cl11_only_over_a_mention_list`;
+  (27) CL-13, the caret's word is read to its end behind the caret: the
+  value of `@ab` with the caret at 2 and of `--x @a`, and
+  `lemma_cl14_completion_says_what_the_cut_draft_says`; (28) CL-13,
+  `place_at` takes a value that starts with `-` where `read` refuses it:
+  that lemma, and the value of `--reason -`; (29) CL-13, a flag that may
+  be given again is not offered: `lemma_cl13_which_flags_are_offered`;
+  (30) CL-13, flags are offered behind `--`: the value of `--` and a
+  space; (31) CL-15, `//` behind white space is a command: the values,
+  and `lemma_cl15_the_name_a_command_would_have`; (32) CL-16, a name is
+  near itself: the literal clause; (33) CL-16, any two bytes may be
+  swapped: the value of `ban` and `nab`; (34) CL-17, a pattern matches a
+  part of the ID: the values, and `lemma_cl17_without_a_star`; (35)
+  CL-17, `?` stands for any one byte, as in a shell: the value of `a?`
+  and `ab`, and `lemma_cl17_without_a_star`; (36) CL-18, only `*` names
+  everybody: `lemma_cl18_everybody_in_values` and the clause in two IDs;
+  (37) CL-2, a mention's text is part of a flag's name:
+  `lemma_cl2_mentions_are_no_names_in_values`, and
+  `lemma_cl14_completion_says_what_the_cut_draft_says` with a mention
+  that ends in white space; (38) CL-3, a mention's bytes are short
+  letters: the same values; (39) CL-2, a long name with white space or
+  `=` in it is found by its beginning:
+  `lemma_cl2_what_a_long_name_finds`; (40) CL-13, a flag that cannot be
+  typed is offered: `lemma_cl13_which_flags_are_offered`; (41) CL-3,
+  only a letter makes a `-` a flag before the reason: the values of `-?`
+  and `-_-`; (42) CL-3, a `-` right before a mention starts the reason:
+  the value of `-n` with a mention at `n`; (43) CL-8, a flag behind a
+  wide space is text in a reason:
+  `lemma_cl8_no_other_dash_or_space_hides_a_flag`, and the values; (44)
+  CL-8, a longer dash is text: the same; (45) CL-8, only a letter, not a
+  `-` or a second long dash, makes it a flag: the values of `–-n` and
+  `−−n`; (46) CL-8, a value is not looked at for either: the values of
+  `lemma_cl8_values_with_other_dashes_in_values`, and
+  `lemma_cl8_the_flags_in_plain_terms`; (47) CL-1, words part at a wide
+  space too: the value of `-ra`, a wide space and `-n`, and the clause
+  on a word's ends in `lemma_cl6_the_arguments_in_plain_terms`; (48)
+  CL-7, a message alone is read for `--` and flags:
+  `lemma_cl7_a_message_alone_is_taken_as_it_is`; (49) CL-7, a reason
+  alone is not read for flags either: the value of `-x`; (50) CL-7, what
+  stands behind `--` in a command that takes nothing is let through:
+  `lemma_cl6_two_dashes_end_flags_and_arguments`, and the value of
+  `-- @a`; (51) CL-8, a reason behind the arguments wins over its flag:
+  `lemma_cl8_a_reason_twice_in_values`, and the last clause of
+  `lemma_cl8_the_flags_in_plain_terms`; (52) CL-8, behind `--` it does:
+  the value of `-ra -- b`; (53) CL-21, what is missing is reported
+  before another mistake: `lemma_cl21_what_is_missing_counts_last`, and
+  the value of `--x`; (54) CL-21, a reason by its flag does not count:
+  the same lemma, and the value of `-ra`; (55) CL-21, nothing completes
+  while something is missing: the second clause of that lemma; (56)
+  CL-13, an argument may follow `--`:
+  `lemma_cl13_behind_two_dashes_in_values`; (57) CL-15, only white space
+  of ASCII is skipped: the value with wide spaces; (58) CL-22, `@*:b` is
+  a user, as its grammar allows: the clause for `Pattern`, and the
+  value; (59) CL-22, `!a` is no room, having no server: the value; (60)
+  CL-22, a bare name is a user: the clause for `User`. Slips, the body
+  alone: (61) `read` ignoring `from`; (62) the count of arguments
+  compared with `<=`; (63) the escaped byte looked at past the draft's
+  end; (64) the mention pointer moved on past the caret's word; (65)
+  `place_at` reading `text` whole; (66) the last flag of the table never
+  offered; (67) `near` comparing only the shorter length; (68)
+  `matches_pattern` forgetting the `*`s left at the pattern's end; (69)
+  `behind_space` answering the slash's offset; (70) a needed reason
+  looked for in `rest` alone: each the first clause of its function, and
+  (63) the bounds checks.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the component's row in verification.md's
+  *Property tests in the shell*, and is an open `TODO.md` item ("The
+  property test of the command language"), for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D460, D461 and D462,
+  and against the brief of the session that writes the shell. Before the
+  freeze the specification functions were written over in Python and run
+  against the statements about them, to find a false one early: 1.2
+  million random drafts of up to nine pieces (flags, quotation marks,
+  white space, mentions, a letter of two bytes) over 12 tables, at every
+  caret, for the clauses on `read` and `place_at`, those of CL-14 among
+  them; every pattern of up to 7 bytes over six bytes, for the claim
+  that one that matches the three IDs of CL-18 matches 30 others; every
+  pair of words of up to 4 letters over three, against a second reading
+  of CL-16; every text of up to 6 bytes over four for CL-15; and every
+  text of up to 5 bytes over five, quoted and read back, for CL-12. Not
+  run that way: letters together (CL-3), the four ways to give a value
+  (CL-4) and quoting with `'` (CL-12). One was false, and was corrected
+  before any run of Verus: the clause on an unknown flag was wrong for a
+  text that is not UTF-8. The values of the lemmas on `read` and
+  `place_at` were computed by the same script and read against D460; the
+  62 values of CL-12 and CL-15 to CL-19 were written by hand and then
+  evaluated in it. The script was the specifier's, so it checks nothing
+  about the readings, and it is not kept. The caller is the composer of
+  `kyubi-ui` and the commands of D461, not written yet; every function
+  has a use there. Read in the shell after the properties were written:
+  `workspace/slash.rs`, which looks a name up and hands the rest to the
+  command's own `parse`; nothing of it is a rule that this component
+  replaces, and `/poll` keeps its own (D461). On the high-stakes list
+  since this entry, now for CL-8, CL-18 and CL-22. The owner has not
+  read the top-level statements.
+
+  **The audit** (D89): by the verus-auditor, Fable 5.2 at `high`, of the
+  frozen spec 119dee84 on 2026-12-22, before any proof. One finding
+  WRONG, five DOUBT, two WEAK; the session that wrote D460 and D461
+  decided the answers and changed both records (f1c9f377). Each and what
+  became of it:
+  - WRONG, `lemma_cl14_completion_says_what_the_cut_draft_says` was
+    false for a table with white space in a long name, since a mention's
+    bytes could be read as part of a flag's name or as letters. Changed:
+    no byte of a mention is part of a flag (CL-2, CL-3); a name that is
+    empty, starts with `-` or holds `=` or white space is found by no
+    long flag and offered only for its letter; and the lemma holds for
+    every table.
+  - DOUBT, a flag behind white space that is not ASCII's, or with a dash
+    made longer, became part of a reason. Changed: both are refused
+    (CL-8), told by the bytes before and at a place without a decoder,
+    and `behind_space` skips every such white space (CL-15). Two
+    readings go further than the answer, each to refuse more: a value
+    given by a flag is looked at in the same way, and the name behind
+    white space ends at such white space too.
+  - DOUBT, what looks like a flag. Changed: before the message or the
+    reason, any second byte but white space and a digit makes a `-` a
+    flag, in a reason D460's test stays, and a command without flags and
+    arguments that takes a message reads none (CL-3, CL-7).
+  - DOUBT, a reason given twice. Changed: the table names the flag, and
+    both together are `ReasonTwice` (CL-8).
+  - DOUBT, `--`. Changed: it ends flags and arguments, and what is
+    behind it is the message or the reason, or has no place (CL-6,
+    CL-7).
+  - DOUBT, everybody. Kept: CL-18 counts every user ID, not every member
+    of a room, and D461 says so. `?` is an ordinary byte (CL-17), so two
+    IDs decide CL-18 where it took three.
+  - WEAK, what is missing. Changed: the table says what is needed, and
+    what is missing is a mistake when there is no other (CL-21), for a
+    reason too. Completion does not see it: CL-14 compares with the
+    table that needs nothing, and CL-21 says what that changes.
+  - WEAK, whom a word names. Changed: `target` (CL-22), by the exact
+    contracts of `UserId::parse`, `RoomAlias::parse` and
+    `RoomId::parse`.
+
+  With them, `step` (CL-19) went to the moderation rules (component
+  115), and the lemmas in values on `read` and `place_at`, of which five
+  met the resource limit as stubs, were split into ones of two to four
+  values each.
+
+  Checked again after the changes, by the second specifier: a new copy
+  of the specification functions in Python, run against the statements
+  of the lemmas on `read` and `place_at` over 1.4 million random drafts
+  with tables of every kind, names that cannot be typed among them, with
+  mentions whose text is a name, a letter, a dash, `=` or white space,
+  with every caret; about 600,000 texts for CL-15; over every table of
+  up to three names of nine for CL-2; over 60,000 values for CL-3, CL-4
+  and CL-12; and over every pattern of up to seven bytes of five for
+  CL-18. None was false. The values were written by hand from D460 to
+  D462 and then evaluated in it. The script is not kept, and the
+  author's own, so it says nothing of the readings. The amended spec has
+  not been audited again.
+
+  **What the proof found.** One statement is false as frozen,
+  `lemma_cl8_no_other_dash_or_space_hides_a_flag`. `spec_typable` keeps
+  only `=` and the four bytes of ASCII white space out of a long name,
+  so a table may name a flag with white space that parts no words and a
+  dash behind it. With the one flag `a`, a vertical tab, `-n`, which
+  takes nothing, a command without arguments and with nothing behind
+  them, and the text `--` and that name, what stands at byte 4 looks
+  like a flag right behind such white space; `read` gives the flag, no
+  argument, and no mistake. So the lemma's premises hold and its
+  conclusion does not. Verus proved `false` from the lemma for these
+  values in run 51227143423, in a lemma that is not kept. Nothing is let
+  through that should be refused: the text is the flag's own name, and
+  no table of D461 has such a name. The lemma is proved for every table
+  whose long names hold no such white space (`lemma_nothing_hides` in
+  `command/hidden.rs`). For the specifier: that as a precondition, or
+  `spec_typable` keeping such white space out of a name as well, which
+  changes `typable` too.
+
+  **The answer**, by the specifier on 2026-12-23: the precondition. The
+  prover is right, and the statement was wrong, not the rule: CL-8 is
+  about a flag that is lost, and here the text gives the flag it names.
+  The lemma now requires `spec_plain_names`, that no long name of the
+  table holds white space that parts no words. The prover's
+  specification function of that name moved from `command/hidden.rs` to
+  command.rs, unchanged but for being closed. No function, no other
+  specification function and no other statement changed. Changing
+  `spec_typable` instead would have changed what a table means, and the
+  body of `typable`, for names that no table has. The condition is the
+  shell's to keep: its tables are constants, and a unit test is to
+  require letters, digits and `-` of ASCII in every long name, which is
+  more than the lemma needs (`TODO.md`, "Use the command language"). The
+  amended lemma has not been audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 114's *Not proved* names.
+
+- **Notes**: written for the prover, by the specifier. The specification
+  functions recur over bytes and lists without quantifiers, but for
+  `spec_fits`, `spec_stands`, `spec_near`, `spec_names_everybody` and
+  those of `ids`, so that `compute` can decide the values: those of
+  `read` through `spec_read_whole`, which is `spec_read` without its
+  look at the mentions, and those of `place_at` through `spec_spot_on`.
+  `spec_read_on` and `spec_spot_on` each have a branch for a word that
+  does not move the reader on; it is there so that they are well founded
+  without a proof, and `lemma_cl1_every_word_moves_on` says that it is
+  never taken. CL-14 rests on one fact: a word that ends before the
+  caret comes to the same in the draft and in the draft cut at the
+  caret. For CL-18, a pattern that matches the two IDs has no byte but
+  `*`, one `@` and one `:`, and section 114 lists the forms. The bodies
+  are to go through the text once with one place in the mentions; a scan
+  for a closing mark ends at the next word that starts with the same
+  mark, so the scans of one reason add up to its length twice at most.
+
 ### 2026-12-22, The status bar, not verified
 
 - **Component and properties**:

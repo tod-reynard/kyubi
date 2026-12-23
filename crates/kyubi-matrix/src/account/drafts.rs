@@ -15,7 +15,7 @@
 //! (`kyubi_core::completion`, CM-10 to CM-12). Here a draft is converted and
 //! written.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId};
@@ -168,6 +168,17 @@ struct SavedRoom {
 /// Everything stored, by room.
 type SavedDrafts = BTreeMap<OwnedRoomId, SavedRoom>;
 
+/// A draft that was given and is not written yet.
+struct Given {
+    room: OwnedRoomId,
+    /// The thread's root, for a thread's composer.
+    root: Option<OwnedEventId>,
+    draft: Option<Saved>,
+    /// Whether the draft is all of what the UI gave.
+    whole: bool,
+    done: oneshot::Sender<bool>,
+}
+
 /// The account's stored drafts. Its owner calls one method at a time, so
 /// what was given last is what is stored.
 pub(crate) struct DraftStore {
@@ -178,7 +189,11 @@ pub(crate) struct DraftStore {
     key: Arc<StoreKey>,
     /// What the store holds, once it was read.
     saved: Option<SavedDrafts>,
-    /// Whether a write of it was begun and has not ended well.
+    /// What was given and is not answered yet, oldest first. A draft stays
+    /// here until its write has ended, so a write that a stop cuts short is
+    /// made again and answered (B490).
+    given: VecDeque<Given>,
+    /// Whether the last write of it failed.
     unwritten: bool,
 }
 
@@ -190,6 +205,7 @@ impl DraftStore {
             threads,
             key,
             saved: None,
+            given: VecDeque::new(),
             unwritten: false,
         }
     }
@@ -197,6 +213,7 @@ impl DraftStore {
     /// Writes again what a write that was cut short, or that failed, left
     /// out.
     pub(crate) async fn finish(&mut self) {
+        self.write_given().await;
         if let Some(saved) = self.saved.as_ref().filter(|_| self.unwritten) {
             self.unwritten = !write(&self.client, &self.key, saved).await;
             let written = !self.unwritten;
@@ -237,45 +254,53 @@ impl DraftStore {
         Some(drafts)
     }
 
-    /// Stores `draft` for `place`, or takes away what is stored for it.
-    /// `answers` is the message it answers. A place the account does not
-    /// know stores nothing. Says whether the store took it.
-    pub(crate) async fn store(
+    /// Takes `draft` to be stored for `place`, or none to take away what is
+    /// stored for it; [`Self::write_given`] writes it. The event is the
+    /// message it answers, and `whole` whether that is all the UI gave.
+    /// `done` is answered whether the store took it whole. A place the
+    /// account does not know stores nothing.
+    pub(crate) fn give(
         &mut self,
         place: DraftPlace,
         draft: Option<(DraftText, Option<OwnedEventId>)>,
-    ) -> bool {
+        whole: bool,
+        done: oneshot::Sender<bool>,
+    ) {
         let Some((room, root)) = self.named(place) else {
-            return false;
+            let _gone = done.send(false);
+            return;
         };
         let draft = draft.map(|(text, answers)| self.saved(text, answers));
-        self.read().await;
-        // A store that cannot be read is not written over: it may hold the
-        // drafts of other rooms.
-        let written = match &mut self.saved {
-            Some(saved) => {
-                let held = saved.entry(room.clone()).or_default();
-                match (root, draft) {
-                    (None, draft) => held.draft = draft,
-                    (Some(root), Some(draft)) => {
-                        held.threads.insert(root, draft);
-                    }
-                    (Some(root), None) => {
-                        held.threads.remove(&root);
-                    }
+        self.given.push_back(Given {
+            room,
+            root,
+            draft,
+            whole,
+            done,
+        });
+    }
+
+    /// Writes and answers what was given, one after another. It may be
+    /// dropped at any point: the next call goes on with the draft that was
+    /// being written.
+    pub(crate) async fn write_given(&mut self) {
+        while !self.given.is_empty() {
+            self.read().await;
+            // A store that cannot be read is not written over: it may hold
+            // the drafts of other rooms.
+            let written = match (&mut self.saved, self.given.front()) {
+                (Some(saved), Some(given)) => {
+                    put(saved, given);
+                    self.unwritten = !write(&self.client, &self.key, saved).await;
+                    !self.unwritten
                 }
-                if held.draft.is_none() && held.threads.is_empty() {
-                    saved.remove(&room);
-                }
-                self.unwritten = true;
-                let written = write(&self.client, &self.key, saved).await;
-                self.unwritten = !written;
-                written
+                _ => false,
+            };
+            tracing::info!(name: log_events::ACCOUNT_DRAFTS_WRITTEN, written);
+            if let Some(given) = self.given.pop_front() {
+                let _gone = given.done.send(written && given.whole);
             }
-            None => false,
-        };
-        tracing::info!(name: log_events::ACCOUNT_DRAFTS_WRITTEN, written);
-        written
+        }
     }
 
     /// The room and the thread's root of a place.
@@ -317,6 +342,8 @@ impl DraftStore {
                 MentionTo::Room(key) => SavedTo::Room(self.keys.room_id(key)?),
                 MentionTo::Everyone => SavedTo::Everyone,
                 MentionTo::Link(href) => SavedTo::Link(href),
+                // No composer holds one: a command makes it as it is sent.
+                MentionTo::Nobody => return None,
             };
             Some(SavedMention {
                 start: mention.range.start,
@@ -346,6 +373,7 @@ impl DraftStore {
             text: DraftText {
                 mentions: mentions.collect(),
                 text: saved.text.clone(),
+                ..DraftText::default()
             },
             answers: saved
                 .answers
@@ -369,6 +397,24 @@ impl StoredReply {
     }
 }
 
+/// Puts a given draft in its place of `saved`, or takes away what is there.
+/// Doing it twice changes nothing.
+fn put(saved: &mut SavedDrafts, given: &Given) {
+    let held = saved.entry(given.room.clone()).or_default();
+    match (&given.root, &given.draft) {
+        (None, draft) => held.draft.clone_from(draft),
+        (Some(root), Some(draft)) => {
+            held.threads.insert(root.clone(), draft.clone());
+        }
+        (Some(root), None) => {
+            held.threads.remove(root);
+        }
+    }
+    if held.draft.is_none() && held.threads.is_empty() {
+        saved.remove(&given.room);
+    }
+}
+
 /// Seals `saved` and writes it; false when the store did not take it. With
 /// no draft left the value is taken away.
 async fn write(client: &Client, key: &StoreKey, saved: &SavedDrafts) -> bool {
@@ -388,16 +434,34 @@ async fn write(client: &Client, key: &StoreKey, saved: &SavedDrafts) -> bool {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::task::Poll;
 
     use matrix_sdk::ruma::{owned_event_id, owned_room_id, room_id, user_id};
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use matrix_sdk_test::LeftRoomBuilder;
+
+    use matrix_sdk::ruma::OwnedEventId;
+    use tokio::sync::oneshot;
 
     use super::{Answers, DRAFTS_KEY, Draft, DraftPlace, DraftStore, StoredReply};
     use crate::account::mentions::{DraftMention, DraftText, MentionTo};
     use crate::account::rows::Keys;
     use crate::account::threads::ThreadKeys;
     use crate::storage::{AcctId, FileStore, StoreKey};
+
+    impl DraftStore {
+        /// Gives one draft and writes it; whether the store took it.
+        async fn store(
+            &mut self,
+            place: DraftPlace,
+            draft: Option<(DraftText, Option<OwnedEventId>)>,
+        ) -> bool {
+            let (done, written) = oneshot::channel();
+            self.give(place, draft, true, done);
+            self.write_given().await;
+            written.await == Ok(true)
+        }
+    }
 
     /// Drafts come back in a new process, which has other keys for the same
     /// rooms and people; what the store holds is sealed; and an emptied one
@@ -442,6 +506,7 @@ mod tests {
                 mention(MentionTo::Room(keys.room(room)), 15..19),
                 mention(MentionTo::Everyone, 24..29),
             ],
+            ..DraftText::default()
         };
         store
             .store(whole, Some((written.clone(), Some(answered.clone()))))
@@ -559,7 +624,7 @@ mod tests {
         store.store(place, Some(("again".into(), None))).await;
         assert_eq!(store.load().await.map(|drafts| drafts.len()), Some(1));
 
-        // A write that a stop cuts short is made again, and only that.
+        // A write that failed is made again, and only that.
         let held = async || {
             let store = client.state_store();
             store.get_custom_value(DRAFTS_KEY).await.expect("it reads")
@@ -570,6 +635,65 @@ mod tests {
         store.unwritten = true;
         store.finish().await;
         assert!(held().await.is_some());
+        let _removed = std::fs::remove_dir_all(dir);
+    }
+
+    /// A stop may come at any point of a write, the first reading of the
+    /// store included: what was given is written and answered all the same,
+    /// in its order (B490).
+    #[tokio::test]
+    async fn a_draft_cut_short_is_written_at_the_end() {
+        let server = MatrixMockServer::new().await;
+        let dir = std::env::temp_dir().join(format!("kyubi-drafts-{}", AcctId::new_random()));
+        let secrets = FileStore::new(&dir).expect("a fixture store");
+        let key = Arc::new(StoreKey::create(&secrets, AcctId::new_random()).expect("a key"));
+        let mut cut = 0_usize;
+        // Polls the write `cut` times and drops it, until it ends first.
+        loop {
+            let client = server.client_builder().build().await;
+            let keys = Keys::default();
+            let start = || {
+                let threads = ThreadKeys::default();
+                DraftStore::new(client.clone(), keys.clone(), threads, Arc::clone(&key))
+            };
+            let place = DraftPlace {
+                room: keys.room(room_id!("!room:hs.test")),
+                thread: None,
+            };
+            let mut store = start();
+            let answers = ["half a", "half a tho"].map(|text| {
+                let (done, written) = oneshot::channel();
+                store.give(place, Some((text.into(), None)), true, done);
+                written
+            });
+            let ended = {
+                let mut write = Box::pin(store.write_given());
+                let mut polls = 0;
+                std::future::poll_fn(|cx| {
+                    if polls == cut {
+                        return Poll::Ready(false);
+                    }
+                    polls += 1;
+                    let state = write.as_mut().poll(cx);
+                    if state.is_pending() {
+                        cx.waker().wake_by_ref();
+                    }
+                    state.map(|()| true)
+                })
+                .await
+            };
+            store.finish().await;
+            for mut written in answers {
+                assert_eq!(written.try_recv(), Ok(true), "cut after {cut} polls");
+            }
+            let drafts = start().load().await.expect("the store reads");
+            let texts: Vec<_> = drafts.iter().map(|(_, d)| d.text.text.as_str()).collect();
+            assert_eq!(texts, ["half a tho"], "cut after {cut} polls");
+            if ended {
+                break;
+            }
+            cut += 1;
+        }
         let _removed = std::fs::remove_dir_all(dir);
     }
 

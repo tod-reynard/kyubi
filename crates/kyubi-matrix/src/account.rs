@@ -61,6 +61,7 @@ pub mod room_admin;
 pub mod room_info;
 pub mod room_settings;
 pub mod rows;
+mod runtime;
 pub mod saved;
 pub mod search;
 pub mod send_as;

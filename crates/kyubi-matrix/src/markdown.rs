@@ -272,6 +272,49 @@ pub fn typed_with(draft: &str, mentions: &[Named]) -> Outgoing {
     }
 }
 
+/// What `draft` is sent as where all of it is hidden (`/spoiler`): as it was
+/// typed, in one spoiler with `reason`, if there is one. The `body`, which
+/// notifications and plain clients show, names the reason alone.
+///
+/// # Errors
+///
+/// [`SpoilerTooLong`] when the message is too long to go out formatted, or
+/// when nothing of it would be hidden.
+pub fn hidden_with(
+    draft: &str,
+    mentions: &[Named],
+    reason: &str,
+) -> Result<Outgoing, SpoilerTooLong> {
+    let stood = Stood::of(draft, mentions);
+    let mut flat = Flat {
+        spoiler: true,
+        formatted: true,
+        ..Flat::default()
+    };
+    let _end = flat.open_with("span", vec![attr("data-mx-spoiler", reason)]);
+    for (n, line) in stood.text.split('\n').enumerate() {
+        if n > 0 {
+            flat.line_break();
+        }
+        flat.text(line);
+    }
+    flat.tokens.push(HtmlToken::Close);
+    flat.put_names(&stood.mentions);
+    let mut message = match flat.message(draft) {
+        Composed::Formatted(message) => message,
+        // Sent plain, it would show what it is to hide.
+        Composed::Plain | Composed::TooLong { .. } => return Err(SpoilerTooLong),
+    };
+    if !reason.is_empty() {
+        message.body = format!("[Spoiler for {reason}]");
+        let html = message.html.as_deref().unwrap_or_default();
+        if json_len(&message.body).saturating_add(json_len(html)) > MAX_FORMATTED {
+            return Err(SpoilerTooLong);
+        }
+    }
+    Ok(message)
+}
+
 /// What a draft's tree comes to.
 enum Composed {
     /// The Markdown changes nothing of the draft.
@@ -308,7 +351,7 @@ fn json_len(text: &str) -> usize {
 }
 
 /// The verified sanitizer's answer. The theme decides only over colours,
-/// which no draft holds.
+/// which no draft holds and no plain text shows.
 fn kept(tokens: &[HtmlToken]) -> RichText {
     let theme = Theme {
         background: Rgb {
@@ -1142,7 +1185,14 @@ fn html(input: &[HtmlToken], rich: &RichText) -> String {
                         escape(&mut out, href);
                         out.push('"');
                     }
-                    Kind::Spoiler { .. } => out.push_str(" data-mx-spoiler"),
+                    Kind::Spoiler { reason: None } => out.push_str(" data-mx-spoiler"),
+                    Kind::Spoiler {
+                        reason: Some(reason),
+                    } => {
+                        out.push_str(" data-mx-spoiler=\"");
+                        escape(&mut out, reason);
+                        out.push('"');
+                    }
                     _ => {}
                 }
                 out.push('>');
@@ -1269,6 +1319,23 @@ fn plain_text(input: &[HtmlToken], rich: &RichText, mentions: &BTreeSet<usize>) 
     }
     out.text.truncate(out.text.trim_end().len());
     out.text
+}
+
+/// What a received formatted body says, as plain text with [`HIDDEN`] for
+/// each spoiler, or nothing when the sanitizer kept no text. A link to a
+/// person or a room in Matrix is its text alone, as the message shows it.
+pub(crate) fn without_spoilers(html: &str) -> Option<String> {
+    let tokens = crate::html::tokens(html);
+    let rich = kept(&tokens);
+    let mentions = rich.tokens().iter().filter_map(|token| match token {
+        RichToken::Open {
+            kind: Kind::MatrixLink { .. },
+            source,
+        } => Some(*source),
+        _ => None,
+    });
+    let text = plain_text(&tokens, &rich, &mentions.collect());
+    (!text.is_empty()).then_some(text)
 }
 
 /// Whether what follows a node of this kind starts a line of its own.

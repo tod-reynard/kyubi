@@ -257,6 +257,9 @@ pub struct Mentionable {
     pub people: Vec<Candidate>,
     /// Whether the account may notify the whole room (`@room`).
     pub everyone: bool,
+    /// The banned, whom a command that lifts bans names (D461); in the same
+    /// order.
+    pub banned: Vec<Candidate>,
     /// Whether these are all, or only those the store holds.
     pub whole: bool,
 }
@@ -304,6 +307,16 @@ pub enum MembersCommand {
         full: bool,
         /// Answered with them, or `None` when they could not be read.
         done: oneshot::Sender<Option<Mentionable>>,
+    },
+    /// Everybody who is in the room, is invited to it, asks to join it or is
+    /// banned from it: whom a slash command's pattern is held against (D461).
+    /// They are read from the homeserver, as [`MembersCommand::Refresh`] does:
+    /// a pattern must not miss whom a sync left out (B410).
+    Everybody {
+        /// The room.
+        room: RoomKey,
+        /// Answered with them, or `None` when they could not be read.
+        done: oneshot::Sender<Option<Vec<Member>>>,
     },
     /// The joined direct room this account shares with a member, for the
     /// members view to open: the core's `link_opens` over the client's
@@ -427,6 +440,18 @@ impl Members {
                             full
                         );
                         let _gone = done.send(answer);
+                    }
+                    .in_current_span(),
+                ));
+            }
+            MembersCommand::Everybody { room, done } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let busy = self.busy.raise();
+                drop(tokio::spawn(
+                    async move {
+                        let _busy = busy;
+                        let _gone = done.send(everybody(&client, &keys, room).await);
                     }
                     .in_current_span(),
                 ));
@@ -625,6 +650,18 @@ pub async fn list(client: &Client, keys: &Keys, room: RoomKey) -> MembersOutcome
     result
 }
 
+/// Everybody of `room` but those who left, read anew from the account's own
+/// homeserver.
+pub async fn everybody(client: &Client, keys: &Keys, room: RoomKey) -> Option<Vec<Member>> {
+    let sdk_room = client.get_room(&keys.room_id(room)?)?;
+    sdk_room.mark_members_missing();
+    let read = read_members(client, keys, &sdk_room, Read::Full).await;
+    log_read(&read);
+    let mut members = read.ok()?;
+    members.retain(|member| member.membership != Membership::Left);
+    Some(members)
+}
+
 async fn read_members(
     client: &Client,
     keys: &Keys,
@@ -671,7 +708,7 @@ pub async fn mentionable(
     full: bool,
 ) -> Option<Mentionable> {
     let sdk_room = client.get_room(&keys.room_id(room)?)?;
-    let present = RoomMemberships::JOIN | RoomMemberships::INVITE;
+    let present = RoomMemberships::JOIN | RoomMemberships::INVITE | RoomMemberships::BAN;
     let members = if full {
         sdk_room.members(present).await
     } else {
@@ -683,17 +720,24 @@ pub async fn mentionable(
         .power_levels()
         .await
         .is_ok_and(|levels| levels.user_can_trigger_room_notification(own));
-    Some(Mentionable {
-        people: members
-            .iter()
-            .filter(|m| m.user_id() != own)
+    let (banned, people): (Vec<_>, Vec<_>) = members
+        .iter()
+        .filter(|m| m.user_id() != own)
+        .partition(|m| *m.membership() == MembershipState::Ban);
+    let candidates = |members: Vec<&RoomMember>| {
+        members
+            .into_iter()
             .map(|m| Candidate {
                 user: keys.user(m.user_id()),
                 display_name: m.display_name().map(ToOwned::to_owned),
                 user_id: m.user_id().to_string(),
                 face: keys.user_face(m.user_id(), m.avatar_url()),
             })
-            .collect(),
+            .collect()
+    };
+    Some(Mentionable {
+        people: candidates(people),
+        banned: candidates(banned),
         everyone,
         whole: sdk_room.are_members_synced(),
     })

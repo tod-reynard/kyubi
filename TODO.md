@@ -263,25 +263,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Done when each is built with a view test or refused by a decision,
       and one OAuth login has run against Synapse with MAS.
 
-- [ ] An account still starting at exit.
-      `kyubi_matrix::account::actor`'s start spawns the account's tasks
-      (the room list among them) and then the actor itself,
-      `tokio::spawn(serve(..))`, with no await between. When the runtime
-      is shutting down at that moment, tokio drops the actor inside the
-      spawn, while it holds its context; the client's SQLite store
-      enters the runtime from its `Drop` and the process aborts with
-      "RefCell already borrowed" (tokio 1.54.1
-      `runtime/context/current.rs`). Seen 2026-12-12 in CI, in
-      `restore::an_added_account_restores_offline_with_its_stored_rooms`,
-      which ended once the restored room list arrived, before the
-      restore had spawned the actor; the test now stops the actor first
-      (M6 R11-B). The same order can abort the app when it quits while a
-      restored account is still starting. Wanted: no client is dropped
-      inside a spawn on a runtime that is shutting down, for example by
-      building the actor inside its own task or by holding shutdown
-      until starts finish. Done when a test that shuts the runtime down
-      during a start passes.
-
 - [ ] GitHub's Dependabot security update for `rsa` fails on every push
       to `master` (runs 47499688773, 47544222174 and 47627560085, from
       2026-12-05). Alert 1 (GHSA-c38w-74pg-36hr, RUSTSEC-2023-0071) is
@@ -5486,6 +5467,58 @@ What M6 built is under Done. What is left of the rules in
       account". Done when it stands in `kyubi-matrix` and passes on the
       proved bodies.
 
+- [ ] Check the command language, component 114, once more
+      ([verification.md](docs/verification.md#114-the-command-language),
+      D460 to D462). `kyubi-core::command` is proved, and the composers
+      of `kyubi-ui` read every command with it (2026-12-23); a unit test
+      there holds each table to `well_formed`, since one lemma of CL-8
+      is false for a long name with white space of CL-8's list. Intended
+      outcome: the owner has read the top-level statements of CL-8,
+      CL-18 and CL-22. Done then, and when the mutants of the
+      component's ledger entry are rejected.
+
+- [ ] Offer nothing at a flag given twice (B400,
+      [bug-ledger.md](docs/bug-ledger.md)). `place_at` says that the
+      second `-rb` of `/ban -ra -rb` is a flag being typed. Intended
+      outcome: CL-13 says that nothing completes there, as for `-r=b`.
+      Done when the specifier has changed the clause, it is proved, and
+      `command_rules_tests` takes that answer alone.
+
+- [ ] Decide in the core when a command about rooms asks (D15, D461).
+      `kyubi-ui`'s `workspace/room_commands.rs` decides itself that
+      `/join`, `/topic` and `/roomname` ask where they name several
+      rooms, that `/leave` always does, and what `--yes` and `--dry-run`
+      change, over plain data. The review of 2026-12-23 found no wrong
+      answer. Intended outcome: one function of `kyubi-core::command`
+      gives the answer from the command, the number of rooms and the
+      flags, with the sentences of D461 as its `ensures`. Done when the
+      shell asks it and decides nothing.
+
+- [ ] Take slash commands into the workspace walk (B401, B402, B406 and
+      B408, [bug-ledger.md](docs/bug-ledger.md)): commands run from the
+      composer, over a fake account that holds its answers back for a
+      random number of steps. Intended outcome: a key goes where the
+      caret was drawn, and what was agreed to is done or named as not
+      done. Done when the walk has these steps and fails on each of the
+      four bugs put back.
+
+- [ ] Retire BR-13. `/broadcast` reads its flags with the command
+      language since 2026-12-23, so only `kyubi-ui`'s
+      `broadcast_rules_tests` still calls
+      `kyubi-core::broadcast::read_flags`. Done when the function, its
+      specification functions and lemmas and its tests are gone, and
+      [verification.md §49](docs/verification.md#49-sending-to-several-rooms)
+      marks the property retired.
+
+- [ ] Show what a spoiler is about. `/spoiler --reason` sends a reason
+      (`data-mx-spoiler="<reason>"`,
+      [spec](https://spec.matrix.org/v1.19/client-server-api/#spoiler-messages)),
+      and `kyubi-core::rich_text` drops it, so a spoiler's reason is
+      seen in other clients and in the plain body alone. Intended
+      outcome: the reason stands before the covered text, as text, with
+      the limits the rest of a message has. Done when a message with a
+      reason shows it in the timeline and HS-9 still holds.
+
 ## Testing and automation
 
 - [ ] Take out the shared CI runs once their days are over (D220,
@@ -9269,13 +9302,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
       ([D252](docs/architecture.md#decision-records)), because the pool
-      gives its text alone (`PooledContent::Message`): neither whether
-      that is a file's name nor whether it hides a spoiler. Done when
-      the pool gives the formatted body and the file as the account's
-      own rows have them, `forwarded_as` says what such a message is
-      forwarded as and whether it asks first (`RowAction::Forward`,
-      KS-24), and a test holds that a spoiler and a file name read
-      through the pool are not sent in clear.
+      did not say whether its text was a file's name or hid a spoiler.
+      Since B440 it gives the formatted body, so a spoiler is known; a
+      file still is not. Done when the pool gives the file as the
+      account's own rows have it, `forwarded_as` says what such a
+      message is forwarded as and whether it asks first
+      (`RowAction::Forward`, KS-24), and a test holds that a spoiler and
+      a file name read through the pool are not sent in clear.
 
 - [ ] Pre-send image redaction and censoring editor
       ([plan](docs/plans/image-redaction-editor.md),
@@ -9957,18 +9990,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a test lists the palette's labels and none uses a word the answer
       retired.
 
-- [ ] End an upload under way when its account is stopped
-      ([D322](docs/architecture.md#decision-records), B184 in
-      [bug-ledger.md](docs/bug-ledger.md)). *Problem:* the account actor
-      switches matrix-sdk's send queue off when it stops, which ends no
-      request that is being sent, so a large file goes on over a direct
-      route after "Require Tor" was turned on. Found by reading
-      matrix-sdk 0.20.1 on 2026-12-23, not reproduced.
-      *Intended outcome:* the connection ends in the same turn, and the
-      queue keeps the file for the next start. *Done when:* a test
-      against a server that takes its time with an upload stops the
-      account and sees the connection close.
-
 ## Done
 
 - [x] Two walk findings that are gone, checked 2026-12-23: the keys left
@@ -9976,6 +9997,44 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       whose steps are a test now, and a button of the space rail not
       drawn hovered (B314), which B347's commit fixed. The walk passes
       at 200 cases from seeds 1 and 3.
+
+- [x] An account still starting at exit. Done 2026-12-23
+      ([D233](docs/architecture.md#decision-records)): tokio dropped the
+      actor inside the `tokio::spawn` that refused it on a runtime that
+      was shutting down, the client's store entered the runtime from its
+      `Drop`, and the process aborted. The actor is now spawned by
+      `account::runtime::spawn_owner`, which holds nothing of tokio's
+      meanwhile. Tested by
+      `an_owner_refused_by_an_ended_runtime_is_dropped`, and by
+      `restore::quitting_while_an_account_starts_does_not_abort`, which
+      quits at twelve moments of a start; that one passes without the
+      fix too, so it guards against hangs more than against the abort.
+
+- [x] End an upload under way when its account is stopped
+      ([D233](docs/architecture.md#decision-records), B184 in
+      [bug-ledger.md](docs/bug-ledger.md)). Done 2026-12-23: an account
+      runs on a tokio runtime of its own, which ends with its actor.
+      Tested in `kyubi-matrix`'s `require_tor`, against a homeserver
+      behind a relay that reads the beginning of an upload and then
+      waits: once "Require Tor" is on, every connection of the account
+      closes with the file part sent, and the next start sends the file.
+
+- [x] The property test of the command language
+      ([verification.md](docs/verification.md#114-the-command-language)),
+      by neither Verus role and by an agent that has not read
+      `command`'s specification functions (D77). What it covers is in
+      verification.md, *Property tests in the shell*, "The command
+      language". Done when it stands in `kyubi-ui` and passes on the
+      proved bodies.
+
+      Built 2026-12-23 as `crates/kyubi-ui/src/command_rules_tests.rs`:
+      17 tests, which pass on the proved bodies in about four seconds in
+      a debug build and all fail on the stubs of the frozen spec
+      (`d8401f73`). Each of 20 deliberate slips in its models made it
+      fail. `getopt_long` is compared by its recorded answers alone,
+      since calling it needs unsafe code. The test looks past two
+      answers of `place_at` that the prose does not give, which
+      verification.md names.
 
 - [x] One draft per context, shared by every composer of that context
       ([ui-and-keyboard.md, The composer](docs/ui-and-keyboard.md#the-composer),
@@ -10472,6 +10531,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       for a split the new group, its weight and the split that holds it.
       Audited and proved with that change; tested by hand-drawn
       workspaces in `kyubi-ui/tests/layout/frames.rs`.
+
+- [x] Hide spoilers in search results. Done 2026-12-23 (B442): a message
+      that may hold a spoiler is searched and shown as the sanitizer
+      reads its formatted body, with "[Spoiler]" for each, so what it
+      hides is neither shown nor found. The HTML parser moved to
+      `kyubi-matrix` for it. Tested for a message, a caption and an
+      edit: `account::search::tests::a_result_never_gives_a_spoiler`.
 
 - [x] A status bar that says where you are, what just happened and how
       each account is (the owner's request, 2026-12-22;

@@ -38,7 +38,9 @@ use kyubi_matrix::account::moderation::{
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::{Membership, RoomKey, UserKey};
 
+use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::typed_in::TypedIn;
 use super::{PanelKind, Workspace, move_in};
 use crate::views::ViewKind;
 
@@ -150,6 +152,12 @@ pub(super) struct Wanted {
     /// Whether the role is still to be chosen, so that the question opens
     /// whatever the core says of the one it starts with.
     pub(super) choose: bool,
+    /// Whether to show only what would happen: the question then has nothing
+    /// to agree to.
+    pub(super) dry: bool,
+    /// The composer it was typed in, where it is a command. The command
+    /// leaves it once this is under way.
+    pub(super) typed: Option<TypedIn>,
 }
 
 /// How far a question has come.
@@ -213,6 +221,8 @@ pub(super) struct Acting {
     pub(super) with_rooms: bool,
     pattern: bool,
     yes: bool,
+    /// Whether it only shows what would happen.
+    pub(super) dry: bool,
     /// Whether invitations go out without the room's history (Q70).
     pub(super) unshared: bool,
     /// Whether what is typed as the power level is none, so that nothing is
@@ -222,6 +232,8 @@ pub(super) struct Acting {
     /// Whether it is drawn. An act the core asks nothing about is done and
     /// never shown.
     shown: bool,
+    /// Where it was typed, for a command.
+    typed: Option<TypedIn>,
     /// The run whose answers count.
     run: u64,
     stopper: Option<Stopper>,
@@ -240,7 +252,8 @@ impl Acting {
         totals(self.listed.iter().map(|l| &l.target))
     }
 
-    /// How many agreeing would act on.
+    /// How many agreeing would act on; for a dry run, how many the act would
+    /// be done to.
     pub(super) fn going(&self) -> usize {
         if self.no_level {
             return 0;
@@ -389,6 +402,8 @@ pub struct ActingSnap {
     pub listed: Vec<(u64, u64, Option<&'static str>)>,
     /// How many agreeing would act on.
     pub going: usize,
+    /// Whether it only shows what would happen.
+    pub dry_run: bool,
     /// Whether the rooms of the space are taken in; none where the
     /// question is not about a space.
     pub space_rooms: Option<bool>,
@@ -513,6 +528,9 @@ impl Workspace {
             return;
         }
         self.acting.forget();
+        let command = wanted
+            .typed
+            .map(|typed| self.take_command(typed, window, cx));
         let panel = self.layout.focused_panel().raw();
         let everyone = wanted
             .targets
@@ -550,7 +568,7 @@ impl Workspace {
         // both the same way. Several are drawn from the start, to be counted
         // and stopped.
         let several = wanted.targets.len() > 1;
-        let straight = !wanted.choose && (wanted.targets.len() == 1 || wanted.yes);
+        let straight = !wanted.choose && !wanted.dry && (wanted.targets.len() == 1 || wanted.yes);
         self.acting.question = Some(Acting {
             id,
             panel,
@@ -563,10 +581,12 @@ impl Workspace {
             asked_for: wanted.targets,
             pattern: wanted.pattern,
             yes: wanted.yes,
+            dry: wanted.dry,
             unshared: false,
             no_level: false,
             stage: Stage::Checking,
             shown: false,
+            typed: command,
             run: 0,
             stopper: None,
             reason,
@@ -631,15 +651,27 @@ impl Workspace {
             .collect()
     }
 
-    /// Draws the question and gives it the keys, if its panel has them.
+    /// Draws the question and gives it the keys, if its panel has them. The
+    /// question of a command may come after an answer of the homeserver: it
+    /// leaves the keys to whoever writes on meanwhile, whose `y` would answer
+    /// it.
     fn show_acting(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(question) = self.acting.question.as_mut() else {
+        let Some(question) = self.acting.question.as_ref() else {
             return;
         };
-        question.shown = true;
         let panel = question.panel;
+        let waits = !question.shown;
+        let writes = question
+            .typed
+            .as_ref()
+            .is_some_and(|typed| waits && !self.goes_on(typed, window, cx));
+        if let Some(question) = self.acting.question.as_mut() {
+            question.shown = true;
+        }
         self.data_revision += 1;
-        if self.layout.focused_panel().raw() == panel {
+        if writes {
+            self.notice = Some("The command has a question for you".into());
+        } else if self.layout.focused_panel().raw() == panel {
             self.activate_sidebar(panel, false);
             self.sync_focus(window, cx);
         }
@@ -745,7 +777,7 @@ impl Workspace {
                     cx.notify();
                 });
             }
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 this.acting.pending = this.acting.pending.saturating_sub(1);
                 if !dry {
                     this.reread_members(account, &targets, &told, cx);
@@ -891,7 +923,11 @@ impl Workspace {
         };
         question.drop_check();
         self.data_revision += 1;
-        if question.shown && self.layout.focused_panel().raw() == question.panel {
+        if question.typed.is_some() {
+            if question.shown {
+                self.keys_to_composer(question.panel, window, cx);
+            }
+        } else if question.shown && self.layout.focused_panel().raw() == question.panel {
             self.activate_sidebar(question.panel, question.sidebar);
             self.sync_focus(window, cx);
         }
@@ -916,6 +952,7 @@ impl Workspace {
             return;
         };
         match question.stage {
+            Stage::Asked if question.dry => self.close_acting(window, cx),
             Stage::Asked if question.going() > 0 => self.run_acting(false, window, cx),
             Stage::Finished if question.retries() => self.run_acting(true, window, cx),
             Stage::Checking | Stage::Acting => {
@@ -1131,6 +1168,7 @@ impl Workspace {
                 })
                 .collect(),
             going: q.going(),
+            dry_run: q.dry,
             space_rooms: (!q.space_rooms.is_empty()).then_some(q.with_rooms),
             reason_chars: q.reason.read(cx).value().chars().count(),
         })

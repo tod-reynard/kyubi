@@ -90,7 +90,7 @@ source for this document. Claims marked *[inferred]* were not.
 A **local account** is one Matrix session on this machine: one user ID,
 one device, one `matrix_sdk::Client`, identified locally by its
 `acct-id`. Every account is live at the same time. Each is owned by its
-own **account actor** on kyubi's tokio runtime
+own **account actor** on a tokio runtime of its own
 ([architecture.md](architecture.md#runtimes-and-threads)). There is no
 "current account". The UI always names the account that a panel,
 composer, notification or action belongs to.
@@ -2331,7 +2331,13 @@ decrypting account's context, where the action needs no confirmation
 to ask the same; since 2026-12-22 it is refused instead, under `allow`
 too, and the refusal names the way round, which is to forward it from an
 account that read it ([D252](architecture.md#decision-records)): the
-pool does not say whether the text is a file's name or hides a spoiler.
+pool does not say whether the text is a file's name. It gives a
+message's formatted body or caption with its text, so the row is drawn
+with its formatting and keeps its spoilers hidden (B440). Its links are
+refused under `allow` too, and the refusal names the same way round: a
+join would tell the sender that this account read what only another
+could, and a web page would open by this account's network policy and
+not by the other's, which may be Tor.
 
 Deleting a pooled message asks once, not twice: the question every
 deletion asks carries the pool's warning as well

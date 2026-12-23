@@ -36,7 +36,9 @@ use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place, Replaces};
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState, TimelineRow};
+use kyubi_matrix::account::rows::{
+    RoomKey, RowContent, RowKey, SendState, TimelineRow, may_hold_spoiler,
+};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::storage::AcctId;
 
@@ -363,8 +365,8 @@ fn edit_draft_of(row: &TimelineRow, markdown: bool) -> Option<DraftText> {
     if replaces(row) == (Replaces::Caption { given: false }) {
         return Some(DraftText::default());
     }
-    let html = row.source.as_deref().and_then(super::rich_rows::rich_html);
-    let hides = html.is_some_and(|html| super::rich_rows::may_hold_spoiler(html));
+    let html = row.rich_html();
+    let hides = html.is_some_and(|html| may_hold_spoiler(html));
     starting_draft(body, html.map(|html| &**html), hides, markdown)
 }
 

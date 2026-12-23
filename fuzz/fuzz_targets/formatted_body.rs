@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A received message's `formatted_body`: kyubi-ui's HTML parser (html5ever
+//! A received message's `formatted_body`: kyubi-matrix's HTML parser (html5ever
 //! into a flat token list, EX-3) and then the verified sanitizer
 //! (`kyubi_core::rich_text::sanitize`, HS-1 to HS-8), as the timeline runs
 //! them (docs/testing-and-automation.md, 8. Fuzzing). The parser's source is
@@ -15,7 +15,7 @@
 use kyubi_core::rich_text::{HtmlToken, Limits, Rgb, RichToken, Theme, sanitize};
 use libfuzzer_sys::fuzz_target;
 
-#[path = "../../crates/kyubi-ui/src/html.rs"]
+#[path = "../../crates/kyubi-matrix/src/html.rs"]
 mod html;
 
 fuzz_target!(|data: &[u8]| {

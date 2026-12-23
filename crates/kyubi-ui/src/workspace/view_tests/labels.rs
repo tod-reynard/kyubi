@@ -34,6 +34,7 @@ fn row(key: u64, content: RowContent, time: Option<u64>) -> TimelineRow {
         content,
         pool: None,
         source: None,
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,

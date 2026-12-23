@@ -81,6 +81,9 @@ impl Drop for Temp {
 pub(crate) struct MemoryStore {
     pub(crate) entries: Mutex<Vec<(String, Vec<u8>)>>,
     reads: Mutex<HashMap<String, usize>>,
+    /// When set, the next write of a session waits for it, as a locked
+    /// keyring makes it, after it took it from here.
+    pub(crate) held: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl MemoryStore {
@@ -116,6 +119,16 @@ impl SecretStore for MemoryStore {
     }
 
     fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
+        if matches!(name, SecretName::Session(_)) {
+            let held = self
+                .held
+                .lock()
+                .map_err(|_poison| StoreError::BadName)?
+                .take();
+            if let Some(held) = held {
+                let _let_go = held.recv();
+            }
+        }
         let mut entries = self.entries.lock().map_err(|_poison| StoreError::BadName)?;
         entries.retain(|(n, _)| *n != name.user());
         entries.push((name.user(), value.to_vec()));
@@ -1258,6 +1271,73 @@ fn a_login_as_another_user_is_signed_out_again() {
                     "nothing is made on the other user's account"
                 );
             }
+        }
+    });
+}
+
+/// D233: kyubi quits at any moment of an account's start without the process
+/// aborting or hanging. The moments are spread over twice what a start took.
+#[test]
+fn quitting_while_an_account_starts_does_not_abort() {
+    run(async {
+        let temp = Temp::new("quit-starting");
+        let store = Arc::new(MemoryStore::default());
+        let server = MatrixMockServer::new().await;
+        server
+            .mock_versions()
+            .with_simplified_sliding_sync()
+            .ok()
+            .mount()
+            .await;
+        server.mock_login().ok().mount().await;
+        server.mock_who_am_i().ok().mount().await;
+        server.mock_sliding_sync().ok_json(one_room()).mount().await;
+        let homeserver = server.uri();
+        let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let started = step(
+            "the account is added",
+            first.add_password(PasswordLogin {
+                homeserver: homeserver.clone(),
+                user: "restore".to_owned(),
+                password: "synthetic".to_owned(),
+                profile: DEFAULT_PROFILE.to_owned(),
+            }),
+        )
+        .await
+        .expect("answered")
+        .expect("the account is added");
+        stop("the added actor stops", &started.handle).await;
+        drop((started, first));
+
+        let restore = async || {
+            let manager = Arc::new(manager(&temp, &store, std::slice::from_ref(&homeserver)));
+            let listed = step(
+                "the restore lists",
+                manager.restore_with(DEFAULT_PROFILE, RestoreInputs::default(), seeds(vec![3, 4])),
+            )
+            .await
+            .expect("the list");
+            (manager, listed)
+        };
+        let quit = async |manager: Arc<Manager>| {
+            let quitting = tokio::task::spawn_blocking(move || manager.end());
+            step("the quit ends", quitting).await.expect("no panic");
+        };
+        let begun = Instant::now();
+        let (manager, mut listed) = restore().await;
+        step("the account runs", async {
+            while !matches!(
+                listed[0].events.recv().await.expect("the actor runs"),
+                AccountEvent::Rooms(_)
+            ) {}
+        })
+        .await;
+        let took = begun.elapsed();
+        quit(manager).await;
+        for part in 0..12 {
+            let (manager, _listed) = restore().await;
+            tokio::time::sleep(took * part / 6).await;
+            quit(manager).await;
         }
     });
 }

@@ -28,9 +28,9 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
-    BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CompletionSnapshot,
-    ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot, Discovery,
-    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
+    CompletionSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot,
+    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
     InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
     LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot,
@@ -38,7 +38,7 @@ use kyubi_automation_proto::{
     PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
     ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
     RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
-    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
     SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
     SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
 };
@@ -48,6 +48,7 @@ use kyubi_core::network::UrlParts;
 use kyubi_ui::snapshot::{
     CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap,
 };
+use kyubi_ui::workspace::{CommandSnap, RoomsSnap};
 use kyubi_ui::{ActionAnswer, Stage};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
@@ -1147,6 +1148,26 @@ fn completion_snapshot(menu: &CompletionSnap, clear: Option<&RevealPermit>) -> C
     }
 }
 
+/// The slash command a composer holds. It has no word of the user's but a
+/// flag's name.
+fn command_snapshot(command: &CommandSnap) -> CommandSnapshot {
+    CommandSnapshot {
+        usage: command.usage.clone(),
+        here: command.here.clone(),
+        problem: command.problem.clone(),
+    }
+}
+
+/// The question before rooms are joined or left by a command.
+fn rooms_snapshot(question: &RoomsSnap) -> RoomsSnapshot {
+    RoomsSnapshot {
+        act: question.act.to_owned(),
+        stage: question.stage.to_owned(),
+        dry_run: question.dry_run,
+        rooms: question.rooms.iter().map(|r| (*r).to_owned()).collect(),
+    }
+}
+
 /// What holds back the sends of a panel's room, for the wire.
 fn unsent_snapshot(unsent: &UnsentSnap) -> UnsentSnapshot {
     UnsentSnapshot {
@@ -1291,6 +1312,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 })
                 .collect(),
             going: q.going,
+            dry_run: q.dry_run,
             space_rooms: q.space_rooms,
             reason_chars: q.reason_chars,
         }),
@@ -1442,6 +1464,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             deletion,
             unsent,
             completion,
+            command,
+            rooms,
             emoji_picker,
             send_as,
             read_only,
@@ -1525,6 +1549,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
+            command: command.as_ref().map(|c| Box::new(command_snapshot(c))),
+            rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
             emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
@@ -1745,6 +1771,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             deletion,
             unsent,
             completion,
+            command,
+            rooms,
             emoji_picker,
             send_as,
             read_only,
@@ -1801,6 +1829,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
+            command: command.as_ref().map(|c| Box::new(command_snapshot(c))),
+            rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
             emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {

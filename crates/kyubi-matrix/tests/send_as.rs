@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 
 use kyubi_matrix::account::actor::SendError;
+use kyubi_matrix::account::mentions::{DraftText, ReadAs, SentAs};
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingsLookups};
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target};
@@ -338,7 +339,11 @@ async fn an_unreadable_setting_refuses_and_no_store_means_never() {
 }
 
 /// The content `text` goes out as in the joined room.
-async fn content(checks: &SendChecks, r: &Rooms, text: &str) -> Result<Value, SendError> {
+async fn content(
+    checks: &SendChecks,
+    r: &Rooms,
+    text: impl Into<DraftText>,
+) -> Result<Value, SendError> {
     let message = checks
         .outgoing(&r.client, &r.keys, r.joined, LookupFor::Room, &text.into())
         .await?;
@@ -402,7 +407,62 @@ async fn a_message_that_cannot_go_out_as_meant_is_refused() {
     assert!(matches!(unknown, Err(SendError::MarkdownUnread)));
     let long = format!("||a|| {}", "word ".repeat(20_000));
     assert!(matches!(
-        content(&on, &r, &long).await,
+        content(&on, &r, long.as_str()).await,
         Err(SendError::SpoilerTooLong(_))
     ));
+}
+
+/// A slash command in a message's place (D461) chooses the message's kind
+/// and how it is read, whatever the room's setting says; what it says of
+/// neither, the setting decides. Nothing in the content tells which command
+/// it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_chooses_the_kind_and_the_reading() {
+    let r = rooms().await;
+    let own = AcctId::new_random();
+    let [on, off] = [true, false]
+        .map(|value| SendChecks::new(own, Some(settings("composer.markdown", Some(json!(value))))));
+    let text = "*hi*";
+    let sent = async |checks: &SendChecks, sent_as: SentAs, read_as: ReadAs| {
+        let draft = DraftText {
+            sent_as,
+            read_as,
+            ..text.into()
+        };
+        content(checks, &r, draft).await.expect("sent")
+    };
+    let plain = |kind: &str| json!({ "msgtype": kind, "body": text, "m.mentions": {} });
+    let read = |kind: &str| {
+        json!({
+            "msgtype": kind,
+            "body": text,
+            "format": "org.matrix.custom.html",
+            "formatted_body": "<em>hi</em>",
+            "m.mentions": {},
+        })
+    };
+    let setting = ReadAs::Setting;
+    assert_eq!(
+        sent(&on, SentAs::Emote, setting.clone()).await,
+        read("m.emote")
+    );
+    assert_eq!(
+        sent(&off, SentAs::Emote, setting.clone()).await,
+        plain("m.emote")
+    );
+    assert_eq!(sent(&on, SentAs::Notice, setting).await, read("m.notice"));
+    let (typed, markdown) = (ReadAs::Typed, ReadAs::Markdown);
+    assert_eq!(sent(&on, SentAs::Text, typed).await, plain("m.text"));
+    assert_eq!(sent(&off, SentAs::Text, markdown).await, read("m.text"));
+    let reason = "greeting".to_owned();
+    assert_eq!(
+        sent(&on, SentAs::Text, ReadAs::Hidden { reason }).await,
+        json!({
+            "msgtype": "m.text",
+            "body": "[Spoiler for greeting]",
+            "format": "org.matrix.custom.html",
+            "formatted_body": "<span data-mx-spoiler=\"greeting\">*hi*</span>",
+            "m.mentions": {},
+        })
+    );
 }

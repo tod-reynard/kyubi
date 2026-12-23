@@ -122,6 +122,7 @@ fn message(key: u64) -> TimelineRow {
         },
         pool: None,
         source: None,
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,

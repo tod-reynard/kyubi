@@ -118,7 +118,10 @@ fn as_sent(draft: &DraftText, markdown: bool) -> Option<Outgoing> {
             range: mention.range.clone(),
             href: match &mention.to {
                 MentionTo::Link(href) => Some(href.clone()),
-                MentionTo::User(_) | MentionTo::Room(_) | MentionTo::Everyone => None,
+                MentionTo::User(_)
+                | MentionTo::Room(_)
+                | MentionTo::Everyone
+                | MentionTo::Nobody => None,
             },
         })
         .collect();

@@ -22,6 +22,8 @@ pub mod capture;
 mod capture_notices_tests;
 pub mod clipboard;
 #[cfg(test)]
+mod command_rules_tests;
+#[cfg(test)]
 mod completion_property_tests;
 #[cfg(test)]
 mod composer_tests;

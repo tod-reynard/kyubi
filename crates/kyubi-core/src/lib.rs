@@ -91,7 +91,9 @@
 //! becomes of it in the room it is forwarded to ([`message_edit`]). For
 //! completing what is typed in the composer: what a menu offers and which bytes
 //! an entry replaces, the moves in the menu and in the emoji grid, and when a
-//! draft is shown, stored and mirrored ([`completion`]).
+//! draft is shown, stored and mirrored ([`completion`]). For slash commands:
+//! what the text behind a command's name says by its table of flags, what the
+//! word at the caret is, and whom a word or a pattern names ([`command`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -136,6 +138,8 @@ pub mod attachment;
 pub mod broadcast;
 
 pub mod capture;
+
+pub mod command;
 
 pub mod completion;
 

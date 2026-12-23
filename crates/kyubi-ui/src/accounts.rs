@@ -258,8 +258,29 @@ pub mod composer {
             Complete,
             /// Pick an emoji for the composer from the emoji picker.
             PickEmoji,
+            /// Put a `/` in the empty composer, which lists the slash
+            /// commands.
+            StartCommand,
         ]
     );
+
+    /// Run a slash command as if it were typed in the focused composer, and
+    /// leave the draft there alone (D462).
+    #[derive(Clone, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
+    #[action(namespace = composer)]
+    pub struct RunCommand {
+        /// The command with its slash, such as `/me waves`.
+        pub line: String,
+    }
+
+    impl std::fmt::Debug for RunCommand {
+        /// What a person wrote is never printed.
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("RunCommand")
+                .field("bytes", &self.line.len())
+                .finish()
+        }
+    }
 
     /// Send the draft: what `enter` does in the composer, or
     /// `secondary-enter` with `secondary`. The core answers whether the

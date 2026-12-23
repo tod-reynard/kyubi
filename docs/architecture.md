@@ -170,9 +170,13 @@ removable by deleting its crate and its line in `kyubi`'s feature list
   view's state. Views never block, and they never `.await` a tokio-only
   future directly.
 - **The tokio runtime** is one multi-thread runtime that `kyubi` creates
-  at startup and hands to `gpui_tokio::init_from_handle`. It hosts every
-  account actor, every matrix-sdk task, the Tor supervisor and file
-  watching.
+  at startup and hands to `gpui_tokio::init_from_handle`. It hosts the
+  Tor supervisor, file watching and what starts and ends accounts.
+- **Each account has a tokio runtime of its own** while it logs in and
+  while it runs, with two threads. It hosts the account's actor and
+  every task and connection of its `matrix_sdk::Client`, and ends with
+  the actor, so that nothing of a stopped account goes on
+  ([D233](#decision-records), proposed).
 - **Account actors.** Each local account is one actor task that owns its
   `matrix_sdk::Client`, its `SyncService`, its `RoomListService` and its
   open `Timeline`s. The UI sends it commands over an mpsc channel. It
@@ -4450,14 +4454,14 @@ be drawn formatted wherever an event carries one, threads and media
 captions included.
 
 - **White space.** Outside `pre` and `code`, the parser writes each run
-  of ASCII white space as one space (`kyubi-ui`'s `html.rs`), and the
-  renderer drops a space that would open a line or follow a space, and
-  the spaces and line breaks that end a block; a block left with nothing
-  but white space is not drawn. Inside `pre` and `code` the text is kept
-  as sent, but for the line breaks that end a code block. This is HTML's
-  normal white-space processing, part of reading the wire format (EX-5),
-  so it stays in the shell; the sanitizer (verification.md §16) is
-  unchanged and sees the collapsed text.
+  of ASCII white space as one space (`kyubi-matrix`'s `html.rs`), and
+  the renderer drops a space that would open a line or follow a space,
+  and the spaces and line breaks that end a block; a block left with
+  nothing but white space is not drawn. Inside `pre` and `code` the text
+  is kept as sent, but for the line breaks that end a code block. This
+  is HTML's normal white-space processing, part of reading the wire
+  format (EX-5), so it stays in the shell; the sanitizer
+  (verification.md §16) is unchanged and sees the collapsed text.
 - **Small text and other client additions.** A `-#` line, as Sable sends
   it, is a `sub` that holds the whole line (its `data-md="-#"` is
   dropped by the allowlist); a block whose text is all superscript or
@@ -6264,6 +6268,47 @@ goes. This record fixes what the plan left open.
 
 Reason: the review is where the user sees what would leave the machine,
 so the way to several rooms starts there and no file can go round it.
+
+### D233. Each account runs on a tokio runtime of its own, which ends with it (proposed)
+
+Chosen on 2026-12-23 for bug B184 ([bug-ledger.md](bug-ledger.md)). It
+replaces "one multi-thread runtime hosts every account actor and every
+matrix-sdk task", which this document said without a record.
+
+- **What runs there**: everything of the account from the building of
+  its client on: its actor, the tasks matrix-sdk starts by itself, and
+  its connections. A login has a runtime too, for its client and what
+  the SDK begins with it, which ends before the account starts on
+  another or anything of a failed login is deleted.
+- **When it ends**: once the actor has ended, or was not started. What
+  is left on the runtime is dropped where it stands and its connections
+  close, whatever they carry. An actor that is told to stop and has not
+  ended after two seconds, because a step of its end hangs, ends with
+  the runtime. Every stop of the account, one that comes late too, is
+  answered after that, so a removal deletes nothing that is still in
+  use.
+- **Writes that have begun are waited for**: work on the runtime's
+  blocking threads, such as a write to the account's stores or of its
+  session to a keyring, has 30 seconds to finish, or five when kyubi
+  quits. What the two-second limit can lose is a second refresh of the
+  account's tokens behind a write that hangs.
+- **What the send queue keeps stays in the store.** A file whose upload
+  was cut goes out at the account's next start.
+- **What the operating system already took is sent.** That is what fits
+  its buffers, a few MiB on Linux over loopback. Windows takes a write
+  of any size whole, but over TLS, which every account that connects
+  directly uses, the file is handed to it in pieces of 64 KiB at most.
+- **Cost**: two threads for each account that runs.
+
+Reason: D322 promises that "Require Tor" ends every connection it
+refuses, and matrix-sdk 0.20.1 gives no way to keep that promise. A
+room's sending task holds the client until its request has an answer,
+switching the queue off ends no request under way, and `reqwest` 0.13.5
+has no way to close a connection it holds. Taking the file out of the
+queue would end the upload and lose the file. The SDK also starts other
+tasks that a kyubi account cannot reach (key backup, the event cache),
+and the runtime ends those too, without a list that a new release would
+make incomplete.
 
 ### D231. How a broadcast's sends end, and what its picker leaves to the user (accepted)
 
@@ -8400,6 +8445,157 @@ encrypted, do not line up from row to row.
   unread; keeping an empty column for it in every row would cost each
   room's name that width. The bell of a room muted for a while
   ([D340](#decision-records)) stands in the same way before the lock.
+
+### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the slash commands people expect, made
+for power users: flags in the style of `getopt_long`, bulk actions, and
+tab completion, for what acts on or in the room or needs the composer.
+Until then the composer knew `/poll` alone, and each command read its
+own arguments. Commands of the application stay in the command palette
+([D165](#decision-records)).
+
+- **One language, read in the core.** Every command declares a table of
+  its flags and arguments, and `kyubi_core::command` reads the text by
+  it ([verification.md §114](verification.md#114-the-command-language)).
+  The same table completes the command, names its mistakes and writes
+  its usage line, so the three cannot disagree. A module's command
+  declares one too.
+- **Words.** The text behind the command's name splits at white space. A
+  word, or a flag's value, that starts with `"` or `'` goes on to the
+  same mark, white space included; inside, `\` before that mark or
+  before another `\` stands for it. A quotation mark anywhere else is an
+  ordinary character, so `don't` needs no care, and so is a backslash. A
+  mention is one word, or one flag's whole value, whatever its name
+  holds.
+- **Flags.** `--reason=text` and `--reason text`; `-r text` and
+  `-rtext`; `-nr text` for `-n -r text`. A long flag may be cut short as
+  far as it stays the only one that starts so, and one written whole
+  always counts as itself. Flags stand anywhere among the arguments, as
+  GNU's
+  [`getopt_long`](https://manpages.debian.org/trixie/manpages-dev/getopt.3.en.html)
+  has them (read 2026-12-22). `--` ends the flags and the arguments: all
+  that follows it is the message or the reason. A command that has no
+  flags and no arguments, such as `/me`, reads none, so `/me -_- sighs`
+  needs no care.
+- **What follows the arguments.** A command takes nothing more, a
+  message, or a reason. A **message** (`/me`, `/broadcast`) starts at
+  the first word that is no flag and no argument, and is taken as it was
+  typed, line breaks, quotation marks and dashes included. A **reason**
+  (`/kick @carol spamming links`) starts the same way, and where a flag
+  gives the reason too, only one of the two may be there. The table says
+  what a command cannot do without, and what is missing is a mistake
+  like any other. The text of `/topic` and `/roomname` is read as a
+  reason is: a flag behind it, such as `--in`, would otherwise be part
+  of it, and this room be changed in place of another.
+- **Stricter than `getopt_long` where a slip would act on people.**
+  Three readings that a shell allows are refused, each with what to
+  write instead:
+  - a value in a word of its own that starts with a `-`: in
+    `--reason --dry-run` the second flag would become the reason, and
+    the command would run for real. `--reason=--dry-run` says it;
+  - a word in a reason that starts with `-` and a letter, or with `--`:
+    in `/ban @carol spam --dry-run` the flag would become part of the
+    reason. In quotation marks, or behind `--`, it is text. The same
+    goes for a dash that a keyboard or a web page made longer
+    (`—dry-run`), and for a flag behind a space that is not ASCII's,
+    such as the wide one of a Japanese keyboard;
+  - a flag given twice that takes one value.
+- **A command is never sent as text.** An unknown name, an unknown flag
+  or a missing argument refuses the whole command, keeps the draft, and
+  says what is wrong and what was probably meant. A draft whose first
+  word is the name of a command behind white space of any kind
+  (` /ban @carol`) is refused too, where it was sent to the room until
+  now. `//` sends a message that starts with a slash.
+- **Names are written whole.** `/kic` does not run `/kick`. Completion
+  is one key away, and a name that means one command today could mean
+  two after an update.
+- **What comes late takes no keys.** Some commands ask the account
+  before they show their question or open a room. By then the user may
+  be writing the next message, whose `y` or `enter` would agree. So a
+  question takes the keys only where nothing was typed or opened since;
+  otherwise the command is refused, or, where it is under way already,
+  its question waits without the keys. A command leaves the composer
+  once it was carried out and not before.
+
+Reason: people who type commands already know this grammar, and one
+reader for every command is one thing to learn, to complete and to
+prove. The three refusals cost a keystroke; what they prevent cannot be
+taken back.
+
+### D461. Which slash commands there are, and what they may do (accepted; the choices listed as proposed are proposed)
+
+- **In a message's place.** `/me`, `/notice`, `/plain` (no Markdown),
+  `/markdown` (also where `composer.markdown` is off), `/spoiler` with
+  `--reason`, `/shrug`, `/tableflip`, `/unflip` and `/lenny`. Each turns
+  the rest of the draft into the message the composer sends, by the
+  composer's own path (the last four put their face behind it): it
+  answers the reply target, goes to the thread in a thread panel, and
+  passes the send-as check, the read-only check and the draft's rules
+  (D412). `/me` is `m.emote` and `/notice` is `m.notice`.
+- **People and rooms.** `/invite`, `/leave` (`/part`), `/join`, `/msg`
+  (`/dm`, `/query`), and the moderation commands `/kick` (`/remove`),
+  `/ban`, `/unban`, `/op`, `/deop`, `/topic` and `/roomname`. The
+  moderation commands only name the people and the rooms: who may do
+  what, the question and the requests belong to the moderation screens'
+  own path. `/broadcast` (D132) and `/poll` keep theirs too. `/msg`
+  opens the direct chat and puts its message in the composer there; it
+  sends nothing (**proposed**). `/join` takes `--via`, a server that
+  knows a room given by its ID.
+- **Several at once.** A command that acts on people takes any number of
+  them, and `--in`, any number of times, names rooms, or a space for
+  itself and the rooms in it, in place of the one the composer is in.
+  For `/topic` and `/roomname` a space is itself alone (**proposed**).
+  Everything goes through the one account of the panel, one request at a
+  time. Accounts are never acted with together (D11).
+- **Whom a command names.** The core tells a whole ID, a pattern and a
+  bare name apart. A person is a mention from the menu or a whole user
+  ID, and a room a mention or a whole address. A bare name such as
+  `@carol` is refused, never guessed: two people may have it. A pattern
+  such as `@*:spam.example`, where `*` is any text, stands for the
+  members it matches, never for the account itself, and one that every
+  user ID matches is refused. One that happens to match every member of
+  a room is not: the question lists them.
+- **Asking.** A command that acts on more than one person or room, or by
+  a pattern, first shows a question that lists every person and every
+  room, and acts on that list alone: who joins or matches later is not
+  added. `--dry-run` shows the list and does nothing. `--yes` skips the
+  question where every person and room was named one by one, never for a
+  pattern or a space, nor where what is done cannot be undone
+  (**proposed**). The moderation rules decide this, for a command as for
+  a button.
+- **What is not a command.** What needs no text and no list, such as
+  replying, pinning or muting, has a key, a menu entry and a palette
+  entry (D25).
+
+Reason: the names are those of Element and of IRC, so nothing has to be
+learned to type `/me` or `/kick`. A command that could act without the
+question of the button beside it would be the way around the question.
+
+### D462. `tab` completes a command's flags, people and rooms (accepted; the choices listed as proposed are proposed)
+
+- **The composer's one menu** (D410) completes commands too, with its
+  keys: `tab` or `enter` takes the entry, `escape` closes it.
+- **What it offers** follows from where the caret stands in the
+  command's table: the names of commands, the flags not given yet, with
+  what each does, the values of a flag that has a fixed set, people and
+  rooms. Inside a message or a reason it offers what it does in any
+  message.
+- **When it opens by itself.** At a `/`, a `-` that starts a word where
+  a flag may stand, and at `@` and `#` as always. An empty place opens
+  nothing until `tab` is pressed, so that `enter` behind a finished
+  command runs it.
+- **A line above the composer** says, while a command is typed, how it
+  is written, with the part at the caret marked, or what is wrong with
+  it so far.
+- **`composer::RunCommand`** runs a line as if it were typed in the
+  focused composer, for key bindings and `kyubi-ctl` (D25), and leaves
+  the draft alone. `composer::StartCommand`, in the palette, puts a `/`
+  in the composer and opens the menu.
+
+Reason: a second menu for the same field would fight the first for its
+keys, and a flag that cannot be found by pressing `tab` is one the user
+has to look up.
 
 ### D470. One checked path for moderation, in the core, one act or many (accepted; the choices listed as proposed are proposed)
 
