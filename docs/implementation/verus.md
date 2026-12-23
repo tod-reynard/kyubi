@@ -69,13 +69,14 @@ and time is never read.
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, `readers`, `broadcast`, `readers`, `copied`, `status_bar`,
-`message_search`, `quiet`, `membership`, `switcher`, `profiles`,
-`wrong_account`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s.
+`room_order`, `readers`, `broadcast`, `readers`, `copied`,
+`identity_reset`, `status_bar`, `message_search`, `quiet`, `membership`,
+`switcher`, `profiles`, `wrong_account`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
+`message_edit`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -219,13 +220,13 @@ From
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
   previews, in `egress`), `PC-` (the pieces of a copied stretch), `BR-`
-  (sending to several rooms), `AA-` (adding an account), `BA-` (the
-  status bar), `MS-` (message search), `QT-` (quiet and its reasons),
-  `JL-` (joining and leaving a room), `QS-` (the quick switcher's
-  order), `IB-` (the inbox, in `inbox`), `PF-` (profiles), `RF-`
-  (received files), `WR-` (what a re-encoded picture is written with, in
-  `attachment`), `WA-` (wrong-account guards). The ranges are in the
-  [summary table](../verification.md#summary).
+  (sending to several rooms), `IR-` (the identity reset), `AA-` (adding
+  an account), `BA-` (the status bar), `MS-` (message search), `QT-`
+  (quiet and its reasons), `JL-` (joining and leaving a room), `QS-`
+  (the quick switcher's order), `IB-` (the inbox, in `inbox`), `PF-`
+  (profiles), `RF-` (received files), `WR-` (what a re-encoded picture
+  is written with, in `attachment`), `WA-` (wrong-account guards). The
+  ranges are in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1286,6 +1287,25 @@ the ledger entry is "Copied text, verified".
   another lemma had grown kept some 15 that a third, which asked only
   the hint's own function, took out.
 
+Found by the verus-prover's run on the identity reset, at the pinned
+release; both are in its ledger entry.
+
+- **A recursive run over prefixes loops under a quantifier over its
+  inputs.** With
+  `forall|i| waits(run(start, inputs.take(i)), #[trigger] inputs[i])` in
+  hand, unfolding `run` of a prefix names `inputs[i - 1]`, the prefix's
+  last input, which triggers the quantifier for `i - 1`, which names the
+  run before it, and so on until the rlimit is spent. Give the unfolding
+  one lemma (`lemma_run_one_more`) and the quantifier another that hides
+  the run (`lemma_waited_one_more`), and `hide` it where the two meet
+  (`lemma_goes_on_to_the_end`).
+- **One history lemma carries many properties of a run.** A lemma that
+  returns, for the stage before input `j`, the places of the inputs that
+  led there (`lemma_history`: the begin, the taken keys, the signing,
+  the deletion) gives every `exists` over runs of IR-1, IR-4, IR-5 and
+  IR-6 its witness, by one induction whose step is one `spec_step`. The
+  lemmas that follow from it are a call or two each.
+
 Found by the verus-prover's run on AA-1 to AA-10, at the pinned release;
 the ledger entry is "Adding an account, verified".
 
@@ -1517,13 +1537,13 @@ that every other statement named. What that means in kyubi:
   between own accounts), 49 (sending to several rooms), 82 (image
   previews), 86 (copied text: a masked spoiler is never copied as text),
   92 (profiles: PF-1, what launch connects, and PF-15, capture during a
-  switch), 98 (adding an account: AA-1 to AA-3, what an add undoes and
-  leaves on the server, AA-7 to AA-9, the login page and a proxy's
-  address, and AA-11, when OAuth may be used), 95 (joining and leaving a
-  room) and 96 (what a re-encoded picture is written with) and 102
-  (wrong-account guards). A new component that decides what leaves the
-  machine, what is shown in clear, or what is kept secret joins the
-  list.
+  switch), 106 (identity reset), 98 (adding an account: AA-1 to AA-3,
+  what an add undoes and leaves on the server, AA-7 to AA-9, the login
+  page and a proxy's address, and AA-11, when OAuth may be used), 95
+  (joining and leaving a room) and 96 (what a re-encoded picture is
+  written with) and 102 (wrong-account guards). A new component that
+  decides what leaves the machine, what is shown in clear, or what is
+  kept secret joins the list.
 
 ### Checking a spec by mutating it
 

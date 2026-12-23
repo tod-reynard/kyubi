@@ -7671,6 +7671,51 @@ Reason: a message that reads one way in the room and another in its
 thread is a surprise, and a spoiler in a thread could not be read at
 all.
 
+### D390. An identity reset deletes nothing until the server has taken the new keys (accepted; the choices listed as proposed are proposed)
+
+Kyubi had no way out for a user with no other verified device and no
+recovery key: such an account cannot send encrypted messages.
+[accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity)
+named matrix-sdk's `Recovery::reset_identity()` for it, which was never
+built.
+
+- **Kyubi's own order.** The SDK's call deletes the key backup and
+  switches secret storage off, and only then asks the server to take the
+  new keys. Kyubi asks first, and deletes the old backup only once the
+  server holds the new identity. Cancelling, a wrong password or a lost
+  connection therefore costs nothing.
+- **The core decides the run.** `kyubi_core::identity_reset`
+  ([verification.md §106](verification.md#106-identity-reset)) holds the
+  stage and answers each input with the one call to make next. The
+  account's actor makes the call and hands back how it ended. The core
+  also says from the crypto store whether the server took the keys: a
+  new master key whose private keys this device holds, whatever the call
+  said.
+- **Once taken, it is finished.** After the server took the new keys the
+  run cannot be cancelled, and a step that fails is tried again from
+  where it stopped, never from the start. If a backup is in the way of
+  the new one, it stops at the deletion and tries again from there.
+- **Not stored.** Where a reset stood is forgotten when the program
+  ends. Another reset repairs what the first one left.
+- **Nothing beside it.** While a reset runs, the account refuses to set
+  up recovery, to take or replace the recovery key and to verify this
+  device with another.
+- **Safer ways first** (**proposed**). The dialog names another device
+  and the recovery key unless the account is known to have neither, and
+  the reset's button is shown only while the device is unverified or
+  recovery is incomplete. The palette offers it for any account.
+- **A new recovery key comes with it** (**proposed**). The reset turns
+  the key backup on, also where another client had switched it off: an
+  account that has just lost its history is the one that needs it.
+- **A lost recovery key alone needs no reset.** Where recovery is
+  enabled, so that this device holds every secret, it makes a new one
+  with `Recovery::reset_key()`.
+
+Reason: a reset is asked for by someone who has already lost something.
+The SDK documents that a failure midway leaves the account inconsistent
+and expects the user to run it again; the order above makes the costly
+half impossible to reach by accident.
+
 ### D400. High contrast is a setting of its own beside light and dark (accepted)
 
 `appearance.contrast` is `normal` or `high`, for a profile, and

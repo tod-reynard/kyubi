@@ -67,6 +67,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [Settings fixed when the Client is built](#settings-fixed-when-the-client-is-built)
   - [Cross-signing bootstrap](#cross-signing-bootstrap)
   - [Recovery and key backup](#recovery-and-key-backup)
+  - [Resetting the identity](#resetting-the-identity)
   - [Verification](#verification)
   - [Dehydrated devices](#dehydrated-devices)
   - [Excluding insecure devices (MSC4153)](#excluding-insecure-devices-msc4153)
@@ -1178,11 +1179,8 @@ identity:
      ([Verification](#verification)).
   2. **Enter the recovery key**: `recovery().recover(key)` imports the
      cross-signing secrets and the backup key from secret storage.
-  3. **Reset identity**: `recovery().reset_identity()` returns an
-     `IdentityResetHandle` whose `auth_type()` says whether a password
-     or the OAuth browser flow is needed. The dialog says that other
-     users will see a changed identity and that old history may become
-     unreadable.
+  3. **Reset the identity**, when neither is left
+     ([Resetting the identity](#resetting-the-identity)).
 - A device logged in by QR (MSC4108) receives the secrets during login
   and skips this step.
 
@@ -1291,6 +1289,149 @@ checks the snapshot and GPUI's clipboard for the key. The marker states
 are built (2026-12-13,
 [Cross-signing bootstrap](#cross-signing-bootstrap)); the
 `is_last_device()` check is not.
+
+### Resetting the identity
+
+**Status: decided ([D390][dr]); the choices it lists as proposed are
+proposed.** A reset is the way out for a user who has no other verified
+device and no recovery key: the account gets a new cross-signing
+identity, signed for by the login, a new key backup and a new recovery
+key. What it costs is said before anything is sent: encrypted messages
+this device cannot read stay unreadable for good once the old backup is
+gone, the user's other devices have to be verified again, and everyone
+who verified the user sees that their identity changed.
+
+**The order.** matrix-sdk's `Recovery::reset_identity()` deletes the key
+backup on the server and switches secret storage off *before* it asks
+the server to take the new keys (0.20.1, `encryption/recovery/mod.rs`
+L435–462 *[source]*). A user who then cancels, mistypes the password or
+loses the connection has lost the backup and still has the old identity.
+Kyubi does not call it. It makes the same calls in another order, so
+that nothing is deleted until the server holds the new identity:
+
+1. `Encryption::reset_cross_signing()` makes new keys and offers them to
+   the server. The keys are written to the store only once the server
+   took them (`UncommittedCrossSigningReset::commit` *[source]*).
+2. If the server wants the user to authenticate, the user gives their
+   password, or approves the reset on the server's own page (`m.oauth`).
+3. Once the server took the new keys, this device is signed with them,
+   if the SDK has not done so already.
+4. The old backup is deleted (`Backups::disable_and_delete`). Its key
+   cannot be read with the new identity, and a device the user lost may
+   still hold it.
+5. `Recovery::enable()` makes a new backup, which this device fills with
+   every room key it holds, and new secret storage, and answers with the
+   new recovery key, shown once.
+
+**The run.** One reset runs at a time in an account, and
+`kyubi_core::identity_reset` decides each move from the run's stage and
+what just happened (component 106):
+
+| Stage | What it waits for | What leads on |
+|---|---|---|
+| none | the user | the user confirms: ask the server (step 1). Refused while a verification between the account's own devices is going or while recovery is being set up or used |
+| asking | the server's answer | taken: sign the device. The server wants a password, or an approval: ask the user. It wants something else, or the request failed: the run ends, unchanged |
+| password | the user | a password: send it. Cancel: the run ends, unchanged |
+| approval | the user | the user says they approved it: ask the server again, until it takes the keys or two minutes have passed. Cancel: the run ends, unchanged |
+| checking | the server's answer | taken: sign the device. A wrong password: ask for it again. No approval within the time: back to approval. Stopped: the run ends, as cancelled. Anything else: the run ends, as failed. Cancel: stop waiting |
+| signing, deleting the backup, setting up recovery | the server's answers | each in turn; the last ends the run with the recovery key. A failure stops the run at that step. A backup in the way of the new one, which only setting up recovery meets, stops it at deleting the backup |
+| stopped | the user | try again: the step it stopped at, and then the ones after it |
+
+- **Unchanged means that nothing was deleted.** Every way a run ends
+  before the server took the new keys leaves the backup, secret storage
+  and the device's own keys as they were.
+- **A cancel during a request does not take the request back.** The run
+  remembers it and ends when the answer comes, unless the answer is that
+  the server took the keys: then the identity has changed and the run
+  goes on to its end, since stopping there would leave an account
+  without a working backup. For the same reason nothing can be cancelled
+  once the keys are taken.
+- **A cancel stops the waiting.** The SDK repeats a request for up to
+  two minutes: for an approval always, and for a password when the
+  server answers it with a 401 that names no error, as one that wants
+  another stage does. A cancel during either tells the SDK to stop, and
+  the run ends as cancelled once it has.
+- **A request that failed is not called cancelled.** It may have reached
+  the server before its answer was lost, so the run ends as failed, also
+  when the user had cancelled before.
+- **A backup in the way.** The SDK makes no new backup while the server
+  has one that this device does not use. If the server made the new
+  backup and its answer was lost, every further try would meet it. The
+  run then stops at deleting the backup, and trying again deletes it and
+  sets recovery up anew. The deletion is ordered by the core as any
+  other: the account deletes a backup in no other place of a reset.
+- **An answer counts only in the stage that waits for it.** Any other
+  changes nothing.
+
+**What the dialog offers instead.** Before the user confirms, the
+account reads whether this is its last device
+(`Recovery::is_last_device`) and whether recovery exists. The dialog
+names the ways that lose nothing: another device, unless the account is
+known to have none, and the recovery key, unless recovery is known to be
+off. A read that failed counts as "there may be one".
+
+**Where the reset is offered.** Its button is shown while the device is
+known not to be verified, or while recovery is incomplete, and not while
+a reset runs. A device whose state is not known yet does not show it.
+The palette offers the reset for any account.
+
+**What else waits.** While a reset runs, one that stopped at a step
+included, the account refuses to set up recovery, to take the recovery
+key, to make a new recovery key and to verify this device with another:
+each of them writes or reads what the reset is replacing. The core
+answers for all four.
+
+**Whether the server took the keys** is read from the crypto store and
+not from the call's result alone: `CrossSigningResetHandle::auth`
+answers `Ok` both when it finished and when it was cancelled, and an
+error when the keys were taken and the upload of a signature after them
+failed *[source]*. The own identity's master key in the store is
+compared with the one from before the request. Another one, whose
+private keys this device holds, means taken, also when the call failed.
+The same one does not, also when the call says it succeeded, and neither
+does a read that failed. A new key without its private keys is another
+client's identity, and does not count. The core decides it from the two
+reads and the end of the call.
+
+**Which way to authenticate** is read from what the server offers with
+its first refusal: its own approval page (`m.oauth`), else the password
+where that alone completes one of the ways, counting the stages the
+server says are done. Kyubi offers nothing else, and the run then ends.
+
+**If the answer is lost** on the way back, the server may have taken
+keys that nobody holds. The account then still has its backup, the run
+ends as failed, and the device shows as not verified after the next key
+query; another reset repairs it. After a cancel the SDK does not tell a
+lost answer from a stopped wait (`auth` answers `Ok` to both
+*[source]*), so a run cancelled while a password or an approval is
+checked can end as cancelled there.
+
+**After a restart** no reset runs: where it stood is not stored. The way
+on is a new reset, which repairs whatever the first one left. In most
+cases its button is there: the device is not verified, or recovery is
+incomplete because this device never had the key of the old backup. It
+is not there where this device holds every secret, as when it had that
+key, or when the old backup was deleted and the SDK made another at the
+start. Recovery then counts as enabled, although secret storage still
+holds the old identity's secrets. A new recovery key puts that right,
+since it writes this device's secrets, and so does a reset from the
+palette *[source-read, not tested]*. Nothing tells the user so yet.
+
+**The approval page** is the homeserver's own address, opened in the
+system browser by the rules for any link
+([privacy-and-security.md](privacy-and-security.md#egress-inventory),
+row 5): shown in full, opened only when the user asks, with a warning
+for a `proxy` account, and only ever copied for a Tor account.
+
+**A new recovery key without a reset.** Where recovery is enabled, which
+the SDK says when secret storage is set up and this device holds every
+secret, a user who lost only the recovery key gets a new one with
+`Recovery::reset_key()`: the same identity and the same backup, in
+secret storage under a new key. The old recovery key stops working. In
+any other state of recovery it is refused, since secret storage is
+written anew from this device and a secret it lacks would be lost. That
+the device is verified is not asked. It is refused while a reset runs,
+as above.
 
 ### Verification
 

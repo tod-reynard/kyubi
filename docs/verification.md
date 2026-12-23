@@ -115,6 +115,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [103. Message search](#103-message-search)
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
   - [99. Kept sends](#99-kept-sends)
+  - [106. Identity reset](#106-identity-reset)
   - [109. The status bar](#109-the-status-bar)
   - [110. The inbox](#110-the-inbox)
 - [Order of work](#order-of-work)
@@ -210,6 +211,7 @@ attempt, successful or not, is recorded in
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified and proved 2026-12-22 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
+| 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-19 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. Specified and frozen 2026-12-22, amended the same day after the audit, and not proved |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
 
@@ -540,6 +542,7 @@ existing one:
 | What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
+| Whether an identity reset starts, which call it makes next, what a cancel, a failed step and a retry do to it, how it ends, whether one is running, which safer ways the dialog names, whether the server took the new keys and how it wants the user to authenticate, what else may touch the account's recovery meanwhile, which of the user's moves a stage takes, and when the reset's button is shown | [106. Identity reset](#106-identity-reset) | [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity), [D390](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -28549,6 +28552,370 @@ Failures of the SDK's own store are outside SQ-6 too:
 by induction, and the window by component 45's lemmas. The ledger entry
 gives what was measured.
 
+### 106. Identity reset
+
+**Purpose.** A user with no other verified device and no recovery key
+gets a new cross-signing identity, key backup and recovery key
+([accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity),
+[D390](architecture.md#decision-records)). Which call the account makes
+next, from the user's confirmation to the end, and which safer ways the
+dialog names first, are choices over plain data, so under D15 the core
+makes them: `kyubi-core::identity_reset`, specified and frozen on
+2026-12-22 by the verus-specifier (ledger entry "Identity reset, not
+verified"), and amended the same day after the verus-auditor had read it
+(IR-13 to IR-19, and changes to IR-3, IR-6 and IR-7). It is not proved
+yet. The missing numbers below 106 belong to other branches.
+
+The account's actor keeps one `Stage`, which starts `Idle`. It turns
+each of the user's commands and each answer into a `ResetInput`, calls
+`step`, keeps the stage it gets back and carries out the action, at most
+one a step. It reads the server's answers with `authentication`,
+`ask_answer` and `check_answer`, and refuses a move that `takes` says
+the stage does not take. It asks `may_act` before it sets up or uses
+recovery, makes a new recovery key or verifies this device with another.
+The panel asks `takes` for its buttons, `shows_reset` for the one that
+begins a reset, and `safer_ways` for the dialog.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum ResetStep { Sign, DeleteBackup, SetUpRecovery }
+pub enum Stage { Idle, Asking { cancelled: bool }, Password, Approval,
+                 CheckingPassword { cancelled: bool }, CheckingApproval { cancelled: bool },
+                 Signing, DeletingBackup, SettingUpRecovery, Stopped { at: ResetStep } }
+pub enum ServerAnswer { Taken, WantsPassword, WantsApproval, WantsOther, Failed }
+pub enum CheckAnswer { Taken, WrongPassword, NotApproved, Stopped, Failed }
+pub enum StepAnswer { Done, Failed, BackupInTheWay }
+pub enum ResetInput { Confirm { verifying: bool, recovering: bool }, Asked(ServerAnswer),
+                      PasswordGiven, Approved, Checked(CheckAnswer), Cancel,
+                      StepDone { step: ResetStep, answer: StepAnswer }, Retry }
+pub enum Why { Busy, Verifying, Recovering }
+pub enum Cause { Cancelled, WantsOther, Failed }
+pub enum Outcome { Finished, Unchanged(Cause) }
+pub enum ResetAction { Ask, SendPassword, AwaitApproval, StopWaiting, Sign, DeleteBackup,
+                       SetUpRecovery, Refuse(Why), End(Outcome) }
+pub struct SaferWays { pub device: bool, pub key: bool }
+
+pub enum UserMove { Confirm, Password, Approved, Cancel, Retry }
+pub enum StoredKey { Unread, Missing, Key(String) }
+pub struct StoreReads { pub before: StoredKey, pub now: StoredKey, pub private: Option<bool> }
+pub struct AuthStage { pub password: bool, pub completed: bool }
+pub enum Authentication { Password, Approval, Other }
+pub enum AskEnd { Done, Wants(Authentication), Failed }
+pub enum Given { Password, Approval }
+pub enum CheckEnd { Done, Refused, TimedOut, Failed }
+pub enum Recovery { Unknown, Disabled, Enabled, Incomplete }
+pub enum RecoveryAct { SetUp, UseKey, NewKey, VerifyDevice }
+pub enum ActRefusal { Resetting, NoRecovery }
+
+pub fn step(stage: Stage, input: ResetInput) -> (r: (Stage, Option<ResetAction>))
+    ensures r == spec_step(stage, input), /* and each action's condition, exactly */;
+pub fn is_running(stage: Stage) -> (running: bool);
+pub fn safer_ways(last_device: Option<bool>, recovery_off: Option<bool>) -> (ways: SaferWays);
+pub fn authentication(approval: bool, flows: &[Vec<AuthStage>]) -> (r: Authentication);
+pub fn ask_answer(end: AskEnd, keys: &StoreReads) -> (r: ServerAnswer);
+pub fn check_answer(given: Given, end: CheckEnd, stopped: bool, keys: &StoreReads)
+    -> (r: CheckAnswer);
+pub fn may_act(stage: Stage, recovery: Recovery, act: RecoveryAct) -> (r: Result<(), ActRefusal>);
+pub fn takes(stage: Stage, by_user: UserMove) -> (r: bool);
+pub fn shows_reset(stage: Stage, verified: Option<bool>, recovery: Recovery) -> (r: bool);
+```
+
+**What the shell supplies**, read in matrix-sdk 0.20.1 on 2026-12-22
+(`encryption/mod.rs`, `encryption/backups/mod.rs`,
+`encryption/recovery/`):
+
+- **One answer for each request.** `Ask`, `SendPassword`,
+  `AwaitApproval`, `Sign`, `DeleteBackup` and `SetUpRecovery` are
+  *requests*. The actor feeds exactly one answer for each, also when it
+  could not send the request, and feeds an answer for nothing else. The
+  core makes no second request while one is out and ends no reset then
+  (IR-8), so an answer needs no number that says which reset it is of.
+- **The two reads of the master key** are one read of the account's own
+  identity in the store before the request and one after its call ended.
+  `Unread` is a read that failed, `Missing` a store without an identity
+  of the account, and `Key` the public master key's text. The SDK writes
+  the new identity to the store with its private keys, and only after
+  the server answered the upload with success
+  (`UncommittedCrossSigningReset::commit`). `private` is whether
+  `Encryption::cross_signing_status` says it is complete. An identity
+  that another client made meanwhile comes with a key query and without
+  its private keys. A request whose first read failed is not worth
+  sending, since nothing could tell that the server took the keys: the
+  actor feeds it as one that failed.
+- **How the first call ended.** `reset_cross_signing()` gives `Ok(None)`
+  (`Done`), `Ok(Some(handle))` (`Wants`, with what `authentication` says
+  of the handle) or an error (`Failed`). An error can come after the
+  keys were taken, as when the upload of a signature fails; the reads
+  tell.
+- **What the server wants.** `approval` is the handle's
+  `CrossSigningResetAuthType::OAuth`, which the SDK gives whenever the
+  server's answer has parameters for `m.oauth`, whatever else it offers.
+  `flows` are the `flows` of the `Uiaa` kind, each stage with whether it
+  is `m.login.password` and whether `completed` names it.
+- **How a check ended.** `CrossSigningResetHandle::auth` gives `Ok(())`
+  when it finished and when it was stopped alike (`Done`). `Refused` is
+  an error with a UIAA answer whose `auth_error` is set, which `auth`
+  gives for a password only: for an approval it goes on asking.
+  `TimedOut` is `Error::Timeout`, after two minutes, of an approval or
+  of a password that a server keeps answering with 401 and no error.
+  Everything else is `Failed`.
+- **`StopWaiting` is `CrossSigningResetHandle::cancel`.** It sets a flag
+  that `auth` reads after a request that failed, twice a second. A
+  request under way is not taken back, and `auth` still returns, so the
+  answer still comes and decides. The actor notes that it stopped the
+  wait before it tells the SDK, and reads that note as `stopped` once
+  `auth` has returned. The flag is read before the error, so after a
+  stop `auth` answers a request that was lost with `Ok(())` too: such a
+  reset ends as cancelled. The core cannot tell the two apart.
+- **A backup in the way** is `RecoveryError::BackupExistsOnServer`,
+  which `Recovery::enable` gives before it makes anything, when the
+  server has a backup and this device uses none.
+  `Backups::disable_and_delete` can be called again: it deletes versions
+  until the server names none.
+- **The recovery state** is `Recovery::state` one to one, and `verified`
+  whether the own device is signed by the own identity, `None` while the
+  verification state is not known.
+- **The two reads for the dialog** are `Recovery::is_last_device`, and
+  whether the recovery state is known to be off. A read that failed, or
+  a state not known yet, is `None`.
+- **`verifying` and `recovering`** are facts about the account at the
+  moment of the confirmation, read in the same turn of the actor.
+
+**Properties.**
+
+- IR-1. The confirmation. `Ask` answers exactly a `Confirm` at `Idle`
+  with no verification between the account's own devices going and
+  recovery not being set up or used. Any other `Confirm` changes nothing
+  and gets `Refuse` with its reason: `Busy` outside `Idle`, else
+  `Verifying`, else `Recovering`. Over any run of inputs from `Idle`,
+  nothing but `Ask` and refusals comes before an `Ask`, and every other
+  action belongs to a reset that an `Ask` began and nothing has ended.
+  Second statements: the literal clauses on `Ask` and the three
+  refusals; `lemma_ir2_before_the_keys_are_taken_in_values`; and for
+  runs `lemma_ir1_nothing_is_done_before_a_confirmation`.
+- IR-2. The answers before the keys are taken. `Taken` gets `Sign`, at
+  `Asking` and at both checking stages. At `Asking`, `WantsPassword` and
+  `WantsApproval` lead to `Password` and `Approval`, and `WantsOther`
+  and `Failed` end the reset unchanged, each as its cause.
+  `PasswordGiven` at `Password` gets `SendPassword`, and `Approved` at
+  `Approval` gets `AwaitApproval`. At `CheckingPassword`,
+  `WrongPassword` leads back to `Password`; at `CheckingApproval`,
+  `NotApproved` leads back to `Approval`; `Stopped` ends the reset as
+  cancelled (IR-3), and any other answer unchanged, as failed. Second
+  statements: the literal clauses on `SendPassword`, `AwaitApproval`,
+  `Sign`, the ways into `Password` and `Approval` and the causes
+  `WantsOther` and `Failed`; and
+  `lemma_ir2_before_the_keys_are_taken_in_values`, the design's table
+  row by row.
+- IR-3. The cancel. At `Password` and `Approval` it ends the reset at
+  once, unchanged, as cancelled. At `Asking` and the two checking stages
+  it is remembered and ends nothing. The answer then ends the reset as
+  cancelled, but for two: `Taken` goes on as if the user had not
+  cancelled, and `Failed` ends it as failed. `Stopped` ends the reset as
+  cancelled in any case. The first cancel at `CheckingPassword` or
+  `CheckingApproval` gets `StopWaiting`, and nothing else does. No other
+  stage takes a cancel. Second statements: the literal clauses on the
+  three stages with `cancelled` set, on `StopWaiting` and on the causes
+  `Cancelled` and `Failed`; and the relation
+  `lemma_ir3_a_cancel_ends_all_but_a_reset_that_was_taken`.
+- IR-4. Nothing is deleted before the server took the keys. Over any run
+  of inputs from `Idle`, when an input gets `DeleteBackup`, an earlier
+  input of the same reset (after its `Ask`, with no end and no other
+  `Ask` since) was the answer `Taken`, and got `Sign`. The same holds of
+  `SetUpRecovery`, which replaces secret storage, and `Sign` answers
+  that `Taken` itself or comes after it. In one step, `DeleteBackup`
+  answers exactly a successful `Sign`, or a retry at `Stopped` at the
+  deletion (where a backup in the way stops it too, IR-16). Second
+  statements: the literal clause on `DeleteBackup`, and
+  `lemma_ir4_nothing_is_deleted_before_the_keys_are_taken`, stated in
+  inputs and actions alone, without the stage.
+- IR-5. Unchanged means that nothing was deleted. When a reset ends as
+  unchanged, no input between its `Ask` and that end got `Sign`,
+  `DeleteBackup` or `SetUpRecovery`. And a deletion after an end belongs
+  to another reset, which the user confirmed after that end and whose
+  keys the server took. Second statements:
+  `lemma_ir5_unchanged_means_nothing_was_deleted` and
+  `lemma_ir5_a_later_deletion_is_another_resets`, both over runs, and
+  the literal clauses on the three causes.
+- IR-6. After the keys are taken. `Sign`, `DeleteBackup` and
+  `SetUpRecovery` follow one another, each on the success of the one
+  before. A step that failed gets no action and leaves the reset stopped
+  at it; `Retry` makes the request of the step it stopped at. No cancel
+  counts. Over any run, whatever the reset gets after `Taken` is a
+  refusal of another `Confirm`, one of the three steps, or the end as
+  finished; and that end is the success of `SetUpRecovery`, with the
+  successes of `Sign` and then `DeleteBackup` before it in the same
+  reset. Second statements: the literal clauses on the three requests,
+  the three ways to stop and `Finished`;
+  `lemma_ir6_after_the_keys_are_taken_in_values`; and over runs
+  `lemma_ir6_a_reset_that_was_taken_is_finished` and
+  `lemma_ir6_the_steps_succeed_in_order`.
+- IR-7. An input the stage does not wait for leaves the stage as it is
+  and gets no action, but for a `Confirm`, which is refused (IR-1). What
+  a stage waits for is the design's table. Second statements:
+  `spec_waits_for`, that table written by stage where the rule is
+  written by input, with the two clauses of `step` that name it; and
+  `lemma_ir7_only_what_is_waited_for_counts`, which also says that what
+  a stage waits for always counts. A second cancel does not: the stage
+  remembers the first.
+- IR-8. One request at a time. Over any run from `Idle`, between a
+  request and the next request or the end of the reset there is an input
+  that answers it; and the first input that answers it finds the stage
+  that waits for it, whatever came in between, so no answer is lost.
+  Relations over runs: `lemma_ir8_one_request_at_a_time` and
+  `lemma_ir8_the_first_answer_is_waited_for`. The contract's clauses on
+  the stage each action leaves carry it in one step.
+- IR-9. No stage is a dead end. Every answer to the request that is out
+  moves the reset on, whatever it says, cancelled or not; so do a
+  password at `Password`, an approval at `Approval` and a retry at
+  `Stopped`. From any stage at most four inputs, each one the stage it
+  meets waits for, lead to `Idle`. Second statements:
+  `lemma_ir9_every_answer_moves_on` and `lemma_ir9_every_reset_can_end`.
+- IR-10. A reset is running at every stage but `Idle`, `Stopped`
+  included. Second statements: the literal clauses of `is_running`, and
+  the relation `lemma_ir10_running_is_where_another_is_refused`: it is
+  running exactly where a `Confirm` that nothing else speaks against is
+  refused as `Busy`.
+- IR-11. The safer ways. The dialog names another device unless this is
+  known to be the account's last one, and the recovery key unless
+  recovery is known to be off. An unknown answer names the way, and
+  neither read affects the other way. Second statements: the six literal
+  clauses of `safer_ways`, one for each value of each read.
+- IR-12. Determinism and totality. The nine functions take every input,
+  have no precondition and never panic; the answers depend on the
+  arguments alone. Carried by the signatures and by the clauses, which
+  give each action, each stage and each answer its condition.
+- IR-13. Taken keys. The server took the new keys exactly when the store
+  holds a master key of the account after the call, the store was read
+  before the request and held another one or none, and this device holds
+  the private keys of the identity in the store. How the call ended says
+  nothing about it: an `Ok` with the same key or a key that could not be
+  read is not taken, and a new key is, also after an error. Second
+  statements: the literal clause on `Taken` of `ask_answer` and of
+  `check_answer`, which names no specification function; and
+  `lemma_ir13_taken_keys_in_values`.
+- IR-14. How to authenticate. An approval exactly where the server
+  offers one. Else a password, exactly where one of the flows has a
+  password stage that is not completed and no other stage that is not.
+  Else nothing that kyubi offers. Second statements: the two literal
+  clauses on `Approval` and `Password`;
+  `lemma_ir14_the_password_is_all_that_is_left`, the rule for one flow
+  said as the list of its stages without the completed ones; and
+  `lemma_ir14_flows_in_values`.
+- IR-15. The answers. When the keys were not taken, the first request's
+  answer is what the server wants, and `Failed` for a call that failed
+  or says it is done. A check's answer is `Stopped` exactly for a call
+  that says it is done and that the actor had stopped; `WrongPassword`
+  exactly for a refused password; `NotApproved` exactly for an approval
+  whose two minutes were over; and `Failed` for everything else. Second
+  statements: the literal clauses on each answer; and
+  `lemma_ir15_the_end_of_a_call_in_the_reset`, which follows each end
+  through `step`: without taken keys no device is signed, a stopped wait
+  ends as cancelled, and a request that failed ends as failed, cancelled
+  or not.
+- IR-16. A backup in the way. When `SetUpRecovery` answers
+  `BackupInTheWay`, the reset stops at the deletion, so that a retry
+  deletes that backup before it sets recovery up again. Over any run,
+  every later `SetUpRecovery` and every later finished end comes with or
+  after a deletion that succeeded since. From another step the answer
+  counts as a failure of that step. Second statements: the literal
+  clauses on the three ways to stop; the row of
+  `lemma_ir6_after_the_keys_are_taken_in_values`; and over runs
+  `lemma_ir16_a_backup_in_the_way_is_deleted_first`.
+- IR-17. The gate. While a reset runs, a stopped one included, setting
+  up recovery, giving the recovery key, making a new recovery key and
+  verifying this device with another are refused as `Resetting`. Else a
+  new recovery key is refused as `NoRecovery` unless recovery is
+  enabled, and the other three are allowed in every recovery state.
+  Second statements: the literal clauses on `Ok` and both refusals; and
+  the relation `lemma_ir17_the_gate_is_shut_while_a_reset_runs`, against
+  the refusal of another confirmation as `Busy`, and between two
+  recovery states.
+- IR-18. The user's moves. A stage takes a move exactly when it waits
+  for it: a confirmation at `Idle`, a password at `Password`, an
+  approval at `Approval`, a retry at `Stopped`, and a cancel at
+  `Password`, at `Approval` and, once, at `Asking` and the two checking
+  stages. Second statements: the five literal clauses of `takes`, one
+  for each move; and the relation
+  `lemma_ir18_a_move_is_taken_where_it_counts`: a move is taken exactly
+  when `step` answers it with another stage or with an action that is no
+  refusal.
+- IR-19. The reset's button is shown exactly while no reset runs and the
+  device is known not to be verified or recovery is incomplete. An
+  unknown device alone does not show it. Second statements: the five
+  literal clauses of `shows_reset`; and
+  `lemma_ir19_a_shown_button_starts_a_reset`: where it is shown, a
+  confirmation that nothing else speaks against starts a reset, with the
+  rule in values beside it.
+
+**Readings**, where the design is silent:
+
+- `Busy` comes before the other two reasons, since the reset itself sets
+  up recovery and the actor may report that as `recovering`. A
+  verification comes before recovery; the design names no order.
+- A stopped reset is a running one: another `Confirm` is refused, and
+  recovery and verification stay refused with it, since D390 has a
+  failed step tried again "never from the start". So a step that fails
+  for good leaves the account at `Stopped` until the actor ends.
+- The stage is not stored. After a restart in the middle no reset runs,
+  and a new one, which repairs what the first left, is the only way on.
+  `shows_reset` offers it again where the device is not verified or
+  recovery is incomplete. It does not where this device holds every
+  secret, so that the SDK says that recovery is enabled while secret
+  storage still holds the old identity's: it had the old backup's key
+  when the reset stopped at the deletion, or the SDK made a backup by
+  itself at the start after the old one was deleted. There the palette's
+  reset, or a new recovery key, puts it right
+  ([the design](accounts-and-crypto.md#resetting-the-identity)).
+- A request that failed ends a cancelled reset as failed, not as
+  cancelled: it may have been taken before its answer was lost. A
+  request that ran out of time counts as failed for a password, whose
+  last try may have been under way, and as not approved for an approval.
+- `Stopped` ends a reset that nobody cancelled as cancelled too. The
+  actor feeds it only after `StopWaiting`, which only a cancel gets.
+- Taken keys come before everything else, also for a call that says that
+  the server wants the user to authenticate, for which the SDK writes
+  nothing.
+- A new master key without its private keys is not taken: it is an
+  identity that another client made meanwhile, and this device could not
+  sign itself with it.
+- `BackupInTheWay` from signing or from the deletion, which neither
+  gives, stops the reset at that step as a failure does. Stopping at the
+  deletion would skip the signing.
+- The gate asks of the other three acts only that no reset runs, as the
+  actor did before it. `Resetting` comes before `NoRecovery`. A recovery
+  state not known yet refuses a new recovery key.
+- A cancel that is remembered is not taken again, so its button goes
+  once it is pressed. The design's table names a cancel for those stages
+  without saying so.
+- "Anything else" at a checking stage includes the other stage's answer:
+  `NotApproved` to a password and `WrongPassword` to an approval end the
+  reset as failed. The actor feeds neither. Leaving the stage instead
+  would leave a request that was answered waiting for ever.
+- A `StepDone` of another step than the one under way is an input the
+  stage does not wait for, and counts for nothing.
+- A wrong password and an approval that did not come get no action: the
+  stage says that the user is asked again, and the actor, which fed the
+  answer, can tell the user why. The same holds of a step that failed.
+- `Stage` is a plain value that any code can make, so that the window
+  can show it. The properties over runs are about an actor that starts
+  at `Idle` and keeps only what `step` gives it.
+
+**Not proved.** That the actor feeds each input only for what it says
+happened, and one answer for each request; that it reads the store
+around the request it answers for, and turns the end of each call into
+the fact above; that it keeps the stage it was given and carries out
+each action by the call the design names, and deletes a backup for
+`DeleteBackup` alone in a reset; that it asks `may_act` before the four
+acts, and what becomes of a verification that another device asks for
+meanwhile, which is not one of them until the actor asks about it; that
+the calls succeed. A lost answer can leave keys at the server that
+nobody holds (the design's "If the answer is lost"), and the reset then
+ends as unchanged, which is true of the backup and not of the identity.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 109. The status bar
 
 **Purpose.** What the bar at the window's foot shows, and for how long
@@ -29191,6 +29558,7 @@ island lands.
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
+| Identity reset | `kyubi-matrix` | Not built: `kyubi-core::identity_reset` is specified and frozen (2026-12-22) and not proved. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identity reset's property test"), for neither Verus role ([D77](architecture.md#decision-records)): every stage under every input, built through a `match` with no wildcard, against the table of [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity); every run of up to four inputs and random longer ones against a history the test keeps itself, for the order of the calls and of the deletion above all; the nine pairs of reads behind the safer ways; every end of a call with every pair of reads of the master key; the flows of a server; and the gate, the moves and the button over every stage and state |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
