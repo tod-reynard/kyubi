@@ -6461,11 +6461,15 @@ returns. The decision is built and verified (2026-12-05):
 and the time, which answers what to say and when to ask again
 ([verification.md §34](verification.md#34-announcements), AN-1 to AN-8).
 The element is built (2026-12-05, `kyubi-ui`'s
-`workspace/announcer.rs`): a `Status` node with `accessibility_id`
-`kyubi.announcer` beside the status bar, so that it is there while the
-bar is hidden, where it takes no room and draws nothing (D420), stepped
-on each new message from someone else in a loaded timeline, on every
-focus move and at the wake time the core names.
+`workspace/announcer.rs`): two `Status` nodes beside the status bar, so
+that they are there while the bar is hidden, where they take no room and
+draw nothing (D420). `kyubi.announcer` is polite and says messages;
+`kyubi.announcer.failures` is assertive and says failures. They are two
+since 2026-12-23, because a message heard in the same frame as a failure
+took its place in the one there was before a screen reader was told of
+it (B680). They are stepped on each new message from someone else in a
+loaded timeline, on every focus move and at the wake time the core
+names.
 
 ## Testing
 

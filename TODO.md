@@ -2705,13 +2705,15 @@ What M6 built is under Done. What is left of the rules in
     from.
   - R-4: nothing warns of a non-compliant user ID; `compliant()` has no
     caller (R-9, in Q334, first).
-  - C-4: an event panel does not move its selection when the selected
-    row goes. C-5: GPUI's scroll event gives the range before the
-    scroll, so paging can come one event late.
+  - C-4, fixed 2026-12-23 (B479): an event panel did not move its
+    selection when the selected row went, nor did a thread panel. C-5,
+    gone by 2026-12-23: no list reads the scroll event's range any more,
+    and the layout that follows a scroll steps the watch.
   - KT-4: the palette does not rank recently run actions first. KT-10:
     which-key ignores `keyboard.which_key_delay`.
-  - P-5: on Windows, two equal announcements in a row are spoken once.
-    P-8: a polite announcement can replace a failure before it is read.
+  - P-5, fixed 2026-12-22 (B340): on Windows, two equal announcements in
+    a row were spoken once. P-8, fixed 2026-12-23 (B680): a polite
+    announcement could replace a failure before it was read.
   - G-3: `on_ready` can run before the first sync response. G-4 and
     G-10: the declaration check accepts a default, a merge kind or a
     switch that the design rules out.

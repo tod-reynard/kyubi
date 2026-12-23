@@ -5327,7 +5327,7 @@ impl Render for Workspace {
                     .children(right.beside),
             )
             // Heard, and drawn as nothing, also while the bar is hidden.
-            .child(self.render_announcer())
+            .children(self.render_announcer())
             .children(self.render_status_bar(cx))
             .children(self.render_hints(cx))
             .child(self.which_key.clone())
@@ -5409,7 +5409,7 @@ impl Workspace {
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Threads(event) => {
-                this.threads.apply(index, event);
+                this.thread_event(index, event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Avatar { avatar, image } => {

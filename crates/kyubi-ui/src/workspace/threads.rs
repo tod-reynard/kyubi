@@ -37,7 +37,7 @@ use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadListFacts, ThreadMark,
     UnreadCounts, UnreadDrop, UnreadLook, UnreadMove, UnreadPress, UnreadWait,
 };
-use kyubi_core::timeline_list::{ListCall, ListRow, list_call, selection_place};
+use kyubi_core::timeline_list::{ListCall, ListRow, list_call, selection_after, selection_place};
 use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host::{
     Broadcast, HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
@@ -1236,6 +1236,47 @@ impl Workspace {
                     })
                     .collect()
             })
+    }
+
+    /// Takes an actor's thread event for account `index`. Where a thread's
+    /// rows changed, each panel that shows the thread and had its selected
+    /// row among them asks the core where the selection stands
+    /// (`selection_after`, TL-8 to TL-10), as a timeline panel does.
+    pub(super) fn thread_event(
+        &mut self,
+        index: usize,
+        event: ThreadEvent,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let ThreadEvent::Timeline { room, thread, .. } = &event else {
+            return self.threads.apply(index, event);
+        };
+        let (room, thread) = (*room, *thread);
+        let before: Vec<u64> = self
+            .threads
+            .rows(index, room, thread)
+            .into_iter()
+            .flatten()
+            .map(|row| row.key.0)
+            .collect();
+        self.threads.apply(index, event);
+        let rows = self.thread_list_rows(index, room, thread, cx);
+        let shown = self.threads.shown.iter();
+        let panels: Vec<u64> = shown
+            .filter(|(_, shown)| shown.thread == (index, room, thread))
+            .map(|(panel, _)| *panel)
+            .collect();
+        for panel in panels {
+            if let Some(ui) = self.threads.panels.get_mut(&panel)
+                && let Some(row) = ui.row
+                // One chosen before the thread's rows came waits for them.
+                && before.contains(&row.0)
+            {
+                ui.row = selection_after(&before, &rows, Some(row.0))
+                    .and_then(|to| rows.get(to.place))
+                    .map(|row| RowKey(row.key));
+            }
+        }
     }
 
     /// Shows thread panel `panel`'s selected row: where the core places it
