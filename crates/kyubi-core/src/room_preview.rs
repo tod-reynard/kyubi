@@ -538,14 +538,15 @@ pub fn next_request(ask: Ask, held: Held) -> (permit: Option<PreviewPermit>)
             &&& ask is OlderWanted || ask is PageCame && held.found < 10 && held.asked < 5
         },
         // RV-4.
-        permit matches Some(issued) && issued@.request is Summary ==> issued@.limit == 0,
-        permit matches Some(issued) && issued@.request is Newest ==> issued@.limit == 20,
-        permit matches Some(issued) && issued@.request is Older ==> {
+        permit matches Some(issued) ==> issued@.request is Summary ==> issued@.limit == 0,
+        permit matches Some(issued) ==> issued@.request is Newest ==> issued@.limit == 20,
+        permit matches Some(issued) ==> issued@.request is Older ==> {
             &&& 1 <= issued@.limit <= 20
             &&& held.events + issued@.limit <= 2_000
             &&& issued@.limit < 20 ==> held.events + issued@.limit == 2_000
         },
 {
+    let _ = (ask, held);
     None
 }
 
@@ -562,6 +563,7 @@ pub fn older_left(held: Held) -> (left: bool)
         left == spec_older_left(held),
         left <==> held.readable == Some(true) && held.more == Some(true) && held.events < 2_000,
 {
+    let _ = held;
     false
 }
 
@@ -611,8 +613,8 @@ pub fn drawn(seen: &[Seen]) -> (rows: Vec<Drawn>)
             0 <= k < rows@.len() ==> {
                 &&& (#[trigger] rows@[k]).text < seen@.len()
                 &&& rows@[k].text == rows@[k].event || (seen@[rows@[k].text as int].kind == (
-                Kind::Edit { of: seen@[rows@[k].event as int].id }) && seen@[rows@[k].text as int].sender
-                    == seen@[rows@[k].event as int].sender)
+                Kind::Edit { of: seen@[rows@[k].event as int].id })
+                    && seen@[rows@[k].text as int].sender == seen@[rows@[k].event as int].sender)
             },
         // RV-9. That edit is deleted nowhere, and it is the first with its ID.
         forall|k: int, j: int|
@@ -629,6 +631,7 @@ pub fn drawn(seen: &[Seen]) -> (rows: Vec<Drawn>)
                 0 <= h < seen@.len() && h != j && (#[trigger] seen@[h]).id == seen@[j].id && (h < j
                     || seen@[h].kind is Deleted),
 {
+    let _ = seen;
     Vec::new()
 }
 
@@ -661,6 +664,7 @@ pub fn preview_says(joined: bool, summary: SummaryNow, messages: MessagesNow) ->
             ..
         } && drawn >= 1),
 {
+    let _ = (joined, summary, messages);
     Says::Loading
 }
 
