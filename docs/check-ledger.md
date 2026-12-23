@@ -5885,7 +5885,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
-### 2026-12-23, the lock's chord takes a character of some keyboards, bug
+### 2026-12-23, the lock's chord takes a character of some keyboards, slip
 
 - **Check**:
   `keymap::tests::no_kyubi_chord_needs_altgr_or_takes_its_characters`,
@@ -5894,7 +5894,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **What failed**: Windows sends AltGr as ctrl and alt, so the chord
   takes a character of a Polish keyboard.
 - **Cause**: as said; the chord was chosen without a look at the rule.
-- **Bug**: none in the ledger: it never left the working tree.
+- **Bug**: none.
 - **Follow-up**: the lock is `secondary-shift-k`.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
@@ -5905,11 +5905,11 @@ Backfilled on 2026-12-19 (issue 2).
 - **What failed**: a start that the harness gate refuses had made the
   folders already.
 - **Cause**: the folders were made before the gate was asked.
-- **Bug**: none in the ledger: it never left the working tree.
+- **Bug**: B636.
 - **Follow-up**: they are made after it.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
-### 2026-12-23, the list of log events and two snapshots, expected change
+### 2026-12-23, the list of log events and two snapshots, slip
 
 - **Check**: `log_events::declared_events_match_the_pinned_list`,
   `every_event_call_site_is_as_declared` and `kyubi-settings`' schema
@@ -5922,7 +5922,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the lists were updated and the field was renamed.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
-### 2026-12-23, four booleans in one function, wrong
+### 2026-12-23, four booleans in one function, wrong check
 
 - **Check**: clippy's `fn_params_excessive_bools` on `kyubi-core`, in a
   cloud container.
@@ -5934,7 +5934,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `#[expect]` with that reason.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
-### 2026-12-23, a sleeping test that is no sanctioned site, expected change
+### 2026-12-23, a sleeping test that is no sanctioned site, slip
 
 - **Check**: `every_lint_exception_is_a_sanctioned_site` of
   `kyubi-e2e`'s `inventory`, in a cloud container.

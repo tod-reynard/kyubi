@@ -226,7 +226,7 @@ fn an_approved_path_ffmpeg_strips_a_video() {
     let FfmpegPath::Program(program) = approved else {
         panic!("an approved path is a program");
     };
-        for (file, mime) in [("clip.mp4", MimeKey::Mp4), ("clip.mov", MimeKey::QuickTime)] {
+    for (file, mime) in [("clip.mp4", MimeKey::Mp4), ("clip.mov", MimeKey::QuickTime)] {
         let ffmpeg = Ffmpeg::new(program.clone());
         let prepared = Prepared::new(read(file), &settings(Some(ffmpeg), NetworkPolicy::Direct))
             .expect("stripped through ffmpeg");

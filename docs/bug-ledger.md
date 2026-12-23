@@ -8118,7 +8118,7 @@ found is answered under I or V, which would have come before it.
   comes later closed it, so it stood open for a moment.
 - **Since**: this entry's commit; it never landed.
 - **Would have caught it first**: a model of the disk under every start
-  ([P](#checks-the-entries-call-for)) that looks at the mode of what is
+  ([D](#checks-the-entries-call-for)) that looks at the mode of what is
   there after each step.
 - **Regression test**: none; `folders::make_one` makes the folder, and
   its tests check the mode.
@@ -8140,6 +8140,19 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_lost_passphrase_puts_the_accounts_aside`,
   which presses the key now.
 - **Fixed by**: this entry's commit.
+
+### B636. 2026-12-23, a refused start leaves folders behind
+
+- **Found by**: the test `a_refused_start_leaves_the_root_as_it_was`.
+- **Where**: `kyubi`'s `main.rs`, unverified shell.
+- **What goes wrong**: the folders were made and their rights changed
+  before the harness gate (D25) was asked, so a development build that
+  refuses a root it does not know changed that root first.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: random data roots
+  ([D](#checks-the-entries-call-for)), as that test does by hand.
+- **Regression test**: the same test.
+- **Fixed by**: this entry's commit: the gate is asked first.
 
 ### B640. 2026-12-23, small emoji have coloured edges
 
