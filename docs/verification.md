@@ -116,6 +116,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
   - [99. Kept sends](#99-kept-sends)
   - [106. Identity reset](#106-identity-reset)
+  - [108. Completion, the emoji grid and stored drafts](#108-completion-the-emoji-grid-and-stored-drafts)
   - [109. The status bar](#109-the-status-bar)
   - [110. The inbox](#110-the-inbox)
   - [111. Person panel](#111-person-panel)
@@ -216,6 +217,7 @@ attempt, successful or not, is recorded in
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-19 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. Specified and frozen 2026-12-22, amended after the audit and proved the same day |
+| 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-13 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends at the caret; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412](architecture.md#decision-records)); specified 2026-12-22, not proved |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
 | 111 | Person panel | `kyubi-core::person` | PV-1 to PV-17 | A panel that came back with a saved window asks the homeserver nothing; the profile is asked only when the user opened the panel or asked again, the mutual rooms only with it, where the server offers it and never of oneself, and a key query only on its own button and for a person whose device list matrix-sdk does not follow; a server's word adds no mutual room the account is not joined to; whether a device reads what the account sends, and if not why, is what matrix-sdk-crypto 0.20.1 does under each value of `encryption.send_to`, a block that it passes over included, and of the account's own user's other devices that one held as verified gets any key it asks for; a long text is cut to the longest beginning within its limits of characters and lines, a biography at 4,000 and 60, any other field at 256 and one ([D440, D441](architecture.md#decision-records)); specified, audited and amended 2026-12-22, proved 2026-12-22 |
@@ -547,6 +549,7 @@ existing one:
 | Whether a stopped add may be dropped at once, what an add that is not kept undoes, and what it may leave on the server; whether two user IDs are one user, and which account is a user already; which login through the browser is taken, and whether OAuth is asked about first; whether the page of a login through the browser is opened, asked about, shown or refused; what is warned of about a proxy's address | [98. Adding an account](#98-adding-an-account) | [accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account), [privacy-and-security.md](privacy-and-security.md#dns), [D96, D310, D311](architecture.md#decision-records) |
 | Whether a timed mute or quiet hours hold, what they silence and leave out of the total, and why a message or a room does or does not notify | [101. Quiet and its reasons](#101-quiet-and-its-reasons) | [accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons), [D340, D341, D342](architecture.md#decision-records), [Q640](open-questions.md#for-the-user) |
 | Which message may be edited, which one `up` in an empty composer edits, which text an edit starts from, what becomes of the draft it puts aside and what sending it does; whether a message may be deleted, and whether by a redaction or from the send queue; which request holds back a room's sends; what of a message is forwarded, and what becomes of it in the chosen room's panel | [93. Message edits and deletions](#93-message-edits-and-deletions) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D250](architecture.md#decision-records), [D251](architecture.md#decision-records), [D252](architecture.md#decision-records) |
+| What the composer's completion menu completes at the caret and which bytes an entry replaces; which entry is selected after a step, and whether a space follows the one taken; which cell of the emoji grid an arrow goes to; whether a stored draft is shown, when a draft is stored or removed, and what a changed draft does to another composer of its context | [108. Completion, the emoji grid and stored drafts](#108-completion-the-emoji-grid-and-stored-drafts) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D410, D411, D412](architecture.md#decision-records) |
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
 | Where a change of the navigator's order goes, when `navigator::UseUsualOrder` is offered, and which order a space shows before and after the account's answers and reports | [113. A space's own room order](#113-a-spaces-own-room-order) | [D450](architecture.md#decision-records) |
 | What an account may do to a person in a room, why not, and whether it asks first | [115. Moderation](#115-moderation), MO-1 to MO-10 | [D470](architecture.md#decision-records), [D473](architecture.md#decision-records) |
@@ -28933,6 +28936,208 @@ ends as unchanged, which is true of the backup and not of the identity.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 108. Completion, the emoji grid and stored drafts
+
+**Purpose.** A menu opens while a mention, an emoji or a command is
+typed, a grid of emoji is moved through with the arrows, and one draft
+for a room or thread is shown in every composer of it and kept across
+restarts ([D410, D411 and D412](architecture.md#decision-records);
+[ui-and-keyboard.md](ui-and-keyboard.md#the-composer)). Where the menu
+opens says which bytes an entry replaces, so a wrong answer would eat
+the text beside it; a wrong step of the store would lose a draft or
+bring back one that was sent. These choices are over plain data, so
+under D15 they are the core's, in `kyubi-core::completion`. Specified on
+2026-12-22 (ledger entry "Completion, the emoji grid and stored drafts,
+not verified"), and audited the same day; not proved yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Completes { People, Rooms, Emoji, Command }
+pub struct Trigger { pub kind: Completes, pub start: usize, pub query: usize }
+pub enum MenuStep { Next, Previous }
+pub struct GridPlace { pub row: usize, pub column: usize }
+pub enum GridStep { Left, Right, Up, Down }
+pub enum LoadStep { Show, Keep }
+pub enum StoreStep { Nothing, Later, WriteNow, ClearNow }
+pub enum MirrorStep { Leave, Held, Wait, Write }
+pub fn completion_at(text: &[u8], caret: usize, mentions: &[Mention],
+    editing: bool, asked: bool) -> Option<Trigger>;
+pub fn menu_move(entries: usize, selected: usize, step: MenuStep) -> usize;
+pub fn space_after(text: &[u8], caret: usize) -> bool;
+pub fn grid_move(rows: &[usize], at: GridPlace, step: GridStep) -> GridPlace;
+pub fn load_step(typed: bool, found: bool) -> LoadStep;
+pub fn store_step(settled: bool, empty: bool, stored_same: bool,
+    stored: bool, urgent: bool) -> StoreStep;
+pub fn mirror_step(editing: bool, composing: bool, same: bool) -> MirrorStep;
+```
+
+`Mention` is component 32's. An entry taken replaces `start..caret`, and
+the entries are filtered by `query..caret`.
+
+**What the shell supplies**, and what is assumed of gpui-base, read in
+its source at 1.0.0 on 2026-12-22:
+
+- `text`, `caret` and `mentions` of one moment: the field's text, its
+  `cursor()` and its tokens' ranges, all in UTF-8 bytes. The field keeps
+  its tokens not empty, in order and apart (`InputContent::with_token`),
+  and moves an end of a selection that is set inside a token to the
+  token's bound (`token_boundary`), so CM-5's refusals are not expected
+  from it. While an IME composition is open `cursor()` is the end of the
+  marked text; the shell decides whether a menu shows then.
+- The caret alone. A selection that is not empty, and more than one
+  caret, are the shell's to look for.
+- `asked`: `tab` was pressed with no menu open.
+- `rows`: the grid as it is drawn under the filter, headings left out.
+- `settled`: the account's store has answered, or the user changed the
+  composer's draft before it did. `stored` and `stored_same`: what the
+  store said and what was written to it since; while it has not
+  answered, `stored` is true, since a draft may be there, and
+  `stored_same` false. A write or a removal begun before the answer
+  counts over the answer, whose reading may be older. `empty`: the draft
+  has no text and no reply target. While an edit is open the draft is
+  the one that waits behind it (ME-5), never the edit's text.
+- `same`: the other composer's field shows the changed draft, text and
+  mentions.
+
+**Properties.**
+
+- CM-1. Where a sign opens. The caret stands behind the sign in the same
+  word, at most 128 bytes from it, and the sign starts the word: it
+  stands at the draft's start, at a mention's end, or behind a space, a
+  tab, a line feed, a carriage return, one of `(`, `[`, `{`, `<`, `"`,
+  `'`, `*`, `_`, `~`, `|` and `>`, or any byte of a character outside
+  ASCII. White space and a mention end a word. Second statements:
+  `lemma_cm1_in_values`, with `hi @ca` and `name@host`;
+  `lemma_cm1_what_a_word_starts_behind`, each byte by its code;
+  `lemma_cm1_beside_a_mention`;
+  `lemma_cm1_a_word_of_128_bytes_is_the_longest`; and the literal
+  clauses on the bytes replaced.
+- CM-2. What a sign completes. `@` people and `#` rooms, also with
+  nothing behind them; `:` emoji once two bytes follow, all of them
+  ASCII letters, digits, `_`, `+` or `-`, and a digit behind a `+` or
+  `-` that comes first; `/` a command at the draft's start alone, not in
+  an edit, and not where a second `/` follows. Second statements: the
+  literal clause on the byte at `start`; `lemma_cm2_in_values`, with
+  `:)`, `:-D`, `10:30` and `//x`; and
+  `lemma_cm2_an_edit_has_all_but_the_commands`, which also says that
+  what completes a command is a command by SL-3.
+- CM-3. The nearest sign. Of several open signs the one nearest the
+  caret counts; it and what follows it up to the caret are replaced, and
+  what follows it is the query. Second statements:
+  `lemma_cm3_a_sign_that_starts_a_word_opens`, in literal terms, and
+  `#a(@b` in `lemma_cm1_in_values`.
+- CM-4. `tab` completes the word. With no open sign there is no menu,
+  unless one was asked for: then the word before the caret, back to
+  white space, a mention or the draft's start and without the brackets,
+  quotation marks and Markdown marks of CM-1 it starts with, is
+  completed as a person's name if it has 1 to 128 bytes. Second
+  statements: the literal clause for `query == start`,
+  `lemma_cm4_in_values`, and `lemma_cm4_asking_only_adds`.
+- CM-5. What is refused. A caret past the draft's end or strictly inside
+  a mention, and mentions that are no mention list of the draft, open
+  nothing. Second statements: the two literal clauses on the caret,
+  `lemma_cm5_only_over_a_mention_list`, against SL-6's own definition,
+  and the lists in `lemma_cm1_beside_a_mention`.
+- CM-6. Moving in the menu. The next entry or the one before, round both
+  ends. A selection the menu does not hold is none, so `Next` takes the
+  first entry and `Previous` the last. An empty menu answers 0. Second
+  statements: a literal clause for each case, where the specification
+  function counts modulo the entries, and `lemma_cm6_a_step_and_back`.
+- CM-7. The space behind. A completion gets one unless a space, a tab, a
+  line feed, a carriage return or one of `)`, `]`, `}`, `>`, `"`, `'`,
+  `,`, `.`, `;`, `:`, `!`, `?`, `*`, `_`, `~`, `|`, a backtick, `-` and
+  `/` stands there: a space before the `**` that ends bold text would
+  leave the text plain. Second statements: the literal clause and
+  `lemma_cm7_in_values`.
+- CM-8. `Left` and `Right` in the grid go to the cell beside, and from a
+  row's end to the nearest cell of the nearest row that has one; at the
+  grid's ends they stay. Second statements: the literal clauses, and
+  `lemma_cm8_left_and_right_step_through_every_cell`: with the cells
+  numbered in reading order, a step adds or takes one.
+- CM-9. `Up` and `Down` go to the nearest row that has a cell, in the
+  same column or at its last cell where it is shorter; with no such row
+  they stay. Second statements: the literal clauses and
+  `lemma_cm9_in_values`. For both CM-8 and CM-9, a place that is no cell
+  counts as before the first, so every step answers the first cell, and
+  a grid without cells answers row 0, column 0.
+- CM-10. A stored draft is shown exactly when one was found and nothing
+  was typed since it was asked for. Second statements: the literal
+  clause and `lemma_cm10_in_values`, all four inputs.
+- CM-11. Storing. Nothing while the draft is not settled, and nothing
+  when it is stored already. An emptied draft takes a stored one away at
+  once; any other is written, now when it is urgent and later when not.
+  Second statements: a literal clause for each answer, and
+  `lemma_cm11_storing_settles`: after a step there is nothing more to
+  do, and urgency changes when a draft is written, never whether.
+- CM-12. The other composers. The draft that waits behind an edit
+  becomes the changed one; without an edit, a composer that shows the
+  draft is left, one with an open composition takes it when that ends,
+  and any other shows it now. Second statements: a literal clause for
+  each answer, and `lemma_cm12_in_values`, all eight inputs.
+- CM-13. Totality. The seven functions have no precondition and never
+  panic.
+
+Each contract determines its answer. Each stub of the frozen spec fails
+it: no menu opens, the selection and the place stay, no space is put in,
+and no draft is shown, stored or mirrored.
+
+**Readings chosen**, where D410 to D412 are silent:
+
+- 128 bytes is the bound on a word, a choice of the brief this was
+  specified from. The sign counts. It is a bound on bytes, so a name of
+  characters that take three each completes up to 42 of them.
+- White space is ASCII's four, as SL-3 has them. A space outside ASCII
+  does not end a word, though a sign behind it starts one.
+- "Markdown's marks" are `*`, `_`, `~`, `|` and `>`. A backtick is not
+  among them: behind one stands code, where a mention would be text. A
+  sign behind any other ASCII character opens nothing, a comma or a
+  hyphen included.
+- `:` "waits for two letters": a digit, `_`, `+` and `-` count, as short
+  codes such as `+1` have them. Behind a leading `+` or `-` comes a
+  digit, since `+1` and `-1` are the only codes that start with one (in
+  `emojis` 0.9.1), so `:-D` and `:-P` stay text. So `:30` at the start
+  of a word opens a menu, which then has no entry unless a short code
+  holds `30`.
+- A sign that does not open does not hide one before it that does.
+- `tab` where a sign is open answers as typing does. This brings back
+  the menu `escape` closed.
+- The word `tab` completes starts behind its opening bracket, quotation
+  mark or Markdown mark, so in `(ca` the bracket stays; one in the
+  middle of the word, as in `o'brien`, is part of it. A word over 128
+  bytes is not completed from its middle.
+- A selection past the menu's end is no selection, as SL-12 has it for
+  `enter`, and not the first entry; the two differ for `Next` alone.
+- `space_after` knows closing marks of ASCII alone: before `」` or `。`
+  it puts a space in, which one keystroke takes away.
+- `space_after` for a caret past the end answers as at the end. The
+  shell asks it for every kind of completion.
+- `Up` and `Down` keep no memory of the column they began in: a way
+  through a shorter row goes on from that row's last cell.
+- `typed` before `found`: a draft emptied again since counts as typed.
+- `stored_same` is read before `empty` and `stored`. That a draft is
+  stored the same while none is stored does not arise, and would write
+  nothing.
+- A draft with a reply target and no text is not empty, and is stored.
+- An edit's waiting draft takes the change whatever the field shows and
+  whether or not a composition is open, since neither is about it.
+
+**What the shell owes to CM-11.** It asks `store_step` again when the
+answer of the store has come, after `load_step`. What was typed before
+that is settled: it is written when the window closes, and a message
+sent before the answer leaves an empty draft that takes the stored one
+away. A composer nobody has typed in is not settled, so its emptiness
+removes nothing.
+
+**Not proved.** That the shell takes these facts at one moment and
+replaces the bytes named; that `escape` keeps the menu closed until
+another word is begun, which the shell tells by the sign and its offset
+and forgets as soon as no menu would open; what the menu lists and in
+which order; how long a draft waits before it is urgent; that a composer
+that waits asks again when its composition ends; the store and its seal.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 109. The status bar
 
 **Purpose.** What the bar at the window's foot shows, and for how long
@@ -30588,6 +30793,7 @@ island lands.
 | The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order |
 | Quiet and its reasons | `kyubi-ui` | Not built: `kyubi-core::quiet` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D340 to D342 without reading `quiet`'s specification functions: quiet hours at every minute of a week, for spans within a day, over midnight and of equal times, against a week of 10,080 minutes painted span by span; mutes around their ends and at the largest time; `next_end` against a sorted list; `decide_with_quiet` over every setting, mute and quiet hours on and off, against `decide_notification` and the first line of a table of reasons that holds; `room_outlook` against `decide_with_quiet` for a plain message, for every push rule state, setting and quiet, with settings and a local time that are not known; "do not disturb" as the window passes it, by its own name; `keep_outcome` over every run of three outcomes; `why_message` over every outcome and push rule; and `classify_rule` and `classify_room` over every input and, in `kyubi-matrix`, over rule sets that ruma and matrix-sdk evaluate themselves (the server's defaults, a muted room, mentions only, a muted sender, the master rule on), each list built through a `match` with no wildcard |
 | Message edits and deletions | `kyubi-ui`, `kyubi-matrix` | Built 2026-12-22 (`message_edit_tests.rs`), by the implementer of the composer's edits, neither Verus role ([D77](architecture.md#decision-records)), from the bullets of D250: `may_edit`, `edit_draft`, `submit_edit` and `deletion` over every input, built through a `match` with no wildcard arm; `last_editable` over every list of up to eight rows against the standard library's `rposition`; and random runs of writing, begins and ends against a model that keeps the first draft. These six fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at the spec's commit). Built the same day by an agent that wrote neither the spec nor the proof and read neither, from D251, D252 and the prose of [section 93](#93-message-edits-and-deletions): in the same file, `forwarded_as` over all sixteen inputs and `place_forward` over all forty, built through a `match` with no wildcard arm, and the two together over all 128 (ME-11, ME-12), five tests that fail on the frozen spec's stubs and pass on the proved bodies; and in `kyubi-matrix`'s `tests/held_by.rs`, `held_by` over every list of up to six requests, refused or not, each with no failed one, one at every place and one past the end, and the queue on and off, against the standard library's `position`, that no request is named that never failed, and the design's cases by hand (ME-10), three tests that pass on the proved body and fail on one that answers only `Nothing`, only `Unknown` or the first of the list |
+| Completion, the emoji grid and stored drafts | `kyubi-ui` | Not built: `kyubi-core::completion` is specified (2026-12-22) and not proved. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of completion, the emoji grid and stored drafts"), for neither Verus role ([D77](architecture.md#decision-records)), written from D410 to D412 and the prose of CM-1 to CM-12 without reading `completion`'s specification functions: `completion_at` over random drafts of signs, letters, marks, white space, characters outside ASCII and mentions, against a model that splits the draft into words with the standard library, and over the examples of D410; `menu_move` over every menu of up to eight entries; `space_after` over every byte; `grid_move` over random grids against a flat list of their cells; and the three steps of the draft over every input |
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | A space's own room order | `kyubi-ui` | Built 2026-12-22 in `tests/core/space_order.rs`, by the shell's author and not by a Verus role ([D77](architecture.md#decision-records)), from D450's sentences, though the author had seen the contracts: the eight cases of `change_place`; D450's own runs, with the way back; and random runs of presses, answers and reports against a model of an account that carries changes out in order, whose answers arrive in any order and reports in theirs, after which the space shows what the account holds, and what decides over it was said at most once for each accepted change. Its three tests fail on the frozen spec's stubs and pass on the proved bodies |

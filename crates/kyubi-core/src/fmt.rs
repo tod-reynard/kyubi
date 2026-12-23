@@ -7030,6 +7030,54 @@ impl<D> fmt::Debug for crate::message_edit::Mode<D> {
     }
 }
 
+// Completion, the emoji grid and stored drafts (CM-1 to CM-13). An offset
+// into the draft and a place in the grid say nothing of the text.
+debug_variants!(crate::completion::Completes {
+    People,
+    Rooms,
+    Emoji,
+    Command,
+});
+debug_variants!(crate::completion::MenuStep { Next, Previous });
+debug_variants!(crate::completion::GridStep {
+    Left,
+    Right,
+    Up,
+    Down,
+});
+debug_variants!(crate::completion::LoadStep { Show, Keep });
+debug_variants!(crate::completion::StoreStep {
+    Nothing,
+    Later,
+    WriteNow,
+    ClearNow,
+});
+debug_variants!(crate::completion::MirrorStep {
+    Leave,
+    Held,
+    Wait,
+    Write,
+});
+
+impl fmt::Debug for crate::completion::Trigger {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Trigger")
+            .field("kind", &self.kind)
+            .field("start", &self.start)
+            .field("query", &self.query)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::completion::GridPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GridPlace")
+            .field("row", &self.row)
+            .field("column", &self.column)
+            .finish()
+    }
+}
+
 // Joining and leaving a room (JL-1 to JL-7): names of asks and answers, an
 // interned room, a join rule, and counts of members.
 debug_variants!(crate::membership::Ask {
