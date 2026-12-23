@@ -8867,9 +8867,11 @@ they began.
   when the room was opened, is kept in memory only and stays until the
   room is closed, or until its panel gets the focus again after the
   receipt has moved, from here or from another device, with something
-  new after it. What arrives while the room is on screen gets no line;
-  the number on the Newest button (D521) counts it. `m.fully_read` is
-  neither read nor written. This answers
+  new after it. A room without a line gets one at the next focus where
+  something new is after the receipt by then, such as what came while
+  another window was in front. What arrives while the panel has the
+  focus gets no line; the number on the Newest button (D521) counts it.
+  `m.fully_read` is neither read nor written. This answers
   [Q470](open-questions.md#for-the-user) as it recommended.
 - **A mark that is not loaded is looked for.** Kyubi asks for older
   messages, one page after another, as scrolling up does, for at most
@@ -8880,7 +8882,9 @@ they began.
   the top of the messages leads to the first new one: in the timeline
   where it is loaded by then, and otherwise in an event panel (D68). A
   receipt that has moved to another event that is not loaded is looked
-  for again.
+  for again, but not while the event it stood on before is still loaded:
+  receipts only move forward, so the new one has not arrived yet, and
+  nothing changes until it has.
 - **When the mark leaves the loaded messages,** because a sync left a
   gap and the timeline starts over, all that is loaded counts as after
   it. Too much counted as new costs a glance; too little would mark
