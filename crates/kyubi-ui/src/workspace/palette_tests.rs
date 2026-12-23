@@ -383,6 +383,10 @@ fn an_action_not_offered_is_reached_otherwise() {
 /// refused.
 const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers"];
 
+/// The media viewer closes as the palette opens, so the palette is never
+/// asked what works in it.
+const CLOSED_BY_PALETTE: &str = "MediaViewer && !Input";
+
 /// Whether `when` holds in every context `context` does. GPUI's
 /// `is_superset` never takes an alternative inside `context` apart, so a
 /// binding of three panels would look wider than a row of the same three.
@@ -419,7 +423,8 @@ fn an_action_is_offered_wherever_a_key_runs_it() {
                 let context = binding.context;
                 let covered = KeyBindingContextPredicate::parse(context)
                     .is_ok_and(|context| covers(&when, &context));
-                let wider = context == "Workspace" && BOUND_WIDER.contains(&row.name);
+                let wider = context == CLOSED_BY_PALETTE
+                    || context == "Workspace" && BOUND_WIDER.contains(&row.name);
                 if !covered && !wider {
                     problems.push(format!("{}: bound in {context}", row.name));
                 }

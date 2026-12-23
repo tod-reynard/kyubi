@@ -222,7 +222,7 @@ attempt, successful or not, is recorded in
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified and proved 2026-12-22 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
-| 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-24 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day) |
+| 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
 | 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-13 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends at the caret; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
@@ -29255,10 +29255,16 @@ the server for its own user's keys again
 passphrase fallback, and asking for the own keys again, not verified"),
 frozen again the same day after its audit (D89), which brought the input
 `Online`, and proved later that day (ledger entry "The passphrase
-fallback, and asking for the own keys again, verified"). It is here
-because it must know of the reset: a request beside one could undo it.
-The actor keeps one `OwnKeys`, which starts with `OwnKeys::start`, one
-timer and at most one request; it calls `own_keys_step` with what
+fallback, and asking for the own keys again, verified"). On 2026-12-23
+it took in [D396](architecture.md#decision-records) (bug
+[B457](bug-ledger.md#entries)): every account asks once after each
+return of its connection. IR-20 to IR-24 are amended for it and IR-25
+and IR-26 new, frozen, audited and proved that day (ledger entries
+"Asking for the own user's keys after coming online, not verified" and
+"Asking for the own user's keys after coming online, verified"). It is
+here because it must know of the reset: a request beside one could undo
+it. The actor keeps one `OwnKeys`, which starts with `OwnKeys::start`,
+one timer and at most one request; it calls `own_keys_step` with what
 happened and the facts as they read then, keeps the state and carries
 out the action.
 
@@ -29324,8 +29330,8 @@ pub enum OwnDevice { Unknown, Unverified, Verified }
 pub struct OwnKeysFacts { pub device: OwnDevice, pub holds_key: Option<bool>, pub reset: Stage }
 pub enum OwnKeysInput { Read, Online, WaitOver, Answered }
 pub enum OwnKeysWork { Nothing, Waiting, Asking }
-pub struct OwnKeys { pub asked: u8, pub work: OwnKeysWork }
-pub enum OwnKeysAction { Wait { ms: u32 }, Ask, DropRequest }
+pub struct OwnKeys { pub asked: u8, pub owed: bool, pub work: OwnKeysWork }
+pub enum OwnKeysAction { Wait { ms: u32 }, Ask { may_sign: bool }, DropRequest }
 
 impl OwnKeys { pub fn start() -> (r: OwnKeys); }
 pub fn own_keys_step(state: OwnKeys, input: OwnKeysInput, facts: OwnKeysFacts)
@@ -29393,7 +29399,7 @@ pub fn own_keys_step(state: OwnKeys, input: OwnKeysInput, facts: OwnKeysFacts)
   a state not known yet, is `None`.
 - **`verifying` and `recovering`** are facts about the account at the
   moment of the confirmation, read in the same turn of the actor.
-- **For asking again** (IR-20 to IR-24; matrix-sdk 0.20.1). `device` is
+- **For asking again** (IR-20 to IR-26; matrix-sdk 0.20.1). `device` is
   `Encryption::verification_state` one to one. A failed read of the own
   device gives `Unknown`; a failed read of the own identity gives
   `Unverified`, as a missing signature does (`encryption/mod.rs`, lines
@@ -29409,14 +29415,24 @@ pub fn own_keys_step(state: OwnKeys, input: OwnKeysInput, facts: OwnKeysFacts)
   stage among them, before the reset's call is made. `Online` is fed, in
   place of a `Read`, when the account reaches its homeserver again after
   it had not: at the first answer to a sync of a run, and at the first
-  one after sync had stopped or failed, or had rested for a reset. An
-  answer to a sync that follows another one is not a return. Before
-  `Answered` the task also signs the device if that answer has it
-  unsigned (D393), which the reset's `Sign` does in the same way. There
-  is one timer: a `Wait` replaces the one before, and one that ends when
-  nothing waits for it counts as a `Read`. `DropRequest` ends the task
-  that makes the request, which leaves an answer that is not handled yet
-  unhandled, and gets no `Answered`.
+  one after sync had stopped or failed, had rested for a reset or had
+  waited for the Tor helper (bug B458). An answer to a sync that follows
+  another one is not a return. These are the answers of the room list's
+  sync; the SDK does not say when the encryption's sync had its first
+  one, which is why a wait follows (D396). A reset that drops a request
+  rests sync in its first call, or finds it not running, so an `Online`
+  follows once sync runs again and owes the request anew. Where the
+  `Ask` says `may_sign`, the task also signs the device before
+  `Answered`, if that answer has it unsigned (D393), which the reset's
+  `Sign` does in the same way; where it does not, the task only asks.
+  There is one timer: a `Wait` replaces the one before, and one that
+  ends when nothing waits for it counts as a `Read`. One that ends while
+  the account neither syncs nor would by itself again (`restart_due`,
+  SY-5) is not fed, so that a signed-out account sends nothing more
+  (AS-2); any other such account gets an `Online`, and with it a new
+  wait, before it syncs. `DropRequest` ends the task that makes the
+  request, which leaves an answer that is not handled yet unhandled, and
+  gets no `Answered`.
 
 **Properties.**
 
@@ -29585,44 +29601,54 @@ pub fn own_keys_step(state: OwnKeys, input: OwnKeysInput, facts: OwnKeysFacts)
   confirmation that nothing else speaks against starts a reset, with the
   rule in values beside it.
 - IR-20. When it asks. `Ask` answers exactly the end of a wait
-  (`WaitOver` while `Waiting`) at which the device still reads as
-  unverified, the account is known to hold its private self-signing key,
-  no reset runs and fewer than two requests count (IR-22). So a device
-  that healed during the wait, one whose state is not known and a key
-  that could not be read send nothing. Second statements: the literal
-  clause on `Ask`, and `lemma_ir20_the_run_of_a_stale_device_in_values`,
-  D393's story step by step.
+  (`WaitOver` while `Waiting`) at which no reset runs and a request is
+  wanted still: one is owed for a return of the connection (IR-25),
+  whatever the device reads as and whether or not the key is held; or
+  the device reads as unverified, the account is known to hold its
+  private self-signing key and fewer than two requests count (IR-22). So
+  where nothing is owed, a device that healed during the wait, one whose
+  state is not known and a key that could not be read send nothing.
+  Second statements: the two literal clauses on `Ask`;
+  `lemma_ir20_the_run_of_a_stale_device_in_values`, D393's story step by
+  step; and `lemma_ir25_the_question_of_a_return_in_values`, D396's.
 - IR-21. The waits. A `Wait` begins exactly where a request is wanted
-  and nothing is under way, or the request that was has ended: 5,000 ms
-  before the first request and 30,000 ms before the second. A wait that
-  is going is not begun again however often the facts are read, and it
-  is over without a request as soon as a reading speaks against one.
-  Second statements: the two literal clauses; the same lemma in values;
-  and over runs `lemma_ir21_each_request_follows_its_wait`: before each
-  request there is a wait that began for it, was let run to its end, and
-  during which every reading spoke for the request.
-- IR-22. The count. It is 0 after a reading as verified and after
-  `Online`, one more after an `Ask`, and else as it was. So there are at
-  most two requests for each start, each reading as verified and each
-  return of the connection. `Online` is otherwise a `Read`. A wait under
-  way goes on, to the end it had, and the request after it is the first
-  of two again; a request that is out stays the only one and no longer
-  counts, so its end begins the wait of 5 s; and where nothing is under
-  way a request that is wanted gets that wait. Second statements: the
-  four literal clauses; the cases in values of
-  `lemma_ir20_the_run_of_a_stale_device_in_values`; the relation
-  `lemma_ir22_coming_online_heals_a_spent_count`: `Online` gets what a
-  `Read` gets after no request, whatever the count was; and over runs
+  and nothing is under way, or the request that was has ended, and at an
+  `Online` that finds no request out and no reset, in place of a wait
+  that is going. It has 5,000 ms for a return and before the first
+  request that counts, and 30,000 ms before the second. No other reading
+  begins a wait that is going again, however often the facts are read,
+  and it is over without a request as soon as the request is not wanted
+  any more. Second statements: the two literal clauses; the same two
+  lemmas in values; and over runs
+  `lemma_ir21_each_request_follows_its_wait`: before each request there
+  is a wait that began for it, was let run to its end with no return
+  within it, and during which no reset ran and either a return was not
+  asked for yet or every reading was of an unverified device with the
+  key held.
+- IR-22. The count. It counts the requests that the account may sign
+  after (IR-26), which are D393's. It is 0 after a reading as verified,
+  after `Online` and as long as a request is owed, one more after an
+  `Ask` that says `may_sign`, and else as it was. So there are at most
+  two of these for each start, each reading as verified and each return
+  of the connection, and for a device that could sign itself the one
+  after a return is the first of the two. Second statements: the three
+  literal clauses; the cases in values; the relation
+  `lemma_ir22_coming_online_heals_a_spent_count`: `Online` gets the same
+  whatever the count was and whatever was owed; and over runs
   `lemma_ir22_two_requests_until_verified_or_online`: a stretch of
   inputs with neither a reading as verified nor an `Online` holds at
-  most two requests, counted from the actions alone.
+  most two such requests, counted from the actions alone, and no other
+  request if every reading in it is of an unverified device with the key
+  held.
 - IR-23. Never beside a reset. While a reset runs, a stopped one
   included, there is no wait and no request, and a request that is out
-  is dropped, with `DropRequest`, which nothing else gets. The count is
-  kept, but for `Online` (IR-22), so the end of the reset brings the
-  wait that was due and no further request. This speaks of what a step
-  that is given the reset leaves, not of the time before the actor feeds
-  it. Second statements: the two literal clauses, and the relation
+  is dropped, with `DropRequest`, which nothing else gets. What is owed
+  for a return is kept, so the first reading after the reset begins its
+  wait of 5 s, whatever the device reads as by then. Else the count is
+  kept, and the end of the reset brings the wait that was due and no
+  further request. This speaks of what a step that is given the reset
+  leaves, not of the time before the actor feeds it. Second statements:
+  the two literal clauses, and the relation
   `lemma_ir23_a_step_beside_a_reset_leaves_nothing_under_way`, against
   the refusal of another confirmation as `Busy`.
 - IR-24. One request at a time. A request is out from its `Ask` until it
@@ -29631,6 +29657,25 @@ pub fn own_keys_step(state: OwnKeys, input: OwnKeysInput, facts: OwnKeysFacts)
   and over runs `lemma_ir24_one_request_at_a_time`: between two requests
   there is an input that ended the first. IR-12 holds of `own_keys_step`
   and `OwnKeys::start` as well.
+- IR-25. What a return is owed. From an `Online` until the next `Ask` a
+  request is owed, whatever the facts say and also beside a reset. An
+  `Online` within a wait begins the wait anew; one while a request is
+  out leaves that request alone and has another follow, 5 s after its
+  end. Several returns before one `Ask` are owed one request. Second
+  statements: the literal clause on `owed`;
+  `lemma_ir25_the_question_of_a_return_in_values`; the relation of IR-22
+  and `lemma_ir25_a_return_is_asked_for`: with no reset, a return leaves
+  a wait whose end gets a request, or a request whose end gets such a
+  wait, whatever the facts are by then; and over runs
+  `lemma_ir25_owed_from_a_return_to_the_next_request`, the rule in
+  inputs and actions alone, and
+  `lemma_ir25_one_question_for_each_return`: a stretch without an
+  `Online` holds at most one request that the account may not sign
+  after, and none before the first `Online`.
+- IR-26. Signing. An `Ask` says `may_sign` exactly where the device
+  reads as unverified and the private self-signing key is known to be
+  held at that moment. Second statements: the two literal clauses on
+  `Ask`, and both lemmas in values.
 
 **Readings**, where the design is silent:
 
@@ -29687,27 +29732,54 @@ pub fn own_keys_step(state: OwnKeys, input: OwnKeysInput, facts: OwnKeysFacts)
 - "Once more after another 30" seconds is counted from the end of the
   first request, whose answer is what "if that changed nothing" is read
   from.
-- A request that failed counts as one of the two: D393 bounds the
-  requests, not the answers. An account that is offline for both is
-  healed by the next `Online`. One that was never signed makes two more
-  at each.
-- Coming back online ends neither a wait nor a request that is under
-  way. A new wait would move the request on each time a weak connection
-  returns, and a second request beside one that is out is what IR-24
-  rules out. The one that is out may have been made in vain, so it no
-  longer counts.
+- A request that failed has been made: it counts as one of the two and
+  is not owed again. D393 bounds the requests, not the answers, and D396
+  asks once. An account that is offline for its requests is healed by
+  the next `Online`. One that was never signed makes two more at each.
+- A request that a reset dropped has been made too. The core does not
+  owe it again: the reset's own rest of sync brings an `Online`, which
+  does.
+- A request that is owed when a reset begins, or that a return within
+  the reset owes, waits for the reset's end, a stopped one's included,
+  and then for its whole 5 s. A return is mostly met there: sync comes
+  back after each call that offers new keys, while the reset goes on.
+- The 5 s after a return are counted from the last of these: the return,
+  the end of the request that was out at it, and the end of a reset. So
+  a connection that returns more often than every 5 s is asked over only
+  once it holds that long. Each return also begins D393's wait of 30 s
+  anew, as one of 5 s, where before it left it alone.
+- A wait that is going for a return is not begun again when the device
+  comes to read as unverified within it: its request is then the first
+  of D393's two, less than 5 s after that reading. If it came too soon,
+  the second follows 30 s after.
+- Only a request that the account may sign after counts as one of
+  D393's. One made for a return while the state was not known, or before
+  the user had given the recovery key, is none of them: the device that
+  reads as unverified after it still gets both, the first after 5 s. So
+  a device can cost three requests for one return, of which two could
+  sign.
+- A request for a return may be under way in the middle of a recovery,
+  and its answer, handled last, put the device's unsigned copy back
+  (B336). It is not one of D393's two, so these heal the device.
+- A device or a key that cannot be read does not hold back the request
+  for a return ("whatever its device reads as"). It does hold back the
+  signing.
+- Coming back online does not end a request that is under way: a second
+  one beside it is what IR-24 rules out. The one that is out may have
+  been made in vain, so it no longer counts.
 - A connection that comes and goes costs a truly unsigned device two
-  requests for each return, each after its wait. No further bound is
-  set: each return has a sync beside it.
-- A device that is not known is neither verified nor unverified: it asks
-  for nothing, ends a wait and keeps the count. When it reads as
-  unverified again the wait begins anew.
+  requests for each return, and any other device one, each after its
+  wait. No further bound is set: each return has a sync beside it.
+- Where nothing is owed, a device that is not known is neither verified
+  nor unverified: it asks for nothing, ends a wait and keeps the count.
+  When it reads as unverified again the wait begins anew.
 - The self-signing key alone is asked about, not the whole of the
   private keys: it is what signs the device. A read that failed is a
   "no".
-- The count is not stored. An account whose device is truly not signed
-  and which holds the key therefore makes two requests at each start and
-  two at each return of the connection, the first of a run included.
+- Neither the count nor what is owed is stored. An account whose device
+  is truly not signed and which holds the key therefore makes two
+  requests at each start and two at each return of the connection, the
+  first of a run included.
 - Every stage of a reset but `Idle` speaks against a request, not only
   the ones in which sync rests
   ([D390](architecture.md#decision-records)): an answer from before the
@@ -29715,13 +29787,13 @@ pub fn own_keys_step(state: OwnKeys, input: OwnKeysInput, facts: OwnKeysFacts)
   private keys away ([B333](bug-ledger.md#entries)), and a request made
   at `Approval` can still be out when the approval is awaited. That is
   why one that is out is dropped too.
-- A recovery that is going is no reason not to ask. A request made in
-  the middle of it could bring back the unsigned device itself. If it
-  was the first, the next wait begins and the second request heals it.
-  If it was the second, nothing does until the next `Online`.
+- A recovery that is going is no reason not to ask. One of D393's two
+  made in the middle of it could bring back the unsigned device itself.
+  If it was the first, the next wait begins and the second request heals
+  it. If it was the second, nothing does until the next `Online`.
 - The waits are the same for every account and are not drawn from a
-  seed. Each starts from its own account's reading, and requests of two
-  accounts meet only where their readings did
+  seed. Each starts from its own account's reading or return, and
+  requests of two accounts meet only where these did
   ([D11](architecture.md#decision-records)). A connection that returns
   for all accounts at once does not make them: `Online` waits for each
   account's own sync, whose restart has a delay of its own (SY-2).
@@ -29733,18 +29805,21 @@ reading in which the reset runs, and, where that got `DropRequest`,
 waits until the task of the dropped request has ended, so that its
 answer is not handled beside the reset: IR-23 is about the step, and its
 lemma says nothing of either; that it keeps one timer and one request,
-and what it was given; that asking heals the device. That the actor
-feeds each input only for what it says happened, and one answer for each
-request; that it reads the store around the request it answers for, and
-turns the end of each call into the fact above; that it keeps the stage
-it was given and carries out each action by the call the design names,
-and deletes a backup for `DeleteBackup` alone in a reset; that it asks
-`may_act` before the four acts, and what becomes of a verification that
-another device asks for meanwhile, which is not one of them until the
-actor asks about it; that the calls succeed. A lost answer can leave
-keys at the server that nobody holds (the design's "If the answer is
-lost"), and the reset then ends as unchanged, which is true of the
-backup and not of the identity.
+and what it was given; that it signs nothing after an `Ask` that does
+not say `may_sign`; that a reset that dropped a request is followed by
+an `Online`; that asking heals the device, or that 5 s are enough for
+the encryption's sync to have had its first answer (D396). That the
+actor feeds each input only for what it says happened, and one answer
+for each request; that it reads the store around the request it answers
+for, and turns the end of each call into the fact above; that it keeps
+the stage it was given and carries out each action by the call the
+design names, and deletes a backup for `DeleteBackup` alone in a reset;
+that it asks `may_act` before the four acts, and what becomes of a
+verification that another device asks for meanwhile, which is not one of
+them until the actor asks about it; that the calls succeed. A lost
+answer can leave keys at the server that nobody holds (the design's "If
+the answer is lost"), and the reset then ends as unchanged, which is
+true of the backup and not of the identity.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -32711,7 +32786,7 @@ island lands.
 | The command language | `kyubi-ui` | Built 2026-12-23 by neither Verus role ([D77](architecture.md#decision-records)), in `src/command_rules_tests.rs`, from D460 to D462, the prose of CL-1 to CL-22, the comments of the public types and the signatures, by an author who had not read the specification functions, contracts or bodies of `read` and its siblings. `read` against a second reader that goes over the draft's characters, each of which knows its mention: D460's examples and the readings chosen, every line of up to three of 21 words for nine commands, and 12,000 random drafts of flags, values, quotations, mentions, dashes and white space of every kind, for tables of every kind with needed arguments, messages and reasons, each kind of mistake seen; `place_at` at every caret of 3,000 such drafts against the second reader on the draft cut there, and against `read` (CL-14); 31 command lines against what util-linux's `getopt`, which calls glibc's `getopt_long`, answered on 2026-12-23, written down in the test; `unquote` over every stretch of short texts and any text quoted and read back; a `--dry-run` that is never lost (CL-8); `near` over all pairs of names of up to four of three letters and every slip of three names; `matches_pattern` against regular expressions, and long patterns of `*`; `names_everybody` over all patterns of up to six of five characters; `target` against ruma's parsers; `behind_space` with every character up to U+FFFF before the slash and behind the name; and arbitrary bytes, offsets and mention lists for the absence of a panic and for `Malformed`. All 17 fail on the frozen spec's stubs and pass on the proved bodies, and 20 deliberate slips in its models, tried one at a time, each made it fail. It looks past two answers of `place_at` that the prose does not give: a flag offered though flags before it have its name and its letter, which the shell's `well_formed` refuses in a table, and the `-rb` of `-ra -rb` called a flag being typed, where `-ra -r=b` completes nothing. Left out: a live `getopt_long`, which needs unsafe code, and the time the functions take, but that long patterns end. Apart from it, a unit test beside the shell's tables (`workspace/slash.rs`) holds every long name in them to letters, digits and `-` of ASCII, which CL-8 rests on |
 | The inbox | `kyubi-ui` | Not built: `kyubi-core::inbox` is specified and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, ui-and-keyboard.md and the prose of IB-1 to IB-14 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct and repeated rooms, against a reference that hands each room's unread count out to its messages from the newest and sorts with the standard library, under every filter and with and without the read messages; `next_unread` against the groups; `note_added` over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; and `reselect` over every pair of short lists |
 | Profiles | `kyubi-ui` | Built 2026-12-22 (`profiles_tests.rs`), by a subagent of the implementer that played neither Verus role (D77) and read no specification function: every launch of three profiles against the numbered list of configuration.md; random runs of the table's steps against a history of showings kept by the test, with the neighbours and the moves after each step; quits over many seeds; every pair of short lists of exits; names of labels against a model written by hand and what is taken; the four cases of capture |
-| Identity reset | `kyubi-matrix` | Not built: `kyubi-core::identity_reset` is specified and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identity reset's property test"), for neither Verus role ([D77](architecture.md#decision-records)): every stage under every input, built through a `match` with no wildcard, against the table of [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity); every run of up to four inputs and random longer ones against a history the test keeps itself, for the order of the calls and of the deletion above all; the nine pairs of reads behind the safer ways; every end of a call with every pair of reads of the master key; the flows of a server; and the gate, the moves and the button over every stage and state. For IR-20 to IR-24, specified, frozen and proved 2026-12-22, not built either, and as much for neither role: every state, input and fact against [D393](architecture.md#decision-records)'s two sentences; random runs on the test's own clock, with a history that counts the requests since the device last read as verified or the account last came back online and measures the wait before each; and an actor test in which the server is out of reach for both requests and the device heals once it is back. The actor test in which a reset begins while a request is out is built (2026-12-23, `e2ee::a_reset_ends_the_request_for_the_own_keys`): it fails when the request is not dropped |
+| Identity reset | `kyubi-matrix` | Not built: `kyubi-core::identity_reset` is specified and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identity reset's property test"), for neither Verus role ([D77](architecture.md#decision-records)): every stage under every input, built through a `match` with no wildcard, against the table of [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity); every run of up to four inputs and random longer ones against a history the test keeps itself, for the order of the calls and of the deletion above all; the nine pairs of reads behind the safer ways; every end of a call with every pair of reads of the master key; the flows of a server; and the gate, the moves and the button over every stage and state. For IR-20 to IR-26, specified, frozen and proved 2026-12-22 and amended, frozen and proved again 2026-12-23, not built either, and as much for neither role: every state, input and fact against the sentences of [D393 and D396](architecture.md#decision-records); random runs on the test's own clock, with a history that counts the requests since the device last read as verified or the account last came back online, measures the wait before each, and holds each return against the request that follows it, over resets too; and an actor test in which the server is out of reach for both requests and the device heals once it is back. The end-to-end test of D396, a device that is added between the two answers, is in the item of [B457](bug-ledger.md#entries) in [TODO.md](../TODO.md). The actor test in which a reset begins while a request is out is built (2026-12-23, `e2ee::a_reset_ends_the_request_for_the_own_keys`): it fails when the request is not dropped |
 | Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it |
 | A broadcast's message in the send queue | `kyubi-matrix` | For `admit`, `hear`, `look`, `Unsent::settle` and `Removed::why` of `kyubi-core::broadcast_queue`, by neither Verus role and by an agent that had read neither the module nor its caller ([D77](architecture.md#decision-records)), from D231, D232 and the prose of section 91 (`tests/broadcast_queue.rs`, 2026-12-23): `admit` and `look` over every queue of up to four messages, each the broadcast's own or not and failed for good or not, running and stopped, asked again or not, and with and without reports waiting; `hear` over every report and the stop, the list built through a `match` with no wildcard; `settle` for every report and every look that takes the message out, under every answer, with the account running and stopping; and 20,000 random runs from a fixed seed, of up to four tries each, against a simulated queue that fails, stops, loses reports, holds some back, takes a message out while its request is on its way and refuses to give messages back, for an account that may stop at any moment, with the message sent again where the end says it failed or it was refused, judged by "the room keeps the message at most once, and has it when the user was told so" (but for one the user dropped in that moment), "no queue is started after the stop", "a send that ends by the stop leaves its message in the queue" and "a queue the message itself stopped runs again once it is out". The runs must reach each of 24 cases. Each of 24 wrong versions of the functions made a test fail, and all five tests fail on the frozen spec's stubs. The queue and its caller are the test's own: what the shell does is tested by `kyubi-matrix`'s `broadcast` tests |
 | Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). It is an open item of [TODO.md](../TODO.md) ("The property test of adding an account"). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |

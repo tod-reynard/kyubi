@@ -2416,8 +2416,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 continue;
             }
             () = restart::due(&mut actor.asking.timer) => {
-                actor.asking.timer = None;
-                actor.own_keys(OwnKeysInput::WaitOver).await;
+                actor.own_keys_wait_over().await;
                 continue;
             }
             () = restart::due(&mut actor.restart.timer) => {
