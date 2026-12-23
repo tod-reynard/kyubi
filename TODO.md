@@ -5583,11 +5583,11 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Prove component 125, what a file gives away
       ([verification.md](docs/verification.md#125-what-a-file-gives-away),
       D580 to D582). `kyubi-core::exposure` is specified and frozen with
-      stub bodies (2026-12-23), so the gate fails. Intended outcome: the
-      spec audited (D89), the bodies and lemmas proved, and, since the
-      component is on the high-stakes list, the owner has read the
-      top-level statements of `value_shown` and `look`. Done then, with
-      a ledger entry for each.
+      stub bodies (2026-12-23, a second time after its audit), so the
+      gate fails. Intended outcome: the bodies and lemmas proved, and,
+      since the component is on the high-stakes list, the owner has read
+      the top-level statements of `value_shown`, `look` and `exif_kind`.
+      Done then, with a ledger entry for each.
 
 - [ ] Check the command language, component 114, once more
       ([verification.md](docs/verification.md#114-the-command-language),

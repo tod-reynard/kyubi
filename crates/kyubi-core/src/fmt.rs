@@ -7812,8 +7812,9 @@ impl fmt::Debug for crate::saved_layouts::Named {
     }
 }
 
-// What a file gives away (MX-1 to MX-8): kinds, settings, a size and counts.
-// No value a file holds comes to the core, so none can be written here.
+// What a file gives away (MX-1 to MX-11): kinds, settings, a size and counts.
+// No value a file holds comes to the core, so none can be written here. The
+// files a queue holds are left out of what it writes.
 debug_variants!(crate::exposure::TraceKind {
     Place,
     Time,
@@ -7832,6 +7833,19 @@ debug_variants!(crate::exposure::CheckOwn {
     Fetch
 });
 debug_variants!(crate::exposure::Look { No, Here, Fetch });
+debug_variants!(crate::exposure::TagGroup {
+    Image,
+    Exif,
+    Gps,
+    Interop,
+    Thumbnail
+});
+
+impl fmt::Debug for crate::exposure::Checks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Checks").finish_non_exhaustive()
+    }
+}
 
 impl fmt::Debug for crate::exposure::LookFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -7843,6 +7857,8 @@ impl fmt::Debug for crate::exposure::LookFacts {
             .field("may_delete", &self.may_delete)
             .field("image", &self.image)
             .field("size", &self.size)
+            .field("loads", &self.loads)
+            .field("pending", &self.pending)
             .finish()
     }
 }

@@ -1582,10 +1582,10 @@ that every other statement named. What that means in kyubi:
   re-encoded picture is written with) and 102 (wrong-account guards) and
   114 (the command language: CL-8, what is refused before a command
   acts, CL-18, whom a pattern names, and CL-22, whom a word names) and
-  125 (what a file gives away: MX-1, which values are shown, and MX-2
-  and MX-3, which files are looked at and downloaded for it). A new
-  component that decides what leaves the machine, what is shown in
-  clear, or what is kept secret joins the list.
+  125 (what a file gives away: MX-1, which values are shown, MX-2 and
+  MX-3, which files are looked at and downloaded for it, and MX-9, which
+  kind a tag is). A new component that decides what leaves the machine,
+  what is shown in clear, or what is kept secret joins the list.
 
 ### Checking a spec by mutating it
 
