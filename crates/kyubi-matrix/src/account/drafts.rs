@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use super::mentions::{DraftMention, DraftText, MentionTo};
+use super::quotes::DraftQuote;
 use super::rows::{Keys, RoomKey, RowKey};
 use super::threads::{ThreadKey, ThreadKeys};
 use crate::log_events;
@@ -108,17 +109,27 @@ pub enum DraftCommand {
         /// Answered then.
         done: oneshot::Sender<bool>,
     },
-    /// Find the row of a message a stored draft answers in the room's open
-    /// timeline.
+    /// Find a message a stored draft answers: in the room's open timeline,
+    /// or, where that has not loaded it, among the messages the account
+    /// looks for because a reply answers them (D692).
     FindReply {
         /// The room.
         room: RoomKey,
         /// The message.
         reply: StoredReply,
-        /// Answered with its row, or `None` where the timeline has not
-        /// loaded it.
-        done: oneshot::Sender<Option<RowKey>>,
+        /// Answered with it.
+        done: oneshot::Sender<Option<FoundReply>>,
     },
+}
+
+/// Where a message a stored draft answers was found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FoundReply {
+    /// It is a row of the room's open timeline.
+    Row(RowKey),
+    /// The timeline has not loaded it: what the account knows of it so far.
+    /// `AccountEvent::Quotes` says when that changes.
+    Quote(DraftQuote),
 }
 
 /// A mention as it is stored.

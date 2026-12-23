@@ -777,6 +777,8 @@ impl AccountModel {
             | AccountEvent::Threads(_)
             // And a pinned-events list to the panels that show it.
             | AccountEvent::Pins(_)
+            // And what became of a message a draft answers to the drafts.
+            | AccountEvent::Quotes { .. }
             // And a member list to the members views that show it.
             | AccountEvent::Members(_)
             // And what a room is set to to the Manage views that show it.

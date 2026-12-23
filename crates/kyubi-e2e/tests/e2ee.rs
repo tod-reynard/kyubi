@@ -311,6 +311,7 @@ impl Account {
             | AccountEvent::ImagePacks { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
+            | AccountEvent::Quotes { .. }
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
             | AccountEvent::Moderation(_)

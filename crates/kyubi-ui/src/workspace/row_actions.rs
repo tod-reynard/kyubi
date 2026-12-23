@@ -459,6 +459,18 @@ impl Workspace {
         else {
             return;
         };
+        // The draft still answers a message its timeline has not loaded: the
+        // next send of it carries the user's word (D692).
+        if matches!(pending.act, Act::Reply)
+            && self
+                .drafts
+                .confirm_quote(account, super::send_as::whole(room), pending.row)
+        {
+            self.focus_composer(window, cx);
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
         let row = self
             .accounts
             .get(account)

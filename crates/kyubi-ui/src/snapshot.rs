@@ -1167,6 +1167,10 @@ pub struct RichSnap {
     /// What stands for an image message's image: `loading`, `shown`,
     /// `held`, `too_large` or `failed`; none for any other row (D190).
     pub image: Option<&'static str>,
+    /// What the quote over a reply shows of the message it answers (D691):
+    /// `loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,
+    /// `refused` or `failed`; none for a row that is no reply.
+    pub quote: Option<&'static str>,
     /// Where the save of the message's file is: `here` while there is none,
     /// `fetching`, `asking` while the save dialog is open, or `writing`; none
     /// for a row without a file (D300).

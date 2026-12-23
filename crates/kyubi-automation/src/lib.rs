@@ -1138,6 +1138,7 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
             asks_chat: m.asks_chat,
             kinds: m.kinds.iter().map(|k| (*k).to_owned()).collect(),
         }),
+        quote: r.quote.map(str::to_owned),
     }
 }
 

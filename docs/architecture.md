@@ -11351,19 +11351,26 @@ decrypted, and a poll, all of which were loaded.
   for the few replies one sees, and scrolling past asks for no more. The
   request takes its account's turn in the queue of D332, and an account
   has one such request on its way at a time.
+- **A profile that the window does not show asks for nothing**, nor does
+  what waited for its turn there, so that no two profiles ask at the
+  same moment for a message of a room that both are in (D134).
 - **Once.** What came of it holds for every panel of the account, and is
   kept in memory until the account stops. A request that failed is made
-  again when the user presses *Try again*, and once each time the
-  account comes back online while the reply is on screen (**proposed**).
-  One that the homeserver refused, since the message does not exist or
-  the account may not see it, is not made again.
+  again when the user presses *Try again*, and once after each return of
+  the account online, when the reply is on screen (**proposed**). One
+  that the homeserver refused, since the message does not exist or the
+  account may not see it, is not made again, unless the account's list
+  of ignored people changes, since a homeserver may refuse the message
+  of an ignored person.
 - **What is found is treated as any other message.** It is decrypted
-  with the account's own keys, and again when a missing key arrives. One
-  that the account cannot decrypt is offered to the key pool (D46) as a
-  row of a timeline is, and the pool's text is marked as the pool's. The
-  text of a spoiler is not shown (B441). The newest valid edit stands
-  (MS-9). Requests go through the account's own client, on its route,
-  and end with it under "require Tor" (D322).
+  with the account's own keys, and again when a missing key arrives: a
+  third sanctioned use of `Room::decrypt_event`, in `key_pool.rs` and
+  with no permit, since only the account's own client is asked (compare
+  D114). One that the account cannot decrypt is offered to the key pool
+  (D46) as a row of a timeline is, and the pool's text is marked as the
+  pool's. The text of a spoiler is not shown (B441). The newest valid
+  edit stands (MS-9). Requests go through the account's own client, on
+  its route, and end with it under "require Tor" (D322).
 - **What happens to it later.** When the homeserver reports that it was
   deleted, the text goes at once, and an answer that was already on its
   way does not bring it back. A valid edit replaces the text.
@@ -11399,8 +11406,8 @@ the message is nearly always one request away.
 
 *Try again* is `timeline::LoadReplied`, with a key, a palette entry and
 a menu entry. It is there only after a failure. The quotes in timeline,
-thread and event panels and in the pinned list are the same. Search
-results show no quotes.
+thread and event panels are the same. Search results and the pinned list
+show no quotes.
 
 Being deleted wins over everything else, and being ignored over all but
 that, so that neither a kept text nor another account's keys show what
@@ -11419,6 +11426,9 @@ of D412 stands.
 - **The message is looked for as in D690**, and the composer shows its
   sender as soon as it is found. The draft can then be sent as the reply
   it is, though the timeline has not loaded the message.
+- **The reply is made from what is held of the message.** matrix-sdk's
+  own `Timeline::send_reply` (0.20.1) asks the homeserver again for one
+  that its event cache lacks, and again for each failure.
 - **While it is looked for, nothing is sent**, since the message would
   go out as no reply. The composer says that the message is being
   loaded.

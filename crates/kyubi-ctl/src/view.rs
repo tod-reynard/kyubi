@@ -204,6 +204,7 @@ fn rich_attrs(article: Node, row: &RowSnapshot) -> Node {
         .flag("shortened", rich.shortened)
         .attr_opt("spoilers", rich.spoilers.clone())
         .attr_opt("image", rich.image.clone())
+        .attr_opt("quote", rich.quote.clone())
         .attr_opt("file", rich.file.clone())
 }
 

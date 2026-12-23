@@ -204,6 +204,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
         | Command::LookAtFiles { .. }
+        | Command::Quotes(_)
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }

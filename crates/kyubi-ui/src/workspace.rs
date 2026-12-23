@@ -197,6 +197,7 @@ mod preset_tests;
 mod previews;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
 mod questions;
+mod quotes;
 pub use poll_dialog::PollDraftSnap;
 mod read_only;
 mod reason_field;
@@ -324,6 +325,7 @@ pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use previews::actions as preview_actions;
 pub use quiet::actions as quiet_actions;
+pub use quotes::actions as quote_actions;
 pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
@@ -567,6 +569,8 @@ pub struct Workspace {
     lists: timeline_list::TimelineLists,
     /// When the accounts' requests for older rows go (D332).
     page_turns: page_turns::PageTurns,
+    /// The messages that replies answer, and the turns they wait for.
+    quotes: quotes::QuotesUi,
     /// The thread panels and thread lists (`threads`).
     threads: threads::ThreadsUi,
     /// The members or threads at the side of the timeline panels.
@@ -840,6 +844,7 @@ impl Workspace {
             sends: 0,
             lists: timeline_list::TimelineLists::default(),
             page_turns: page_turns::PageTurns::new(cx.background_executor().now()),
+            quotes: quotes::QuotesUi::default(),
             threads: threads::ThreadsUi::default(),
             sidebars: room_sidebar::Sidebars::default(),
             pending_logins: 0,
@@ -1874,14 +1879,14 @@ impl Workspace {
             self.refuse(why, cx);
             return;
         }
-        // Sent now, it would not answer the message it was written to.
-        if self.drafts.reply_waits(at) {
-            self.refuse(
-                "Refused: the message this draft answers is not loaded yet; escape drops it",
-                cx,
-            );
-            return;
-        }
+        // Sent now, it might not answer the message it was written to.
+        let reply = match self.answered_by_draft(at) {
+            Ok(reply) => reply,
+            Err(why) => {
+                self.refuse(why, cx);
+                return;
+            }
+        };
         // A slash command is run here and never sent; a dispatched one
         // clears the draft, a refused one keeps it (`slash.rs`).
         let body = match self.compose(account, room, &body, window, cx) {
@@ -1897,7 +1902,6 @@ impl Workspace {
         // reply, carrying the confirmation the user gave for a pooled row
         // and the row's context. The draft and its target stay until the
         // message is queued (`send_as.rs`).
-        let reply = self.timeline_ui.get(&panel.raw()).and_then(|u| u.reply_to);
         let pending = send_as::PendingSend::Text { body, reply };
         self.dispatch_send(panel.raw(), account, room, pending, false, window, cx);
     }
@@ -4770,6 +4774,11 @@ impl Render for Workspace {
                     this.show_exposed(a, w, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &quotes::actions::LoadReplied, _, cx| {
+                    this.load_replied(a, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
                 this.forward_selected(w, cx);
             }))
@@ -5698,6 +5707,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Quotes { room } => {
+                this.drafts.quotes_changed(index, room);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Pins(event) => {

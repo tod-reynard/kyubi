@@ -8696,6 +8696,149 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: `right` and `left` do it in every
   preset.
 
+### B700. 2026-12-23, a quote says "not loaded" for ever, and of messages that are loaded
+
+- **Found by**: the owner using the app.
+- **Where**: `kyubi-matrix`'s `account/rows.rs`, unverified shell, and
+  its caller in `kyubi-ui`.
+- **What goes wrong**: the quote over a reply was filled only from the
+  messages that its panel had loaded, so it read "A message that is not
+  loaded" until somebody scrolled to the message. The same words stood
+  over a message that was deleted, over one that could not be decrypted
+  and over a poll, which were loaded.
+- **Since**: the first quotes; matrix-sdk-ui leaves the loading to a
+  call that nothing made.
+- **Would have caught it first**: a random timeline of every kind of
+  message, each answered by a reply, judged by an invariant: once the
+  account is idle, no quote says that it still waits, and two messages
+  in different states are not described by the same words. It does not
+  exist; the table of answers in `tests/quotes.rs` is a fixed form of
+  it.
+- **Regression test**: `each_answer_shows_as_what_it_is` and
+  `the_homeserver_is_asked_once_when_the_turn_comes` in
+  `crates/kyubi-matrix/tests/quotes.rs`, and `kyubi-ui`'s
+  `view_tests::quotes`.
+- **Fixed by**: this entry's commit (D690 to D692).
+
+### B701. 2026-12-23, a profile in the background goes on asking for replied-to messages
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-ui`'s `workspace/quotes.rs`, unverified shell.
+- **What goes wrong**: the quotes that the last frame painted were taken
+  as on screen after another profile's workspace had taken the window,
+  so what waited for its turn was asked for, one after another, with
+  nothing spacing it from the other profile's requests.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: random switches of profile between
+  random requests, judged by D134: a workspace that is not shown asks
+  for nothing. It does not exist.
+- **Regression test**: `a_workspace_that_steps_back_asks_for_nothing` in
+  `view_tests/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
+### B702. 2026-12-23, a reply from a stored draft asks for its message a second time
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, unverified shell.
+- **What goes wrong**: `Timeline::send_reply` asks the homeserver for a
+  message that the event cache lacks, which every fetched one is,
+  outside the queue and with retries, while the account's other commands
+  wait.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: a request budget over random runs of
+  quotes, drafts and sends: the mock homeserver counts the requests for
+  one event and fails above what the core allowed. The counts in
+  `tests/quotes.rs` are a fixed form of it.
+- **Regression test**:
+  `a_reply_to_a_fetched_message_asks_for_it_no_more` in
+  `tests/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
+### B703. 2026-12-23, an edited encrypted message reads "A message without text" once its key comes
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-matrix`'s `account/quotes.rs`, unverified shell.
+- **What goes wrong**: an edit that could not be decrypted was kept as
+  an edit without words, and stood when the message became readable. An
+  edit whose key came after the message's was never read, and one
+  deleted before the key came was shown with it.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: random orders of a message, its edits,
+  their keys and their deletions, judged by agreement: whatever the
+  order, the quote ends with what a client that had every key from the
+  start shows. It does not exist.
+- **Regression test**: `a_key_that_comes_later_shows_the_edit` in
+  `tests/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
+### B704. 2026-12-23, a composer can stay at "Loading the message…"
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-matrix`'s `account/quotes.rs`, unverified shell.
+- **What goes wrong**: what is known of a draft's message was read
+  before the draft was marked as listening, so a change between the two
+  was told to nobody.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: every interleaving of the reads and
+  the changes ([C](#checks-the-entries-call-for)), judged by the
+  composer showing what the account holds once both are done.
+- **Regression test**: none: the window is a few microseconds, and the
+  order of the two is now the other one.
+- **Fixed by**: this entry's commit.
+
+### B705. 2026-12-23, a deletion is forgotten when the list of ignored people changes
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-matrix`'s `account/quotes.rs`, unverified shell.
+- **What goes wrong**: a change of the list looks for every message
+  anew, and an answer from before the deletion, still on its way, was
+  then shown.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: random runs of what a sync and a
+  homeserver can bring, judged by an invariant: after a deletion no
+  quote shows the text. The core's proof has it (RP-5) for one run of
+  its state, and the shell began a new one.
+- **Regression test**: `a_deletion_outlives_a_change_of_ignored_people`
+  in `tests/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
+### B706. 2026-12-23, a replied-to message waits for the read receipt
+
+- **Found by**: use of the running app, with the homeserver frozen,
+  before the code landed.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, unverified shell.
+- **What goes wrong**: the actor waits for the homeserver's answer to a
+  read receipt before it takes the next command. Opening a room sends
+  one, so the turns of the room's quotes waited as long as that answer
+  took, up to the request's time limit.
+- **Since**: D690's shell, which never landed. The wait itself is older
+  and holds up every other command (`TODO.md`).
+- **Would have caught it first**: a run of each command of the actor
+  with every earlier request left unanswered, which asserts that only
+  what depends on the answer waits.
+- **Regression test**: `a_slow_receipt_holds_no_turn_up` in
+  `tests/quotes.rs`.
+- **Fixed by**: this entry's commit: the handle gives such a command
+  straight to the task that asks for these messages.
+
+### B707. 2026-12-23, after a restart in place no replied-to message loads
+
+- **Found by**: reading the merge with D541, before either landed
+  together.
+- **Where**: `kyubi-matrix`'s `account/quotes.rs` and `account/rows.rs`,
+  unverified shell.
+- **What goes wrong**: an account whose connection is edited starts
+  again with the keys of its last run (D541). The replied-to messages
+  are kept with the keys, and their one runner had ended with that run,
+  so a quote stayed at "Loading the message…" until Kyubi was closed.
+- **Since**: the merge of D690 and D541. No commit on master has it.
+- **Would have caught it first**: a test that restarts an account in
+  place and then drives every kind of command once.
+- **Regression test**:
+  `a_restart_keeps_the_messages_and_looks_for_them_anew` in
+  `account/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
 ### B800. 2026-12-23, a second kyubi writes over the account list of the first
 
 - **Found by**: reading the code for what a first release needs.

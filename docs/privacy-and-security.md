@@ -1983,11 +1983,18 @@ homeserver for that one event as it was sent
 homeserver which event the user inspected and when, and sends no
 receipt. Nothing else asks, and an ask that failed is made again only
 when the panel is opened again; the request is retried briefly
-(`RequestConfig::short_retry`). The members view asks the account's own
-homeserver for a room's members (`GET /rooms/{roomId}/members`, part of
-row 1, through `Room::members`) when the store does not hold them all,
-as with lazy-loaded members, only when the user opens the view; when
-they refresh it, or have acted on members of a room whose list is open
+(`RequestConfig::short_retry`). A reply on screen whose replied-to
+message neither the timeline nor the device holds asks the account's own
+homeserver for that one message (the same request, row 1,
+`kyubi_matrix::account::quotes`, D690), once, in its account's turn of
+the queue for older messages (D332): it tells that homeserver that a
+reply to the message was on screen at about that time, which loading
+pages of messages does not say ([Q980](open-questions.md#for-the-user)),
+and sends no receipt. The members view asks the account's own homeserver
+for a room's members (`GET /rooms/{roomId}/members`, part of row 1,
+through `Room::members`) when the store does not hold them all, as with
+lazy-loaded members, only when the user opens the view; when they
+refresh it, or have acted on members of a room whose list is open
 (D470), it asks whatever the store holds. A Manage view (row 56) asks in
 the same way when it opens, and again before a server access list is
 saved. The composer's menu of people asks as the member list does when
@@ -2167,7 +2174,7 @@ it.
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item; called by the actor for one room, and since 2026-12-23 through `kyubi_matrix::account::broadcast::queue_file` and for a thread through `kyubi_matrix::account::threads::queue_reply`), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
 | 47 | `kyubi_matrix::account::links::start_dm` (the one call of the SDK's `create_dm`, on the account's own client), from `kyubi_matrix::account::links::start_chat` for a link, the navigator's dialog or `/msg` and from `kyubi_matrix::account::members::command` for the members view's question (its start-chat command), each only when the core's `link_opens` answers `Chat`, which it does only for a confirmed question or the dialog's button |
 | 48 | `kyubi_media::ffmpeg::run` (since 2026-12-12: the one place kyubi starts ffmpeg, with an empty environment, from the methods `still_to_png` and `remux` of `Ffmpeg`, which refuse a `tor` or `tor-external` account), reached only from `kyubi_media::process::process` where the core's `attachment_action` answers an ffmpeg action. The account actor (`kyubi_matrix::account::attachments::settings`) gives it no ffmpeg yet, so nothing in the running client reaches it |
-| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360) |
+| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360); `kyubi_matrix::account::quotes::fetch` (since 2026-12-23: the one message a reply on screen answers, where neither the timeline nor the device holds it, once, D690) |
 | 49 | `kyubi_matrix::account::new_room::create` (the one call of the SDK's `create_room` in the app; `create_dm` is row 47's), from the actor's command to create a room, which only the navigator's dialog sends, on the account's own client |
 | 50 | `kyubi_matrix::account::membership::join` (the one call of the SDK's `join_room_by_id`), from `kyubi_matrix::account::membership::accept` for the actor's command to change a membership, and from its command to join a room, which nothing in the window sends, on the account's own client |
 | 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership and, for the rooms the user ticked in a space's leave question, from `kyubi_matrix::account::membership::leave_listed`, on the account's own client |

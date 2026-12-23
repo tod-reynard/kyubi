@@ -428,6 +428,7 @@ impl Workspace {
         );
 
         needs(self.image_waits(), &["timeline::ShowImage"]);
+        needs(self.replied_failed(), &["timeline::LoadReplied"]);
         let (file, opens) = self.media_offered();
         needs(file, &["media::Save"]);
         needs(opens, &["media::Open"]);

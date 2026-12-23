@@ -85,6 +85,8 @@ queue (component 91) is `broadcast_queue`'s. What a file gives away
 (component 125) is `exposure`'s. Sealed settings (component 129) are
 `sealed_settings`'s.
 
+The message a reply answers (component 139) is `replied`'s.
+
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
 crates that touch library types. The principle is **decided**; the
@@ -247,6 +249,8 @@ From
   helper lemma is private and named for what it states. Property tests
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
+- **`RP-`** is the prefix of the message a reply answers (component
+  139).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
@@ -1744,6 +1748,9 @@ it, and MX-9, which kind a tag is.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
+
+Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
+when the homeserver is asked for it, and RP-9, what a quote may show.
 
 ### Checking a spec by mutating it
 

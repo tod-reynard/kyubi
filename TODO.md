@@ -500,6 +500,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - changing a room's avatar, where the account may. Its name and topic
     are in the Manage view (D471), which room info has a button to.
 
+- [ ] A slow read receipt holds an account's other commands back.
+      *Problem:* the actor (`kyubi-matrix`'s `account/actor.rs`) waits
+      for the homeserver's answer to a read receipt or typing notice
+      before it takes the next command, so with a homeserver that hangs,
+      opening a room holds up the next click for as long as the request
+      may take (seen in the running app on 2026-12-23; B706 fixed it for
+      replied-to messages alone). *Intended outcome:* no command waits
+      for the answer to one it does not depend on, and receipts keep
+      their order. *Done when* a test leaves each such request
+      unanswered and the next command still acts, and a stop still ends
+      the request (D322).
+
 - [ ] A mute waits behind what its account is doing. The account's actor
       takes one command at a time, and opening a room, joining one or
       preparing an attachment waits for the homeserver, so a mute set
@@ -2981,15 +2993,17 @@ What M6 built is under Done. What is left of the rules in
       and passes on the proved bodies, and the shell's part stands
       beside the callers.
 
-- [ ] The message a reply answers, component 139: audit the frozen spec
-      ([D89](docs/architecture.md#decision-records)), prove it, and run
-      its mutants (D84). Until the bodies are written
-      `kyubi-core::replied` never asks a homeserver, and its quotes stay
-      at "Loading the message…". Done when the ledger holds the verified
-      entry, the mutation pass has run with each survivor fixed or
-      explained, and [the companion](docs/implementation/verus.md) names
-      the module, the prefix `RP-` and, on the high-stakes list, the
-      component, whose top-level statements the owner has then read.
+- [ ] Mutate the spec of the message a reply answers, component 139
+      ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
+      RP-1 to RP-12). It was audited
+      ([D89](docs/architecture.md#decision-records)) and proved on
+      2026-12-23, ledger entry "The message a reply answers, verified";
+      the entry before it, "not verified", holds the plan of mutants.
+      What remains is the independent mutation pass (D84), and the
+      property test, the item above. Done when the pass has run with
+      each survivor fixed or explained, and the owner has read the
+      component's top-level statements, since it is on the high-stakes
+      list of [the companion](docs/implementation/verus.md).
 
 - [ ] What the account's page leaves out
       ([D540](docs/architecture.md#decision-records),

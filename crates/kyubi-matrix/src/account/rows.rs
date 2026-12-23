@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
+pub use kyubi_core::replied::{QuoteShown, Quoted};
 use kyubi_core::rich_text::HtmlToken;
 pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
@@ -51,6 +52,8 @@ use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
+pub use super::quotes::QuoteText;
+use super::quotes::Quotes;
 use super::reactions::Reacted;
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
@@ -279,28 +282,71 @@ pub enum Divider {
     Start,
 }
 
-/// The message a row replies to, as much of it as the timeline holds.
+/// The message a row replies to, as a quote over the row shows it (D691).
 #[derive(Clone, PartialEq, Eq)]
 pub struct ReplyPreview {
-    /// The sender, when the SDK has the event.
+    /// What the UI has the message looked for by, and where that stands
+    /// (`super::quotes`); `None` where the row's own timeline has loaded it.
+    pub quoted: Option<Quoted>,
+    /// What the quote shows: the core's answer (RP-9).
+    pub shown: QuoteShown,
+    /// The sender, where the message can be shown or cannot be decrypted.
     pub sender: Option<UserKey>,
     /// The sender's display name, or the user ID when there is none; empty
-    /// when the SDK does not have the event.
+    /// without a sender.
     pub sender_name: String,
+    /// Whether `sender_name` is the user ID, for want of a display name, and
+    /// so drawn as an identifier (D123) and in no label (D92).
+    pub named_by_id: bool,
     /// The sender's avatar and colour seed.
     pub face: Face,
-    /// The message's text, or [`SPOILER_TEXT`] for one that may hold a
-    /// spoiler; `None` when the SDK does not have the event or it has no
-    /// text.
-    pub body: Option<String>,
+    /// What the message says, where it can be shown.
+    pub text: Option<QuoteText>,
+    /// The account of the key pool that decrypted it, where that was not
+    /// this one (D46), and the room as that account's actor names it.
+    pub by: Option<(AcctId, RoomKey)>,
+}
+
+impl Default for ReplyPreview {
+    /// A message of which nothing is known yet.
+    fn default() -> Self {
+        Self {
+            quoted: None,
+            shown: QuoteShown::Loading,
+            sender: None,
+            sender_name: String::new(),
+            named_by_id: false,
+            face: Face::default(),
+            text: None,
+            by: None,
+        }
+    }
+}
+
+/// The name of what a quote shows, for a log or a snapshot.
+#[must_use]
+pub const fn quote_name(shown: QuoteShown) -> &'static str {
+    match shown {
+        QuoteShown::Loading => "loading",
+        QuoteShown::Own => "own",
+        QuoteShown::Pooled => "pooled",
+        QuoteShown::Undecryptable => "undecryptable",
+        QuoteShown::Deleted => "deleted",
+        QuoteShown::Ignored => "ignored",
+        QuoteShown::Refused => "refused",
+        QuoteShown::Failed => "failed",
+    }
 }
 
 impl std::fmt::Debug for ReplyPreview {
     /// Without the sender's name and the text.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ReplyPreview")
+            .field("quote", &self.quoted.map(|quoted| quoted.number))
+            .field("shown", &quote_name(self.shown))
             .field("sender", &self.sender)
-            .field("has_body", &self.body.is_some())
+            .field("text", &self.text)
+            .field("by", &self.by)
             .finish_non_exhaustive()
     }
 }
@@ -1021,6 +1067,9 @@ impl std::fmt::Debug for TimelineRow {
 #[derive(Clone, Default)]
 pub struct Keys {
     inner: Arc<Mutex<KeysInner>>,
+    /// The messages that replies answer and their timelines have not
+    /// loaded.
+    quotes: Quotes,
 }
 
 #[derive(Default)]
@@ -1064,13 +1113,34 @@ impl KeysInner {
 }
 
 impl Keys {
+    /// The account's replied-to messages that no timeline has loaded.
+    pub(super) fn quotes(&self) -> &Quotes {
+        &self.quotes
+    }
+
+    /// A key for a message that no timeline has loaded, which no row of one
+    /// ever gets.
+    pub(super) fn quote_row(&self) -> RowKey {
+        RowKey(self.inner.lock().unwrap().fresh())
+    }
+
     /// Forgets the rows, for the account's next actor: it numbers its
     /// timelines' items from 0 again, so a row of it would otherwise get the
     /// key of another event. The keys of rooms, people, files and devices
     /// stay, and so does which row last stood for an event, from which
     /// [`Self::carry`] tells the window what its rows have become.
-    pub(super) fn forget_rows(&self) {
+    fn forget_rows(&self) {
         self.inner.lock().unwrap().rows.clear();
+    }
+
+    /// The keys for the account's next actor, without the rows, and with
+    /// the replied-to messages for its runner to look for anew.
+    pub(super) fn next(self) -> Self {
+        self.forget_rows();
+        Self {
+            quotes: self.quotes.next(),
+            ..self
+        }
     }
 
     /// The event of list entry `entry`, which was looked up as `event` just
@@ -1844,7 +1914,7 @@ pub fn row(
         face,
         mention: event.is_highlighted(),
         edited: edited(event.content()),
-        reply: reply(keys, event.content()).map(Arc::new),
+        reply: reply(keys, room, event.content()).map(Arc::new),
         reactions: reactions(keys, event),
         readers: Vec::new(),
     }
@@ -1877,6 +1947,17 @@ fn person(
     }
 }
 
+/// [`person`], as a [`Person`].
+pub(super) fn person_of(keys: &Keys, user: &UserId, profile: &TimelineDetails<Profile>) -> Person {
+    let (name, id, face) = person(keys, user, profile);
+    Person {
+        user: keys.user(user),
+        name,
+        id,
+        face,
+    }
+}
+
 /// Whether a message was edited, as the SDK aggregated it.
 fn edited(content: &TimelineItemContent) -> bool {
     content
@@ -1885,25 +1966,13 @@ fn edited(content: &TimelineItemContent) -> bool {
 }
 
 /// The preview of the message an event replies to, if it is a reply. The
-/// SDK fills it from the timeline's own items; nothing is asked of the
-/// server for one that is not there.
-fn reply(keys: &Keys, content: &TimelineItemContent) -> Option<ReplyPreview> {
-    let InReplyToDetails { event, .. } = content.in_reply_to()?;
-    let TimelineDetails::Ready(event) = event else {
-        return Some(ReplyPreview {
-            sender: None,
-            sender_name: String::new(),
-            face: Face::default(),
-            body: None,
-        });
-    };
-    let (sender_name, _, face) = person(keys, &event.sender, &event.sender_profile);
-    let body = quoted(&event.content);
-    Some(ReplyPreview {
-        sender: Some(keys.user(&event.sender)),
-        sender_name,
-        face,
-        body,
+/// SDK fills it from the timeline's own items; for one that is not there it
+/// is what the account has found of it so far ([`Quotes::preview`]).
+fn reply(keys: &Keys, room: RoomKey, content: &TimelineItemContent) -> Option<ReplyPreview> {
+    let InReplyToDetails { event_id, event } = content.in_reply_to()?;
+    Some(match event {
+        TimelineDetails::Ready(event) => keys.quotes.loaded(keys, &event_id, &event),
+        _ => keys.quotes.preview(keys, room, &event_id),
     })
 }
 

@@ -58684,7 +58684,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   D690's one request at a time, `still_to_ask` for what is scrolled past
   while it waits, and `confirm` for D80. Each stub fails its contract.
   Not audited yet (D89). It belongs on the high-stakes list; the owner
-  has not read the top-level statements.
+  has not read the top-level statements. Audited on 2026-12-23 by a
+  verus-auditor (`claude-fable-5-2` as its definition sets it), which
+  found no value on which a contract departs from D690 to D692, and ten
+  remarks on what the contracts leave to their caller. Answered without
+  a change to any contract: each request takes a turn of its own (it was
+  one turn for all that were on screen); it is sent without the SDK's
+  retries; an account that may not send is given no turn; a list that is
+  not drawn has nothing on screen; a change of the ignore list starts
+  over, since Synapse refuses an ignored person's message; a 403 counts
+  as a refusal only with `M_FORBIDDEN`; D690 now says what reading 1
+  chose. That one request at a time rests on what the shell says of
+  `busy` is now in the summary row. Left as they are: a press at
+  `NotAsked` (reading 3; the shell offers it only after a failure), and
+  a stored draft written on the pool's text, which goes out unasked
+  while the pool has not decrypted the message again, as an answer to
+  such a row does.
 
 - **Upgrade breakage**: none yet.
 
@@ -58701,6 +58716,103 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_rp9_the_pools_text_as_in_a_row` is one call of key_pool's
   `lemma_ks33_a_row_waits_exactly_while_nothing_shows_it`. A function
   must not be named `has`, a keyword of Verus.
+
+### 2026-12-23, The message a reply answers, verified
+
+- **Component and properties**:
+  [139. The message a reply answers](verification.md#139-the-message-a-reply-answers),
+  RP-1 to RP-12, in `kyubi-core::replied`, against the spec frozen in
+  `a7bd6630`, of which `5bd1b742` changed one doc comment after the
+  audit. Proved: all twelve, that is the whole contracts of
+  `Replied::step`, `quotes_to_ask`, `still_to_ask`, `quote_shown` and
+  `draft_step`, whose bodies were stubs, and the 13 lemmas that failed
+  with empty bodies. `lemma_rp10_try_again_does_something` and
+  `lemma_rp11_a_draft_by_what_came_of_the_message` verified before and
+  are unchanged. Not proved: none. The entry of the specification is
+  ["The message a reply answers, not verified"](#2026-12-23-the-message-a-reply-answers-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier. The
+    specifier's thrown-away proofs were not seen, only the notes in the
+    entry above.
+
+- **Size**: `replied.rs` has 1,164 lines without blank and comment
+  lines, against 744 as frozen: 90 lines in the seven bodies written,
+  two of them private helpers, of which 12 are invariants and calls of
+  lemmas; the rest is proof, that is nine private lemmas, three private
+  specification functions and the hints.
+
+- **Effort**: one session, all runs in the container, none on CI. All 13
+  lemmas went through at the first run. The bodies took four, on the
+  module with `cargo verus focus`, 100 to 135 s each:
+  - run 1, 2 errors: `quotes_to_ask` and `still_to_ask`. The contract of
+    the private `unasked_row` was a `forall` whose only trigger was the
+    fact it was to give.
+  - run 2, 2 errors: what a lemma gives before a loop is not known at a
+    `return` inside it, so `still_to_ask` wanted it in its invariant.
+  - run 3, 1 error: the case of no number in `unasked_row` still had no
+    term to start from in `quotes_to_ask`. It now speaks of the row at
+    hand.
+  - run 4: 49 verified, 0 errors.
+
+  A scripted trim of 44 hints on a copy of the tree took 11 runs, and 13
+  went. A further cut by hand failed once: the case split on the row a
+  step adds, in `lemma_among_the_first`, is needed though the assertion
+  inside it is not.
+
+  The final version:
+  - The module: 48 verified, 0 errors, 10.0 million rlimit units, the
+    largest function 1.6 million.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,159 verified, 0 errors, in 7 min 21 s.
+  - `cargo clippy -p kyubi-core --all-targets --locked`, rustdoc with
+    warnings denied, `cargo fmt --check` and verusfmt 0.7.4 passed.
+    `scripts/verus-api-check.py`: 0 findings in 727 files.
+
+- **Exec bugs a failed proof exposed**: none; each failed run wanted a
+  hint.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above; the `TODO.md` item
+  "The property test of the message a reply answers" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A `match` on a pair with nested
+  alternatives that bind a name verifies, so the body of `step` is one
+  table; so do a guard that calls `contains` of a slice and of a `Vec`,
+  and `==` on an `Option<u64>`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above, which holds the audit. The
+  prover changed no specification function, `requires`, `ensures` or
+  lemma statement, and found none false or unprovable. The component is
+  on the high-stakes list; the owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 139 lists under *Not proved*.
+
+- **Notes**: a `seq!` of two or more items is the view of an array and
+  not a row of pushes, so an example over a run first asserts the two
+  equal; a private broadcast lemma for one more push then gives the
+  stage and the number of requests.
 
 ### 2026-12-23, Timing schedule (the queue of turns), verified
 

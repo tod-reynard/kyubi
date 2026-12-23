@@ -2054,6 +2054,9 @@ mod paging;
 /// (`view_tests/page_turns.rs`).
 mod page_turns;
 
+// The messages that replies answer (`quotes.rs`), in their own file.
+mod quotes;
+
 /// Sending to several rooms: the picker, the question, the run and what a
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
