@@ -94,6 +94,9 @@ pub mod actions {
             PanDown,
             /// Save the file of the media viewer's image.
             Save,
+            /// Close the media viewer and show what the image's file gives
+            /// away.
+            ShowDetails,
             /// Ask once more for an image the media viewer could not load.
             Retry,
             /// Close the media viewer.
@@ -632,6 +635,12 @@ impl MediaViewer {
                 PreviewAnswer::Failed | PreviewAnswer::Refused => Shown::Failed,
             };
             let _closed = this.update(cx, |this, cx| {
+                // The account keeps the file it fetched for this.
+                let here = matches!(shown, Shown::Picture(_));
+                let place = (this.place.0, this.place.1, at.file);
+                if here {
+                    let _gone = this.workspace.update(cx, |ws, _| ws.file_came(place));
+                }
                 this.shown = shown;
                 this.tell(cx);
             });
@@ -721,6 +730,21 @@ impl MediaViewer {
             path: None,
         };
         window.dispatch_action(Box::new(save), cx);
+    }
+
+    /// `media_viewer::ShowDetails`: the details stand under the message, so
+    /// the viewer goes.
+    fn show_details(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (panel, row) = (self.panel.raw(), self.at.row);
+        let show =
+            move |ws: &mut Workspace, window: &mut Window, cx: &mut Context<'_, Workspace>| {
+                let Some(row) = row else {
+                    return ws.say("Refused: this picture is no message's", cx);
+                };
+                ws.close_viewer(window, cx);
+                ws.open_details_of(panel, row, cx);
+            };
+        self.ask(show, window, cx);
     }
 
     fn retry(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
@@ -1270,6 +1294,14 @@ impl MediaViewer {
                 Box::new(actions::ZoomIn),
             ))
             .children(save)
+            .children(self.at.row.map(|_| {
+                small(
+                    Icon::Info,
+                    "show_details",
+                    "Metadata",
+                    Box::new(actions::ShowDetails),
+                )
+            }))
             .child(small(
                 Icon::Close,
                 "close",
@@ -1433,6 +1465,9 @@ impl Render for MediaViewer {
             .on_action(cx.listener(|this, _: &actions::PanUp, w, cx| this.pan(0., -1., w, cx)))
             .on_action(cx.listener(|this, _: &actions::PanDown, w, cx| this.pan(0., 1., w, cx)))
             .on_action(cx.listener(|this, _: &actions::Save, w, cx| this.save(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::ShowDetails, w, cx| {
+                this.show_details(w, cx);
+            }))
             .on_action(cx.listener(|this, _: &actions::Retry, w, cx| this.retry(w, cx)))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
             .on_action(cx.listener(|this, _: &accounts::Reply, w, cx| {

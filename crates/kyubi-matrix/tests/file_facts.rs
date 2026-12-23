@@ -189,6 +189,7 @@ impl Account {
         self.looks.look(vec![FileWant { file, room, asked }]);
     }
 
+    #[expect(clippy::panic, reason = "a test helper that fails the test")]
     async fn answer(&mut self) -> FileAnswer {
         let event = tokio::time::timeout(Duration::from_secs(20), self.events.recv())
             .await
@@ -238,6 +239,7 @@ fn ok() -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(PHOTO.to_vec(), "image/jpeg")
 }
 
+#[expect(clippy::panic, reason = "a test helper that fails the test")]
 fn facts(answer: FileAnswer) -> FileFacts {
     match answer {
         FileAnswer::Facts(facts) => facts,

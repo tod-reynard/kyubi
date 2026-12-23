@@ -166,7 +166,7 @@ fn draft_of(row: &TimelineRow, markdown: bool) -> Option<String> {
 /// The composer's text once `text` is put behind `draft`. A text that begins
 /// the draft is escaped where the composer would take it for a command
 /// (SL-2).
-fn behind(draft: &str, text: &str) -> String {
+pub(super) fn behind(draft: &str, text: &str) -> String {
     if !draft.trim().is_empty() {
         return format!("{}\n\n{text}", draft.trim_end());
     }
@@ -348,7 +348,7 @@ impl Workspace {
     }
 
     /// Whether the panel `at` can take `what` now (ME-12).
-    fn place(&self, what: Forwarded, at: MessagePanel) -> Placed {
+    pub(super) fn place(&self, what: Forwarded, at: MessagePanel) -> Placed {
         // What waits for an answer besides a text leaves the composer alone.
         // The room's draft is every panel's (D412), and so is its send.
         let asks = self

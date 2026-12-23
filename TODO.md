@@ -9998,6 +9998,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       pass on CI, the poll has a test, the widths can be changed, the
       pass is in the verification ledger, and both decisions are proved.
 
+- [ ] Say what more kinds of files give away
+      ([D580](docs/architecture.md#decision-records),
+      [Metadata of files](docs/ui-and-keyboard.md#metadata-of-files)).
+      *Problem:* kyubi reads images and MP4 and QuickTime videos. Of
+      audio, PDF, office documents and archives the details say only
+      that such files are not read, though author names and album
+      pictures are common there; XMP and IPTC blocks of an image are
+      named as other data and not read, so a place that only XMP holds
+      is not called one; and the picture of a message that only the key
+      pool could decrypt is not looked at. *Intended outcome:* these are
+      read with the parsers that already clean what the user sends, each
+      new field given its kind by a table in the core. *Done when:* each
+      type has a synthetic fixture whose kinds a test names, the fuzzer
+      covers the new readers, and the details no longer refuse them.
+
 - [ ] User-visible words for the window's parts
       ([plan](docs/plans/terminology.md),
       [Q346, Q362](docs/open-questions.md#for-the-user)). *Problem:* the

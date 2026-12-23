@@ -1444,6 +1444,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space o n", inbox::OpenInbox, WS),
             vim("space n n", inbox::OpenNextUnread, WS),
             vim("space n d", inbox::DoNotDisturb::default(), WS),
+            // The user's own files that give something away (D581).
+            vim(
+                "space n f",
+                crate::workspace::file_facts_actions::ShowExposed::default(),
+                WS,
+            ),
             bare("j", inbox::SelectNext, IN),
             all("down", inbox::SelectNext, IN),
             bare("k", inbox::SelectPrev, IN),
@@ -1528,7 +1534,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// of them; and the media viewer. `enter` replies in the `kyubi` preset's
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
-    use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
+    use crate::workspace::{
+        file_facts_actions as facts, media_actions as media, media_viewer_actions as viewer,
+    };
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),
         all("right", viewer::Next, VIEWER),
@@ -1558,12 +1566,20 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         bare("shift-j", viewer::PanDown, VIEWER),
         all("secondary-s", viewer::Save, VIEWER),
         bare("s", viewer::Save, VIEWER),
+        all("secondary-i", viewer::ShowDetails, VIEWER),
+        bare("m", viewer::ShowDetails, VIEWER),
         all("f5", viewer::Retry, VIEWER),
         vim("r", accounts::Reply, VIEWER),
         vim("shift-r", accounts::PickReaction, VIEWER),
         bare("q", viewer::Close, VIEWER),
         all("escape", viewer::Close, VIEWER),
     ];
+    // What the file gives away (D580, D581).
+    for context in [timeline, THREAD_ROW, event] {
+        rows.push(bare("g m", facts::ShowDetails::default(), context));
+        rows.push(bare("g shift-m", facts::HideWarning::default(), context));
+        rows.push(bare("g w", facts::TellSender::default(), context));
+    }
     for context in [timeline, THREAD_ROW, event] {
         rows.push(classic("enter", media::Open::default(), context));
         rows.push(bare("o", media::Open::default(), context));

@@ -177,6 +177,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("media_viewer::PanDown", &[]),
     ("media_viewer::Save", &[]),
     ("media_viewer::Retry", &[]),
+    ("media_viewer::ShowDetails", &[]),
     ("media_viewer::Close", &[]),
     ("source::ScrollDown", &[]),
     ("source::ScrollUp", &[]),

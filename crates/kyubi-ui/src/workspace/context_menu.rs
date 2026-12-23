@@ -732,11 +732,13 @@ impl Workspace {
             items.line();
         }
         if let Some(file) = super::media::file_of(row) {
+            use super::file_facts::actions as facts;
             use super::media::actions as media;
             if file.kind == FileKind::Image {
                 items.on_chosen("open", "Open image", media::Open::default());
             }
             items.on_chosen("save", "Save file", media::Save::default());
+            items.on_chosen("metadata", "Metadata", facts::ShowDetails::default());
             items.line();
         }
         // A thread panel's rows take only these of the rest.

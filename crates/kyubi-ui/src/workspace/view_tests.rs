@@ -1920,6 +1920,9 @@ mod previews;
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
 
+/// What the files of messages give away (D580 to D582).
+mod file_facts;
+
 /// Files pasted, dropped and reviewed (`view_tests/attaching.rs`).
 mod attaching;
 

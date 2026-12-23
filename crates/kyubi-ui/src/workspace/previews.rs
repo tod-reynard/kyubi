@@ -326,8 +326,12 @@ impl Workspace {
         if self.accounts.get(account).is_none_or(|m| m.removed) {
             return;
         }
+        let loaded = matches!(answer, PreviewAnswer::Loaded(_));
         self.previews
             .answered((account, room, preview), answer, self.frames);
+        if loaded {
+            self.preview_came(account, room, preview);
+        }
         self.remeasure_rows(account, room, &|row| {
             image_of(row).is_some_and(|image| image.preview == preview)
         });

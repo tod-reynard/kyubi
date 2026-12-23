@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 60;
+pub const PROTOCOL_VERSION: u32 = 61;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1937,6 +1937,32 @@ pub struct RichSnapshot {
     /// open, or `writing`; none for a row without a file.
     #[serde(default)]
     pub file: Option<String>,
+    /// What the message's file gives away (D580, protocol 61); none for a
+    /// row without a file that was sent.
+    #[serde(default)]
+    pub metadata: Option<MetadataSnapshot>,
+}
+
+/// What the window shows of what a message's file gives away, by kind and
+/// never by what it says (D580 to D582, protocol 61).
+#[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct MetadataSnapshot {
+    /// `closed` while nothing of it is shown; or else `looking`,
+    /// `not_looked`, `waits` for one of the account's own that is to be
+    /// downloaded, `not_here`, `not_read` for a type kyubi does not read,
+    /// `nothing` or `found`.
+    pub state: String,
+    /// Whether the details are open: `…row.<k>.metadata`.
+    pub open: bool,
+    /// Whether the account's own file is warned of: `…row.<k>.exposed`
+    /// while the details are closed.
+    pub warned: bool,
+    /// Whether the head has a moderator's note: `…row.<k>.exposes`.
+    pub marked: bool,
+    /// Whether the details ask to start a direct chat with the sender.
+    pub asks_chat: bool,
+    /// The kinds the window names, such as `place` or `camera`.
+    pub kinds: Vec<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

@@ -194,6 +194,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
             shortened: false,
             image: None,
             file: None,
+            metadata: None,
             spoilers: Some("masked"),
             details: Vec::new(),
         })
@@ -204,6 +205,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
             shortened: true,
             image: None,
             file: None,
+            metadata: None,
             spoilers: None,
             details: Vec::new(),
         })

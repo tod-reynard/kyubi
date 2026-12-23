@@ -234,7 +234,7 @@ fn each_note_draws_its_icon_with_its_tooltip_text(cx: &mut TestAppContext) {
                 .and_then(|a| a.timelines.get(&RoomKey(1)))
                 .and_then(|rows| rows.iter().find(|r| r.key == RowKey(key)))
                 .expect("the row is held");
-            ws.row_notes(Reader::Eye, row)
+            ws.row_notes(panel, Reader::Eye, row)
                 .iter()
                 .map(|note| {
                     let tip = note.tip();
@@ -277,7 +277,7 @@ fn each_note_draws_its_icon_with_its_tooltip_text(cx: &mut TestAppContext) {
             .and_then(|a| a.timelines.get(&RoomKey(1)));
         rows.map_or_default(|rows| {
             rows.iter()
-                .flat_map(|r| ws.row_notes(Reader::Eye, r))
+                .flat_map(|r| ws.row_notes(panel, Reader::Eye, r))
                 .map(|n| n.kind)
                 .collect::<Vec<_>>()
         })
