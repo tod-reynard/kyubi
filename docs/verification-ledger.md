@@ -58565,3 +58565,74 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `kyubi-ui` and in the tests of `kyubi-matrix` and `kyubi-e2e` set it
   to `false` in the same commit, with no other change. Parts (a) and (c)
   of Q383 stay open.
+
+### 2026-12-23, Sending-account checks (read receipts under an overlay), verified
+
+- **Component and properties**: SA-2 as changed and SA-18 of
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  against the spec frozen in `1fdf22ee` (the entry of this day with the
+  same name). Proved: both, that is the contract of `receipt_permit`,
+  which was open, and with it `ReceiptWatch::step`, whose body did not
+  change. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the frozen spec.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent (Claude
+    Code harness, cloud container), at a reasoning-effort setting of 8.
+    No switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: one conjunct in one line of `receipt_permit`; no line of
+  proof.
+
+- **Effort**: one session. Verus ran in the session's own container, as
+  the launching session asked, and not on CI. It went through at the
+  first run; no run failed. The module `send`: 63 verified, 0 errors.
+  The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,128 verified, 0 errors, 6 min. Clippy of `kyubi-core` with all
+  targets and warnings denied, rustdoc with warnings denied and
+  `scripts/verus-api-check.py` (730 files, 0 findings) pass.
+  `cargo test -p kyubi-core` passes and holds no test. The crates that
+  depend on the core, whose literals the frozen commit changed, were not
+  compiled.
+
+- **Exec bugs a failed proof exposed**: none; the body the frozen commit
+  left wrong on purpose is the bug the spec was written for.
+
+- **Second statements**: as in the entry of the frozen spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry of the frozen spec; the
+  `TODO.md` item stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The audit (D89) ran beside the proof; its answer
+  was not known when this was written. Not read by the owner: the
+  component is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the reporting of `covered`, the shell's, which
+  still passes `false`; what section 9 lists under *Not proved*.
+
+- **Notes**: once the shell reports the flag, every palette, menu or
+  dialog that closes has the newest row asked about again, also when
+  nothing came in between (the run in values says so).
+  `Timeline::mark_as_read` of matrix-sdk-ui 0.20.1 compares the row with
+  the receipt it knows before it sends, read in its source, so this
+  should cost no request.

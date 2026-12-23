@@ -4277,12 +4277,12 @@ selected in the navigator.
   sent only when the focused panel's timeline is at its tail, the window
   is active and nothing lies over the panels: no overlay (below) and no
   menu that has the keys ([Q383](open-questions.md#for-the-user), part
-  (b); specified 2026-12-23, not built yet). Moving focus between panels
-  of different accounts is therefore a privacy-relevant act, and the
-  focus frame makes it visible. Whether a receipt or notice may be sent,
-  and from which account, is a `kyubi-core` decision (D15). `kyubi-ui`
-  passes it the focus, composer and tail state and sends only what it
-  allows.
+  (b); the core's rule was proved 2026-12-23, and the shell does not
+  report the overlay yet). Moving focus between panels of different
+  accounts is therefore a privacy-relevant act, and the focus frame
+  makes it visible. Whether a receipt or notice may be sent, and from
+  which account, is a `kyubi-core` decision (D15). `kyubi-ui` passes it
+  the focus, composer and tail state and sends only what it allows.
 - **Panels without one account.** A focused navigator in its
   all-accounts view, notifications view or any panel whose context spans
   accounts sends no receipts and no typing notices. Explicit commands on
