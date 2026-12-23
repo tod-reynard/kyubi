@@ -44981,6 +44981,136 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the one merge kind whose steps read the anchor, and there the
   stand-in's own step sets it.
 
+### 2026-12-22, Profiles, not verified
+
+- **Component and properties**:
+  [92. Profiles](verification.md#92-profiles), PF-1 to PF-16, a new
+  component in `kyubi-core::profiles`, for
+  [D134, D240 and D241](architecture.md#decision-records). Specified and
+  frozen with stub bodies. Not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the profile
+  switcher (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8. No switch of model; no subagent was started.
+
+- **Size**: 1,310 lines, 945 without blank and comment lines: 38
+  specification functions, the type invariant among them, 15 lemmas with
+  empty bodies and 15 exec functions, all but `Profiles::new` stubs. In
+  `fmt.rs`, 110 lines of `Debug`.
+
+- **Effort**: one session, ended about 16:27 UTC. Verus ran in the cloud
+  container and not on CI: first the release's `verus` binary on a
+  harness of the module with the two modules it reads (`layout`'s
+  `ProfileRef`, `timing`'s `delay_in`), 10 to 20 s a run, then the gate
+  in the crate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,563 verified and 23 errors, each a postcondition not satisfied in
+  `profiles.rs`, in the 14 stubs and nine of the 15 lemmas; 4 min 4 s
+  with the build. Six lemmas verify with the empty body already: those
+  in values of PF-1, PF-3, PF-12 and two of PF-13, and PF-6's first. Two
+  drafts were not well formed: a struct literal at the head of a clause
+  needs parentheses, and an enum's constructor cannot be a trigger.
+  Clippy of `kyubi-core` with all targets and rustdoc are clean with
+  warnings denied, and the API scan has 0 findings. verusfmt is not in
+  the container, so the formatting is by hand.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named in verification.md, a clause or a lemma
+  for each of PF-1 to PF-15. PF-16 is carried by the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together: (1) a `last` that is gone activates `default`: the clause on
+  `Activate` and `lemma_pf1_launch_in_values`; (2) an unknown
+  `--profile` asks: the clause on `Refuse`; (3) a named profile that is
+  gone falls back to `last`: the same clause and the values; (4) an
+  active profile that is shown keeps its place in the order: the clauses
+  of `show` on what is shown, `lemma_pf3_a_run_in_values`; (5) `next` is
+  the profile activated most recently and not the one shown most
+  recently, or the first of the list: the clause on `active.len() - 2`
+  and the run in values; (6) a stopping profile that is shown becomes
+  active again: the clause on `Refused`; (7) disconnecting a profile
+  makes it inactive at once: the clause on `Stopping`; (8) `active`
+  oldest first: its clause on `r[0]`; (9) `neighbour` in the order of
+  showing, without going round, or answering an inactive profile: its
+  clauses and `lemma_pf8_neighbours_in_values`; (10) the own delay
+  without the choice, or from 1: the clauses; (11) a quit's steps
+  counted from the quit and not from the least: the clause that one is
+  at 0; (12) a quit's steps counted one after another, as gaps: the
+  clause on `total` and the values; (13) two `Isolated` exits are one,
+  or two proxies are: the clause over what the lists contain; (14) a
+  move refused only where the new profile is stopping, or `start`
+  always: the clauses; (15) `_` read as a `-`, a run as several `-`, or
+  no trim after the cut: `lemma_pf14_stems_in_values`; (16) `default` or
+  a device name not reserved, a name of 33 bytes valid:
+  `lemma_pf13_valid_names_in_values`; (17) numbers from 1, or from 0:
+  `lemma_pf13_names_tried_in_values` and the first free name in values;
+  (18) the window hidden only when both profiles are excluded, or by the
+  entered one alone: the clauses. Slips, the body alone: (19) `stopped`
+  answers true for an active profile; (20) `unload` removes the last of
+  the list and not the profile named; (21) `share_an_exit` compares only
+  equal places; (22) `n < 999`; (23) `taken` compared up to the shorter
+  length. Ten of the misreadings, (1), (4), (11), (13), (14), (16) for
+  `default`, (18), (10), (9) without going round and (15) for `_`, were
+  run once by the specifier on the probe below, and Verus rejected each,
+  by the clause or lemma named here.
+
+- **Second check**: none yet. The row "Profiles" in verification.md's
+  *Property tests in the shell* asks for it, and it is the `TODO.md`
+  item "The profiles' property test".
+
+- **Human help**: none.
+
+- **Unsupported features met**: a mutable reference to a field of a type
+  with an invariant is refused in a function that is not `no_unwind`, so
+  `self.active.push(p)` does not verify. The body builds a new list and
+  assigns it. Verus' interpreter (`by (compute)`) did not finish on
+  `spec_stem` over a literal label; the values are proved by unfolding,
+  a prefix at a time.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D134, D240, D241,
+  configuration.md's "How a window picks its profile",
+  ui-and-keyboard.md's "Profiles in the window" and Q412 to Q416; the
+  readings are in the component's section. That the statements are true
+  and agree with each other was tried on a copy with bodies and proofs
+  written for the purpose and thrown away: the contracts of 12 of the 14
+  stubs and all 15 lemmas verified; for `neighbour` and `profile_name`
+  the clauses were proved of the specification functions, without a
+  body. The caller, the profile switcher's shell, is being written in
+  the same milestone against this API. On the high-stakes list for PF-1
+  and PF-15: the owner has not read the top-level statements. The
+  verus-auditor (`claude-fable-5-2`, about nine minutes) read it at
+  80b78d09 before any proof and found seven things. One blocked the
+  proof: `spec_round` took `Seq::index_of`, which is an arbitrary place
+  and not the first, so a list with the shown profile twice had no
+  determined neighbour. Fixed with `spec_first_place` and four values.
+  `quit_schedule` took its total from the shell, where 0 stops every
+  profile at once: the core now fixes ten seconds. `private` is reserved
+  in the core and no longer left to `taken`. The other four are readings
+  now written down: no least gap at a quit, no delays within a profile
+  at one, a session that ends with nothing active asks next time, and
+  that no schedule spans two profiles is the shell's. Amended by the
+  session that builds the switcher (`claude-opus-5-6`), which wrote
+  neither the first version nor the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the failing lemmas, the
+  verus-prover's; what the shell supplies and must do (verification.md),
+  the shell's.
+
+- **Notes**: until the proof lands the stubs activate no profile and
+  refuse every step.
+
 ### 2026-12-22, Message search, not verified
 
 - **Component and properties**:

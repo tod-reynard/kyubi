@@ -6154,6 +6154,108 @@ Reason: a broadcast is watched less closely than one message, so what it
 reports must be final, and nothing it leaves behind may act later on its
 own.
 
+### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
+
+Chosen on 2026-12-22 for the profile switcher (D134;
+[Q347](open-questions.md#for-the-user), switching in place). It changes
+how D118's switch works, not what D118 saves.
+
+- **One workspace entity per active profile.** It holds that profile's
+  accounts and no other's, drains their events while it is not shown,
+  and keeps its drafts, scroll positions and selections. Activating a
+  profile makes one and restores the profile's saved layout into it; a
+  switch between active profiles puts the other workspace in the window
+  and changes nothing in either. D118's first form, one workspace whose
+  layout was replaced, is withdrawn: it left the old profile's accounts,
+  rail and per-panel state in the window it switched away from.
+- **The window's own state follows the shown workspace.** Its title,
+  theme, capture exclusion, bounds, key overlays and the host of the
+  feature modules belong to the workspace shown. A window may be
+  captured only when both the profile it leaves and the one it enters
+  allow it, until the new profile's first frame has been drawn.
+- **No profile active.** After the last active profile is disconnected,
+  or when launch asks, the window shows the list of profiles and nothing
+  else. No account runs and no store is open.
+- **At a quit** each profile stops at its own moment within ten seconds
+  (Q414), all of its accounts together. The moments are drawn apart, so
+  two can fall on one instant, as two unrelated ones would. The delays
+  within a profile apply when it is disconnected, not at a quit. The
+  window closes at once and the process ends when the last has stopped.
+- **What connects, shows and stops is the core's**
+  (`kyubi_core::profiles`,
+  [verification.md §92](verification.md#92-profiles)). The shell keeps
+  one table of profiles for the process, carries out each step and
+  reports when a profile has stopped.
+- **One window for now.** A second window on another profile is a
+  `TODO.md` item: the components' theme is one per process (Q424), and
+  the actions that name "the window" need a rule for two.
+
+Reason: isolation by construction. A view cannot act through an account
+its workspace does not hold (D37), so nothing has to be filtered, and a
+switch cannot lose a draft.
+
+### D241. How a profile is named, listed and chosen at launch (proposed)
+
+Chosen on 2026-12-22, answering
+[Q356, Q412 and Q416](open-questions.md#for-the-user) as proposals the
+owner may change.
+
+- **Which profiles there are.** `default`, every profile an account of
+  the registry names, and every profile with a settings directory. None
+  is made by naming it on the command line.
+- **Names.** A profile keeps its name as its file name
+  (`^[a-z0-9][a-z0-9_-]{0,31}$`); `last` and `ask` are not offered for a
+  new one, since `application.start_profile` gives them a meaning, nor
+  are `default`, `private` and the device names of Windows (`con`,
+  `com1` and the like), which name no directory there. The user types
+  any text; `profile.label` (profile scope) keeps it and the core
+  derives the name. Renaming changes the label and moves nothing. Both
+  are readable in the settings directory, as every setting is, and the
+  form says so.
+- **Launch.** `kyubi --profile <name>`, else
+  `application.start_profile`: `last` (the default), `ask`, or a name.
+  `last` is the profile last shown, kept sealed in `session/windows.enc`
+  (D32). With no record of one, a first start, `default` is activated; a
+  session that ended with no profile active asks. A name that is no
+  profile connects nothing: the command line is refused, the setting
+  shows the list, and so does a `last` that is gone. A profile is never
+  activated in the place of another.
+- **Logs** name no profile: a profile's name can say what it is for
+  (D22).
+
+Reason: a wrong guess at launch connects accounts the user did not ask
+for, so every doubtful case asks instead.
+
+### D242. An account moves to another profile by ending in the one and starting in the other (proposed)
+
+Chosen on 2026-12-22 for D37's registry edit, which D134 needs: accounts
+added before there were profiles are all in `default`, and separating
+them must not take a new login, which would make a new device and lose
+the old one's keys.
+
+- **One order.** The account's panels close and its place in the old
+  profile's workspace is given up; its actor ends; the registry is
+  written; and only then does the account start in the other profile, if
+  that one is active. What was kept in memory of it among the old
+  profile's own users and in its key pool is forgotten, and set-aside
+  copies of the windows' layouts, which may name its rooms, are deleted.
+- **A write that fails** leaves the account in its old profile, where it
+  starts again.
+- **Nothing else changes meanwhile.** While an account is on its way no
+  profile starts or stops: one that did could miss the account or start
+  it a second time. It is refused, as disconnecting a profile is, while
+  another account is being added, read or removed, and asks once more
+  while something is still being sent.
+- **Nothing is signed out.** The account keeps its device, its keys, its
+  data and its own settings, which from then on resolve over the new
+  profile's.
+- **What it cannot do is said where it is chosen**: whoever has seen the
+  account beside the others can still link them. For an account that
+  must not be linked to its past, a new one is the answer.
+
+Reason: at no moment do two profiles hold the account, so neither
+profile's isolation (D37, D46) has a gap during the move.
+
 ### D250. A message is edited in the composer and deleted after a question (accepted; the choices listed as proposed are proposed)
 
 [ui-and-keyboard.md](ui-and-keyboard.md#the-composer) has promised both

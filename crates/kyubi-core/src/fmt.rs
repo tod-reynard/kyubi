@@ -5822,6 +5822,116 @@ impl fmt::Debug for crate::readers::Readers {
     }
 }
 
+// Profiles (PF-1 to PF-16): interned values, times and answers, which name
+// nothing.
+debug_variants!(crate::profiles::Phase {
+    Inactive,
+    Active,
+    Stopping
+});
+
+debug_variants!(crate::profiles::ShowStep {
+    Already,
+    Switched,
+    Started,
+    Refused
+});
+
+impl fmt::Debug for crate::profiles::Wanted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unset => f.write_str("Unset"),
+            Self::Unknown => f.write_str("Unknown"),
+            Self::Known(p) => f.debug_tuple("Known").field(p).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::Start {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Last => f.write_str("Last"),
+            Self::Ask => f.write_str("Ask"),
+            Self::Named(wanted) => f.debug_tuple("Named").field(wanted).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::Launch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Activate(p) => f.debug_tuple("Activate").field(p).finish(),
+            Self::Ask => f.write_str("Ask"),
+            Self::Refuse => f.write_str("Refuse"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::UnloadStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused => f.write_str("Refused"),
+            Self::Stop {
+                next,
+                shown_changes,
+            } => f
+                .debug_struct("Stop")
+                .field("next", next)
+                .field("shown_changes", shown_changes)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::MoveStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused => f.write_str("Refused"),
+            Self::Go { stop, start } => f
+                .debug_struct("Go")
+                .field("stop", stop)
+                .field("start", start)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::ProfileDraw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProfileDraw")
+            .field("profile", &self.profile)
+            .field("seed", &self.seed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::profiles::ProfileStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProfileStep")
+            .field("profile", &self.profile)
+            .field("at", &self.at)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::profiles::Exit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Direct => f.write_str("Direct"),
+            Self::Proxy(n) => f.debug_tuple("Proxy").field(n).finish(),
+            Self::Isolated => f.write_str("Isolated"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::Profiles {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Profiles")
+            .field("active", &self.active())
+            .finish()
+    }
+}
+
 debug_variants!(crate::wrong_account::Act {
     Message,
     Reaction,
