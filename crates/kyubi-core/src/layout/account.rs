@@ -5,8 +5,11 @@
 //! `replace_context`, which swaps a panel for one of another context when
 //! the user sends as another account (LT-31).
 use super::arena::Arena;
+use super::drops::insert_ascending;
 #[cfg(verus_only)]
 use super::edit::*;
+#[cfg(verus_only)]
+use super::frame::*;
 #[cfg(verus_only)]
 use super::links::*;
 #[cfg(verus_only)]
@@ -25,6 +28,8 @@ use super::repair::*;
 use super::shape::{
     lemma_centre_root_holds, lemma_made_start, lemma_no_second_start, lemma_start_stays,
 };
+#[cfg(verus_only)]
+use super::trace::{CloseTrace, ascending, closes_in_order, lemma_ascending_distinct};
 #[cfg(verus_only)]
 use super::util::*;
 use super::util::{get, vec_copy};
@@ -67,8 +72,9 @@ pub open spec fn entry_not_of(a: AcctRef) -> spec_fn(ClosedPanel) -> bool {
 /// panels bound to `a` are removed, by `close`'s rules. Every panel that
 /// stays keeps its facts, its group, its region and, unless the panel that
 /// opened it is gone, its mark (LT-20, LT-30); any panel that joins is a
-/// fresh start panel, made when the centre lost its last panel; and no
-/// dock's size changes.
+/// fresh start panel, made when the centre lost its last panel; no dock's
+/// size changes; and focus, zoom, the focus history and the docks are as
+/// the closes leave them ([`closes_leave`]).
 pub open spec fn close_account_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -84,8 +90,30 @@ pub open spec fn close_account_post(
             && m2.info[q].facts == start_facts(start_key)
     &&& survivors_stay(m, m2)
     &&& marks_stay(m, m2)
+    &&& closes_leave(m, m2)
     &&& next <= next2
     &&& m2.dock_size == m.dock_size
+}
+
+/// LT-32: `close_account(a)` takes the arrangement `m` to `m2` one panel
+/// after another, each closed by `close`'s rules ([`closes_in_order`]).
+/// The panels closed are those bound to `a`, each once, lowest `PanelId`
+/// first ([`ascending`]), as a load drops panels. So the trees, their
+/// weights and every tab that stays are what those closes leave, and one
+/// arrangement gives one result.
+pub open spec fn account_closed_in_steps(
+    m: LayoutModel,
+    m2: LayoutModel,
+    a: AcctRef,
+    next: nat,
+    next2: nat,
+    start_key: ContextKey,
+) -> bool {
+    exists|t: CloseTrace, victims: Seq<PanelId>| #[trigger]
+        closes_in_order(t, m, m2, victims, next, next2, start_key) && ascending(victims) && forall|
+            q: PanelId,
+        |
+            victims.contains(q) <==> m.info.contains_key(q) && bound_to(m.info[q].facts, a)
 }
 
 /// The workspace after `close_account(a)` installed the arrangement `now`
@@ -157,6 +185,14 @@ impl Arena {
                         next2 as nat,
                         start_key,
                     )
+                    &&& account_closed_in_steps(
+                        old(self)@,
+                        final(self)@,
+                        a,
+                        next_panel as nat,
+                        next2 as nat,
+                        start_key,
+                    )
                     &&& final(self)@.panels_below(next2 as nat)
                 },
                 Err(e) => e is Exhausted && next_panel == u64::MAX && centre_bound_to(
@@ -176,7 +212,7 @@ impl Arena {
                 self@ == m,
                 ids@.no_duplicates(),
                 forall|q: PanelId| ids@.contains(q) <==> m.info.contains_key(q),
-                victims@.no_duplicates(),
+                ascending(victims@),
                 forall|q: PanelId|
                     victims@.contains(q) <==> ids@.take(i as int).contains(q) && bound_to(
                         m.info[q].facts,
@@ -185,7 +221,6 @@ impl Arena {
             decreases ids@.len() - i,
         {
             let q0 = get(&ids, i);
-            let ghost prev = victims@;
             proof {
                 assert(ids@.contains(ids@[i as int]));
                 lemma_push_contains(ids@.take(i as int), q0);
@@ -197,25 +232,13 @@ impl Arena {
                 }
             }
             if is_bound(self.panel_facts(q0).accounts, a) {
-                victims.push(q0);
-                proof {
-                    lemma_push_contains(prev, q0);
-                    assert forall|x: int, y: int|
-                        0 <= x < victims@.len() && 0 <= y < victims@.len() && x
-                            != y implies victims@[x] != victims@[y] by {
-                        if x < prev.len() && y < prev.len() {
-                        } else if x < prev.len() {
-                            assert(prev.contains(prev[x]));
-                        } else {
-                            assert(prev.contains(prev[y]));
-                        }
-                    }
-                }
+                victims = insert_ascending(victims.as_slice(), q0);
             }
             i += 1;
         }
         proof {
             assert(ids@.take(ids@.len() as int) =~= ids@);
+            lemma_ascending_distinct(victims@);
         }
         let mut np = next_panel;
         let mut k: usize = 0;
@@ -914,6 +937,14 @@ impl Layout {
                 Ok(()) => {
                     let w = old(self)@;
                     &&& close_account_post(
+                        w.now,
+                        final(self)@.now,
+                        a,
+                        w.next_panel,
+                        final(self)@.next_panel,
+                        w.start,
+                    )
+                    &&& account_closed_in_steps(
                         w.now,
                         final(self)@.now,
                         a,

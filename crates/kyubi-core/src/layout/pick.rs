@@ -13,7 +13,7 @@ use super::util::get;
 use super::util::*;
 #[cfg(verus_only)]
 use super::*;
-use super::{NodeId, Region};
+use super::{NodeId, Region, Visibility};
 use vstd::prelude::*;
 
 verus! {
@@ -53,6 +53,23 @@ pub open spec fn pick_pred(
         nodes.contains_key(x) && nodes[x].kind is TabGroup && (region is None || region == Some(
             nodes[x].region,
         )) && excl != Some(x) && (expanded ==> !nodes[x].kind->collapsed)
+}
+
+/// Region `r` is one whose tab groups may be drawn: the centre, or a dock
+/// that is not hidden. An auto-hide dock counts as one, as it does for
+/// `focus_move` and for a restored session.
+pub open spec fn not_hidden(vis: IMap<Region, Visibility>, r: Region) -> bool {
+    r is Centre || vis[r] !is Hidden
+}
+
+/// The tab groups of `nodes` that focus may fall to when a dock closes
+/// (LT-4): live tab groups that are not in a dock `vis` hides.
+pub open spec fn shown_group(
+    nodes: IMap<NodeId, NodeModel>,
+    vis: IMap<Region, Visibility>,
+) -> spec_fn(NodeId) -> bool {
+    |x: NodeId|
+        nodes.contains_key(x) && nodes[x].kind is TabGroup && not_hidden(vis, nodes[x].region)
 }
 
 impl Arena {
@@ -143,6 +160,72 @@ impl Arena {
             assert(mru@.skip(mru@.len() as int).len() == 0);
         }
         None
+    }
+
+    /// The most recent entry of the focus history that is a live tab group
+    /// and not in a hidden dock.
+    pub(crate) fn mru_pick_shown(&self) -> (r: Option<NodeId>)
+        ensures
+            r == first_such(self@.mru, shown_group(self@.nodes, self@.dock_visibility)),
+            r is Some ==> shown_group(self@.nodes, self@.dock_visibility)(r.unwrap()),
+    {
+        let ghost pred = shown_group(self@.nodes, self@.dock_visibility);
+        let mru = self.mru();
+        let mut k: usize = 0;
+        proof {
+            assert(mru@.skip(0) =~= mru@);
+        }
+        while k < mru.len()
+            invariant
+                k <= mru@.len(),
+                mru@ == self@.mru,
+                pred == shown_group(self@.nodes, self@.dock_visibility),
+                first_such(mru@, pred) == first_such(mru@.skip(k as int), pred),
+            decreases mru@.len() - k,
+        {
+            let x = get(&mru, k);
+            let ok = self.is_group(x) && match self.region(x) {
+                Region::Centre => true,
+                d => !matches!(self.dock_visibility(d), Visibility::Hidden),
+            };
+            if ok {
+                proof {
+                    assert(mru@.skip(k as int)[0] == x);
+                }
+                return Some(x);
+            }
+            proof {
+                lemma_first_such_step(mru@, pred, k as int);
+            }
+            k += 1;
+        }
+        proof {
+            assert(mru@.skip(mru@.len() as int).len() == 0);
+        }
+        None
+    }
+}
+
+/// `first_such` finds the same for two predicates that agree on the
+/// elements.
+pub(crate) proof fn lemma_first_such_agree<T>(
+    s: Seq<T>,
+    p1: spec_fn(T) -> bool,
+    p2: spec_fn(T) -> bool,
+)
+    requires
+        forall|i: int| 0 <= i < s.len() ==> p1(#[trigger] s[i]) == p2(s[i]),
+    ensures
+        first_such(s, p1) == first_such(s, p2),
+    decreases s.len(),
+{
+    if s.len() > 0 {
+        let t = s.drop_first();
+        assert forall|i: int| 0 <= i < t.len() implies p1(#[trigger] t[i]) == p2(t[i]) by {
+            assert(t[i] == s[i + 1]);
+        }
+        lemma_first_such_agree(t, p1, p2);
+        assert(s[0] == s[0]);
     }
 }
 

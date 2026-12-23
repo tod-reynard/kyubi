@@ -748,12 +748,6 @@ proof fn lemma_repinned(
     }
 }
 
-/// Panels in ascending `PanelId` order.
-spec fn ascending(v: Seq<PanelId>) -> bool {
-    forall|i: int, j: int|
-        0 <= i < j < v.len() ==> (#[trigger] v[i]).spec_raw() < (#[trigger] v[j]).spec_raw()
-}
-
 /// A sequence in ascending order stays so with a greater panel at its end.
 proof fn lemma_ascending_push(v: Seq<PanelId>, x: PanelId)
     requires
@@ -796,7 +790,7 @@ proof fn lemma_not_before<T>(s: Seq<T>, i: int)
 }
 
 /// `v` with `p` in its place in ascending order.
-fn insert_ascending(v: &[PanelId], p: PanelId) -> (r: Vec<PanelId>)
+pub(crate) fn insert_ascending(v: &[PanelId], p: PanelId) -> (r: Vec<PanelId>)
     requires
         ascending(v@),
         !v@.contains(p),

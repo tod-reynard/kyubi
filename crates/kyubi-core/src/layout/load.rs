@@ -14,6 +14,8 @@ use super::arena::{Arena, panel_ref};
 use super::desc::*;
 use super::desc::{LayoutDesc, PanelRef};
 #[cfg(verus_only)]
+use super::frame::*;
+#[cfg(verus_only)]
 use super::geometry::*;
 #[cfg(verus_only)]
 use super::local::first_in_reading;
@@ -166,7 +168,9 @@ pub open spec fn pruned_upto(
 /// named panels leave, by `close`'s rules. Every panel that stays keeps
 /// its facts, its group and its region; any panel that joins is a fresh
 /// start panel, made when the centre lost its last panel; no dock's size
-/// changes; and the links are those of the panels and groups that stay.
+/// changes; the links are those of the panels and groups that stay; and
+/// focus, zoom, the focus history, the marks and the docks are as the
+/// closes leave them ([`closes_leave`]).
 pub open spec fn prune_post(
     base: LayoutModel,
     m2: LayoutModel,
@@ -191,6 +195,7 @@ pub open spec fn prune_post(
     &&& next <= next2
     &&& m2.dock_size == base.dock_size
     &&& links_survive(base, m2)
+    &&& closes_leave(base, m2)
 }
 
 /// LT-37: `prune` takes the loaded arrangement `base` to `m2` one named

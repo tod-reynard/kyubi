@@ -1640,6 +1640,10 @@ Q24).
   new panel set is the old set plus one fresh `PanelId`, which is
   returned, and the new tab group holding it is focused. `insert`, and
   an `open` that creates a panel, add exactly one panel in the same way.
+  *Amended on 2026-12-22 (what an edit leaves alone, below):* the
+  weights round the new group are stated, and that no other node
+  changes, for every edit that puts a group beside another (`split`,
+  `split_out`, `move`, `move_group`, `open`): `nodes_beside`.
 - LT-4. `close(p)` removes exactly `p`: the new panel set is the old set
   minus `p`, plus one fresh start panel when `p` was the centre's last
   panel. No other panel is lost
@@ -1650,9 +1654,15 @@ Q24).
   [Edit operations](ui-and-keyboard.md#edit-operations) defines: to the
   most recent live group of the same region in `mru`, else to the
   promoted node's first tab group; from an emptied dock, to the most
-  recent live group in `mru`, else the centre's first tab group. An
-  emptied dock is set to `Hidden` (LT-23). `p`'s facts go to the front
-  of `closed`. Links are repaired as LT-18 states.
+  recent live group in `mru` that is not in a hidden dock, else the
+  centre's first tab group (amended 2026-12-23, B274: until then a
+  hidden dock's group counted, and the dock was shown). An emptied dock
+  is set to `Hidden` (LT-23). `p`'s facts go to the front of `closed`.
+  Links are repaired as LT-18 states.
+  *Amended on 2026-12-22 (what an edit leaves alone, below):* the zoom
+  ends with the group it was on and with nothing else, the focus history
+  keeps the order of the groups that are left, and no dock changes but
+  one left empty: `rest_after`. No close shows a dock.
 - LT-5. `move(p, dest)`, with `dest` one of `Into(group, index)`,
   `Beside(group, direction)` or `Region(region)`, puts `p` at `dest`, in
   the same region or another (LT-14). The source group, if emptied, is
@@ -1667,6 +1677,8 @@ Q24).
   tab index is refused for nothing else than the first. Second
   statements: `lemma_lt5_a_move_to_a_tab_is_not_refused` and
   `lemma_lt5_a_move_beside_is_judged_after_the_panel_left`.
+  *Amended on 2026-12-22 (what an edit leaves alone, below):* what the
+  move leaves alone is stated whole: `arrived` and `rest_arrived`.
 - LT-6. `swap(a, b)` on two tab groups of one region leaves the panel
   set unchanged and exchanges the two groups' positions in the tree; the
   weights stay with the positions. `swap_next(g)` is `swap(g, h)` for
@@ -1948,7 +1960,13 @@ The properties:
   removes a group, moves links naming `g` to `into`, focuses `into`, and
   leaves the panel set unchanged. `split_out(p, axis, side)` leaves the
   panel set unchanged and returns `Alone` when `p` is its group's only
-  panel.
+  panel. *Amended on 2026-12-22 (what an edit leaves alone, below):*
+  `merge` states the trees it leaves, `into`'s active tab, the docks,
+  the zoom and the focus history; `split_out` the trees and the focus
+  history. *Amended on 2026-12-23
+  ([D331](architecture.md#decision-records), proposed):* the tab that
+  was active in `g` is active in `into` (`merged_active`). When `g` held
+  the start panel, which closes, `into`'s active tab stays.
 - LT-27. The focused group is drawn in full. `draw_state(m, g, win)`,
   where `win` is the window's size in whole text units, is `Hidden` when
   `g` is in a `Hidden` dock, in an auto-hide or yielded dock that does
@@ -2046,6 +2064,10 @@ The properties:
   back a panel of the removed account. A panel that stays keeps its mark
   unless the panel that opened it was the account's
   (`lemma_lt32_other_accounts_keep_their_marks`).
+  *Amended on 2026-12-22 (what an edit leaves alone, below):* the closes
+  are stated one by one, lowest `PanelId` first
+  (`account_closed_in_steps`), and what they leave of focus, zoom, focus
+  history and docks (`closes_leave`).
 - LT-33. Group-level edits. `move_group(g, dest)` leaves the panel set
   unchanged, keeps `g`'s panels in order with the same active panel, and
   moves the links whose ends are `g` or its panels with them.
@@ -2070,12 +2092,13 @@ The properties:
   `g` has left its place. `g` goes as LT-4 removes a group. Every other
   group keeps its tabs, its active tab and its region, and no split
   changes further but the one that takes the new group, whose weights
-  are not stated, as for `split`
-  ([L1-9](audits/2026-12-16-core-specs/L1.md)). A region that the move
-  neither starts nor ends in is as it was (LT-15); a dock left empty is
-  hidden (LT-23), one the group arrives in is shown, and the others are
-  shown as they were. Nothing is zoomed, and the new group goes before
-  the rest of the focus history. Second statements:
+  were not stated, as for `split`
+  ([L1-9](audits/2026-12-16-core-specs/L1.md)), until 2026-12-22, when
+  `nodes_beside` stated them for both. A region that the move neither
+  starts nor ends in is as it was (LT-15); a dock left empty is hidden
+  (LT-23), one the group arrives in is shown, and the others are shown
+  as they were. Nothing is zoomed, and the new group goes before the
+  rest of the focus history. Second statements:
   `lemma_lt33_a_moved_group_stands_on_the_side_asked`, told by the
   children of a split; `lemma_lt33_a_group_move_leaves_the_rest`, told
   by panels and by docks; `lemma_lt33_only_beside_itself_a_group_stays`;
@@ -2205,6 +2228,9 @@ The properties:
   `restore_session` clears and reports a preview mark that leaves its
   region as it does a thread mark, `prune` never refuses with
   `Exhausted`, and `shape_only` keeps each mark while its opener stays.
+  *Amended on 2026-12-22 (what an edit leaves alone, below):*
+  `shape_only` keeps the shape, by `shape_frame`, and `prune` the marks,
+  the order of the focus history and the other docks, by `closes_leave`.
 
 **Keyboard edits** (added 2026-11-29 for M1). The default keymap's
 `TabGroup` table names five edits that the list above implies but does
@@ -3213,9 +3239,10 @@ involved):
   mark. A thread mark whose timeline was a preview is dropped with it.
 - **A dock's visibility is its own**, except that a dock the previews
   emptied is hidden, and a hidden dock that focus fell into is shown
-  (WF-15). Since D99 focus can be in a preview, and then it falls as
-  LT-4 says when the preview is left out: the description's focus is on
-  the group's next tab, or on another group, and not where the user was.
+  (WF-15), which no longer happens since 2026-12-23 (LT-4, B274). Since
+  D99 focus can be in a preview, and then it falls as LT-4 says when the
+  preview is left out: the description's focus is on the group's next
+  tab, or on another group, and not where the user was.
 - **The focus history is always written.** A description may leave it
   out; a save never does.
 - **A spent panel counter refuses the save**, also when no start panel
@@ -3585,15 +3612,14 @@ statements:
   was dropped, and a reordering drops nothing. (5) A hidden dock in the
   history is passed over, not shown: the merge changes no stored value
   of a kept region, its visibility included ("a region is either loaded
-  as written or replaced"). LT-50's `visibility_after_drops` does show a
-  hidden dock, but only one that `close`'s own refocus put focus into
-  after a drop; the merge has a choice and `close` has none. The other
-  reading, focus on the first remaining entry with its dock shown, is
-  put to the owner in Q373. (6) A session without `mru` gives the merge
-  no remaining entries, so a focus in a replaced region falls to the
-  centre's first group. Persistence's "a missing `mru` means `[focus]`
-  followed by each region's groups in reading order" is read as what
-  `from_nested` completes after a load, not as entries the merge
+  as written or replaced"). `close` passes one over too since 2026-12-23
+  (LT-4, B274), so `visibility_after_drops` (LT-50) shows none. The
+  other reading, focus on the first remaining entry with its dock shown,
+  is put to the owner in Q373. (6) A session without `mru` gives the
+  merge no remaining entries, so a focus in a replaced region falls to
+  the centre's first group. Persistence's "a missing `mru` means
+  `[focus]` followed by each region's groups in reading order" is read
+  as what `from_nested` completes after a load, not as entries the merge
   searches; kyubi always writes `mru`, so only a hand-written file
   differs, and Q373 names it.
 - LT-23, the docks under a zoom. Before, `dock_extent` ignored the zoom,
@@ -3864,10 +3890,147 @@ its contract names, and each lemma here is proved:
   the case where the last group in reading order does not touch it:
   `lemma_lt18_the_link_goes_to_the_group_beside_in_values`.
 
-The names that begin with `..` begin with `lemma_lt30_`. Not stated: the
-weights round the new group, which no contract of an edit that makes one
-states (L1-9), and the axis and side of an `open` of kind `Beside`
-(L1-8).
+The names that begin with `..` begin with `lemma_lt30_`. The weights
+round the new group (L1-9) and the axis and side of an `open` of kind
+`Beside` (L1-8) were not stated here; they are since the same day, next.
+
+**What an edit leaves alone** (added 2026-12-22; ledger entry "Workspace
+and layout tree (what an edit leaves alone), not verified"; pass B of
+the layout item of `TODO.md`; audited and amended on 2026-12-23, not
+proved yet). The one-time audit found contracts that let an edit put
+things in the wrong place or change what it does not name
+([L1-3, L1-8 to L1-12](audits/2026-12-16-core-specs/L1.md),
+[L2-1 and L2-10](audits/2026-12-16-core-specs/L2.md)). The rules are
+said once, in `layout/frame.rs`, and every contract names them. `nodes`
+decides the trees whole, since the roots are the nodes without a parent
+(WF-1), so a contract that gives the nodes leaves no weight, order,
+axis, tab or flag open.
+
+- LT-3, a group beside a group (L1-8, L1-9; `grown_beside` over
+  `nodes_beside`). When the neighbour's parent is a split along the axis
+  with room, the new group is its next child on the side asked, with
+  half of the neighbour's weight; the neighbour keeps the rest.
+  Otherwise the two are the only children of a new split along that
+  axis, with weights 5000 and 5000, which stands where the neighbour
+  stood with the weight it had there. No other node changes. `split`,
+  `split_out`, `move`, `move_group` and `open` say so; for the three
+  that take something away first, on the nodes that leaves.
+- LT-4, one panel leaves (`nodes_without`, over `nodes_after_removal`):
+  the nodes `close` and `move` leave where the panel was.
+- LT-4, LT-8, LT-23, the rest (L1-3, L1-11, L1-12; `focus_rest`). Dock
+  sizes stay. The zoom stays while focus is on the zoomed group, and
+  goes with it. The focus history is the focused group and then the
+  earlier entries that are still tab groups, in their order.
+- LT-4, LT-14, LT-23, the docks. A dock that lost its tree is hidden. A
+  close, or any number of them, changes no other dock (`rest_after`), so
+  it never shows one (B274). `split_out`, `merge` and `move` focus what
+  they put down, and show the dock they put it into when that was hidden
+  (`rest_arrived`).
+- LT-5, LT-14, `move` (L1-3; `arrived`): the nodes `p` leaves, with `p`
+  a tab at the place asked for and active, or alone in a new group by
+  LT-3's rule, or alone in the dock that had no tree.
+- LT-20, LT-30, marks (L1-10). Most of the finding was settled by D99,
+  D102 and D330 (LT-20, above). Added: a start panel an edit makes
+  carries no mark, and `prune` keeps the marks (`marks_stay`).
+- LT-4, LT-32, LT-33 and LT-37, several closes (L2-10; `closes_leave`):
+  `rest_after` and `marks_stay` from first to last, focus stays while
+  its group does, and in its region while that has a group.
+  `close_account` and `prune` say so. `close_group`, `close_other_tabs`
+  and `close_others` give their closes one by one, from which it
+  follows; the lemmas are below.
+- LT-26, `merge` (L1-12): the nodes `close` leaves when it removes
+  `group`, with the tabs of `into` and its active tab replaced and
+  nothing else.
+- LT-32, LT-37, the order (`ascending`): `close_account` and
+  `shape_only` close their panels lowest `PanelId` first, as a load
+  drops them (LT-50). So one arrangement gives one result.
+- LT-37, `shape_only` (L2-1; `shape_frame`, `shaped_in_steps`): the
+  panels go one by one, each by `close`'s rules or, alone in a centre
+  group, replaced by a start panel (`blank_post`, now exact). A group
+  that keeps a panel keeps those it keeps in order, and its active tab
+  if that stays. In the centre, and in a dock none of whose groups goes,
+  every split keeps its children and weights and every group its place
+  and its collapsed flag. The rest is `closes_leave`.
+
+Readings chosen where the design is silent, each what the code does:
+
+1. **The odd unit of an odd weight** stays with the group that was
+   there: beside 7,001, the new group has 3,500 and the old one 3,501.
+2. **After `merge` the tab that was active in `group` is active**, also
+   where `into` held the start panel, as after `join_group` (D102). When
+   `group` held the start panel nothing arrives, and `into`'s active tab
+   stays. Changed on 2026-12-23 by
+   [D331](architecture.md#decision-records), proposed; until then
+   `into`'s own active tab stayed (B275).
+3. **An auto-hide dock counts as not hidden** when focus leaves an
+   emptied dock, as it does for `focus_move` (LT-8) and a restored
+   session (LT-37). A sibling in the emptied group's own region needs no
+   such rule: focus was in that region, so it is not hidden (WF-15).
+   Until 2026-12-23 this reading was that focus may go into a hidden
+   dock and show it, which the audit doubted (B274).
+4. **A panel that arrives in a collapsed group leaves it collapsed**, by
+   `move`, `merge` and `open` alike.
+5. **A removal may expand the sibling that takes the space.** In a split
+   that keeps two children or more, it does so only when every child
+   left is a collapsed group (WF-14). In a split of two, the sibling is
+   promoted, and a promoted group is always expanded, also when the
+   split it moves up into holds another expanded group. So a group that
+   stays may lose its collapsed flag when `shape_only` empties a group
+   of the same dock, and the contract speaks of the flag only where no
+   group goes.
+6. **`close_account` and `shape_only` close the lowest `PanelId`
+   first.** Until 2026-12-23 the bodies took the order of the panel
+   table, which the model does not show. A new panel goes to the table's
+   end with the next number, and so does a panel that a move or a merge
+   puts down, with the number it has. So the two orders were the same
+   until something was moved, and the bodies now sort. The order shows
+   in the weights and in the numbers of the start panels. `prune`'s
+   contract still names none: its body takes that of the list it is
+   given.
+
+Each rule is stated twice ([D77](architecture.md#decision-records)). The
+lemmas are in `props.rs`, are proved, and say it by weights, lists and
+numbers instead of by the maps:
+
+- LT-3: `lemma_lt3_a_joining_group_takes_half_of_its_neighbour`,
+  `lemma_lt3_a_wrapped_group_shares_its_neighbours_place` (the axis and
+  side of L1-8 too); in values, `lemma_lt3_half_of_a_weight_in_values`
+  (3,000 and 7,000 give 3,000, 3,500 and 3,500) and
+  `lemma_lt3_an_odd_weight_in_values`.
+- LT-4, the trees: `lemma_lt4_a_close_changes_these_nodes_only`, which
+  equates `close`'s contract with `nodes_without`.
+- LT-4, a promoted group (reading 5):
+  `lemma_lt4_a_promoted_group_is_not_collapsed`.
+- LT-4, focus from an emptied dock (B274):
+  `lemma_lt4_a_closed_dock_passes_over_a_hidden_one_in_values` and
+  `lemma_lt4_with_only_hidden_docks_left_focus_goes_to_the_centre`.
+- LT-4, the zoom: `lemma_lt4_a_zoom_ends_with_its_group_only`.
+- LT-8, the history:
+  `lemma_lt8_closes_keep_the_order_of_the_focus_history`, by positions;
+  `lemma_lt37_the_focus_history_in_values`.
+- LT-23, the docks: `lemma_lt23_no_close_shows_a_dock`, for every edit
+  that says `closes_leave`; `lemma_lt50_a_load_shows_no_dock`; and for
+  the edits that put something down,
+  `lemma_lt23_only_an_emptied_or_a_focused_dock_changes`.
+- LT-14: `lemma_lt14_a_tab_move_leaves_the_rest` (L1-3's input).
+- LT-20: `lemma_lt20_closes_pin_no_preview`.
+- LT-26: `lemma_lt26_merge_in_values` (2,000, 3,000 and 5,000; the third
+  into the second gives 2,000 and 8,000);
+  `lemma_lt26_a_merge_shows_the_same_panel_in_values`,
+  `lemma_lt26_merging_a_start_panel_changes_no_tab`, and
+  `lemma_lt56_a_merge_is_a_join_after_the_active_tab`, which now equates
+  the active tab with `join_group`'s too.
+- LT-32, LT-37, the order:
+  `lemma_lt32_close_account_closes_the_lowest_first_in_values` and
+  `lemma_lt37_shape_only_drops_the_lowest_first_in_values` (panels 4 and
+  7, counter at 9: start panel 9 stands where 4 was, 10 where 7 was).
+- LT-33, several closes: `lemma_lt4_closes_in_order_leave_the_rest` and
+  `lemma_lt4_groups_closed_in_order_leave_the_rest`.
+- LT-37: `lemma_lt37_shape_only_in_values` (7,000 and 3,000 stay, a
+  hidden dock stays hidden) and
+  `lemma_lt37_shape_only_keeps_the_other_tabs_in_values`.
+
+Still open: that `Full` is answered only by a full table (L1-2, L1-7).
 
 **Not proved.** That the GPUI reconciliation renders the workspace
 faithfully; pixel rounding when integer units become pixels, and how
@@ -27525,7 +27688,7 @@ island lands.
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`). Since 2026-12-12 (D79) the tests of `transfer_within` and the transfers of the random runs are gone with the edit, each window is made with its profile, and `open_within` is handed none. For LT-48 to LT-51 (2026-12-14, by neither Verus role): each of the four other checked edits against the table and against the plain edit on a twin, with the plain edit's refusals passed on; random runs of all five checked edits with closes, the histories and `close_account`, after each of which every window holds only its profile's accounts and keeps its profile; each checked loader over descriptions built by hand as the plain loader, and no window a checked loader gives holding a panel of another profile's account; they fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q267](open-questions.md#for-the-user) is answered: what a loader answers for a description holding such a panel, whether pruned panels, replaced regions and unused fallbacks are asked about, and the four edits' order of refusals and their answer for a context open already ([TODO.md](../TODO.md)) |
 | A background open (LT-47, LT-52) | `kyubi-ui` | Built 2026-12-13 by neither Verus role ([D77](architecture.md#decision-records)), from ui-and-keyboard.md, accounts-and-crypto.md and the answer to Q251, in `tests/layout/background.rs`: hand-drawn workspaces with the expected arrangement written out for each case of LT-47 (a tab after the active one, the centre's most recent group with focus in a dock, a zoom, a start panel out of focus replaced and a focused one refusing, an open context left as it is, one undo step); for LT-52 a workspace of each profile with rows the test writes itself; and sixty random runs of edits with a background open after each, after which focus, the focused panel, the zoom and every group's `previous_group` are what they were and the panel is where the test's own record of focus puts it. Not tested, as nothing designs it: which refusal wins when two apply, a start panel's facts, a spent counter |
 | A workspace as its description (LT-53 to LT-55) | `kyubi-ui` | Not built: `describe` is specified and proved, the shell does not call it, and its test that does not come from the specification is an open item of [TODO.md](../TODO.md), by neither Verus role |
-| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112), owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them. The edits' refusals (2026-12-22, `tests/layout/refusals.rs`): for each edit a workspace it must carry out and one it must refuse, with the error ui-and-keyboard.md names; every edit that makes a group carried out where a split fits, so none may answer `Full` there; and calls with nothing to do, after which `redo` still holds the step undone before them. For LT-30, LT-43 and LT-18 as amended for D330 (2026-12-22, `tests/layout/thread_places.rs`): hand-drawn workspaces with the arrangement and the links written out for the first and the next thread of a timeline beside another conversation, in a group too small to split, in a dock and with the thread open already, for `open_thread_tab` with `replaces` off, and for a close whose link has two groups to choose from. For LT-35 as amended for D205, owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement, the marks, the closed list and the position written out for back from a panel outside the jump list, twice in a row, with one entry, with the entry in front in another split and behind another tab; for back and forward to a room no panel shows with one preview, with previews in two centre groups, with a preview in a dock only and with none; and random runs of the shell's edits with jumps among them, against the test's own jump list |
+| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112), owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them. The edits' refusals (2026-12-22, `tests/layout/refusals.rs`): for each edit a workspace it must carry out and one it must refuse, with the error ui-and-keyboard.md names; every edit that makes a group carried out where a split fits, so none may answer `Full` there; and calls with nothing to do, after which `redo` still holds the step undone before them. For LT-30, LT-43 and LT-18 as amended for D330 (2026-12-22, `tests/layout/thread_places.rs`): hand-drawn workspaces with the arrangement and the links written out for the first and the next thread of a timeline beside another conversation, in a group too small to split, in a dock and with the thread open already, for `open_thread_tab` with `replaces` off, and for a close whose link has two groups to choose from. What an edit leaves alone (LT-3 to LT-5, LT-26, LT-32, LT-33 and LT-37, 2026-12-22), owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the weights, the tabs, the docks, the zoom, the marks and the focus history written out before and after each edit. For LT-35 as amended for D205, owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement, the marks, the closed list and the position written out for back from a panel outside the jump list, twice in a row, with one entry, with the entry in front in another split and behind another tab; for back and forward to a room no panel shows with one preview, with previews in two centre groups, with a preview in a dock only and with none; and random runs of the shell's edits with jumps among them, against the test's own jump list |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping. For KS-41 (2026-12-13, `tests/pool_confirm.rs`, by neither Verus role, D77): `asks_first` over every action, both provenances and every read of `key_pool.confirm` (`ask`, `allow`, failed, nothing read), each list built through a `match` with no wildcard, against the answer to Q138 written as code; the tests fail on the frozen spec's stub and pass on the proved body. The actor test that a pin, an unpin, a report and a reply on a pooled row go out unconfirmed under `allow` waits until the actor reads the setting ([Q284](open-questions.md#for-the-user), [TODO.md](../TODO.md)). For KS-42: none yet; the test of `SessionFetch::row_seen` and `answered` written by neither Verus role (D77) is an open item of [TODO.md](../TODO.md) |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. For DN-9 to DN-13, by neither Verus role ([D77](architecture.md#decision-records)): `typed_name::`, the empty name, each `White_Space` character alone and mixed, invisible characters outside it, 64 and 65 bytes in characters of one to four bytes, a flagged name with no confirmation, its own and another's, and the name sent byte for byte. The test of `rename_step`'s call waits for the call ([Q261](open-questions.md#for-the-user)). For DN-14 to DN-16: none yet, owed by neither Verus role ([TODO.md](../TODO.md)) |

@@ -34,6 +34,7 @@ mod drops;
 mod edit;
 mod extents;
 mod focus;
+mod frame;
 mod geometry;
 mod history;
 mod in_place;

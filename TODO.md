@@ -1734,11 +1734,50 @@ What M6 built is under Done. What is left of the rules in
   proved. An always-refusing body that answers `Full` still meets
   `split_out`, `open` and `move_panel` (L1-2, L1-7): only the tests in
   `tests/layout/refusals.rs` refuse it, until the contracts name the
-  node table's free places. The second and third bullets stay open. On
-  2026-12-22 L1-13 was put right in the design
+  node table's free places. The second and third bullets are specified
+  since 2026-12-22, audited on 2026-12-23, and wait for their proof
+  ([verification.md](docs/verification.md#1-workspace-and-layout-tree),
+  "What an edit leaves alone"; the next item). On 2026-12-22 L1-13 was
+  put right in the design
   ([D330](docs/architecture.md#decision-records): the code was right and
   the design's bracket wrong), with two lemmas, and L1-14 was specified
   and proved (LT-30).
+
+- [ ] Prove what a layout edit leaves alone, for the verus-prover
+      (findings L1-3, L1-8 to L1-12, L2-1 and L2-10, bugs B274 and
+      B275). Specified on 2026-12-22, audited
+      ([D89](docs/architecture.md#decision-records)) and amended on
+      2026-12-23 (ledger entry "Workspace and layout tree (what an edit
+      leaves alone), not verified", which names the seven functions
+      whose obligations fail as frozen). No body is thought wrong. Done
+      when all of `kyubi-core` verifies under `--no-cheating` with the
+      contracts as frozen, or as changed with a reason in the entry, and
+      the wrong bodies planned there have been run, by an agent in
+      neither Verus role, and are refused.
+
+- [ ] Hand-drawn tests of what a layout edit leaves alone, in
+      `kyubi-ui`, written by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), from
+      ui-and-keyboard.md's
+      [Edit operations](docs/ui-and-keyboard.md#edit-operations) and not
+      from the specification functions: the weights, the order of the
+      children, the tabs and active tabs, the docks, the zoom, the marks
+      and the focus history written out before and after `split`,
+      `split_out`, `open` beside a group on each side, `move`,
+      `move_group`, `merge`, `close` of the zoomed group and of another,
+      `close_account`, `prune` and `shape_only`. Among them the audit's
+      inputs: 3,000 and 7,000 split beside the second; 2,000, 3,000 and
+      5,000 with the third merged into the second; a hidden bottom dock
+      through a move and a merge; 7,000 and 3,000 through `shape_only`.
+      Owed among them for two bugs: B274, the right dock's last panel
+      closed with a hidden left dock next in the focus history, through
+      `close`, `close_group`, `close_account` and a load that drops
+      panels, and with no other group in the history; and B275, `merge`
+      and `merge_previous` of a group whose second tab is in front, into
+      a group with several tabs, into one with the start panel, and of a
+      group that holds the start panel. And the order: two rooms alone
+      in two centre groups through `shape_only`, by the numbers of the
+      start panels. Done when the tests run in CI's test job.
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -2825,11 +2864,22 @@ What M6 built is under Done. What is left of the rules in
       Since 2026-12-22 the shell leaves both to the core
       ([D330](docs/architecture.md#decision-records), B272, B273),
       proved the same day. L1-23: choosing a tab ends another tab's
-      preview. L2-6 is specified and proved (2026-12-19), and
-      ui-and-keyboard.md's render step says what the shell does under a
-      zoom: while `zoomed` is set `render` draws that group alone over
-      the whole window and walks no region's tree; otherwise it asks
-      `dock_extents` for the docks. Done when view tests show each.
+      preview. Added 2026-12-23 by the audit (D89) of what an edit
+      leaves alone: a closure given to `edited` in `workspace.rs` that
+      makes two core edits keeps the first when the second is refused,
+      while the status line says "Refused", no revision is counted and
+      nothing is saved, though the core's refusal changes nothing
+      (LT-2). `open_log` (`log_view.rs`: open, move to the bottom dock,
+      resize), the navigator's preview (`workspace.rs`: open, then
+      focus) and the switcher (`switcher.rs`: the same) do so. Outcome:
+      a refused chain leaves the layout as it was, by running the
+      closure on a copy or by one core edit for each. L2-6 is specified
+      and proved (2026-12-19), and ui-and-keyboard.md's render step says
+      what the shell does under a zoom: while `zoomed` is set `render`
+      draws that group alone over the whole window and walks no region's
+      tree; otherwise it asks `dock_extents` for the docks. Done when
+      view tests show each, a chain whose second edit is refused among
+      them.
 
 - [ ] A poll's back-fill that held events it could not decrypt counts as
       complete (audit batch [P](docs/audits/2026-12-16-core-specs/P.md),
