@@ -64,7 +64,7 @@ struct Asked {
 
 /// The rights of an account that may do anything below its own power of
 /// 100, in rooms where everyone has none.
-fn rights() -> Rights {
+pub(super) fn rights() -> Rights {
     Rights {
         own: Own {
             joined: true,

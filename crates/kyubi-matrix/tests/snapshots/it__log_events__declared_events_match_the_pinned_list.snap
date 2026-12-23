@@ -64,6 +64,7 @@ account.member_chat_found info
 account.member_chat_refused info reason:string
 account.member_chat_started info ok:boolean
 account.person_asked info profile:boolean,mutual:boolean,devices:boolean
+account.person_looked info rooms:boolean,names:boolean
 account.person_answered info what:string,outcome:string
 account.search_run info scope:string,looked:number,found:number,unreadable:number
 account.search_older info pages:number,brought:boolean,ok:boolean

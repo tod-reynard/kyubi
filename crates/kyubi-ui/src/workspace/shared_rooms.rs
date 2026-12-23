@@ -459,6 +459,10 @@ impl Workspace {
             rooms: through.rooms.contains(&account),
             names: through.names == Some(account),
         };
+        // It is not looked through any more, as an account that left.
+        if !turn.rooms && !turn.names {
+            return;
+        }
         let who = details.who.clone();
         // A stopped actor asks nothing.
         let _stopped = self.tell_person(account, PersonCommand::LookAsk { who, cause, turn });
@@ -749,6 +753,7 @@ impl Workspace {
                 let ids: Vec<&str> = model.drawn_id().into_iter().collect();
                 let mark = format!("{view}-{p}-room-{}-as-{}", shared.number, account + 1);
                 let action = open(Some(account + 1));
+                let press = crate::a11y::click_handler(Some(p), action.boxed_clone());
                 Some(
                     div()
                         .id(SharedString::from(mark.clone()))
@@ -762,7 +767,11 @@ impl Workspace {
                         ))
                         .pressable(
                             format!("{id}.as.{}", account + 1),
-                            crate::a11y::click_handler(Some(p), action),
+                            move |event, window, cx| {
+                                // The room under it opens as another account.
+                                cx.stop_propagation();
+                                press(event, window, cx);
+                            },
                         )
                         .cursor_pointer()
                         .p(scaled(1.))

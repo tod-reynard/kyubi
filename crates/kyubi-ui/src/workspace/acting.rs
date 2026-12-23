@@ -1285,6 +1285,46 @@ mod tests {
         assert_eq!(done_text(Act::Remove, 1, 1), "Removed 1 person");
     }
 
+    /// A role is called by its name only where the level is that role's own;
+    /// the exact level is always said beside it (D443).
+    #[test]
+    fn a_level_without_a_name_is_said_as_its_number() {
+        use MemberRole::{Administrator, Creator, Moderator, User};
+        let words = |role, power, everyone| {
+            let words = role_words(role, power, everyone);
+            (words.short, words.exact, words.leads)
+        };
+        for (role, level, everyone, short, exact, leads) in [
+            (
+                Administrator,
+                100,
+                0,
+                "Admin",
+                "Admin, power level 100",
+                true,
+            ),
+            (Administrator, 101, 0, "Power 101", "Power level 101", true),
+            (
+                Moderator,
+                50,
+                0,
+                "Moderator",
+                "Moderator, power level 50",
+                true,
+            ),
+            (Moderator, 75, 0, "Power 75", "Power level 75", true),
+            (User, 30, 0, "Power 30", "Power level 30", false),
+            (User, 0, 0, "Member", "Member, power level 0", false),
+            (User, -1, 0, "Power -1", "Power level -1", false),
+            (User, 10, 10, "Member", "Member, power level 10", false),
+        ] {
+            let expected = (short.to_owned(), exact.to_owned(), leads);
+            assert_eq!(words(role, Power::Level(level), everyone), expected);
+        }
+        let creator = ("Creator".to_owned(), "Creator".to_owned(), true);
+        assert_eq!(words(Creator, Power::Creator, 0), creator);
+    }
+
     #[test]
     fn a_refusal_follows_its_colon() {
         assert_eq!(lowered("Not banned"), "not banned");

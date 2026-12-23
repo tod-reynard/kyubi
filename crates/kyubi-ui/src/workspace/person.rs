@@ -236,7 +236,7 @@ pub(super) struct PersonUi {
     pub(super) people: HashMap<Whom, Followed>,
     /// Whom the user opened since the last frame: the actor is told so, and
     /// told of any other view that it came back.
-    opened: HashSet<Whom>,
+    pub(super) opened: HashSet<Whom>,
     /// The state of each open view, by its panel and whom it shows.
     views: HashMap<(u64, Whom), View>,
     /// Draws the window each minute while a view shows somebody's time.

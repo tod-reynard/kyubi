@@ -705,8 +705,13 @@ fn a_member_has_a_menu(cx: &mut TestAppContext) {
     right_click(cx, at);
     assert_eq!(
         entries(&workspace, cx),
-        ["profile", "profile_right", "chat", "verify"]
+        ["profile", "profile_right", "chat", "verify", "role"]
     );
+    // The role is only said here: the keys go past it.
+    press(cx, "k");
+    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(3));
+    press(cx, "j");
+    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(0));
     let selected = cx.update(|_, cx| workspace.read(cx).members_selected(panel));
     assert_eq!(selected.map(|m| m.0), Some(42));
 }

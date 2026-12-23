@@ -1977,6 +1977,10 @@ mod space_order;
 /// The person view (`view_tests/person.rs`, D440).
 mod person;
 
+/// What it takes from the profile's other accounts
+/// (`view_tests/shared_rooms.rs`, D442, D443).
+mod shared_rooms;
+
 /// The search view and the room info view.
 mod search;
 

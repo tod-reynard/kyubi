@@ -29,7 +29,7 @@ use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::acting::{Target, Wanted};
-use super::super::context_menu_tests::{click, drawn};
+use super::super::context_menu_tests::{click, drawn, right_click};
 use super::super::manage::{Line, actions as manage};
 use super::super::members::actions as members;
 use super::super::{PanelKind, Workspace};
@@ -573,6 +573,58 @@ fn a_text_that_is_no_level_gives_none(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let asked = question(&workspace, cx).expect("it still stands there");
     assert_eq!((asked.level, asked.going), (Some(50), 1));
+}
+
+/// A member's menu says what role they have, at *Change role* where the
+/// account may change it and as a line of its own where not; and the question
+/// marks the role they have now among the choices, or says it beside them
+/// where it is none of those (D443).
+#[gpui::test]
+fn the_role_somebody_has_is_said_where_it_is_changed(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = open(cx);
+    cx.dispatch_action(members::OpenMembers);
+    cx.run_until_parked();
+    let list = |cx: &mut VisualTestContext, rights| {
+        let list = MembersEvent::List {
+            room: RoomKey(1),
+            outcome: Ok(vec![person(2, 50), person(3, 30)]),
+            rights,
+        };
+        workspace.update(cx, |ws, cx| ws.members_event(0, list, cx));
+        cx.run_until_parked();
+    };
+    let tree = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, _| window.debug_a11y_tree_json())
+            .expect("the tree is there")
+    };
+    for (rights, said) in [
+        (None, "Role: Moderator, power level 50"),
+        (
+            Some(super::commands::rights()),
+            "Change role (now Moderator, power level 50)",
+        ),
+    ] {
+        list(cx, rights);
+        let at = drawn(cx, "kyubi.panel.", ".member.2");
+        right_click(cx, at);
+        let read = tree(cx);
+        assert!(read.contains(said), "{said}");
+        assert_eq!(read.contains("Change role"), rights.is_some());
+        press(cx, "escape");
+    }
+    press(cx, "shift-r");
+    assert!(question(&workspace, cx).is_some());
+    let read = tree(cx);
+    assert!(read.contains("Moderator, power level 50, the role now"));
+    assert!(!read.contains("Now: "));
+    press(cx, "escape");
+
+    cx.dispatch_action(members::Select { member: 3 });
+    press(cx, "shift-r");
+    let read = tree(cx);
+    assert!(!read.contains("the role now"));
+    assert!(read.contains("Now: Power level 30"));
 }
 
 /// The rooms of a space are taken in by one switch, and left out again.
