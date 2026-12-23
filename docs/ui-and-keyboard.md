@@ -3450,7 +3450,7 @@ the person's homeserver, if there is one, and the view says which.
 
 Key context `Navigation Person`, and `Navigation Person chat_asking`
 while it asks about the chat. The snapshot's `person` model (automation
-protocol 51; the accounts, the roles and the spaces since 63) names the
+protocol 51; the accounts, the roles and the spaces since 64) names the
 person by key and the shared rooms by numbers of the window's own, and
 has the texts, redacted unless values are asked for. The user ID and the
 device IDs are drawn and copied and are in no label, accessibility ID or

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 63;
+pub const PROTOCOL_VERSION: u32 = 64;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1091,16 +1091,16 @@ pub enum PanelModel {
         /// How far asking for the devices got, as `profile`.
         devices_asked: Option<String>,
         /// `acct:<n>`: the account the names of devices came through, where
-        /// the panel's own has none (protocol 63).
+        /// the panel's own has none (protocol 64).
         names_through: Option<String>,
         /// The rooms the person shares with the profile's accounts.
         rooms: Vec<PersonRoomSnapshot>,
-        /// The spaces (protocol 63).
+        /// The spaces (protocol 64).
         spaces: Vec<PersonRoomSnapshot>,
         /// How far the panel's account got asking for those, as `profile`.
         rooms_asked: Option<String>,
         /// What the panel says of asking for them through all accounts, or a
-        /// length marker (protocol 63).
+        /// length marker (protocol 64).
         rooms_note: Option<String>,
         /// `shared:<k>`: the selected one of them.
         selected: Option<String>,
@@ -2250,7 +2250,7 @@ pub struct PersonDeviceSnapshot {
 }
 
 /// A room or a space in a person view, which the person and accounts of the
-/// profile are in (protocol 51; the accounts and the role since 63).
+/// profile are in (protocol 51; the accounts and the role since 64).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PersonRoomSnapshot {
     /// `shared:<k>`: `k` is what `person::OpenRoom` takes, and no account's

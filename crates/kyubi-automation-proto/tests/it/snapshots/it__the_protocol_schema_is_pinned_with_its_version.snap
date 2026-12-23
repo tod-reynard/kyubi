@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 63,
+  "protocol_version": 64,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2078,7 +2078,7 @@ expression: schema
                 ]
               },
               "names_through": {
-                "description": "`acct:<n>`: the account the names of devices came through, where\nthe panel's own has none (protocol 63).",
+                "description": "`acct:<n>`: the account the names of devices came through, where\nthe panel's own has none (protocol 64).",
                 "type": [
                   "string",
                   "null"
@@ -2092,7 +2092,7 @@ expression: schema
                 }
               },
               "spaces": {
-                "description": "The spaces (protocol 63).",
+                "description": "The spaces (protocol 64).",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/PersonRoomSnapshot"
@@ -2106,7 +2106,7 @@ expression: schema
                 ]
               },
               "rooms_note": {
-                "description": "What the panel says of asking for them through all accounts, or a\nlength marker (protocol 63).",
+                "description": "What the panel says of asking for them through all accounts, or a\nlength marker (protocol 64).",
                 "type": [
                   "string",
                   "null"
@@ -4337,7 +4337,7 @@ expression: schema
         ]
       },
       "PersonRoomSnapshot": {
-        "description": "A room or a space in a person view, which the person and accounts of the\nprofile are in (protocol 51; the accounts and the role since 63).",
+        "description": "A room or a space in a person view, which the person and accounts of the\nprofile are in (protocol 51; the accounts and the role since 64).",
         "type": "object",
         "properties": {
           "ref": {
