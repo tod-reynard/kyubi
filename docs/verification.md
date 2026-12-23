@@ -133,6 +133,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [128. The room's sidebar](#128-the-rooms-sidebar)
   - [129. Sealed settings](#129-sealed-settings)
   - [130. Encrypted databases](#130-encrypted-databases)
+  - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -244,6 +245,7 @@ attempt, successful or not, is recorded in
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); specified 2026-12-23, not yet proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -561,6 +563,7 @@ existing one:
 | How long a message stays in the status bar, whether the bar is drawn, how an account's state counts in it, whether the accounts' routes are said, which accounts are drawn, and what a press on a button that shows a view does | [109. The status bar](#109-the-status-bar) | [D420, D436](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
+| Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
@@ -34121,6 +34124,107 @@ database that is not encrypted.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 148. Where a closed panel goes
+
+**Purpose.** The owner asked on 2026-12-23 that a tab moved out of the
+bottom dock goes back there when it is closed
+([D780](architecture.md#decision-records)). Some views belong in a dock.
+When the user closes a panel of such a view outside that dock, it goes
+back in place of closing. This component answers which of the panels
+that an edit would close go back, and whether the edit is still run
+after that. It is `kyubi-core::layout`'s `homes` module. As with
+components [43](#43-the-navigators-sidebar) and
+[61](#61-docks-and-the-centres-edits), no edit, invariant or proof of
+component 1 changes: `Layout` knows no homes, and the shell asks first.
+
+**Status.** Specified and frozen on 2026-12-23, not yet proved.
+
+*Sketch:*
+
+```rust
+pub struct ViewHome { pub view: ContextKey, pub dock: Region }
+pub enum Closing { Panel(PanelId), Group(NodeId), OtherTabs(NodeId), OtherGroups(NodeId) }
+pub struct GoesBack { pub panel: PanelId, pub dock: Region }
+pub struct ClosePlan { pub back: Vec<GoesBack>, pub closes: bool }
+
+impl Layout {
+    pub fn close_plan(&self, what: Closing, homes: &[ViewHome]) -> (r: ClosePlan);
+}
+```
+
+**The caller** is `kyubi-ui`'s workspace, in the same feature. What it
+is to do:
+
+- It asks before each edit by which the user closes panels: `close`,
+  `close_group`, `close_other_tabs` and `close_others`. In a dock the
+  keys that close are refused first
+  ([component 61](#61-docks-and-the-centres-edits)). It does not ask
+  when kyubi itself closes a panel, as for a room that was left or an
+  account that was removed; no view that has a home shows either.
+- `homes` has one entry for each view that belongs in a dock, today the
+  log and the inbox, both with the bottom dock.
+- It moves each panel of `back` to its dock, and leaves that dock shown
+  or hidden, and its front tab in front, as they were; the focus goes
+  where a close would have left it. Then it runs the edit exactly when
+  `closes` says so.
+
+**Properties.**
+
+- HM-1. Only what would close goes back. A panel goes back only if the
+  edit would have closed it: the panel named, a panel of the group
+  named, a tab of that group other than its active one, or a panel of
+  the group's region outside the group. Each goes back once. Second
+  statements: the clauses of `close_plan` that speak of the group's
+  tabs, and the one for a single panel.
+- HM-2. The home. A view's home is the dock its first entry names; a
+  view without an entry has none, and without entries the edit runs as
+  ever. Second statements: `lemma_hm2_the_first_entry_counts`, and the
+  literal clause for no entries.
+- HM-3. Outside its home. A panel that would close goes back exactly
+  when its view has a home, that home is a dock, and the panel is not in
+  it, be it in the centre or in another dock; HM-4 has the two
+  exceptions. In its home it closes. Whether the home is shown, hidden,
+  set to auto-hide or empty makes no difference. Second statements: the
+  literal clause on each panel that goes back, and
+  `lemma_hm3_the_log_in_values`, which gives D780's example region by
+  region.
+- HM-4. The two exceptions. A panel closes while another panel shows the
+  same view, wherever that one is, so no dock gets a view twice. A start
+  panel closes. Second statements: the same literal clause, and
+  `lemma_hm4_a_second_panel_closes`.
+- HM-5. The edit still runs unless there is at least one panel that goes
+  back and every panel it would close goes back. So a stale ID, and an
+  edit with nothing to close, are the layout's to answer (LT-2, LT-10).
+  Second statement: the literal clause for a single panel: it goes back
+  or it closes.
+- HM-6. Totality. `close_plan` has no precondition, changes nothing and
+  does not panic. The signature states it.
+
+**Readings chosen**, where D780 is silent:
+
+1. A panel closed in a dock that is not its home goes back too. D780
+   speaks of a tab moved out of its dock, and says nothing of where to.
+2. What counts is the view, not whether this panel was ever in the dock.
+   So the answer is the same after a restart, and for a log that was
+   opened in the centre from a new tab.
+3. Where two panels of one view would be closed by one edit, both close.
+4. The order of `back`, which is the order the tabs arrive in, is left
+   open: the panels come in the order `Layout::panels` gives them.
+
+**Not proved.**
+
+- That the shell asks before each of the four edits, moves what goes
+  back, and leaves the dock and the focus as said above. View tests hold
+  it ([Property tests in the shell](#property-tests-in-the-shell)).
+- That the four edits close exactly the panels HM-1 names. That is
+  component 1's: LT-4 for `close`, LT-15 for `close_others`, and the
+  contracts of the other two.
+- That an edit which still runs is not refused because of what went
+  back. By the contracts of component 1 the group named is still there:
+  it keeps a tab that did not go back.
+
+**Effort.** Small; the ledger entry gives what was measured.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -34345,6 +34449,7 @@ island lands.
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
+| Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 
