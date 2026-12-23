@@ -44,6 +44,16 @@ struct Keyed {
     bounds: Bounds<Pixels>,
     places: Rc<[FocusHandle]>,
     acts: Rc<dyn Fn(&App) -> Acts>,
+    spot: Spot,
+}
+
+/// Where on its element a badge goes.
+#[derive(Clone, Copy)]
+enum Spot {
+    /// Over the picture at the start of a tab or a row.
+    Start,
+    /// On the lower right corner of a button.
+    Corner,
 }
 
 /// The elements with a key that each window with badges on screen draws in
@@ -213,23 +223,20 @@ fn draw(tokens: &Tokens, words: String, bright: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// Where a badge of `size` goes on an element at `over`: on the lower right
-/// corner of a button, and at the start of a row or a tab, over its
-/// picture. It stays inside `window`.
-fn spot(
-    over: Bounds<Pixels>,
+/// Where the badge of `size` on `keyed` goes. It stays inside `window`.
+fn place(
+    keyed: &Keyed,
     size: gpui::Size<Pixels>,
     window: gpui::Size<Pixels>,
 ) -> gpui::Point<Pixels> {
-    let wide = over.size.width > over.size.height * 2.;
+    let over = keyed.bounds;
     let corner = over.bottom_right();
-    let at = if wide {
-        point(over.origin.x + px(4.), over.center().y - size.height / 2.)
-    } else {
-        point(
+    let at = match keyed.spot {
+        Spot::Start => point(over.origin.x + px(4.), over.center().y - size.height / 2.),
+        Spot::Corner => point(
             corner.x - size.width + px(2.),
             corner.y - size.height + px(2.),
-        )
+        ),
     };
     let inside = |at: Pixels, size: Pixels, room: Pixels| at.min(room - size).max(px(0.));
     point(
@@ -239,7 +246,7 @@ fn spot(
 }
 
 /// Notes the parent as an element with a key, while badges are shown.
-fn note(places: Rc<[FocusHandle]>, acts: Rc<dyn Fn(&App) -> Acts>) -> impl IntoElement {
+fn note(places: Rc<[FocusHandle]>, acts: Rc<dyn Fn(&App) -> Acts>, spot: Spot) -> impl IntoElement {
     canvas(
         move |bounds, window, cx| {
             let id = window.window_handle().window_id();
@@ -258,6 +265,7 @@ fn note(places: Rc<[FocusHandle]>, acts: Rc<dyn Fn(&App) -> Acts>) -> impl IntoE
                     bounds,
                     places,
                     acts,
+                    spot,
                 });
             }
         },
@@ -271,11 +279,11 @@ fn note(places: Rc<[FocusHandle]>, acts: Rc<dyn Fn(&App) -> Acts>) -> impl IntoE
 
 /// What gives an element its key badge.
 pub(super) trait Badged: ParentElement + Sized {
-    /// The element does what `acts` do, the one to name first in front, and
+    /// The tab or row does what `acts` do, the one to name first in front, and
     /// shows a key of theirs while the focus is in one of `places`.
     #[must_use]
     fn key_badge(self, places: Vec<FocusHandle>, acts: impl Fn(&App) -> Acts + 'static) -> Self {
-        self.child(note(places.into(), Rc::new(acts)))
+        self.child(note(places.into(), Rc::new(acts), Spot::Start))
     }
 
     /// The element's tooltip, and the badge of the key it names.
@@ -286,7 +294,7 @@ pub(super) trait Badged: ParentElement + Sized {
     {
         let KeyTip { tip, places, acts } = tip;
         self.tooltip(move |window, cx| tip(window, cx))
-            .child(note(places, acts))
+            .child(note(places, acts, Spot::Corner))
     }
 }
 
@@ -476,7 +484,7 @@ fn lay_out(
             });
             let mut badge = draw(tokens, words, bright);
             let size = badge.layout_as_root(AvailableSpace::min_size(), window, cx);
-            badge.prepaint_at(spot(keyed.bounds, size, room), window, cx);
+            badge.prepaint_at(place(keyed, size, room), window, cx);
             badges.push(badge);
         }
     }

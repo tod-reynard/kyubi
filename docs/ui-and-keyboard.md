@@ -3972,7 +3972,9 @@ them off.
   has no key with the held modifiers alone. On Linux a chord bound to
   the character a US layout types for a shifted digit counts as `shift`
   with that digit
-  ([gpui.md, Shifted digits](implementation/gpui.md#shifted-digits)).
+  ([gpui.md, Shifted digits](implementation/gpui.md#shifted-digits)). It
+  stands on a button's lower right corner, and over the picture at the
+  start of a tab or a room.
 - **When.** `shift` alone shows none. A further modifier pressed while
   the delay runs does not start it again, and one pressed or let go
   while badges are on screen changes them at once. A key or a mouse
