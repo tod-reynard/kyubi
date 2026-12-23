@@ -14,6 +14,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use eyeball_im::Vector;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, Animation, AnimationExt as _, AnyElement, App, Context, Div, ExternalPaths,
@@ -47,7 +48,7 @@ use super::navigator_view::id_tip;
 use super::questions::{Answer, module_action};
 use super::rich_rows::as_said;
 use super::room_sidebar::{self, keeps_keys};
-use super::row_actions::PointedAt;
+use super::row_actions::{Pointed, PointedAt};
 use super::row_readers::{self, Group};
 use super::runs::{self, Run};
 use super::{
@@ -450,7 +451,7 @@ impl Workspace {
                         .children(self.render_invite(p, &room_name))
                         .children(self.render_poll_dialog(p))
                         .children(self.render_message_text(p))
-                        .children(self.render_who_reacted(p, account, room))
+                        .children(self.render_who_reacted(panel))
                         .children(self.render_review(p, model, cx))
                         .children(self.render_paste_ask("timeline", panel)),
                 ),
@@ -1522,31 +1523,55 @@ impl Workspace {
         };
         let mut below = vec![body];
         below.extend(self.render_row_thread(p, account, r));
-        below.extend(self.render_reactions(p, r));
-        self.row_frame(frame, below)
-            .on_hover(Self::pointed_at(p, r.key, PointedAt::Row, cx))
-            .map(|d| {
-                let pointed = self.timeline_ui.get(&p).and_then(|u| u.pointed.message());
-                // The keys act on the selected message, so its buttons name
-                // them; those of the one pointed at are icons alone.
-                let named = selected && shown;
-                if named || pointed == Some(r.key) {
-                    // How many notes the row above has beside its text, for
-                    // a message without a head (D264).
-                    let above = (!run.head).then(|| {
-                        let above = drawn_rows.runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
-                        let beside = !drawn_rows.runs.get(above)?.head;
-                        let above = rows.get(above)?;
-                        let notes = self.row_notes(Reader::Eye, (account, room), above).len();
-                        beside.then_some(notes)
-                    });
-                    let above = above.map(Option::unwrap_or_default);
-                    d.child(self.render_row_buttons(p, (account, room), r, (named, above), cx))
-                } else {
-                    d
-                }
-            })
+        below.extend(self.render_reactions("timeline", p, r));
+        let row = self.row_frame(frame, below);
+        let at = (p, account, room);
+        self.with_buttons(row, "timeline", at, rows, (ix, drawn_rows.runs), cx)
             .into_any_element()
+    }
+
+    /// `row`, the message at place `ix` of `rows`, with its buttons while it
+    /// is selected or pointed at. `runs` says how each row stands among its
+    /// sender's.
+    pub(super) fn with_buttons(
+        &self,
+        row: Stateful<Div>,
+        view: &'static str,
+        (p, account, room): (u64, usize, RoomKey),
+        rows: &Vector<TimelineRow>,
+        (ix, runs): (usize, &[Run]),
+        cx: &Context<'_, Self>,
+    ) -> Stateful<Div> {
+        let Some(r) = rows.get(ix) else {
+            return row;
+        };
+        let at = self.panel_numbered(p).and_then(|p| self.messages_at(p));
+        let selected = at.and_then(|at| self.chosen_message(at)) == Some(r.key);
+        // The keys act on the selected message, so its buttons name them;
+        // those of the one pointed at are icons alone.
+        let named = selected && self.selection_shown(p);
+        let row = row.on_hover(Self::pointed_at(p, r.key, PointedAt::Row, cx));
+        if !named && self.pointed(p).message() != Some(r.key) {
+            return row;
+        }
+        // How many notes the row above has beside its text, for a message
+        // without a head (D264).
+        let head = runs.get(ix).is_none_or(|run| run.head);
+        let above = (!head).then(|| {
+            let above = runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
+            let beside = !runs.get(above)?.head;
+            let above = rows.get(above)?;
+            let notes = self.row_notes(Reader::Eye, (account, room), above).len();
+            beside.then_some(notes)
+        });
+        let above = above.map(Option::unwrap_or_default);
+        row.child(self.render_row_buttons(view, (p, account, room), r, (named, above), cx))
+    }
+
+    /// Where the pointer is among the messages of panel `p`.
+    fn pointed(&self, p: u64) -> Pointed {
+        let ui = self.timeline_ui.get(&p);
+        ui.map_or_else(|| self.threads.pointed(p), |ui| ui.pointed)
     }
 
     /// The hover handler of a message's row or of its buttons, which shows
@@ -1558,9 +1583,11 @@ impl Workspace {
         cx: &Context<'_, Self>,
     ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
         cx.listener(move |this, over: &bool, _, cx| {
-            if let Some(ui) = this.timeline_ui.get_mut(&p)
-                && ui.pointed.moved(at, key, *over)
-            {
+            let pointed = match this.timeline_ui.get_mut(&p) {
+                Some(ui) => Some(&mut ui.pointed),
+                None => this.threads.pointed_mut(p),
+            };
+            if pointed.is_some_and(|pointed| pointed.moved(at, key, *over)) {
                 cx.notify();
             }
         })
@@ -2033,22 +2060,25 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The reactions under a message. A click sends or takes back that
-    /// reaction on the row, as `timeline::React` with its key does.
-    fn render_reactions(&self, p: u64, r: &TimelineRow) -> Option<AnyElement> {
+    /// The reactions under a message of panel `p`, a `view`. A click sends
+    /// or takes back that reaction on the row, as `timeline::React` with its
+    /// key does.
+    pub(super) fn render_reactions(
+        &self,
+        view: &'static str,
+        p: u64,
+        r: &TimelineRow,
+    ) -> Option<AnyElement> {
         if r.reactions.is_empty() {
             return None;
         }
         let row = r.key.0;
         let pill = |(i, reaction): (usize, &Reaction)| {
-            let id = format!("kyubi.panel.timeline.{p}.row.{row}.reaction.{}", i + 1);
+            let id = format!("kyubi.panel.{view}.{p}.row.{row}.reaction.{}", i + 1);
             let react = accounts::React {
                 key: reaction.key.clone(),
             };
-            let press = click_all(
-                p,
-                vec![Box::new(accounts::SelectRow { row }), Box::new(react)],
-            );
+            let press = click_all(p, vec![selects(view, row), Box::new(react)]);
             self.reaction_pill(p, r, i, reaction).pressable(id, press)
         };
         Some(
@@ -2056,7 +2086,7 @@ impl Workspace {
                 .id(SharedString::from(format!("reactions-{p}-{row}")))
                 .role(Role::List)
                 .aria_label("Reactions")
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{row}.reactions"))
+                .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{row}.reactions"))
                 .flex()
                 .flex_row()
                 .flex_wrap()
@@ -2128,8 +2158,8 @@ impl Workspace {
     /// otherwise, they are icons alone.
     fn render_row_buttons(
         &self,
-        p: u64,
-        (account, room): (usize, RoomKey),
+        view: &'static str,
+        (p, account, room): (u64, usize, RoomKey),
         r: &TimelineRow,
         (named, above): (bool, Option<usize>),
         cx: &Context<'_, Self>,
@@ -2137,8 +2167,8 @@ impl Workspace {
         let t = &self.tokens;
         let row = r.key.0;
         let pointed = Self::pointed_at(p, r.key, PointedAt::Buttons, cx);
-        let wide = self.row_buttons(p, account, r, named);
-        let narrow = self.row_buttons(p, account, r, false);
+        let wide = self.row_buttons(view, (p, account), r, named);
+        let narrow = self.row_buttons(view, (p, account), r, false);
         let back = t.overlay;
         let edge = t.divider;
         // As wide as the marks drawn there, and drawn nowhere: the head's,
@@ -2247,7 +2277,13 @@ impl Workspace {
 
     /// The buttons of [`Self::render_row_buttons`], each with its key and its
     /// name where they are `named`.
-    fn row_buttons(&self, p: u64, account: usize, r: &TimelineRow, named: bool) -> Vec<AnyElement> {
+    fn row_buttons(
+        &self,
+        view: &'static str,
+        (p, account): (u64, usize),
+        r: &TimelineRow,
+        named: bool,
+    ) -> Vec<AnyElement> {
         let t = &self.tokens;
         let row = r.key.0;
         let threads = self.features.account_active(account, THREADS) == Some(true);
@@ -2260,11 +2296,11 @@ impl Workspace {
                     act.action(cx).into_iter().collect()
                 }))
                 .pressable(
-                    format!("kyubi.panel.timeline.{p}.row.{row}.{name}"),
+                    format!("kyubi.panel.{view}.{p}.row.{row}.{name}"),
                     move |_, window, cx| {
                         cx.stop_propagation();
                         window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
-                        window.dispatch_action(Box::new(accounts::SelectRow { row }), cx);
+                        window.dispatch_action(selects(view, row), cx);
                         if let Some(action) = act.action(cx) {
                             window.dispatch_action(action, cx);
                         }
@@ -2295,8 +2331,14 @@ impl Workspace {
                 })
                 .into_any_element()
         };
-        let mut buttons = vec![button("reply", "Reply", Icon::Reply, RowButton::Reply)];
-        if threads {
+        // What is written in a thread's panel answers the thread, and the
+        // room's timeline has the rest.
+        let in_room = view != super::threads::THREAD_VIEW;
+        let mut buttons = Vec::new();
+        if in_room {
+            buttons.push(button("reply", "Reply", Icon::Reply, RowButton::Reply));
+        }
+        if in_room && threads {
             buttons.push(button(
                 "open_thread",
                 "Thread",
@@ -2305,7 +2347,9 @@ impl Workspace {
             ));
         }
         buttons.push(button("react", "Thumbs up", Icon::React, RowButton::React));
-        buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
+        if in_room {
+            buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
+        }
         // Any other file has the button on its card.
         if super::media::file_of(r).is_some_and(|file| file.kind == FileKind::Image) {
             buttons.push(button("save", "Save", Icon::Download, RowButton::Save));
@@ -2338,6 +2382,15 @@ impl Workspace {
             .child(text)
             .child(rule())
             .into_any_element()
+    }
+}
+
+/// The action that selects message `row` of the focused panel, a `view`.
+fn selects(view: &str, row: u64) -> Box<dyn Action> {
+    if view == super::threads::THREAD_VIEW {
+        Box::new(super::threads::actions::SelectRow { row })
+    } else {
+        Box::new(accounts::SelectRow { row })
     }
 }
 

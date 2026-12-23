@@ -77,7 +77,7 @@ impl AccountHandle for Holding {
 }
 
 /// A message with a file of `kind`, whose key is its row's.
-fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
+pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
     let mut row = html_row(key, name, "");
     if let Some(source) = row.source.as_mut().and_then(Arc::get_mut) {
         source.html = None;

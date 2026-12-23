@@ -21,13 +21,15 @@ use gpui::{
     prelude::FluentBuilder as _, px, relative,
 };
 use gpui_component::tooltip::Tooltip;
-use kyubi_matrix::account::rows::{Reaction, RoomKey, TimelineRow};
+use kyubi_core::layout::PanelId;
+use kyubi_matrix::account::rows::{Reaction, TimelineRow};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::Workspace;
 use super::custom_emoji::ReactionKey;
 use super::id_draw::{self, Drawn};
 use super::key_tip::key_cap;
+use super::messages_at::MessagesAt;
 use super::navigator_view::Tip;
 use super::people::{Naming, label_of, listed};
 use crate::a11y::shortcut;
@@ -175,7 +177,8 @@ impl Workspace {
         i: usize,
         reaction: &Reaction,
     ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-        let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(row.key)
+        let at = self.panel_numbered(p).and_then(|p| self.messages_at(p));
+        let selected = at.and_then(|at| self.chosen_message(at)) == Some(row.key)
             && self.selection_shown(p)
             // In the media viewer the digits are for the zoom.
             && self.viewer.is_none();
@@ -249,9 +252,24 @@ impl Workspace {
 
     /// Whether panel `panel` shows who reacted.
     pub(super) fn reactions_open(&self, panel: u64) -> bool {
-        self.timeline_ui
-            .get(&panel)
-            .is_some_and(|ui| ui.reacted.is_some())
+        self.reacted_card(panel).is_some()
+    }
+
+    /// How far panel `panel`'s card of who reacted is scrolled, while it is
+    /// open.
+    fn reacted_card(&self, panel: u64) -> Option<&ScrollHandle> {
+        let ui = self.timeline_ui.get(&panel);
+        ui.and_then(|ui| ui.reacted.as_ref())
+            .or_else(|| self.threads.reacted_card(panel))
+    }
+
+    /// The card of the panel of `at`, to open it.
+    fn reacted_slot(&mut self, at: MessagesAt) -> &mut Option<ScrollHandle> {
+        let panel = at.panel.raw();
+        match at.thread {
+            None => &mut self.timeline_ui.entry(panel).or_default().reacted,
+            Some(_) => self.threads.reacted_slot(panel),
+        }
     }
 
     /// `timeline::ShowReactions`: shows who reacted to the selected message,
@@ -262,13 +280,13 @@ impl Workspace {
             self.close_reactions(cx);
             return;
         }
-        let Some(row) = self.chosen_row(cx) else {
+        let Some((at, row)) = self.chosen_in_focus(cx) else {
             return;
         };
         if row.reactions.is_empty() {
             self.status = Some("Nobody has reacted to the selected message".into());
         } else {
-            self.timeline_ui.entry(panel).or_default().reacted = Some(ScrollHandle::new());
+            *self.reacted_slot(at) = Some(ScrollHandle::new());
             self.data_revision += 1;
         }
         cx.notify();
@@ -276,9 +294,8 @@ impl Workspace {
 
     /// `reactions::Close`.
     pub(super) fn close_reactions(&mut self, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel().raw();
-        if let Some(ui) = self.timeline_ui.get_mut(&panel)
-            && ui.reacted.take().is_some()
+        if let Some(at) = self.messages_at(self.layout.focused_panel())
+            && self.reacted_slot(at).take().is_some()
         {
             self.data_revision += 1;
             cx.notify();
@@ -289,11 +306,7 @@ impl Workspace {
     /// seen of the card's list.
     pub(super) fn scroll_reactions(&mut self, down: bool, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel().raw();
-        let Some(scroll) = self
-            .timeline_ui
-            .get(&panel)
-            .and_then(|ui| ui.reacted.as_ref())
-        else {
+        let Some(scroll) = self.reacted_card(panel) else {
             return;
         };
         let step: Pixels = scroll.bounds().size.height * 0.8;
@@ -303,24 +316,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The card of who reacted to the selected message of panel `p`.
-    pub(super) fn render_who_reacted(
-        &self,
-        p: u64,
-        account: usize,
-        room: RoomKey,
-    ) -> Option<AnyElement> {
-        let ui = self.timeline_ui.get(&p)?;
-        let scroll = ui.reacted.as_ref()?;
+    /// The card of who reacted to the selected message of `panel`.
+    pub(super) fn render_who_reacted(&self, panel: PanelId) -> Option<AnyElement> {
+        let p = panel.raw();
+        let scroll = self.reacted_card(p)?;
+        let at = self.messages_at(panel)?;
+        let (account, room) = (at.account, at.room);
         let t = &self.tokens;
-        let reactions: &[Reaction] = ui
-            .selected
-            .and_then(|key| {
-                let rows = self.accounts.get(account)?.timelines.get(&room)?;
-                rows.iter().find(|row| row.key == key)
-            })
+        let reactions: &[Reaction] = self
+            .chosen_message(at)
+            .and_then(|key| self.row_of(at, key))
             .map_or(&[], |row| row.reactions.as_slice());
-        let base = format!("kyubi.panel.timeline.{p}.reacted");
+        let base = format!("kyubi.panel.{}.{p}.reacted", at.view());
         let keys = reactions
             .iter()
             .map(|r| self.reaction_key(account, room, r));

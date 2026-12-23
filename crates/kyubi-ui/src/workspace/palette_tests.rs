@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use eyeball_im::VectorDiff;
 use gpui::{
     BorrowAppContext as _, Entity, KeyBindingContextPredicate, TestAppContext, VisualTestContext,
     px,
@@ -21,6 +22,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::quiet::{MessageNotifies, QuietCommand, RoomNotifies};
 use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab};
+use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::KeymapPreset;
@@ -444,6 +446,8 @@ enum From {
     NoAccount,
     /// A room open, its newest message selected.
     Message,
+    /// The same of a thread.
+    Thread,
     /// The composer.
     Composer,
     /// A room open with its member list focused.
@@ -560,7 +564,7 @@ fn window_at(
     cx.run_until_parked();
     let room = matches!(
         from,
-        From::Message | From::Composer | From::Members | From::Manage
+        From::Message | From::Thread | From::Composer | From::Members | From::Manage
     );
     if room {
         workspace.update_in(cx, |ws, window, cx| {
@@ -571,6 +575,7 @@ fn window_at(
     }
     match from {
         From::NoAccount | From::Message => {}
+        From::Thread => open_thread(&workspace, cx),
         From::Composer => cx.dispatch_action(FocusComposer),
         From::Members => cx.dispatch_action(super::members_actions::FocusMembers),
         From::Manage => cx.dispatch_action(super::manage_actions::Open),
@@ -596,6 +601,29 @@ fn window_at(
     }
     cx.run_until_parked();
     (workspace, asked, cx)
+}
+
+/// Opens a thread with the open room's messages, the newest selected.
+fn open_thread(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    let (room, thread) = (RoomKey(1), ThreadKey(7));
+    let newest = workspace.update_in(cx, |ws, window, cx| {
+        let values = ws.accounts[0].timelines[&room].clone();
+        let newest = values.iter().map(|row| row.key.0).max();
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, room, thread, window, cx);
+        let diffs = vec![VectorDiff::Reset { values }];
+        let event = ThreadEvent::Timeline {
+            room,
+            thread,
+            diffs,
+        };
+        ws.threads.apply(0, event);
+        cx.notify();
+        newest
+    });
+    cx.run_until_parked();
+    let row = newest.expect("the room has messages");
+    cx.dispatch_action(super::threads::actions::SelectRow { row });
 }
 
 /// Opens the palette and gives its entries' IDs.
@@ -695,6 +723,7 @@ macro_rules! every_entry_does_something {
 every_entry_does_something! {
     every_entry_does_something_without_an_account: From::NoAccount;
     every_entry_does_something_from_a_message: From::Message;
+    every_entry_does_something_from_a_thread: From::Thread;
     every_entry_does_something_from_the_composer: From::Composer;
     every_entry_does_something_from_the_members: From::Members;
     every_entry_does_something_from_the_manage_view: From::Manage;

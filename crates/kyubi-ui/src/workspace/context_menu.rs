@@ -817,6 +817,10 @@ impl Workspace {
         }
         // A thread panel's rows take only these of the rest.
         if at.thread.is_some() {
+            items.on_chosen("react", "React", accounts::PickReaction);
+            if !row.reactions.is_empty() {
+                items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
+            }
             if super::completion::may_mention(row) {
                 items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
             }

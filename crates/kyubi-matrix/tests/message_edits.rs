@@ -24,7 +24,7 @@ use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState};
 use kyubi_matrix::account::send_as::{SendAs, Target};
-use kyubi_matrix::account::threads::ThreadCommand;
+use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
 use matrix_sdk::QueueWedgeError;
@@ -456,15 +456,9 @@ fn markdown_in_threads() -> RoomSettingsLookups {
     route
 }
 
-/// A row of a thread's timeline is changed through that timeline, by the
-/// thread's settings, and a row of the room's is none of the thread's.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_thread_s_row_is_changed() {
-    let options = Options {
-        room_settings: Some(markdown_in_threads()),
-        ..slow()
-    };
-    let (mut account, _queue) = start_with("thread-edits", options).await;
+/// The thread under "a text" opened, with its two replies loaded: its root's
+/// row in the room, and the thread.
+async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
     let room = account.room;
     let event = |id: &str, body: &str, thread: bool| {
         let mut content = json!({ "msgtype": "m.text", "body": body });
@@ -498,7 +492,7 @@ async fn a_thread_s_row_is_changed() {
         )))
         .mount(account.server.server())
         .await;
-    let root = row(&account, "a text");
+    let root = row(account, "a text");
     let (done, resolved) = oneshot::channel();
     account.command(Command::Threads(ThreadCommand::Resolve {
         room,
@@ -507,19 +501,35 @@ async fn a_thread_s_row_is_changed() {
     }));
     let thread = account.answer(resolved).await.expect("a thread's root");
     account.command(Command::Threads(ThreadCommand::Open { room, thread }));
-    let reply = |account: &Account, text: &str| {
-        let mut rows = account.thread_rows.iter();
-        let found =
-            rows.find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
-        found.map(|r| r.key)
-    };
     tokio::time::timeout(STEP, async {
-        while reply(&account, "second reply").is_none() {
+        while reply(account, "second reply").is_none() {
             account.settle().await;
         }
     })
     .await
     .expect("the thread's rows arrive");
+    (root, thread)
+}
+
+/// The row of the open thread that says `text`.
+fn reply(account: &Account, text: &str) -> Option<RowKey> {
+    let mut rows = account.thread_rows.iter();
+    let found =
+        rows.find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
+    found.map(|r| r.key)
+}
+
+/// A row of a thread's timeline is changed through that timeline, by the
+/// thread's settings, and a row of the room's is none of the thread's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_s_row_is_changed() {
+    let options = Options {
+        room_settings: Some(markdown_in_threads()),
+        ..slow()
+    };
+    let (mut account, _queue) = start_with("thread-edits", options).await;
+    let room = account.room;
+    let (root, thread) = open_thread(&mut account).await;
     let place_of = |row| Place {
         room,
         thread: Some(thread),
@@ -559,6 +569,75 @@ async fn a_thread_s_row_is_changed() {
         .await
         .expect("the edit is dropped");
     goes_out(&mut account, "to the room", 3).await;
+    account.stop().await;
+}
+
+/// A reaction to a thread's message goes out through the thread's timeline
+/// and names that message alone; the same again takes it back. A row of the
+/// room's timeline is none of the thread's (D614).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_s_row_is_reacted_to() {
+    let (mut account, _queue) = start_with("thread-reactions", slow()).await;
+    let room = account.room;
+    let acct = account.handle.acct();
+    let (root, thread) = open_thread(&mut account).await;
+    let react = |row| {
+        let (done, answer) = oneshot::channel();
+        let command = Command::React {
+            send_as: SendAs::new(acct),
+            room,
+            thread: Some(thread),
+            row,
+            target: Target { acct, room },
+            key: "\u{1f44d}".to_owned(),
+            confirmed: false,
+            done,
+        };
+        (command, answer)
+    };
+    let (command, answer) = react(root);
+    account.command(command);
+    let refused = account.answer(answer).await;
+    assert!(matches!(refused, Err(SendError::NoSuchRow)));
+
+    let second = reply(&account, "second reply").expect("its row");
+    let (command, answer) = react(second);
+    account.command(command);
+    account
+        .answer(answer)
+        .await
+        .expect("the reaction is queued");
+    let sent = requests(&account, "/send/m.reaction/", 1).await;
+    let relation = json!({
+        "rel_type": "m.annotation",
+        "event_id": "$second:hs.test",
+        "key": "\u{1f44d}",
+    });
+    assert_eq!(sent[0].1, json!({ "m.relates_to": relation }));
+    let own = |account: &Account| {
+        let row = account.thread_rows.iter().find(|r| r.key == second);
+        row.is_some_and(|r| r.reactions.iter().any(|reaction| reaction.own))
+    };
+    tokio::time::timeout(STEP, async {
+        while !own(&account) {
+            account.settle().await;
+        }
+    })
+    .await
+    .expect("the thread's row shows it");
+
+    let (command, answer) = react(second);
+    account.command(command);
+    account.answer(answer).await.expect("it is taken back");
+    tokio::time::timeout(STEP, async {
+        while own(&account) {
+            account.settle().await;
+        }
+    })
+    .await
+    .expect("the row shows it no more");
+    let redacted = requests(&account, "/redact/", 1).await;
+    assert_eq!(redacted.len(), 1);
     account.stop().await;
 }
 
@@ -903,6 +982,7 @@ async fn react(account: &mut Account, row: RowKey) {
     account.command(Command::React {
         send_as: SendAs::new(acct),
         room,
+        thread: None,
         row,
         target: Target { acct, room },
         key: "+".to_owned(),

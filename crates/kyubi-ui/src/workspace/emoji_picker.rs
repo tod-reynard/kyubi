@@ -38,7 +38,6 @@ use super::Workspace;
 use super::custom_emoji::{self, from_pack, pack_name, placed, written};
 use super::key_tip::plain_tip;
 use super::messages_at::MessagesAt;
-use super::row_actions::Act;
 use crate::a11y::{Pressable as _, click_handler, shortcut};
 use crate::assets::{Icon, icon};
 use crate::emoji_table::{self, TONES};
@@ -1295,10 +1294,7 @@ impl Workspace {
         if self.refuse_read_only(panel, cx) {
             return;
         }
-        let Some(row) = self.chosen_row(cx) else {
-            return;
-        };
-        if let Some(at) = self.messages_at(panel) {
+        if let Some((at, row)) = self.chosen_in_focus(cx) {
             self.open_emoji_picker(at, For::Reaction(row.key), window, cx);
         }
     }
@@ -1355,12 +1351,11 @@ impl Workspace {
             }
             (For::Reaction(key), taken) => match self.row_of(at, key).cloned() {
                 Some(row) => {
-                    let here = (at.panel.raw(), at.account, at.room);
-                    let act = Act::React(match taken {
+                    let reaction = match taken {
                         Taken::Emoji(emoji) => emoji.as_str().to_owned(),
                         Taken::Custom(image) | Taken::Sticker(image) => image.uri.to_string(),
-                    });
-                    self.act_on(here, act, &row, window, cx);
+                    };
+                    self.react_at(at, reaction, &row, window, cx);
                 }
                 None => self.refuse("Refused: the message picked for is not here any more", cx),
             },

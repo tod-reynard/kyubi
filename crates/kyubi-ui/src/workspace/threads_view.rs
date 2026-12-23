@@ -253,6 +253,7 @@ impl Workspace {
                 // As wide as the composer they ask for.
                 self.render_link_ask(p)
                     .into_iter()
+                    .chain(self.render_who_reacted(panel))
                     .chain(self.render_rooms_question(p, THREAD_VIEW))
                     .chain(self.render_paste_ask(THREAD_VIEW, panel))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),

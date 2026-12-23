@@ -484,8 +484,10 @@ pub enum Command {
     React {
         /// The panel's account, and the user's confirmation.
         send_as: SendAs,
-        /// The room; its timeline must be open.
+        /// The room; its timeline must be open, or the thread's.
         room: RoomKey,
+        /// The thread, for a row of a thread's timeline (D614).
+        thread: Option<ThreadKey>,
         /// The row reacted to.
         row: RowKey,
         /// The context of the panel the row was selected in.
@@ -2625,7 +2627,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     (None, Some(row)) => {
                         let action = RowAction::Sticker(sticker);
                         actor
-                            .check_and_act(send_as, room, row, target, action, confirmed)
+                            .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                             .await
                     }
                     (None, None) => actor.sticker(send_as, room, target, sticker).await,
@@ -2783,13 +2785,14 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _busy = actor.busy.raise();
                 let action = RowAction::Reply(body);
                 let result = actor
-                    .check_and_act(send_as, room, row, target, action, confirmed)
+                    .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                     .await;
                 let _answered = done.send(sent_logged(result));
             }
             Command::React {
                 send_as,
                 room,
+                thread,
                 row,
                 target,
                 key,
@@ -2798,8 +2801,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             } => {
                 let _busy = actor.busy.raise();
                 let action = RowAction::React(key);
+                let place = edits::Place { room, thread, row };
                 let result = actor
-                    .check_and_act(send_as, room, row, target, action, confirmed)
+                    .check_and_act(send_as, place, target, action, confirmed)
                     .await;
                 let _answered = done.send(sent_logged(result));
             }
@@ -3440,6 +3444,15 @@ pub fn prepare_reply() -> (
     oneshot::Receiver<PrepareOutcome>,
 ) {
     oneshot::channel()
+}
+
+/// Row `row` of the room's own timeline.
+const fn in_room(room: RoomKey, row: RowKey) -> edits::Place {
+    edits::Place {
+        room,
+        thread: None,
+        row,
+    }
 }
 
 /// What the user does with a row, as the actor carries it out.
@@ -4692,20 +4705,6 @@ impl Actor {
         kyubi_core::key_pool::needs_confirmation(action, provenance)
     }
 
-    /// The event `row` of the room's open timeline shows.
-    async fn event_of_row(
-        &self,
-        open: &OpenTimeline,
-        room: RoomKey,
-        row: RowKey,
-    ) -> Option<EventTimelineItem> {
-        let items = open.timeline.items().await;
-        items
-            .iter()
-            .find(|i| self.keys.row(room, open.generation, &i.unique_id().0) == row)
-            .and_then(|i| i.as_event().cloned())
-    }
-
     /// Checks and carries out an action on a row. The key pool's question
     /// comes before the send-as check, so that nobody is asked to confirm
     /// the account of a send that is then refused, and no session counts
@@ -4716,15 +4715,13 @@ impl Actor {
     async fn check_and_act(
         &mut self,
         send_as: SendAs,
-        room: RoomKey,
-        row: RowKey,
+        place: edits::Place,
         relation: Target,
         action: RowAction,
         confirmed: bool,
     ) -> Result<(), SendError> {
         if !confirmed
-            && let Some(open) = self.timelines.get(&room)
-            && let Some(item) = self.event_of_row(open, room, row).await
+            && let Ok((_, item)) = self.message_at(place.room, place).await
             && self.pool_asks(&item, &action)
         {
             return Err(SendError::NeedsConfirmation);
@@ -4735,32 +4732,29 @@ impl Actor {
                 &self.client,
                 &self.keys,
                 send_as,
-                room,
-                LookupFor::Room,
+                place.room,
+                LookupFor::of(place.thread.as_ref()),
                 Some(relation),
             )
             .await?;
-        self.act_on_row(permit, row, action, confirmed).await
+        self.act_on_row(permit, place, action, confirmed).await
     }
 
-    /// Replies to or reacts to a row of the room `permit` names, under the
-    /// send-as check's permit, taken by value (SA-7). Whether that needs
+    /// Replies to or reacts to the row at `place`, in the room `permit`
+    /// names, under the send-as check's permit, taken by value (SA-7).
+    /// Whether that needs
     /// the user's confirmation is the core's `needs_confirmation` (KS-24),
     /// with the row's provenance from the core's `row_provenance` (KS-33);
     /// an unconfirmed action that needs it is refused.
     async fn act_on_row(
         &self,
         permit: SendPermit,
-        row: RowKey,
+        place: edits::Place,
         action: RowAction,
         confirmed: bool,
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
-        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let item = self
-            .event_of_row(open, room, row)
-            .await
-            .ok_or(SendError::NoSuchRow)?;
+        let (timeline, item) = self.message_at(room, place).await?;
         if self.pool_asks(&item, &action) && !confirmed {
             return Err(SendError::NeedsConfirmation);
         }
@@ -4768,7 +4762,7 @@ impl Actor {
             RowAction::Reply(body) => {
                 let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
                 let message = self.outgoing(room, LookupFor::Room, &body).await?;
-                open.timeline
+                timeline
                     .send_reply(message, event)
                     .await
                     .map(|_handle| ())
@@ -4776,16 +4770,15 @@ impl Actor {
             }
             RowAction::Sticker(mut sticker) => {
                 let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
-                let relation = answering(open.timeline.room(), event).await;
+                let relation = answering(timeline.room(), event).await;
                 sticker.relates_to = relation.map_err(|e| SendError::Queue(Box::new(e.into())))?;
-                open.timeline
+                timeline
                     .send((*sticker).into())
                     .await
                     .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
-            RowAction::React(key) => open
-                .timeline
+            RowAction::React(key) => timeline
                 .toggle_reaction(&item.identifier(), &key)
                 .await
                 .map(|_added| ())

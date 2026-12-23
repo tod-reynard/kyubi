@@ -1970,6 +1970,9 @@ mod threads;
 /// The members or the threads at a timeline's side (`room_sidebar.rs`).
 mod room_sidebar;
 
+/// Reactions to a thread's messages (`thread_reactions.rs`).
+mod thread_reactions;
+
 /// The event panel's "in thread" link, reopening, pool marks and paging
 /// (`view_tests/focused.rs`).
 mod focused;
