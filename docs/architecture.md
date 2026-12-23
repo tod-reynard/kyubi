@@ -7169,7 +7169,8 @@ The owner asked for quick ways to reply and react from the viewer
   fetches a failed image again.
 - **Not there:** a profile picture has no message, an event panel has no
   composer, and a thread panel's messages take no reactions anywhere
-  yet, so each lacks what it cannot do.
+  yet, so each lacks what it cannot do. (Since D614 a thread panel's
+  messages take reactions.)
 
 ### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
 
@@ -10946,6 +10947,37 @@ room's threads one by one is what the list is for.
   user gave it, and every split can be dragged as before.
 - The rule is the core's (`kyubi_core::room_sidebar::thread_width`,
   RB-7); the widths are the shell's.
+
+### D614. A thread's messages take reactions as the room's do (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a thread view that is polished and can
+be used with the mouse. Its messages showed no reactions and took none.
+This supersedes the part of D303's last point that says so.
+
+- **What is the same.** The reactions stand under a message, a press on
+  one joins it or takes it back, pointing at one says who sent it, and
+  `g +` shows the same in a card, as `g e` shows the message's emoji
+  (D514). `+` opens the emoji picker, `1` to `9` toggle a reaction by
+  its place, and the `kyubi` preset's `l`, `h` and `d` are the quick
+  ones. The media viewer reacts to a thread's image as to a room's.
+- **The buttons beside a message** come when it is pointed at or
+  selected, as in the room. A thread's are the thumb and, on an image,
+  *Save* (proposed): what is written in the panel answers the thread,
+  and the menu has the rest.
+- **`r` stays "write in the thread"** there, where the room's timeline
+  has the emoji picker on it in the `kyubi` preset (proposed): the
+  thread's key came first, and `+` picks in both.
+- **The reaction goes through the thread's own timeline**, so it is
+  looked up among the thread's messages and never among the room's, and
+  where the account is only read there, it is refused as a thread's
+  message is.
+- **The panel's one question** covers it: before a reaction to a message
+  that another account's keys decrypted (D46), and where
+  `composer.confirm_send` asks. A reaction that comes while another send
+  waits is refused, and that send stays (D70).
+
+Reason: someone who reads a thread expects its messages to behave as
+those of the room it hangs in.
 
 ### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
 

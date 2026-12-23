@@ -205,15 +205,7 @@ struct Viewed {
     preview: Option<Rc<Picture>>,
     declared: Option<(u32, u32)>,
     /// The message, where it can be answered from here.
-    answered: Option<Answered>,
-}
-
-/// A message that can be answered from the viewer.
-struct Answered {
-    row: TimelineRow,
-    /// Whether it takes reactions here too: a thread panel's messages take
-    /// none anywhere.
-    reacts: bool,
+    answered: Option<TimelineRow>,
 }
 
 /// The image of a row that has one the viewer can show.
@@ -377,10 +369,7 @@ impl Workspace {
             answered: self
                 .messages_at(panel)
                 .filter(|_| !self.reads_only(panel))
-                .map(|at| Answered {
-                    row: row.clone(),
-                    reacts: at.thread.is_none(),
-                }),
+                .map(|_| row.clone()),
         })
     }
 
@@ -474,10 +463,11 @@ impl Workspace {
             return;
         };
         let (panel, reacted) = (viewer.read(cx).panel, viewer.read(cx).reacted);
-        let asks = self
-            .timeline_ui
-            .get(&panel.raw())
-            .is_some_and(|ui| ui.confirm.is_some() || ui.send_confirm.is_some());
+        let asks = self.threads.waits(panel.raw())
+            || self
+                .timeline_ui
+                .get(&panel.raw())
+                .is_some_and(|ui| ui.confirm.is_some() || ui.send_confirm.is_some());
         if reacted && asks {
             // The question must be seen to be answered.
             cx.defer_in(window, Self::close_viewer);
@@ -539,13 +529,9 @@ impl Workspace {
         }
     }
 
-    /// The same of a message that takes reactions here.
+    /// The same, to react to it.
     fn viewed_to_react(&mut self, cx: &mut Context<'_, Self>) -> Option<(MessagesAt, TimelineRow)> {
         let found = self.viewed_message(cx)?;
-        if found.0.thread.is_some() {
-            self.refuse("Refused: a thread's messages take no reactions here", cx);
-            return None;
-        }
         if let Some(viewer) = &self.viewer {
             viewer.update(cx, |viewer, _| viewer.reacted = true);
         }
@@ -556,8 +542,7 @@ impl Workspace {
     /// of its image, or takes it back.
     fn react_to_viewed(&mut self, key: String, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some((at, row)) = self.viewed_to_react(cx) {
-            let here = (at.panel.raw(), at.account, at.room);
-            self.act_on(here, Act::React(key), &row, window, cx);
+            self.react_at(at, key, &row, window, cx);
         }
     }
 
@@ -1083,8 +1068,7 @@ impl MediaViewer {
 
     /// What answers the message under its image: a reply, the reactions it
     /// has, the quick ones it has not, and the emoji picker (D303).
-    fn render_answers(&self, answered: &Answered, ws: &Workspace, t: &Tokens) -> AnyElement {
-        let Answered { row, reacts } = answered;
+    fn render_answers(&self, row: &TimelineRow, ws: &Workspace, t: &Tokens) -> AnyElement {
         let (hover, text) = (t.hover, t.text);
         let named = |id, label, which, action| {
             Self::button(id, label, action, ws, &self.focus)
@@ -1131,7 +1115,7 @@ impl MediaViewer {
                     .text_size(scaled(14.))
                     .child(crate::emoji::reaction_key(quick.reaction.to_owned()))
             });
-        let reactions = reacts.then(|| {
+        let reactions = {
             div()
                 .min_w_0()
                 .flex()
@@ -1163,7 +1147,7 @@ impl MediaViewer {
                         ))
                         .children(ws.render_emoji_picker(panel, true)),
                 )
-        });
+        };
         div()
             .flex_none()
             .flex()
@@ -1182,7 +1166,7 @@ impl MediaViewer {
                 Icon::Reply,
                 Box::new(accounts::Reply),
             ))
-            .children(reactions)
+            .child(reactions)
             .into_any_element()
     }
 

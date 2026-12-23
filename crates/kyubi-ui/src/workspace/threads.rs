@@ -58,13 +58,15 @@ use kyubi_matrix::account::threads::{
 use super::composer_marks::new_composer;
 use super::focused_row::Shows;
 use super::rich_rows::as_said;
-use super::row_actions::Act;
+use super::row_actions::{Act, Pointed};
 use super::runs::{self, LastRuns, Run};
 use super::send_as::{PendingSend, SEND_WAITS, SendNumber, UNCONFIRMED};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::stickers::Sticker;
+use super::thread_reactions::{Asks, ThreadReaction};
 use super::timeline_view::RowFrame;
+use super::who_reacted::Card;
 use super::{PanelKind, Workspace, move_in, row_readers};
 use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
@@ -192,6 +194,13 @@ enum ThreadWaiting {
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
+    /// A reaction to one of the thread's messages (`thread_reactions.rs`).
+    Reaction {
+        /// The reaction.
+        reaction: ThreadReaction,
+        /// What it waits for.
+        asks: Asks,
+    },
 }
 
 /// A thread reply as it was sent to the actor, for its answer.
@@ -231,6 +240,11 @@ const NO_UNREAD_THREAD: &str = "No other unread thread";
 struct PanelUi {
     /// A thread panel's selected row.
     row: Option<RowKey>,
+    /// Where the pointer is among a thread panel's rows.
+    pointed: Pointed,
+    /// A thread panel's open card about the selected row (`who_reacted.rs`,
+    /// D267, D514).
+    card: Option<Card>,
     /// A thread panel's one send that waits for the user (SA-15),
     /// answered by `send_as::Confirm` or `send_as::Cancel`.
     send_confirm: Option<ThreadWaiting>,
@@ -249,6 +263,8 @@ impl Default for PanelUi {
     fn default() -> Self {
         Self {
             row: None,
+            pointed: Pointed::default(),
+            card: None,
             send_confirm: None,
             sends: Vec::new(),
             thread: None,
@@ -308,6 +324,7 @@ impl ThreadState {
             match &mut ui.send_confirm {
                 Some(ThreadWaiting::Send(pending)) => pending.move_to(now),
                 Some(ThreadWaiting::PooledSticker { sticker, .. }) => sticker.move_to(now),
+                Some(ThreadWaiting::Reaction { reaction, .. }) => reaction.move_to(now),
                 Some(ThreadWaiting::PooledSend(_) | ThreadWaiting::PooledRoot { .. }) | None => {}
             }
             self.panels.insert(now.raw(), ui);
@@ -640,6 +657,42 @@ impl ThreadsUi {
             send_confirmed,
         };
         hold_thread(slot, arriving).is_some()
+    }
+
+    /// Has thread panel `panel` ask what `reaction` waits for. Whether
+    /// another send waits there, which stays (D70).
+    pub(super) fn hold_reaction(
+        &mut self,
+        panel: u64,
+        reaction: ThreadReaction,
+        asks: Asks,
+    ) -> bool {
+        let slot = &mut self.panels.entry(panel).or_default().send_confirm;
+        hold_thread(slot, ThreadWaiting::Reaction { reaction, asks }).is_some()
+    }
+
+    /// Where the pointer is among thread panel `panel`'s rows.
+    pub(super) fn pointed(&self, panel: u64) -> Pointed {
+        self.panels
+            .get(&panel)
+            .map_or_else(Pointed::default, |ui| ui.pointed)
+    }
+
+    /// The same, to move it; none once the panel shows no thread.
+    pub(super) fn pointed_mut(&mut self, panel: u64) -> Option<&mut Pointed> {
+        self.shown
+            .contains_key(&panel)
+            .then(|| &mut self.panels.entry(panel).or_default().pointed)
+    }
+
+    /// The card thread panel `panel` shows about its selected message.
+    pub(super) fn card(&self, panel: u64) -> Option<&Card> {
+        self.panels.get(&panel)?.card.as_ref()
+    }
+
+    /// The same card, to open or close it.
+    pub(super) fn card_slot(&mut self, panel: u64) -> &mut Option<Card> {
+        &mut self.panels.entry(panel).or_default().card
     }
 
     /// Whether the user confirmed answering the root of a thread, which
@@ -1308,6 +1361,8 @@ impl Workspace {
                     .any(|r| r.key.0 == row)
             });
         if !listed {
+            // As in a room's timeline (B615).
+            self.threads.panels.entry(panel.raw()).or_default().row = None;
             self.status = Some("Refused: that message is not in this thread any more".into());
             cx.notify();
             return;
@@ -2474,6 +2529,9 @@ impl Workspace {
                     super::row_actions::confirm_text(&Act::Reply, label, &by),
                 ))
             }
+            ThreadWaiting::Reaction { reaction, asks } => {
+                Some(("react", self.reaction_question(reader, reaction, *asks)?))
+            }
         }
     }
 
@@ -2579,7 +2637,11 @@ impl Workspace {
                 sticker,
                 send_confirmed,
             } => self.send_sticker(sticker.confirmed_root(), send_confirmed, window, cx),
-            // A thread panel holds no reaction and no attachment.
+            ThreadWaiting::Reaction { reaction, asks } => {
+                self.send_thread_reaction(reaction.confirmed(asks), window, cx);
+            }
+            // A thread panel holds its reactions as its own, and it sends no
+            // attachment.
             ThreadWaiting::Send(PendingSend::React { .. } | PendingSend::Attachment { .. }) => {}
             ThreadWaiting::PooledRoot {
                 body,
@@ -2712,7 +2774,13 @@ impl Workspace {
                 run,
                 select: Box::new(actions::SelectRow { row: r.key.0 }),
             };
-            return self.row_frame(frame, vec![drawn.body]).into_any_element();
+            let mut below = vec![drawn.body];
+            below.extend(self.render_reactions(THREAD_VIEW, p, r));
+            let row = self.row_frame(frame, below);
+            let at = (p, account);
+            return self
+                .with_buttons(row, THREAD_VIEW, at, rows, (ix, runs), cx)
+                .into_any_element();
         }
         let Some(text) = row_text(self, p, r) else {
             return empty();
@@ -2766,7 +2834,12 @@ impl Workspace {
         } else {
             div().child(crate::emoji::text(text)).into_any_element()
         };
-        self.row_frame(frame, vec![body]).into_any_element()
+        let mut below = vec![body];
+        below.extend(self.render_reactions(THREAD_VIEW, p, r));
+        let row = self.row_frame(frame, below);
+        let at = (p, account);
+        self.with_buttons(row, THREAD_VIEW, at, rows, (ix, runs), cx)
+            .into_any_element()
     }
 
     /// A thread panel's or thread list's view model.

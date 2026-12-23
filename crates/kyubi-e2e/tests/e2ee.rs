@@ -2849,6 +2849,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| Command::React {
             send_as: SendAs::new(as_b),
             room: at_b,
+            thread: None,
             row,
             target: Target {
                 acct: as_b,

@@ -297,7 +297,7 @@ impl Pins {
                     .and_then(|e| e.event_id())
                     .is_some_and(|e| *e == *id)
             })
-            .map(|i| self.keys.row(room, generation, &i.unique_id().0))
+            .map(|i| self.keys.row(room, generation, i))
     }
 
     /// The event an entry of the room's open pinned-events list names, for
@@ -507,7 +507,7 @@ async fn find(
         .items()
         .await
         .iter()
-        .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+        .find(|i| keys.row(room, generation, i) == row)
         .and_then(|i| i.as_event().cloned())
 }
 

@@ -21,8 +21,8 @@ use gpui::{
 };
 use gpui_component::tooltip::Tooltip;
 use kyubi_core::emoji::TextKind;
+use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::reactions::unicode_emoji;
-use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::markdown::NO_NAME;
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -239,18 +239,15 @@ impl Workspace {
         });
     }
 
-    /// The card of the emoji of the selected message of panel `p`.
-    pub(super) fn render_emoji_card(
-        &self,
-        p: u64,
-        account: usize,
-        room: RoomKey,
-    ) -> Option<AnyElement> {
+    /// The card of the emoji of the selected message of `panel`.
+    pub(super) fn render_emoji_card(&self, panel: PanelId) -> Option<AnyElement> {
+        let p = panel.raw();
         let scroll = self.card(p, CardOf::Emoji)?;
-        let row = self.card_row(p, account, room);
-        let emoji = row.map_or_else(Vec::new, |row| self.emoji_of(p, (account, room), row));
+        let at = self.messages_at(panel)?;
+        let row = self.card_row(at);
+        let emoji = row.map_or_else(Vec::new, |row| self.emoji_of(p, (at.account, at.room), row));
         let count = emoji.len();
-        let base = format!("kyubi.panel.timeline.{p}.emoji");
+        let base = format!("kyubi.panel.{}.{p}.emoji", at.view());
         let entries = emoji.iter().enumerate().map(|(i, large)| {
             div()
                 .id(SharedString::from(format!("large-{p}-{i}")))

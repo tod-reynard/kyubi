@@ -91,7 +91,7 @@ impl Workspace {
                 .collect(),
             _ => Vec::new(),
         };
-        let row = self.selected_row();
+        let row = self.focused_message().map(|(_, row)| row);
         let browsing = self.browses_an_account();
         let (mutable, muted) = self.quiet_offer();
         Offer {

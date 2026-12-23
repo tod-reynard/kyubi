@@ -343,6 +343,20 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             put!(r, gate, |done| Command::React {
                 send_as,
                 room,
+                thread: None,
+                row,
+                target,
+                key: "+".to_owned(),
+                confirmed: true,
+                done
+            }),
+        ),
+        (
+            "reaction in a thread",
+            put!(r, gate, |done| Command::React {
+                send_as,
+                room,
+                thread: Some(thread),
                 row,
                 target,
                 key: "+".to_owned(),

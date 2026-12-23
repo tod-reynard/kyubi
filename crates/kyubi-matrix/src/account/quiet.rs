@@ -363,7 +363,7 @@ impl Quiet {
         let items = timeline.items().await;
         let item = items
             .iter()
-            .find(|item| self.keys.row(room, generation, &item.unique_id().0) == row)?
+            .find(|item| self.keys.row(room, generation, item) == row)?
             .as_event()?;
         let event = item.event_id()?;
         let own = item.is_own();
