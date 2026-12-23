@@ -2,11 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Appearance resolution: which theme mode kyubi shows, from the
 //! `appearance.mode` setting and the appearance the operating system reports;
-//! and the next interface zoom, from the zoom in force and a step.
+//! whether it uses the high-contrast themes, from the `appearance.contrast`
+//! setting and what the operating system says of contrast; and the next
+//! interface zoom, from the zoom in force and a step.
 //!
 //! Component 12 of [verification.md](../../../docs/verification.md),
 //! properties AP-1 and AP-2. The shell converts GPUI's window appearance into
 //! [`OsAppearance`], calls [`resolve`] and applies the answer to the theme.
+//! Properties AP-3 to AP-6 (D401): it converts the operating system's
+//! high-contrast setting into [`OsContrast`], a failed read included, and
+//! calls [`use_high_contrast`].
 //!
 //! Component 74, properties ZM-1 to ZM-6 (D170). The shell reads
 //! `appearance.zoom`, calls [`zoom_after`] for a zoom action and writes the
@@ -104,6 +109,57 @@ pub proof fn lemma_ap1_system_follows_os(os: OsAppearance)
         os is Light ==> spec_resolve(AppearanceMode::System, os) is Light,
         os is Dark ==> spec_resolve(AppearanceMode::System, os) is Dark,
 {
+}
+
+/// AP-3, AP-4. When the high-contrast themes are used: the setting asks for
+/// high contrast, or it follows the operating system and the operating system
+/// reports that high contrast is wanted.
+pub closed spec fn spec_use_high_contrast(contrast: ContrastSetting, os: OsContrast) -> bool {
+    contrast is High || (contrast is System && os is High)
+}
+
+/// The `appearance.contrast` setting.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ContrastSetting {
+    /// Follow the operating system's high-contrast setting.
+    System,
+    /// Normal contrast, whatever the operating system says.
+    Normal,
+    /// High contrast, whatever the operating system says.
+    High,
+}
+
+/// What the operating system says of high contrast.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OsContrast {
+    /// It reports that high contrast is wanted.
+    High,
+    /// It reports that high contrast is not wanted.
+    Normal,
+    /// It cannot say: there is nothing to ask, or asking failed.
+    Unknown,
+}
+
+/// Decides whether the high-contrast themes are used, from the setting and
+/// what the operating system says.
+///
+/// AP-3: `Normal` answers no and `High` yes, whatever `os` is. AP-4: `System`
+/// answers yes exactly when `os` is `High`, so no for `Normal` and for
+/// `Unknown`. AP-5: light or dark is no input here, and contrast is none of
+/// [`resolve`]. AP-6: the function has no precondition and never panics.
+pub fn use_high_contrast(contrast: ContrastSetting, os: OsContrast) -> (high: bool)
+    ensures
+        high == spec_use_high_contrast(contrast, os),
+        // AP-3, the forced contrasts.
+        contrast is Normal ==> !high,
+        contrast is High ==> high,
+        // AP-4, following the operating system.
+        contrast is System && os is High ==> high,
+        contrast is System && os is Normal ==> !high,
+        contrast is System && os is Unknown ==> !high,
+{
+    let _ = (contrast, os);
+    false
 }
 
 /// ZM-1. The zoom levels, in percent: 50, 60, 70, 80, 90, 100, 110, 125, 150,
