@@ -59812,3 +59812,55 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: the body and the lemmas, the prover's; and what
   section 148 lists under "Not proved".
+
+### 2026-12-23, Where a closed panel goes, verified
+
+- **Component and properties**:
+  [148. Where a closed panel goes](verification.md#148-where-a-closed-panel-goes),
+  against the spec frozen in the commit before this one. Proved: HM-1 to
+  HM-6. Not proved: none. The entry of the specification is the one
+  above.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the proof, `claude-opus-5-6`, as the
+  verus-prover, at a reasoning-effort setting of 8; the audit,
+  `claude-fable-5-2`, as the verus-auditor. Claude Code harness, in a
+  cloud container.
+- **Size**: `homes.rs` went from 235 to 436 lines: the body of
+  `close_plan` and four helpers with their own `ensures` (`home_of`,
+  `Layout::takes`, `Layout::shown_twice`, `Layout::goes_back`).
+- **Effort**: nine focused runs of the module, 1 min 24 s to 2 min 7 s
+  each where measured: 12 verified and 3 errors, 13 and 2, 14 and 1,
+  then 15 and 0; the other five trimmed hints, each showing that the
+  hint taken out was needed. One more attempt did not start, for a
+  missing `PATH`. The whole crate with `--no-cheating` and
+  `--check-toolchain`: 8,126 verified, 0 errors, in 8 min 35 s. Clippy
+  with warnings denied, `verusfmt` and `scripts/verus-api-check.py` were
+  clean.
+- **Exec bugs a failed proof exposed**: none; every failure was a
+  missing hint or trigger.
+- **Hints kept**: `homes@.skip(0) =~= homes@`, `all@.contains(p)`,
+  `all@.take(i) =~= all@`, the instance for no homes, and `lemma_tab`
+  for the other groups. The lemmas of HM-2 and HM-3 unfold `spec_home`
+  three times; that of HM-4 has an empty body.
+- **Second statements**: as in the specification's entry; proved.
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specification's entry has it.
+- **Second check**: missing; the `TODO.md` item "The property test of
+  where a closed panel goes" stays open.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's audit before the proof (D89)
+  found nothing wrong, one weakness and one doubt. The weakness: no
+  single edit of component 1 sends a panel home and leaves the focus,
+  the dock and the zoom alone, so the shell takes several, which leave
+  traces in the undo list and the focus history. Accepted: view tests
+  hold what the user sees, and `TODO.md` asks for one edit. The doubt:
+  two panels of one view closed by one edit both close (reading 3).
+  Kept: it takes a second log opened on purpose. No clause was changed.
+  Not reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 148 lists under *Not proved*.
+- **Notes**: none.
