@@ -499,6 +499,10 @@ impl PanelState {
 /// What the status line says while a direct chat is being created.
 const CHAT_STARTING: &str = "Refused: a direct chat is being started from this panel";
 
+/// What the status line says of a chat that was started while the user went
+/// elsewhere.
+const CHAT_STARTED: &str = "The direct chat was started";
+
 /// A members panel's filter field.
 pub(super) struct Filter {
     pub(super) input: Entity<InputState>,
@@ -1429,17 +1433,19 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let at = self.panel_at(panel);
+        let asked = self.asked_at(panel);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
                 match outcome {
+                    // The user went elsewhere while the answer was under way.
+                    Ok(Ok(_)) if !this.still_asking(asked) => {}
                     Ok(Ok(room)) => {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
                     // The question is of the panel's account.
-                    Ok(Err(ChatError::NoChat)) if !this.still_shows(at, cx) => {}
+                    Ok(Err(ChatError::NoChat)) if !this.still_shows(asked.at, cx) => {}
                     Ok(Err(ChatError::NoChat)) => this.ask_member_chat(panel.raw(), member, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
@@ -1526,6 +1532,7 @@ impl Workspace {
         self.status = Some("Starting the direct chat".into());
         cx.notify();
         let at = self.panel_at(self.layout.focused_panel());
+        let asked = self.asked_at(self.layout.focused_panel());
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
@@ -1535,6 +1542,9 @@ impl Workspace {
                     state.starting = false;
                 }
                 match outcome {
+                    Ok(Ok(_)) if !this.still_asking(asked) => {
+                        this.status = Some(CHAT_STARTED.into());
+                    }
                     Ok(Ok(room)) => {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);

@@ -5884,3 +5884,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `no_question_goes_to_another_panel` hears of no other layout, slip
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: late answers open nothing where the user has
+  gone elsewhere (B801).
+- **What failed**: the status line said nothing of the layout that was
+  opened while a link was asked about.
+- **Cause**: the new rule for what opens a room was also put before the
+  questions a link leads to, which wait in their panel and move no
+  focus.
+- **Bug**: never landed, so it has no number.
+- **Follow-up**: questions go by the rule they had, in this entry's
+  commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
