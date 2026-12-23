@@ -72,9 +72,9 @@ and time is never read.
 `room_order`, `readers`, `broadcast`, `readers`, `copied`,
 `identity_reset`, `status_bar`, `message_search`, `quiet`, `membership`,
 `switcher`, `space_order`, `moderation`, `profiles`, `saved_layouts`,
-`wrong_account`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
+`wrong_account`, `person`, plus `trusted`. The names for components 8 to
+18 are **proposed**. A new decision gets its own module, or a fold into
+an existing one as verification.md proposes, never a helper in the shell
 crate that needed it. Kept sends (component 99) are `send_queue`'s.
 Message edits and forwarding (component 93) are `message_edit`'s.
 
@@ -227,7 +227,7 @@ From
   (moderation), `IB-` (the inbox, in `inbox`), `PF-` (profiles), `RF-`
   (received files), `WR-` (what a re-encoded picture is written with, in
   `attachment`), `SV-` (names of saved layouts), `WA-` (wrong-account
-  guards). The ranges are in the
+  guards), `PV-` (the person panel). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -1545,9 +1545,11 @@ that every other statement named. What that means in kyubi:
   switch), 106 (identity reset), 98 (adding an account: AA-1 to AA-3,
   what an add undoes and leaves on the server, AA-7 to AA-9, the login
   page and a proxy's address, and AA-11, when OAuth may be used), 95
-  (joining and leaving a room), 115 (moderation) and 96 (what a
-  re-encoded picture is written with) and 102 (wrong-account guards). A
-  new component that decides what leaves the machine, what is shown in
+  (joining and leaving a room), 115 (moderation), 96 (what a re-encoded
+  picture is written with), 102 (wrong-account guards) and 111 (person
+  panel: PV-1 to PV-4, what is asked of the homeserver about a person,
+  and PV-8 to PV-12 and PV-16, which devices are said to read). A new
+  component that decides what leaves the machine, what is shown in
   clear, or what is kept secret joins the list.
 
 ### Checking a spec by mutating it

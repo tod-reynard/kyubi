@@ -6623,6 +6623,137 @@ impl fmt::Debug for crate::status_bar::DrawnAccounts {
     }
 }
 
+// The person panel's decisions (PV-1 to PV-17): flags and names, which say
+// nothing of who the person is.
+impl fmt::Debug for crate::person::Cause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Opened => "Opened",
+            Self::Refreshed => "Refreshed",
+            Self::Restored => "Restored",
+            Self::KeysAsked => "KeysAsked",
+        })
+    }
+}
+
+impl fmt::Debug for crate::person::PersonFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PersonFacts")
+            .field("own", &self.own)
+            .field("mutual_offered", &self.mutual_offered)
+            .field("devices_followed", &self.devices_followed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::PersonAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PersonAsk")
+            .field("profile", &self.profile)
+            .field("mutual", &self.mutual)
+            .field("devices", &self.devices)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::RoomSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomSeen")
+            .field("joined", &self.joined)
+            .field("space", &self.space)
+            .field("here", &self.here)
+            .field("said", &self.said)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::SendTo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::All => "All",
+            Self::CrossSigned => "CrossSigned",
+            Self::Verified => "Verified",
+        })
+    }
+}
+
+impl fmt::Debug for crate::person::OwnIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Missing => "Missing",
+            Self::Unverified => "Unverified",
+            Self::Verified => "Verified",
+        })
+    }
+}
+
+impl fmt::Debug for crate::person::OwnerIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Missing => "Missing",
+            Self::Current => "Current",
+            Self::Changed => "Changed",
+        })
+    }
+}
+
+impl fmt::Debug for crate::person::Trust {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unset => "Unset",
+            Self::Verified => "Verified",
+            Self::Ignored => "Ignored",
+            Self::Blocked => "Blocked",
+        })
+    }
+}
+
+impl fmt::Debug for crate::person::PersonDevice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PersonDevice")
+            .field("this", &self.this)
+            .field("own_user", &self.own_user)
+            .field("signed", &self.signed)
+            .field("verified", &self.verified)
+            .field("trust", &self.trust)
+            .field("dehydrated", &self.dehydrated)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::Unsent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoOwnIdentity => "NoOwnIdentity",
+            Self::OwnUnverified => "OwnUnverified",
+            Self::OwnerChanged => "OwnerChanged",
+        })
+    }
+}
+
+impl fmt::Debug for crate::person::DeviceReads {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reads => f.write_str("Reads"),
+            Self::NotSigned => f.write_str("NotSigned"),
+            Self::NotVerified => f.write_str("NotVerified"),
+            Self::Blocked => f.write_str("Blocked"),
+            Self::IdentityChanged => f.write_str("IdentityChanged"),
+            Self::OnRequest => f.write_str("OnRequest"),
+            Self::NothingSent(why) => f.debug_tuple("NothingSent").field(why).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::person::Field {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Bio => "Bio",
+            Self::Other => "Other",
+        })
+    }
+}
+
 // Timed mutes, quiet hours and reasons (QT-1 to QT-12). A mute's end is a
 // time the user chose: it names nothing.
 impl fmt::Debug for crate::quiet::Mute {
