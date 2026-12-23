@@ -1723,38 +1723,7 @@ What M6 built is under Done. What is left of the rules in
   2026-12-22 L1-13 was put right in the design
   ([D330](docs/architecture.md#decision-records): the code was right and
   the design's bracket wrong), with two lemmas, and L1-14 was specified
-  (LT-30); its proof is the next item.
-
-- [ ] Prove the thread place
-      ([D330](docs/architecture.md#decision-records); LT-16, LT-30 and
-      LT-43 as amended; ledger entry of 2026-12-22, "Workspace and
-      layout tree (the thread place, tab mode without replacing, and
-      link repair's wording)"). *Problem:* the specification is frozen
-      and three bodies in `kyubi-core::layout`'s `open.rs` do not meet
-      it: `create_plan_op` keeps the old target, `open_settle` makes no
-      link and `thread_tab_op` ignores `replaces`. Until they do, `t`
-      sets no thread place and `threads.tab_replaces` off does nothing,
-      since the shell only calls the core, so this does not land without
-      its proof. *Done when* the D89 audit is answered, the three bodies
-      are proved, the whole crate passes under `--no-cheating`, the
-      mutants planned in the entry are run, and B272 and B273 are
-      closed.
-
-- [ ] Hand-drawn thread places, in `kyubi-ui`, written by neither Verus
-      role ([D77](docs/architecture.md#decision-records)), from
-      ui-and-keyboard.md's "Threads beside their timeline" and D330 and
-      not from the specification functions, as the layout row of
-      [verification.md](docs/verification.md#property-tests-in-the-shell)
-      describes: the arrangement, the focus and the links written out
-      for a timeline's first and next thread beside another
-      conversation, in a group too small to split, in a dock with and
-      without a thread place, with the thread open already and with the
-      open refused; one undo after each; `open_thread_tab` with
-      `replaces` off in the centre, in a dock and with the thread open;
-      and a closed group whose link has two groups to choose from, the
-      nearest not the last in reading order. *Done when* the tests exist
-      and pass on the proved body, and those for B272 and B273 fail on
-      the frozen one.
+  and proved (LT-30).
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -2839,14 +2808,13 @@ What M6 built is under Done. What is left of the rules in
       and `threads.tab_replaces` off, `t` opens a second panel of an
       open thread, and puts a docked timeline's thread in the dock.
       Since 2026-12-22 the shell leaves both to the core
-      ([D330](docs/architecture.md#decision-records), B272, B273), whose
-      proof is the item "Prove the thread place". L1-23: choosing a tab
-      ends another tab's preview. L2-6 is specified and proved
-      (2026-12-19), and ui-and-keyboard.md's render step says what the
-      shell does under a zoom: while `zoomed` is set `render` draws that
-      group alone over the whole window and walks no region's tree;
-      otherwise it asks `dock_extents` for the docks. Done when view
-      tests show each.
+      ([D330](docs/architecture.md#decision-records), B272, B273),
+      proved the same day. L1-23: choosing a tab ends another tab's
+      preview. L2-6 is specified and proved (2026-12-19), and
+      ui-and-keyboard.md's render step says what the shell does under a
+      zoom: while `zoomed` is set `render` draws that group alone over
+      the whole window and walks no region's tree; otherwise it asks
+      `dock_extents` for the docks. Done when view tests show each.
 
 - [ ] A poll's back-fill that held events it could not decrypt counts as
       complete (audit batch [P](docs/audits/2026-12-16-core-specs/P.md),
@@ -15028,3 +14996,44 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the layout, and its two-account test under a zoom": the paging
       keys, which have no actions yet (Q272), and the zoom form of the
       two-account test.
+
+- [x] Prove the thread place
+      ([D330](docs/architecture.md#decision-records); LT-16, LT-30 and
+      LT-43 as amended; ledger entry of 2026-12-22, "Workspace and
+      layout tree (the thread place, tab mode without replacing, and
+      link repair's wording)"). *Problem:* the specification is frozen
+      and three bodies in `kyubi-core::layout`'s `open.rs` do not meet
+      it: `create_plan_op` keeps the old target, `open_settle` makes no
+      link and `thread_tab_op` ignores `replaces`. Until they do, `t`
+      sets no thread place and `threads.tab_replaces` off does nothing,
+      since the shell only calls the core, so this does not land without
+      its proof. *Done when* the D89 audit is answered, the three bodies
+      are proved, the whole crate passes under `--no-cheating`, the
+      mutants planned in the entry are run, and B272 and B273 are
+      closed.
+
+      Done 2026-12-22: 5,944 verified and 0 errors under
+      `--no-cheating`, 0 findings of `verus-api-check.py`. The audit's
+      answers, the mutants run and the one private contract that had to
+      change are in the ledger entry.
+
+- [x] Hand-drawn thread places, in `kyubi-ui`, written by neither Verus
+      role ([D77](docs/architecture.md#decision-records)), from
+      ui-and-keyboard.md's "Threads beside their timeline" and D330 and
+      not from the specification functions, as the layout row of
+      [verification.md](docs/verification.md#property-tests-in-the-shell)
+      describes: the arrangement, the focus and the links written out
+      for a timeline's first and next thread beside another
+      conversation, in a group too small to split, in a dock with and
+      without a thread place, with the thread open already and with the
+      open refused; one undo after each; `open_thread_tab` with
+      `replaces` off in the centre, in a dock and with the thread open;
+      and a closed group whose link has two groups to choose from, the
+      nearest not the last in reading order. *Done when* the tests exist
+      and pass on the proved body, and those for B272 and B273 fail on
+      the frozen one.
+
+      Done 2026-12-22: `tests/layout/thread_places.rs`, 14 cases, by the
+      agent that answered the audit and had read the specification, so a
+      weaker check than D77 asks. On the bodies as frozen, 7 fail, those
+      for B272 and B273 among them.

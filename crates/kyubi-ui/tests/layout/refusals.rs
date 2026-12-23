@@ -23,7 +23,7 @@ use kyubi_core::layout::{
 
 use super::{START, facts, picture, tabs, timeline};
 
-fn navigation(context: u64) -> PanelFacts {
+pub(super) fn navigation(context: u64) -> PanelFacts {
     PanelFacts {
         role: PanelRole::Navigation,
         ..facts(context)
@@ -39,7 +39,7 @@ fn of_account(context: u64, account: u32) -> PanelFacts {
 }
 
 /// The centre holds one group, with one panel.
-fn alone() -> (Layout, NodeId, PanelId) {
+pub(super) fn alone() -> (Layout, NodeId, PanelId) {
     let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(0));
     let group = layout.focus();
     let panel = layout.insert(facts(10), group, 0).unwrap();
@@ -47,7 +47,7 @@ fn alone() -> (Layout, NodeId, PanelId) {
 }
 
 /// Two groups side by side, one panel in each; the second is focused.
-fn two() -> (Layout, NodeId, NodeId) {
+pub(super) fn two() -> (Layout, NodeId, NodeId) {
     let (mut layout, left, _) = alone();
     layout
         .split(left, Axis::Horizontal, Side::After, facts(11))
@@ -57,7 +57,7 @@ fn two() -> (Layout, NodeId, NodeId) {
 }
 
 /// A group beside a split of two groups, one above the other.
-fn one_beside_two() -> (Layout, NodeId, NodeId, NodeId) {
+pub(super) fn one_beside_two() -> (Layout, NodeId, NodeId, NodeId) {
     let (mut layout, left, upper) = two();
     layout
         .split(upper, Axis::Vertical, Side::After, facts(12))
@@ -77,7 +77,7 @@ fn weights(layout: &Layout, split: NodeId) -> Vec<u32> {
     }
 }
 
-fn is_collapsed(layout: &Layout, group: NodeId) -> bool {
+pub(super) fn is_collapsed(layout: &Layout, group: NodeId) -> bool {
     matches!(
         layout.node(group),
         Some(NodeView::TabGroup {
@@ -421,7 +421,7 @@ fn half_of_a_small_group_is_too_small() {
 
 /// A group under as many splits as `MAX_DEPTH` allows, with two tabs, and
 /// the axis along which one more group would need another split.
-fn deepest() -> (Layout, NodeId, Axis) {
+pub(super) fn deepest() -> (Layout, NodeId, Axis) {
     let (mut layout, _, _) = alone();
     let mut axis = Axis::Horizontal;
     let turned = |a: Axis| match a {

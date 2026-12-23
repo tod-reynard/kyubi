@@ -48052,15 +48052,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   high-contrast theme, followed each change of the portal's, kept
   `normal` once chosen and went back with `system`.
 
-### 2026-12-22, Workspace and layout tree (the thread place, tab mode without replacing, and link repair's wording), not verified
+### 2026-12-22, Workspace and layout tree (the thread place, tab mode without replacing, and link repair's wording), verified
 
 - **Component and properties**:
   [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
   "The thread place and tab mode": LT-16, LT-30 and LT-43 amended for
   [D330](architecture.md#decision-records), LT-18 stated a second time.
   Findings L1-13, L1-14, L1-15 and L1-16 of the
-  [one-time audit](audits/2026-12-16-core-specs/L1.md). Specified and
-  frozen in this entry's commit; not yet audited (D89), not yet proved.
+  [one-time audit](audits/2026-12-16-core-specs/L1.md). Specified,
+  audited (D89) and proved on 2026-12-22.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -48070,7 +48070,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, Claude Code subagent of the coordinating session (the
   agent file says `high`; the system turns gave a reasoning-effort
-  setting of 8). No switch of model. The audit and the proof: not yet.
+  setting of 8). No switch of model. The audit: Fable 5.2; the proof:
+  Opus 5.6.
 
 - **Size**: `git diff --stat` before formatting the prose:
   `layout/open.rs` 361 lines touched, `layout/props.rs` +463 (12 lemmas
@@ -48173,3 +48174,35 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
      split fits does not ask `threads.tab_replaces`. Q631 (d).
   3. NOTE, taken: Q631 said that `split` refuses in a row of twenty; it
      wraps the group there.
+
+- **Proved**: 2026-12-22, by the `verus-prover` (Claude Opus 5.6) in one
+  run, with no change to a public specification, no assumption and no
+  raised limit. It stopped at one obligation it could not discharge and
+  reported it, as it should: the private `create_plan_op` promised
+  `plan_lands` for any opener, which is false for a start panel, since
+  the fallback tab would then stand beside it. Both callers check for a
+  timeline first, so the coordinating agent added
+  `kind is Thread ==> self@.info[from].facts.role is Timeline` to its
+  `requires`. All of `kyubi-core` under `--no-cheating`: 5,944 verified,
+  0 errors; `verus-api-check.py`: 0 findings.
+
+- **Exec bugs exposed**: none beyond B272 and B273. The false contract
+  of `create_plan_op` was a fault of the frozen text, not of the code.
+
+- **Mutants of the bodies**: 2026-12-22, by the coordinating agent, each
+  refused: (a) the link made to the timeline's own group (`link_op`'s
+  success in `open_settle`); (c) the fit judged on the vertical axis and
+  (d) the region judged on the focused group (`create_plan_op`'s first
+  postcondition); (e) `replaces` tested in the dock's branch
+  (`thread_tab_op`'s plan); (g) the earlier tab's mark kept for a plain
+  tab (`lemma_marks_cleared`). Not run: (b), since the undo entry is
+  made one layer up, by `open` itself; (f); (14); and (1) to (13) with
+  the body changed too, which the same lemmas refuse, as they never read
+  the body.
+
+- **Second check, written**: 2026-12-22, `tests/layout/thread_places.rs`
+  in `kyubi-ui`, 14 cases from ui-and-keyboard.md and D330, by the agent
+  that answered the audit and had read the specification, so weaker than
+  D77 asks. On the bodies as frozen 7 of the first 13 fail, those for
+  B272 and B273 among them (the fourteenth, a docked timeline with a
+  place the user linked, came after that run).

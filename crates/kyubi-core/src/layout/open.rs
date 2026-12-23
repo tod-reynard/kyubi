@@ -13,8 +13,9 @@ use super::arena::Arena;
 use super::background::lemma_edge_leaf_is_a_group;
 #[cfg(verus_only)]
 use super::edit::*;
+use super::links::FilterPair;
 #[cfg(verus_only)]
-use super::links::retargeted;
+use super::links::{preview_ended, retargeted};
 #[cfg(verus_only)]
 use super::local::*;
 #[cfg(verus_only)]
@@ -1337,12 +1338,35 @@ impl Arena {
         }
     }
 
+    /// Where a thread that becomes a tab of timeline `from`'s own group goes
+    /// (LT-43).
+    fn own_tab_op(&self, from: PanelId, replaces: bool) -> (r: OpenPlan)
+        requires
+            self.repr_ok(),
+            self@.core(),
+            self@.info.contains_key(from),
+        ensures
+            r == own_tab_plan(self@, from, replaces),
+    {
+        let g = self.panel_group(from);
+        let earlier = if replaces {
+            self.marked_by_op(from, OpenedAs::Thread)
+        } else {
+            None
+        };
+        match earlier {
+            Some(u) if !u.same(from) && self.panel_group(u).same(g) => OpenPlan::Replace(u),
+            _ => OpenPlan::Tab(g),
+        }
+    }
+
     /// Rules 2 to 6: where an open of a context that is not open lands.
     fn create_plan_op(&self, from: PanelId, kind: OpenKind) -> (r: OpenPlan)
         requires
             self.repr_ok(),
             self@.wf(),
             self@.info.contains_key(from),
+            kind is Thread ==> self@.info[from].facts.role is Timeline,
         ensures
             r == create_plan(self@, from, kind),
             plan_lands(self@, from, r),
@@ -1386,6 +1410,24 @@ impl Arena {
         };
         if let Some(u) = replaced {
             return OpenPlan::Replace(u);
+        }
+        let g = self.panel_group(from);
+        if matches!(kind, OpenKind::Thread) && link.is_none()
+            && matches!(
+            self.region(g),
+            Region::Centre
+        ) {
+            // A timeline of the centre without a thread place: a new group to
+            // the right of its own, whatever other groups the centre has.
+            if self.can_beside(g, Axis::Horizontal) {
+                return OpenPlan::Beside(g, Axis::Horizontal, Side::After);
+            }
+            proof {
+                if m.info[from].facts.role is Timeline {
+                    lemma_thread_tab_plan_lands(m, from, true);
+                }
+            }
+            return self.own_tab_op(from, true);
         }
         match link {
             Some(t) => {
@@ -1632,6 +1674,7 @@ impl Arena {
                 proof {
                     let m1 = self@;
                     assert(m1.info.dom() =~= m.info.dom().remove(u).insert(p));
+                    assert(m1.nodes =~= m.nodes.insert(g, m1.nodes[g]));
                     assert(same_outside(m, m1, m1.nodes[g].region));
                 }
                 Ok((g, entry))
@@ -1646,6 +1689,7 @@ impl Arena {
                 proof {
                     let m1 = self@;
                     assert(m1.info.dom() =~= m.info.dom().insert(p));
+                    assert(m1.nodes =~= m.nodes.insert(g, m1.nodes[g]));
                     assert(same_outside(m, m1, m1.nodes[g].region));
                 }
                 Ok((g, None))
@@ -1655,6 +1699,7 @@ impl Arena {
                 proof {
                     let m1 = self@;
                     assert(m1.info.dom() =~= m.info.dom().insert(p));
+                    assert(m1.nodes =~= m.nodes.insert(g, m1.nodes[g]));
                     assert(same_outside(m, m1, m1.nodes[g].region));
                 }
                 Ok((g, None))
@@ -1711,6 +1756,15 @@ impl Arena {
             },
             OpenKind::Thread => {
                 self.set_mark(p, Some((from, OpenedAs::Thread)));
+                if matches!(plan, OpenPlan::Beside(..)) {
+                    let ghost m1 = self@;
+                    // The thread place, in the same edit (LT-30).
+                    let _made = self.link_op(Link::Target { from, to: h }, FilterPair::Supported);
+                    proof {
+                        assert(_made is Ok);
+                        lemma_no_preview_of_a_timeline(m1, from);
+                    }
+                }
             },
             _ => {},
         }
@@ -2389,16 +2443,7 @@ impl Arena {
                 m.lemma_panel(from);
             }
             let plan = if matches!(self.region(g), Region::Centre) {
-                let earlier = self.marked_by_op(from, OpenedAs::Thread);
-                proof {
-                    if let Some(u) = earlier {
-                        m.lemma_panel(u);
-                    }
-                }
-                match earlier {
-                    Some(u) if !u.same(from) && self.panel_group(u).same(g) => OpenPlan::Replace(u),
-                    _ => OpenPlan::Tab(g),
-                }
+                self.own_tab_op(from, replaces)
             } else {
                 // A timeline in a dock opens its threads as LT-30 says, so
                 // nothing lands in a dock without a link (LT-16).
@@ -2730,6 +2775,22 @@ proof fn lemma_marks_cleared(
     }
 }
 
+/// A timeline has no preview (WF-12), so ending it changes no record: a
+/// thread place made by `link_op` adds the link and nothing else.
+proof fn lemma_no_preview_of_a_timeline(m: LayoutModel, from: PanelId)
+    requires
+        m.wf(),
+        m.info.contains_key(from),
+        m.info[from].facts.role is Timeline,
+    ensures
+        preview_ended(m, from) == m.info,
+{
+    reveal(LayoutModel::marks_wf);
+    assert forall|u: PanelId| !is_marked(m, u, from, OpenedAs::Preview) by {
+        assert(m.info.contains_key(u) ==> m.mark_ok(u));
+    }
+}
+
 /// After the tree edit and the repair, the new panel can take the opener's
 /// mark: the opener is still there, and no other panel carries the mark.
 proof fn lemma_settle_ready(
@@ -2947,9 +3008,21 @@ proof fn lemma_open_placed(
         OpenPlan::Beside(g, _, _) => {
             assert(m3.info.dom() =~= m.info.dom().insert(p));
             assert forall|x: NodeId| #[trigger] m.is_group(x) implies m3.is_group(x) && m3.tabs(x)
-                == m.tabs(x) && m3.nodes[x].kind->active == m.nodes[x].kind->active
-                && m3.nodes[x].region == m.nodes[x].region by {
+                == m.tabs(x) && m3.nodes[x].kind == m.nodes[x].kind && m3.nodes[x].region
+                == m.nodes[x].region by {
                 assert(m0.is_group(x));
+            }
+            assert(beside_frame(m, m3, g)) by {
+                assert forall|x: NodeId| #[trigger]
+                    m.is_split(x) && m.nodes[g].parent != Some(x) implies m3.nodes.contains_key(x)
+                    && m3.nodes[x] == m.nodes[x] by {
+                    assert(m0.is_split(x));
+                }
+                assert forall|x: NodeId| #[trigger] m3.is_split(x) implies m.is_split(x)
+                    || m3.nodes[g].parent == Some(x) by {
+                    assert(m1.is_split(x));
+                    assert(m0.is_split(x) == m.is_split(x));
+                }
             }
         },
         _ => {},

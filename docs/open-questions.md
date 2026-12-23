@@ -4651,13 +4651,13 @@ document in brackets at the end of an entry is the one that raised it.
   refuses that group where the timeline's own is one of a row and holds
   less than a tenth of it, and where it lies eight splits deep; in a row
   of twenty it is wrapped in a split of its own instead. The design does
-  not say what `t` does then. Specified, and to be built so unless
-  answered otherwise: (a) the thread becomes a tab of the timeline's own
-  group, in place of that timeline's earlier thread tab there, and no
-  thread place is set, so the next `t` tries the split again. It is what
-  tab mode does with `threads.tab_replaces` at its default. Or: (b) as
-  (a), but each thread is another tab; (c) `t` is refused and the status
-  line says that the group is too small; (d) the thread follows
+  not say what `t` does then. Built so, and changed if answered
+  otherwise: (a) the thread becomes a tab of the timeline's own group,
+  in place of that timeline's earlier thread tab there, and no thread
+  place is set, so the next `t` tries the split again. It is what tab
+  mode does with `threads.tab_replaces` at its default. Or: (b) as (a),
+  but each thread is another tab; (c) `t` is refused and the status line
+  says that the group is too small; (d) the thread follows
   `threads.tab_replaces`, so (a) or (b) by the user's setting, which the
   core's `open` would have to be handed; (e) the thread opens in the
   most recently focused other group of the centre, as until now, over
