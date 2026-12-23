@@ -264,16 +264,32 @@ pub closed spec fn spec_look(
     }
 }
 
-/// RR-4. Whether a receipt that was read again starts the reader over: it
-/// stands on another event than the one held, and a row is new to it.
+/// RR-4. Whether the row of the receipt held is among the rows. The row that
+/// stands for a missing receipt is none.
+pub closed spec fn spec_holds(state: ReadingModel, rows: Seq<ReadRow>) -> bool {
+    state.event is Some && state.mark is Row && !spec_unplaced(rows, state.mark)
+}
+
+/// RR-4. Whether a receipt that was read again starts the reader over: a row
+/// is new to it, and either it stands on another event than the one held, or
+/// it draws a line for a reader who holds none. One on another event that is
+/// not loaded does not while the row of the one held is: it is ahead of the
+/// rows. One on the same event does only where its row and the mark's are
+/// loaded: a mark that is found is [`spec_placed`]'s, and one that is not
+/// loaded was looked for.
 pub closed spec fn spec_starts_over(
     state: ReadingModel,
     rows: Seq<ReadRow>,
     read: ReadUpTo,
 ) -> bool {
     &&& state.opening is Settled
-    &&& !(read is Never) && spec_event(read) != state.event
+    &&& !(read is Never)
     &&& spec_first_new(rows, spec_mark(rows, read)) is Some
+    &&& if spec_event(read) != state.event {
+        !(read is Earlier && spec_holds(state, rows))
+    } else {
+        state.line is None && spec_holds(state, rows) && !spec_unplaced(rows, spec_mark(rows, read))
+    }
 }
 
 /// RR-4. The reader once their receipt was read again.
@@ -551,6 +567,14 @@ pub open spec fn spec_stands(rows: Seq<ReadRow>, key: u64, at: int) -> bool {
 pub open spec fn spec_not_loaded(rows: Seq<ReadRow>, mark: Mark) -> bool {
     mark is Before || (mark matches Mark::Row(key) && forall|j: int|
         0 <= j < rows.len() ==> (#[trigger] rows[j]).key != key)
+}
+
+/// RR-4, in the terms of the rows themselves: whether there is a receipt held
+/// and one of the rows is its mark's.
+pub open spec fn spec_held_there(rows: Seq<ReadRow>, state: ReadingModel) -> bool {
+    &&& state.event is Some
+    &&& state.mark matches Mark::Row(key) && exists|j: int|
+        0 <= j < rows.len() && (#[trigger] rows[j]).key == key
 }
 
 /// RR-1, in the terms of the rows themselves: a message of somebody else
@@ -1037,23 +1061,35 @@ impl Reading {
     /// focus and does not open ([`entry`]), and answers what the panel does
     /// next. It never lands: the view stays.
     ///
-    /// - RR-4: a receipt on another event than the one held starts the reader
-    ///   over where a row is new to it. Starting over is opening again, but
-    ///   that the places to go back to are kept: a receipt whose row is not
-    ///   loaded is looked for. One with nothing new after it, and none at
-    ///   all, change nothing, and the receipt held stays the one it was, so
-    ///   that what comes later still starts the reader over. One on the same
-    ///   event, and any while the room looks for its mark, are taken up as
-    ///   [`Reading::look`] does.
+    /// - RR-4: a receipt with a new row after it starts the reader over where
+    ///   it stands on another event than the one held, or where no line is
+    ///   held. Starting over is opening again, but that the places to go back
+    ///   to are kept: a receipt whose row is not loaded is looked for.
+    ///   - One on another event that is not loaded changes nothing while the
+    ///     row of the one held is: receipts only move forward, so its event
+    ///     has not arrived yet, or no row draws it.
+    ///   - One on the same event starts over only where its row and the mark's
+    ///     are loaded, so that there is a line then. A line held keeps it from
+    ///     that, also where the line's row has gone, and a search that was
+    ///     given up or ended is not begun again for the same receipt.
+    ///   - One with nothing new after it, and none at all, change nothing, and
+    ///     the receipt held stays the one it was, so that what comes later
+    ///     still starts the reader over.
+    ///   - Any other on the same event, and any while the room looks for its
+    ///     mark, are taken up as [`Reading::look`] does.
     /// - RR-11: the function has no precondition and never panics.
     pub fn read_again(&mut self, rows: &[ReadRow], read: ReadUpTo) -> (next: Next)
         ensures
             (final(self)@, next) == spec_again(old(self)@, rows@, read),
-            // RR-4. Another event with something new after it.
+            // RR-4. Something new after it, and another event, or no line and
+            // both rows loaded.
             old(self)@.opening is Settled ==> match read {
-                ReadUpTo::Row { key, event } => if old(self)@.event == Some(event) {
-                    (final(self)@, next) == spec_look(old(self)@, rows@, read, None)
-                } else if exists|i: int| #[trigger] spec_unread(rows@, Mark::Row(key), i) {
+                ReadUpTo::Row { key, event } => if (exists|i: int| #[trigger]
+                    spec_unread(rows@, Mark::Row(key), i)) && (old(self)@.event != Some(event) || (
+                old(self)@.line is None && spec_held_there(rows@, old(self)@) && !spec_not_loaded(
+                    rows@,
+                    Mark::Row(key),
+                ))) {
                     spec_fresh(rows@, read, final(self)@) && spec_searched(
                         rows@,
                         read,
@@ -1064,13 +1100,16 @@ impl Reading {
                         false,
                         false,
                     )
+                } else if old(self)@.event == Some(event) {
+                    (final(self)@, next) == spec_look(old(self)@, rows@, read, None)
                 } else {
                     next is Nothing && final(self)@ == old(self)@
                 },
-                ReadUpTo::Earlier { event } => if old(self)@.event != Some(event) && exists|i: int|
-                 #[trigger]
+                ReadUpTo::Earlier { event } => if old(self)@.event != Some(event)
+                    && !spec_held_there(rows@, old(self)@) && exists|i: int| #[trigger]
                     spec_unread(rows@, Mark::Before, i) {
-                    // One that is not loaded is looked for.
+                    // One that is not loaded is looked for, but not while the
+                    // row of the one held is there.
                     next is Older && spec_fresh(rows@, read, final(self)@) && final(self)@.opening
                         == (Opening::Looking { pages: 1, out: true, lands: false })
                 } else {
@@ -1078,6 +1117,16 @@ impl Reading {
                 },
                 ReadUpTo::Never => next is Nothing && final(self)@ == old(self)@,
             },
+            // The same receipt takes a line from nobody, and what was seen
+            // only from one who had none.
+            old(self)@.opening is Settled && old(self)@.line is Some && spec_held_there(
+                rows@,
+                old(self)@,
+            ) && (match read {
+                ReadUpTo::Row { event, .. } | ReadUpTo::Earlier { event } => old(self)@.event
+                    == Some(event),
+                ReadUpTo::Never => false,
+            }) ==> final(self)@ == (ReadingModel { mark: final(self)@.mark, ..old(self)@ }),
             // A search goes on, with the pages it has asked for.
             old(self)@.opening is Looking ==> (final(self)@, next) == spec_look(
                 old(self)@,
@@ -1547,7 +1596,9 @@ pub proof fn lemma_rr2_no_landing_after_the_reader_acted(
 
 /// RR-4. A reader who started over from a receipt does not start over from it
 /// again, whatever row it is named at by then, and whatever rows came or went
-/// meanwhile: so a button that went away does not come back.
+/// meanwhile, the line's own too: so a button that went away does not come
+/// back. Nor do they once they ended the search for one that is not loaded, or
+/// it was given up: so each focus does not ask for ten pages more.
 pub proof fn lemma_rr4_the_same_receipt_starts_over_once(
     before: ReadingModel,
     rows: Seq<ReadRow>,
@@ -1559,13 +1610,23 @@ pub proof fn lemma_rr4_the_same_receipt_starts_over_once(
         spec_starts_over(before, rows, read),
         spec_event(same) == spec_event(read),
     ensures
-        !spec_starts_over(spec_again(before, rows, read).0, later, same),
+        ({
+            let after = spec_again(before, rows, read).0;
+            let ended = ReadingModel { opening: Opening::Settled, ..after };
+            &&& !spec_starts_over(after, later, same)
+            &&& read is Earlier || !spec_not_loaded(rows, after.mark) ==> !spec_starts_over(
+                ended,
+                later,
+                same,
+            )
+        }),
 {
 }
 
 /// RR-4. A receipt that moved with nothing new after it changes nothing, and
 /// so the first message that comes after it starts the reader over, although
-/// the receipt has not moved since.
+/// the receipt has not moved since. One that is not loaded does so where the
+/// row of the one held is not loaded either.
 pub proof fn lemma_rr4_what_comes_after_a_moved_receipt(
     state: ReadingModel,
     rows: Seq<ReadRow>,
@@ -1579,9 +1640,63 @@ pub proof fn lemma_rr4_what_comes_after_a_moved_receipt(
         forall|i: int| !#[trigger] spec_unread(rows, spec_mark(rows, read), i),
         !row.own && spec_message(row),
         read matches ReadUpTo::Row { key, .. } ==> key != row.key,
+        read is Earlier ==> !spec_held_there(rows.push(row), state),
     ensures
         spec_again(state, rows, read) == (state, Next::Nothing),
         spec_starts_over(state, rows.push(row), read),
+{
+}
+
+/// RR-4. A room that opened with nothing new gets its line at the next focus
+/// over the first message that came meanwhile, with the same receipt, and is
+/// then as if it opened at that focus.
+pub proof fn lemma_rr4_a_room_without_a_line_gets_one(
+    rows: Seq<ReadRow>,
+    key: u64,
+    event: u64,
+    lands: bool,
+    row: ReadRow,
+    at: int,
+)
+    requires
+        spec_stands(rows, key, at),
+        forall|i: int| !#[trigger] spec_unread(rows, Mark::Row(key), i),
+        !row.own && spec_message(row),
+    ensures
+        ({
+            let read = ReadUpTo::Row { key, event };
+            let (opened, _) = spec_opened(rows, read, lands);
+            let (again, next) = spec_again(opened, rows.push(row), read);
+            &&& opened.line is None
+            &&& again == spec_opened(rows.push(row), read, false).0
+            &&& again.line == Some(row.key)
+            &&& next is Nothing
+        }),
+{
+}
+
+/// RR-4. A receipt that ran ahead of the rows changes nothing while the row of
+/// the one held is loaded, and still starts the reader over once its own row
+/// came, exactly where somebody else's message stands after that.
+pub proof fn lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives(
+    state: ReadingModel,
+    rows: Seq<ReadRow>,
+    key: u64,
+    event: u64,
+    later: Seq<ReadRow>,
+)
+    requires
+        state.opening is Settled,
+        state.event != Some(event),
+        spec_held_there(rows, state),
+    ensures
+        ({
+            let (now, next) = spec_again(state, rows, ReadUpTo::Earlier { event });
+            &&& next is Nothing && now == state
+            &&& spec_starts_over(now, later, ReadUpTo::Row { key, event }) <==> exists|i: int|
+             #[trigger]
+                spec_unread(later, Mark::Row(key), i)
+        }),
 {
 }
 
@@ -1722,6 +1837,9 @@ pub proof fn lemma_rr2_in_values()
             let far = ReadUpTo::Earlier { event: 51 };
             let next = |read: ReadUpTo| spec_opened(rows, read, true).1;
             let reader = spec_opened(rows, on(1), true).0;
+            let idle = spec_opened(rows.take(8), on(7), true).0;
+            let lost = spec_opened(rows, away, false).0;
+            let new = spec_opened(rows, ReadUpTo::Never, true).0;
             &&& next(on(1)) == Next::Land(3)
             &&& next(on(3)) == Next::Land(3)
             &&& next(on(6)) == Next::Land(6)
@@ -1754,19 +1872,45 @@ pub proof fn lemma_rr2_in_values()
             &&& spec_opened(rows, ReadUpTo::Never, true).0.mark == Mark::Row(
                 9,
             )
-            // A reader starts over from a receipt on another event with
-            // something new after it, and from no other.
+            // A reader with a line starts over from a receipt on another event
+            // with something new after it, and from no other.
             &&& spec_starts_over(reader, rows, moved(6))
             &&& spec_starts_over(reader, rows, moved(3))
             &&& !spec_starts_over(reader, rows, moved(9))
             &&& !spec_starts_over(reader, rows, on(6))
             &&& !spec_starts_over(reader, rows, ReadUpTo::Never)
-            &&& spec_starts_over(reader, rows, far)
             &&& !spec_starts_over(reader, rows, away)
             &&& spec_again(reader, rows, moved(6)).0.line == Some(7u64)
-            &&& spec_again(reader, rows, moved(6)).1 == Next::Nothing
-            &&& spec_again(reader, rows, far).1
+            &&& spec_again(reader, rows, moved(6)).1
+                == Next::Nothing
+            // Not from one that is not loaded, while the row of the one held
+            // is; but where that has gone or never was, or where there was no
+            // receipt.
+            &&& spec_again(reader, rows, far) == (reader, Next::Nothing)
+            &&& spec_again(reader, rows.skip(3), far).1 == Next::Older
+            &&& spec_again(lost, rows, far).1 == Next::Older
+            &&& spec_again(new, rows, far).1
                 == Next::Older
+            // From the same receipt where there is no line: once something
+            // new came after it, and once.
+            &&& idle.line is None && !spec_starts_over(idle, rows.take(8), on(7))
+            &&& spec_starts_over(idle, rows, on(7))
+            &&& spec_again(idle, rows, on(7)).0.line == Some(9u64)
+            &&& spec_again(idle, rows, on(7)).1 == Next::Nothing
+            &&& !spec_starts_over(
+                spec_again(idle, rows, on(7)).0,
+                rows,
+                on(7),
+            )
+            // Not where the row under the line has gone, nor for a receipt
+            // that is not loaded; one that is found has its line all the same.
+            &&& !spec_starts_over(reader, rows.remove(3), on(1))
+            &&& !spec_starts_over(idle, rows, away)
+            &&& !spec_starts_over(lost, rows, away)
+            &&& !spec_starts_over(lost, rows, on(1))
+            &&& spec_again(lost, rows, on(1)).0.line == Some(
+                4u64,
+            )
             // A mark that left the loaded rows makes all of them new.
             &&& spec_new_below(reader, rows.skip(3), Screen { first: 0, end: 0 }) == 4
             &&& !spec_starts_over(reader, rows.skip(3), away)

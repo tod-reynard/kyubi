@@ -53841,3 +53841,110 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   not depend on the rows but for a missing receipt. `spec_asks` recurses
   over the steps from the front, so its lemma is one induction, with
   `spec_look` unfolded once.
+
+### 2026-12-23, Reading a room (frozen a third time, two cases of RR-4), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-4 of
+  RR-1 to RR-13, in `kyubi-core::reading` (`read_again`). The third
+  freeze of the spec, after commit `9786040`, for two sentences added to
+  [D520](architecture.md#decision-records) in commit `13c7fcf`: a room
+  without a line gets one at the next focus, and a receipt that moved to
+  an event that is not loaded is not looked for while the event it stood
+  on before is loaded. No signature, no other contract and no body
+  changed. Stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `reading.rs` 2,031 lines, 1,455 without blank and comment
+  lines: 55 specification functions, fourteen lemmas with empty bodies
+  and seventeen exec functions, all stubs. No proof line.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The first run was well formed. On the module alone: 15
+  verified and 30 errors, all postconditions: of the seventeen stubs and
+  of thirteen lemmas. `lemma_rr2_no_landing_after_the_reader_acted`
+  verifies with its empty body, and
+  `lemma_rr4_the_same_receipt_starts_over_once` does not any more. The
+  whole crate was not run. Clippy with warnings denied, rustdoc,
+  verusfmt 0.7.4 and the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: for RR-4, as section 119 lists them. New are
+  `spec_held_there` in the literal clauses, the clause on a reader with
+  a line, `lemma_rr4_a_room_without_a_line_gets_one` and
+  `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`.
+  `lemma_rr4_the_same_receipt_starts_over_once` now also speaks of the
+  reader whose search has ended.
+  `lemma_rr4_what_comes_after_a_moved_receipt` was false for a receipt
+  ahead of the rows and leaves that case out. One value of
+  `lemma_rr2_in_values` turned round (a reader on a loaded row and a
+  receipt that is not), and thirteen are new.
+
+- **Mutants**: planned beside those of the second entry, of which (16),
+  (17), (18) and (20) are read against the new clauses. All were tried
+  in the transcription, applied to the specification functions alone,
+  and each breaks a literal clause or a lemma, named here first.
+  Misreadings: (44) RR-4, a receipt ahead of the rows is looked for all
+  the same, as the second freeze had it: the clause for `Earlier`, and
+  the lemma on it; (45) it is held from then on: the same two; (46) none
+  that is not loaded is looked for after a loaded one, also where the
+  held row has gone: the clause for `Earlier`, and a value; (47) the row
+  that stands for a missing receipt counts as a held one: the same; (48)
+  the same receipt never draws a line, as the second freeze had it: the
+  clause for `Row`, and `lemma_rr4_a_room_without_a_line_gets_one`; (49)
+  without a line the same receipt starts over also where it is not
+  loaded, and so asks for ten pages at each focus: the clause for
+  `Earlier`, and `lemma_rr4_the_same_receipt_starts_over_once`; (50) it
+  does also where the mark was not loaded, and takes back what was seen
+  or gone to: the clause for `Row`, and the same lemma; (51) a line
+  whose row has gone counts as none: the clause on a reader with a line,
+  and the same lemma. Slip, the body alone: (52) `line` tested after it
+  was drawn anew.
+
+- **Second check**: missing, as the entries before say, and by an author
+  of neither Verus role (D77). It owes the two cases as well: a room
+  left with nothing new and refocused after a message came, and a
+  receipt of another device that is ahead of the loaded messages.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D520 as completed.
+  The brief asked that the same receipt start over wherever no line is
+  held. The spec has it only where the receipt's row and the mark's are
+  loaded (reading 2): D520 looks again only for a receipt that has
+  moved, and otherwise each focus of a room whose search was given up
+  would ask for ten pages more and bring back a button that went away. A
+  first receipt after none, and one where the held row has gone, are
+  looked for as before (reading 5). The lemmas of RR-4 were changed as
+  said above; RR-12 has no lemma, and its five cases stand. The script
+  outside the tree, not committed, was changed in the same places and
+  held against the literal clauses, the lemmas and the values over
+  480,000 random cases: all hold, and all 37 misreadings, eight of them
+  new, break something. It is the specifier's own and no second check.
+  Not on the high-stakes list. Neither this freeze nor the second is
+  audited, and none is reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 119 lists under *Not proved*.
+
+- **Notes**: for the prover. `spec_holds` is `spec_held_there` once
+  `spec_place` is tied to the rows. After a start over with `lands`
+  false, either the room looks or there is a line, which is the first
+  half of `lemma_rr4_the_same_receipt_starts_over_once`; the second is
+  that `Mark::Before` is never loaded.
